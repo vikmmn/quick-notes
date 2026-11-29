@@ -12,8 +12,9 @@ It asks Google only for the files it makes (`drive.file`), never the rest of Dri
 - Tools: the Hand only moves the page (double tap a thing to pick it with Select; triple tap to type there), Text
   types (tap text to type in it, double-tap empty space for new text). Two fingers move, zoom and turn with every tool.
   Typing carries on after coming back from another app.
-- Linear mode (upright phone): arrows at the edges; tap one for a map of everything on that side, double tap a
-  part to go there. A note reopens in Linear mode or as a free canvas, as it was left.
+- Linear mode (upright phone): scrolls up and down; pinch to zoom in or out (10% to 600%, no turning), and when zoomed
+  in, move sideways within the column in focus. Arrows at the edges; tap one for a map of everything on that side, double
+  tap a part to go there. A note reopens in Linear mode or as a free canvas, as it was left.
 - Each note is a canvas: a text box at the top left like Keep; double-tap anywhere for another text box;
   write or draw with a pen (an S Pen draws without switching tools; the finger scrolls); move text and drawings
   with the Move tool; the canvas grows as you need it.

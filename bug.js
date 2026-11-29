@@ -193,7 +193,17 @@
       style: sx || sy ? { transform: 'translate(' + (-sx) + 'px,' + (-sy) + 'px)' } : undefined
     };
     var timeout = new Promise(function (ok, bad) { setTimeout(function () { bad(new Error('it took too long')); }, 20000); });
-    return Promise.race([window.htmlToImage.toCanvas(document.body, opts), timeout]);
+    // (3.44) The copy the picture is made from loses every panel's scroll position, so a scrolled panel (the
+    // navigator's map above all) came out showing its top-left corner: often empty, so the map looked blank in
+    // feedback pictures (#179–#184). For the moment of the picture, what is inside the scrolled map is shifted
+    // by its scroll instead, and put back straight after.
+    var moved = [];
+    Array.prototype.forEach.call(document.querySelectorAll('.qn-side .sd-scroll'), function (sc) {
+      var x = sc.scrollLeft, y = sc.scrollTop; if (!x && !y) return;
+      Array.prototype.forEach.call(sc.children, function (ch) { moved.push([ch, ch.style.transform]); ch.style.transform = 'translate(' + (-x) + 'px,' + (-y) + 'px) ' + (ch.style.transform || ''); });
+    });
+    var back = function () { moved.forEach(function (m) { m[0].style.transform = m[1]; }); };
+    return Promise.race([window.htmlToImage.toCanvas(document.body, opts), timeout]).then(function (c) { back(); return c; }, function (e) { back(); throw e; });
   }
 
   // ---- The feedback screen: the picture lies exactly over the app. Draw on it (pen or finger), Text or a

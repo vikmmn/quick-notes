@@ -411,9 +411,25 @@
     // splines: one smooth fit through both
     var pts = sample(A).concat(sample(B)); return fitLike(A, pts);
   }
+  // (3.44, #178) A T-spline stays open, so closing it brings its end back round to its start. Before, only the start
+  // point was added after the last one: the long gap between them had no points in it, the fit was free to do as
+  // it liked there and threw a spike (and a far-off control point). Now the gap is filled with a smooth bridge
+  // that leaves the end and arrives at the start along the curve's own direction, and the fit follows that.
+  function closeT(o) {
+    var S = sample(o), m = S.length; if (m < 3) return null;
+    var a = S[m - 1], s = S[0], L = hyp(a, s);
+    if (L < 1) return fitLike(o, S);
+    var k = Math.max(1, Math.min(8, Math.floor(m / 10)));
+    var unit = function (p, q) { var d = hyp(p, q) || 1; return [(q[0] - p[0]) / d, (q[1] - p[1]) / d]; };
+    var tA = unit(S[m - 1 - k], a), tS = unit(s, S[k]), h = L / 3;
+    var b1 = [a[0] + tA[0] * h, a[1] + tA[1] * h], b2 = [s[0] - tS[0] * h, s[1] - tS[1] * h];
+    var steps = Math.max(4, Math.min(200, Math.ceil(L / 2.5))), bridge = [];
+    for (var i = 1; i <= steps; i++) bridge.push(bez(a, b1, b2, s, i / steps));
+    return fitLike(o, S.concat(bridge));
+  }
   function close(cv) {
     var o = clone(cv), c = o.c;
-    if (c.length < 3 || o.k === 'tspline') { if (o.k === 'tspline') return fitLike(o, sample(o).concat([sample(o)[0]])); return null; }
+    if (c.length < 3 || o.k === 'tspline') { if (o.k === 'tspline') return closeT(o); return null; }
     if (o.k === 'bezier') { if (c.length < 4) return null; var a = c[c.length - 1], s = c[0]; o.c = c.concat([lerp(a, s, 1 / 3), lerp(a, s, 2 / 3), s.slice()]); o.cl = 1; return o; }
     if (hyp(c[0], c[c.length - 1]) < 2) { c.pop(); if (o.w) o.w.pop(); }
     o.cl = 1; delete o.kn; return o;
