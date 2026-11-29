@@ -1067,7 +1067,12 @@
       }
       return true;
     }
+    // (3.44.1) the speed log: how long a redraw of the page takes (those over 2 ms), and how much was on the page then
     function render() {
+      var t0 = performance.now(); renderPage();
+      var P = window.QNPerf; if (P) { var dt = performance.now() - t0; P.count('redrawAll'); if (dt >= 2) { var n = 0; for (var q = 0; q < layers.length; q++) n += layers[q].items.length; P.rec(2, dt); P.rec(3, n); } }
+    }
+    function renderPage() {
       picEnd();
       cancelAnimationFrame(raf); raf = 0; pending = [];
       plan = makePlan();

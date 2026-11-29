@@ -9,6 +9,8 @@
 
   var notes = {};
   var store = N.Store();
+  // (3.44.1) the speed log: how long a save to the device takes (written to IndexedDB, to resolve). notes.js is untouched.
+  (function () { var put = store.put; store.put = function (n) { var t0 = performance.now(), p = put.apply(store, arguments); return p && p.then ? p.then(function (r) { QNPerf.rec(5, performance.now() - t0); return r; }) : p; }; })();
   var S = { view: 'list', cur: null, canvas: null, folder: null, label: null, q: '', scopeAll: false, expanded: {}, saveTimer: null, lastOpened: null };
   try { S.expanded = JSON.parse(localStorage.getItem('qn-expanded') || '{}'); } catch (e) {}
   var PREF = { tool: 'hand', pen: { c: 'ink', s: 3 }, hl: '#f2c94c' };
@@ -161,8 +163,10 @@
     offline: '<path d="M7 18.5h10.5a4 4 0 00.6-7.95A6 6 0 006.6 9.1 4.75 4.75 0 007 18.5z"/><path d="M4 4l16 16"/>',
     attention: '<path d="M7 18.5h10.5a4 4 0 00.6-7.95A6 6 0 006.6 9.1 4.75 4.75 0 007 18.5z"/><path d="M12 10.5v3.2M12 16.2v.1"/>'
   };
+  var syncAt = 0;
   function renderStatus(st) {
     st = st || sync.status();
+    if (st.phase === 'syncing') { if (!syncAt) syncAt = performance.now(); } else if (syncAt) { QNPerf.rec(6, performance.now() - syncAt); syncAt = 0; } // (3.44.1) the speed log: one sync, start to end
     var h = health(st);
     ['syncPill', 'syncPill2'].forEach(function (id) {
       $(id).innerHTML = '<svg class="i" viewBox="0 0 24 24">' + CLOUD[h.s] + '</svg>';
@@ -1852,7 +1856,7 @@
       return t + (n ? ', ' + items + ' things on the page' : ', list');
     }
     function tick(t) {
-      if (last) { var g = t - last; gaps.push([t, g]); if (g > worst.ms && !document.hidden) worst = { ms: Math.round(g), at: what() }; }
+      if (last) { var g = t - last; gaps.push([t, g]); if (g > worst.ms && !document.hidden) worst = { ms: Math.round(g), at: what() }; if (g < 1000 && busyNow(t)) QNPerf.rec(0, g); } // (3.44.1) the speed log: frames while the pen or a finger is working
       last = t; while (gaps.length && gaps[0][0] < t - 5000) gaps.shift();
       if (on && el && (!tick.n || t - tick.n > 500)) { tick.n = t; el.innerHTML = line(); }
       ease(t);
@@ -1865,7 +1869,7 @@
       return { fps: Math.round(gaps.length * 1000 / Math.max(1, span)), max: Math.round(mx), late: late };
     }
     function line() { var x = stats(); if (!x) return '…'; var c = x.fps >= 50 && x.max < 50 ? 'ok' : x.fps >= 30 ? 'meh' : 'bad'; return '<i class="' + c + '"></i>' + x.fps + ' fps · longest ' + x.max + ' ms' + (x.late ? ' · ' + x.late + ' late' : ''); }
-    try { new PerformanceObserver(function (l) { l.getEntries().forEach(function (e) { longT++; }); }).observe({ entryTypes: ['longtask'] }); } catch (e) {}
+    try { new PerformanceObserver(function (l) { l.getEntries().forEach(function (e) { longT++; QNPerf.rec(4, e.duration); }); }).observe({ entryTypes: ['longtask'] }); } catch (e) {}
     document.addEventListener('visibilitychange', function () { last = 0; });
     requestAnimationFrame(tick);
     return {
@@ -2056,16 +2060,29 @@
   }
   // (3.43, #170/#171/#137/#144) The workspace rail sits between the tabs and the quick choices / slider / menu
   // button under it, never over them; when there isn't room (a sideways phone) it scrolls instead of squashing.
+  // (3.44.1, #173/#177/#184) 3.43 skipped the quick choices, the slider and the menu button altogether: they are
+  // position:fixed, and a fixed element's offsetParent is always null, which the test "is it on screen" read as "no".
+  // So the rail never made room for them. Now: real size on screen. If the rail fits whole above the panels, it stacks
+  // above them as before. If it doesn't (the Curve panel is tall), the panels move to the right of the rail instead
+  // (class ws-beside, var --ws-rr = the rail's right edge), so nothing overlaps and no tool needs scrolling to.
+  function wsShown(e) { if (!e || e.classList.contains('hidden')) return null; var r = e.getBoundingClientRect(); return r.width && r.height ? r : null; }
   function wsFit() {
     var col = $('tools') && $('tools').querySelector('.tl-wscol'); if (!col) return;
-    var top = 8, bot = innerHeight - 8;
-    ['topChrome', 'tabBar'].forEach(function (id) { var e = $(id); if (e && e.offsetParent !== null) { var r = e.getBoundingClientRect(); if (r.height && r.left < 80) top = Math.max(top, r.bottom + 8); } });
-    ['toolQuick', 'penQuick', 'menuFab'].forEach(function (id) { var e = $(id); if (e && !e.classList.contains('hidden') && e.offsetParent !== null) { var r = e.getBoundingClientRect(); if (r.height && r.left < 80) bot = Math.min(bot, r.top - 8); } });
-    var room = Math.max(120, bot - top), h = Math.min(col.scrollHeight, room);
+    var root = document.documentElement, top = 8, panelTop = Infinity, fabTop = Infinity;
+    ['topChrome', 'tabBar'].forEach(function (id) { var r = wsShown($(id)); if (r && r.left < 80) top = Math.max(top, r.bottom + 8); });
+    ['toolQuick', 'penQuick'].forEach(function (id) { var r = wsShown($(id)); if (r) panelTop = Math.min(panelTop, r.top); });
+    var fr = wsShown($('menuFab')); if (fr) fabTop = fr.top;
+    var need = col.scrollHeight, stackBot = Math.min(innerHeight - 8, panelTop - 8, fabTop - 8);
+    var beside = panelTop < Infinity && stackBot - top < need;       // it would have to scroll: put the panels beside it instead
+    var bot = beside ? Math.min(innerHeight - 8, fabTop - 8) : stackBot;
+    var room = Math.max(120, bot - top), h = Math.min(need, room);
     col.style.transform = 'none'; col.style.maxHeight = room + 'px';
     col.style.top = Math.round(top + Math.max(0, (room - h) / 2)) + 'px'; // in the middle of the room it has
+    root.classList.toggle('ws-beside', beside);
+    var cr = col.getBoundingClientRect(); root.style.setProperty('--ws-rr', Math.round(cr.right) + 'px');
   }
   var wsFitT = 0; function wsFitSoon() { cancelAnimationFrame(wsFitT); wsFitT = requestAnimationFrame(wsFit); }
+  window.addEventListener('resize', function () { if ((PREF.tl || 'rail') === 'ws') wsFitSoon(); }); // (3.44.1) turning the tablet or the keyboard coming up
   if (window.MutationObserver) setTimeout(function () {
     var mo = new MutationObserver(function () { if ((PREF.tl || 'rail') === 'ws') wsFitSoon(); });
     ['toolQuick', 'penQuick', 'menuFab', 'tabBar'].forEach(function (id) { var e = $(id); if (e) mo.observe(e, { attributes: true, attributeFilter: ['class', 'style'], childList: id === 'toolQuick' || id === 'tabBar' }); });
@@ -2757,43 +2774,70 @@
     renderLayers();
   });
 
-  // ---------- Names on pen hover (3.41.3, #136) ----------
-  // A pen held over a button sends hover events but never shows the browser's own title text, so the tool rails, panels
-  // and the selection icons got no name. This little label shows it. It only reacts to a pen that is hovering (no button
-  // pressed), and only on these panels (never on the page being drawn on), so drawing is untouched.
+  // ---------- Names on hover (3.41.3, #136; one label for everything from 3.44.1, #193) ----------
+  // A pen held over a button sends hover events but never shows the browser's own title text, so the tools and panels
+  // got no name. This label shows the name, and under it the longer description (the button's title). It reacts to a
+  // hovering pen (and a mouse on a tablet or phone; on a computer the browser shows its own), never to a finger, and
+  // only on these panels, never on the page being drawn on.
+  // (3.44.1, #193) Hand wobble: the label waits a moment (260 ms) before it shows; a pointer within 16 px of the button
+  // still counts as on it; and it only goes 320 ms after the pointer has really left, so a slip onto the gap between
+  // two buttons neither cancels nor restarts it. It counts how many hover events arrive (speed log, perf.js).
   (function () {
     var tip = document.createElement('div'); tip.className = 'inktip hidden'; tip.setAttribute('aria-hidden', 'true');
-    tip.style.cssText = 'position:fixed;z-index:70;left:0;top:0;'; document.body.appendChild(tip);
-    var on = null;
-    function nameOf(b) { return b.getAttribute('data-tip') || b.getAttribute('aria-label') || b.getAttribute('title') || ''; }
-    function hide() { on = null; tip.classList.add('hidden'); }
+    tip.style.cssText = 'position:fixed;z-index:210;left:0;top:0;';
+    var nm = document.createElement('b'), ds = document.createElement('span'); tip.appendChild(nm); tip.appendChild(ds); document.body.appendChild(tip);
+    var SEL = 'button, [role="button"], input[type="range"], .swatch, [data-tip]';
+    var SCOPE = '#tools, #penOpts, #penQuick, #toolQuick, #layersPanel, #noteMenu, #fmtBar, #topChrome, #topBar, #tabBar, #viewCtl, #menuFab, .tl-wspop, .tl-wheel, .tl-puck, .tl-radial, .inkbar, .selbar, .linkbar, .qn-bugview, #editorView header';
+    var on = null, pend = null, dwellT = 0, hideT = 0, px = -1, py = -1, DWELL = 260, GRACE = 320, WOB = 16;
+    function nameOf(b) {
+      var al = (b.getAttribute('aria-label') || '').trim(), ti = (b.getAttribute('title') || '').trim(), dt = (b.getAttribute('data-tip') || '').trim();
+      if (!al && !ti && !dt && b.classList.contains('swatch')) al = 'Colour';
+      var name = dt || al || ti;
+      return [name, ti && ti !== name ? ti : ''];
+    }
+    function near(b) { var r = b.getBoundingClientRect(); return px >= r.left - WOB && px <= r.right + WOB && py >= r.top - WOB && py <= r.bottom + WOB; }
+    function hide() { clearTimeout(dwellT); clearTimeout(hideT); hideT = 0; on = null; pend = null; tip.classList.add('hidden'); }
+    function ownLabelShown() { var o = document.querySelectorAll('.inktip:not(.hidden)'); for (var i = 0; i < o.length; i++) if (o[i] !== tip) return true; return false; }
     function show(b) {
-      var tx = nameOf(b); if (!tx) return hide();
-      on = b; tip.textContent = tx.length > 90 ? tx.slice(0, 87) + '…' : tx; tip.classList.remove('hidden');
-      var r = b.getBoundingClientRect(), w = tip.offsetWidth, h = tip.offsetHeight, side = !!b.closest('#tools, .tl-wscol, .tl-wslayers'), x, y;
+      var t = nameOf(b); if (!t[0]) return hide();
+      if (b.dataset.tip && ownLabelShown()) return; // the selection icons have a label of their own
+      on = b; pend = null;
+      nm.textContent = t[0].length > 90 ? t[0].slice(0, 87) + '…' : t[0]; ds.textContent = t[1].length > 150 ? t[1].slice(0, 147) + '…' : t[1];
+      tip.classList.remove('hidden');
+      var r = b.getBoundingClientRect(), w = tip.offsetWidth, h = tip.offsetHeight, side = !!b.closest('#tools, .tl-wscol, .tl-wslayers'), beside = !!b.closest('#penQuick, #toolQuick'), x, y;
       if (side) { x = r.left + r.width / 2 < innerWidth / 2 ? r.right + 8 : r.left - w - 8; y = r.top + r.height / 2 - h / 2; }
+      else if (beside) { x = r.right + 10; y = r.top + r.height / 2 - h / 2; }
       else { x = r.left + r.width / 2 - w / 2; y = r.top - h - 8; if (y < 4) y = r.bottom + 8; }
       tip.style.left = Math.round(Math.max(6, Math.min(innerWidth - w - 6, x))) + 'px'; tip.style.top = Math.round(Math.max(4, Math.min(innerHeight - h - 4, y))) + 'px';
+      if (window.QNPerf) QNPerf.count('tipShown');
+    }
+    function recheck() { // gone only when the pointer has really left, for a moment
+      if (pend && !near(pend)) { pend = null; clearTimeout(dwellT); }
+      if (on && !near(on)) { if (!hideT) hideT = setTimeout(function () { hideT = 0; if (on && !near(on)) hide(); }, GRACE); }
+      else if (hideT) { clearTimeout(hideT); hideT = 0; }
     }
     function over(e) {
-      if (e.pointerType !== 'pen' || e.buttons) return;
-      var b = e.target.closest && e.target.closest('button, [data-tip]'); if (!b) { if (on) hide(); return; }
-      if (b !== on) show(b);
+      var pt = e.pointerType;
+      if (pt === 'touch' || (pt === 'mouse' && !matchMedia('(any-pointer: coarse)').matches) || (e.buttons & 1)) return;
+      px = e.clientX; py = e.clientY;
+      var b = e.target.closest && e.target.closest(SEL);
+      if (b && !b.closest(SCOPE)) b = null;
+      if (!b) { if (on || pend) recheck(); return; }
+      if (window.QNPerf) QNPerf.count(pt === 'pen' ? 'hoverPen' : 'hoverMouse');
+      if (b === on) { recheck(); return; }          // a wobble on the same button changes nothing
+      if (on) { clearTimeout(hideT); hideT = 0; show(b); return; } // a label is up: the next button's follows at once
+      if (b === pend) return;
+      pend = b; clearTimeout(dwellT);
+      dwellT = setTimeout(function () { var p = pend; pend = null; if (p && p.isConnected && near(p)) show(p); }, DWELL);
     }
-    ['#tools', '#penOpts', '#toolQuick', '#penQuick', '#layersPanel', '#topChrome', '#fmtBar', '#viewCtl', '#menuFab'].forEach(function (q) {
-      var e = document.querySelector(q); if (!e) return;
-      e.addEventListener('pointerover', over, { passive: true }); e.addEventListener('pointermove', over, { passive: true });
-      e.addEventListener('pointerout', function (ev) { if (ev.pointerType === 'pen') hide(); }, { passive: true });
+    // Moves are watched on the panels only (some pens send hover only as moves), never on the page being drawn on.
+    ['#tools', '#penOpts', '#toolQuick', '#penQuick', '#layersPanel', '#topChrome', '#fmtBar', '#viewCtl', '#menuFab', '#noteMenu', '#tabBar'].forEach(function (q) {
+      var e = document.querySelector(q); if (e) e.addEventListener('pointermove', over, { passive: true });
     });
-    // the selection icons and other bars made later: pointerover only fires when the pen moves onto another button
-    // (the selection icons already have their own label; this one steps in only if that one has not appeared after a moment)
-    document.addEventListener('pointerover', function (e) {
-      if (e.pointerType === 'touch' || e.buttons || !(e.target.closest && e.target.closest('.inkbar, .selbar, .linkbar'))) return;
-      var b = e.target.closest('button, [data-tip]'); if (!b) return;
-      setTimeout(function () { if (b.matches(':hover') && !document.querySelector('.inktip:not(.hidden)')) show(b); }, 160);
-    }, { passive: true });
-    document.addEventListener('pointerout', function (e) { if (e.pointerType !== 'touch' && on && on.closest && on.closest('.inkbar, .selbar, .linkbar') && e.target.closest && e.target.closest('.inkbar, .selbar, .linkbar')) hide(); }, { passive: true });
+    document.addEventListener('pointerover', over, { passive: true, capture: true });
+    document.addEventListener('pointerout', function (e) { if (e.pointerType !== 'touch' && !e.relatedTarget) hide(); }, { passive: true, capture: true }); // the pen went out of range
     document.addEventListener('pointerdown', hide, true);
+    document.addEventListener('scroll', hide, true);
   })();
 
   // ---------- Formatting bar ----------
@@ -3167,9 +3211,10 @@
     if (!$('layersPanel').classList.contains('hidden')) { $('layersPanel').classList.add('hidden'); layersBtn(); } // one panel at a time
     // (3.43, #143) next to the image button that is on screen (in Workspaces the old rail's copy is hidden, at 0,0)
     var imgBtn = Array.prototype.filter.call(document.querySelectorAll('#tools [data-act="image"]'), function (e) { var r = e.getBoundingClientRect(); return r.width && r.height; })[0] || document.querySelector('#tools [data-act="image"]');
-    popAt(imgBtn, '<button data-v="files">Files from the device</button><button data-v="notes">Serendipity notes</button>', function (b) {
+    popAt(imgBtn, '<button data-v="image">Add image…</button><button data-v="files">Files from the device</button><button data-v="notes">Serendipity notes</button>', function (b) { // (3.44.1, #192) Add image moved here from the ••• menu: it asks where the picture goes
       $('pop').classList.add('hidden');
-      if (b.dataset.v === 'files') { mediaInput.value = ''; mediaInput.click(); }
+      if (b.dataset.v === 'image') pickImage();
+      else if (b.dataset.v === 'files') { mediaInput.value = ''; mediaInput.click(); }
       else startImport();
     });
   }
@@ -3341,7 +3386,6 @@
     var b = e.target.closest('button');
     if (!b) return;
     var n = S.cur;
-    if (b.dataset.space) { S.canvas.addSpace(b.dataset.space); return; }
     if (b.dataset.pg != null || b.dataset.pp != null) { // the page: its pattern and paper, kept with the note
       var t = String(n.page || '').split(/\s+/).filter(Boolean), st = t.filter(function (x) { return /^(grid|dots|lines)$/.test(x); })[0] || '', pp = t.filter(function (x) { return !/^(grid|dots|lines)$/.test(x); })[0] || '';
       if (b.dataset.pg != null) st = b.dataset.pg; else pp = b.dataset.pp;
@@ -3350,7 +3394,6 @@
     }
     closeMenu();
     if (b.dataset.m === 'labels') labelsSheet(n);
-    if (b.dataset.m === 'image') pickImage();
     if (b.dataset.m === 'bgg' || b.dataset.m === 'bgt') { closeMenu(); bgSheet(b.dataset.m === 'bgg' ? 'g' : 't'); return; }
     if (b.dataset.m === 'link' && S.cur) copyNoteLink(S.cur, null);
     if (b.dataset.m === 'linked' && S.cur) { closeMenu(); linkedFromSheet(S.cur); return; }
@@ -3694,6 +3737,8 @@
   var A = 'var(--accent)', Y = '#f2c94c', INKC = 'var(--ink)', MUT = 'var(--muted)', SOFT = 'var(--accent-soft)', SURF = 'var(--surface)', RULE = 'var(--rule)';
   function art(inner) { return '<svg viewBox="0 0 240 140" class="wn-art" aria-hidden="true">' + inner + '</svg>'; }
   var SLIDES = [
+    { t: 'Tidier panels, one-tap undo', d: 'The tool rail and the little panels beside it (sub-tools, size slider) no longer overlap: when they would not all fit, the panels stand to the right of the rail. Tap with two fingers to undo and with three to redo (a quick tap with all fingers down together; not after a pinch or a move). Add image is now in the Image menu, and the Add space arrows are gone. Tool names show on hover with their description, and a small wobble of the pen no longer cancels them. Feedback reports now carry a short summary of this device\'s speed (numbers only, no notes).',
+      a: art('<rect x="20" y="14" width="200" height="112" rx="14" fill="' + SURF + '" stroke="' + RULE + '"/><rect x="34" y="26" width="26" height="88" rx="13" fill="' + INKC + '"/><rect x="72" y="62" width="40" height="52" rx="10" fill="' + SOFT + '" stroke="' + RULE + '"/><circle cx="160" cy="54" r="9" fill="' + A + '"/><circle cx="184" cy="54" r="9" fill="' + A + '"/><path d="M140 94h60" stroke="' + A + '" stroke-width="3" stroke-linecap="round"/>') },
     { t: 'Zoom in Linear mode', d: 'Linear mode now zooms: pinch, or use − and + and Fit everything in the zoom menu, which did nothing there before. Zoomed in, you can move sideways within the column you are reading; zoomed out, you see more around it. It never turns. In Linear mode the navigator map zooms with two fingers (no − and + there), keeps one size, never zooms in past its frame, and thin lines show when it is zoomed out. Fit everything now takes in empty cards and keeps clear of the toolbars. Closing a T-spline curve on its first point no longer throws a stray line.',
       a: art('<rect x="20" y="14" width="200" height="112" rx="14" fill="' + SURF + '" stroke="' + RULE + '"/><rect x="70" y="22" width="100" height="96" rx="6" fill="' + SOFT + '" stroke="' + RULE + '"/><path d="M84 46h60M84 62h72M84 78h50M84 94h64" stroke="' + INKC + '" stroke-width="5" stroke-linecap="round"/><circle cx="182" cy="96" r="7" fill="' + A + '"/><circle cx="204" cy="74" r="7" fill="' + A + '"/><path d="M188 90l10-10" stroke="' + A + '" stroke-width="2" stroke-dasharray="3 3"/>') },
     { t: 'One navigator, a tidier rail', d: 'The navigator is now the same map in Linear mode and on the free canvas: switching modes changes only the mode. After a double tap takes you somewhere, the map comes back at the same zoom, and two fingers still zoom it. Arrows at its edges show there is more that way; tap one to move along. In Workspaces the tool rail stays between the tabs and the quick choices under it, and scrolls on a sideways phone instead of squashing. Also: Back closes a search first, the Add menu opens next to the picture button, the Colours button lights up while its colours are open, pictures show on the page as soon as they arrive, and drawing tools no longer let you type into a text box. A locked group shows one lock, a curved fill drawn zoomed in stays smooth, and a fill shape you draw now goes on top instead of under pictures.',
@@ -4060,41 +4105,4 @@
     setTimeout(function () { if (S.view === 'list') whatsNew(false); }, 700);
   })();
 
-  // ---- Names of tools: shown while the pen hovers over a tool or any of its options (3.19) ----
-  // (Android shows no tooltip for the pen, so the name of a symbol was nowhere to be seen.)
-  (function () {
-    var tip = document.createElement('div'); tip.className = 'apptip hidden'; document.body.appendChild(tip);
-    var cur = null;
-    function nameOf(el) {
-      if (el.dataset.tip) return null; // the selection bar shows its own
-      var t = el.getAttribute('aria-label') || el.getAttribute('title') || '';
-      if (!t && el.classList.contains('swatch')) t = 'Colour';
-      return t.trim();
-    }
-    function show(el) {
-      var t = nameOf(el); if (!t) return hide();
-      cur = el; tip.textContent = t; tip.classList.remove('hidden');
-      var r = el.getBoundingClientRect(), w = tip.offsetWidth, h = tip.offsetHeight, x, y;
-      if (el.closest('#tools')) { x = r.left - w - 10; y = r.top + r.height / 2 - h / 2; } // beside the rail
-      else if (el.closest('#penQuick, #toolQuick')) { x = r.right + 10; y = r.top + r.height / 2 - h / 2; }
-      else { x = r.left + r.width / 2 - w / 2; y = r.top - h - 8; if (y < 4) y = r.bottom + 8; }
-      tip.style.left = Math.max(4, Math.min(innerWidth - w - 4, x)) + 'px'; tip.style.top = Math.max(4, Math.min(innerHeight - h - 4, y)) + 'px';
-    }
-    function hide() { cur = null; tip.classList.add('hidden'); }
-    var SCOPE = '#tools, #penOpts, #penQuick, #toolQuick, #layersPanel, #noteMenu, #fmtBar, #topBar, .qn-bugview, #editorView header';
-    document.addEventListener('pointerover', function (e) {
-      if (e.pointerType !== 'pen' && e.pointerType !== 'mouse') return;
-      var el = e.target.closest && e.target.closest('button, [role="button"], input[type="range"], .swatch');
-      if (!el || !el.closest(SCOPE)) { if (cur) hide(); return; }
-      if (el !== cur) show(el);
-    }, true);
-    document.addEventListener('pointerout', function (e) { if (cur && (!e.relatedTarget || !cur.contains(e.relatedTarget))) hide(); }, true);
-    document.addEventListener('pointermove', function (e) { // (3.37, #96) hover that arrives only as moves
-      if ((e.pointerType !== 'pen' && e.pointerType !== 'mouse') || e.buttons) return;
-      var el = e.target.closest && e.target.closest('button, [role="button"], input[type="range"], .swatch');
-      if (el && el !== cur && el.closest(SCOPE)) show(el);
-    }, true);
-    document.addEventListener('pointerdown', hide, true);
-    document.addEventListener('scroll', hide, true);
-  })();
 })();

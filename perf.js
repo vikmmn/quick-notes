@@ -1,0 +1,87 @@
+/* (3.44.1, #175) A small speed log, kept on this device (in memory, and in localStorage between visits), so that
+   "it lags on my tablet" can be answered with numbers. It is added to the feedback report (bug.js), as a short
+   summary: averages, the worst 5% and counts. It never holds note text, titles or where anything is drawn: only
+   durations, counts and the device's own details.
+   Cost: rec() is one write into a preallocated array (no objects, no strings, no logging). Nothing is read, sorted or
+   written to storage until a report is made, the page is hidden, or a minute has passed with something new. */
+(function () {
+  var CAP = 200; // the last ~200 values of each kind
+  var K = { frame: 0, ink: 1, redraw: 2, items: 3, long: 4, save: 5, sync: 6 };
+  var NK = 7, KEY = 'qn-perf';
+  var buf = [], pos = new Int32Array(NK), filled = new Int32Array(NK), total = new Float64Array(NK);
+  for (var i = 0; i < NK; i++) buf.push(new Float32Array(CAP));
+  var ctr = { redrawAll: 0, hoverPen: 0, hoverMouse: 0, tipShown: 0 }; // plain counters
+  var dirty = false, since = '', dev = {};
+
+  function rec(k, v) { // the only thing called while working: a few instructions
+    var a = buf[k], p = pos[k];
+    a[p] = v; pos[k] = p + 1 === CAP ? 0 : p + 1;
+    if (filled[k] < CAP) filled[k]++;
+    total[k]++; dirty = true;
+  }
+  function count(name) { ctr[name]++; dirty = true; }
+
+  // ---- Keeping it between visits ----
+  function oldestFirst(k) { var n = filled[k], a = buf[k], out = []; for (var j = 0; j < n; j++) out.push(Math.round(a[n < CAP ? j : (pos[k] + j) % CAP] * 10) / 10); return out; }
+  function save() {
+    if (!dirty) return; dirty = false;
+    try {
+      var d = []; for (var k = 0; k < NK; k++) d.push(oldestFirst(k));
+      localStorage.setItem(KEY, JSON.stringify({ v: 1, since: since, d: d, t: Array.prototype.slice.call(total), c: ctr, dev: dev }));
+    } catch (e) {}
+  }
+  function load() {
+    var s = null; try { s = JSON.parse(localStorage.getItem(KEY) || 'null'); } catch (e) {}
+    if (!s || s.v !== 1) { since = new Date().toISOString().slice(0, 10); return; }
+    since = s.since || new Date().toISOString().slice(0, 10); dev = s.dev || {};
+    (s.d || []).forEach(function (list, k) { if (k >= NK || !list) return; list.slice(-CAP).forEach(function (v) { buf[k][pos[k]] = +v || 0; pos[k] = pos[k] + 1 === CAP ? 0 : pos[k] + 1; if (filled[k] < CAP) filled[k]++; }); });
+    (s.t || []).forEach(function (v, k) { if (k < NK) total[k] = +v || 0; });
+    if (s.c) for (var n in ctr) if (typeof s.c[n] === 'number') ctr[n] = s.c[n];
+  }
+  load();
+  var saveT = setInterval(function () { if (dirty) { if (window.requestIdleCallback) requestIdleCallback(save, { timeout: 5000 }); else save(); } }, 60000);
+  document.addEventListener('visibilitychange', function () { if (document.visibilityState === 'hidden') save(); });
+  window.addEventListener('pagehide', save);
+
+  // ---- The device (model: only some browsers tell, and only when asked) ----
+  try {
+    var uad = navigator.userAgentData;
+    if (uad && uad.getHighEntropyValues) uad.getHighEntropyValues(['model', 'platformVersion']).then(function (v) {
+      if (v.model || v.platformVersion) { dev.model = v.model || ''; dev.os = (uad.platform || '') + ' ' + (v.platformVersion || ''); dirty = true; }
+    }).catch(function () {});
+  } catch (e) {}
+
+  // ---- The summary for the feedback report ----
+  function stat(k) {
+    var n = filled[k]; if (!n) return null;
+    var a = Array.prototype.slice.call(buf[k], 0, n).sort(function (x, y) { return x - y; }), sum = 0, j;
+    for (j = 0; j < n; j++) sum += a[j];
+    var m = Math.max(1, Math.ceil(n * 0.05)), top = 0; for (j = n - m; j < n; j++) top += a[j];
+    return { n: n, avg: sum / n, top: top / m, max: a[n - 1], a: a };
+  }
+  function f(x) { return x >= 100 ? String(Math.round(x)) : (Math.round(x * 10) / 10).toString(); }
+  function over(st, lim) { var c = 0; for (var j = 0; j < st.a.length; j++) if (st.a[j] > lim) c++; return c; }
+  function line(label, k, unit, lim) {
+    var s = stat(k); if (!s) return label + ': nothing recorded yet';
+    return label + ': ' + s.n + ' values, average ' + f(s.avg) + unit + ', worst 5% average ' + f(s.top) + unit + ', highest ' + f(s.max) + unit +
+      (lim ? ', ' + over(s, lim) + ' over ' + lim + unit : '') + ' (' + Math.round(total[k]) + ' in all)';
+  }
+  function summary() {
+    var C = window.APP_CONFIG || {}, scr = window.screen || {};
+    var lines = [
+      'Speed log (kept on this device since ' + since + '; durations and counts only, no note text, titles or drawings)',
+      'App ' + (C.VERSION || '?') + ' · ' + (dev.model ? 'model ' + dev.model + ' · ' : '') + (dev.os ? dev.os.trim() + ' · ' : '') + 'screen ' + (scr.width || '?') + '×' + (scr.height || '?') + ', window ' + innerWidth + '×' + innerHeight + ' @' + (window.devicePixelRatio || 1) + 'x · ' +
+        (navigator.hardwareConcurrency || '?') + ' cores, ' + (navigator.deviceMemory || '?') + ' GB',
+      line('Screen frames while drawing or touching', K.frame, ' ms', 34),
+      line('Pen or finger to ink (worst delay in each stroke)', K.ink, ' ms', 16),
+      line('Page redraws that took over 2 ms', K.redraw, ' ms', 0) + ' · ' + Math.round(ctr.redrawAll) + ' redraws of any size',
+      line('Things on the page at those redraws', K.items, '', 0),
+      line('Long tasks (the app busy over 50 ms)', K.long, ' ms', 0),
+      line('Saving a note on the device', K.save, ' ms', 100),
+      line('Syncing with Drive', K.sync, ' ms', 0),
+      'Tool names on hover: pen hover seen ' + Math.round(ctr.hoverPen) + ' times, mouse ' + Math.round(ctr.hoverMouse) + ', names shown ' + Math.round(ctr.tipShown)
+    ];
+    return lines;
+  }
+  window.QNPerf = { K: K, rec: rec, count: count, summary: summary, save: save, now: function () { return performance.now(); } };
+})();

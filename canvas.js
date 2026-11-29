@@ -880,6 +880,8 @@
       drag.t = list[list.length - 1].timeStamp;
       var pr = ev.getPredictedEvents ? ev.getPredictedEvents() : [];
       eng.move(point(list[list.length - 1]), ev, list.map(point), pr.map(point));
+      // (3.44.1) the speed log: from the pen's own time stamp to the move being handled; only the worst of the stroke is kept
+      var lag = performance.now() - list[list.length - 1].timeStamp; if (lag > (drag.lag || 0)) drag.lag = lag;
     }
     if ('onpointerrawupdate' in window) on(host, 'pointerrawupdate', function (ev) { if (drag && drag.type === 'ink') inkMove(ev); });
     on(host, 'pointermove', function (ev) {
@@ -961,7 +963,7 @@
       if (ev.pointerId !== drag.id) return;
       var d = drag; drag = null;
       if (d.type === 'link') { linkEnd(d, ev); return; }
-      if (d.type === 'ink') { drag = d; inkMove(ev); drag = null; eng.up(point(ev)); return; }
+      if (d.type === 'ink') { drag = d; inkMove(ev); drag = null; eng.up(point(ev)); if (d.lag != null && window.QNPerf) QNPerf.rec(1, d.lag); return; }
       if (d.type === 'move' || d.type === 'resize') {
         var mv = d.item.x !== d.ox || d.item.y !== d.oy || d.item.w !== d.ow || d.item.h !== d.oh;
         if (mv) changed('layout');
@@ -976,7 +978,7 @@
     on(host, 'pointerleave', function () { eng.leave(); });
 
     // ---- Fingers: two to move, zoom and turn the page; a quick two-finger double tap undoes, three-finger double tap redoes ----
-    var touches = {}, gest = null, rotateOn = true, areaMode = false, lastTap = null;
+    var touches = {}, gest = null, rotateOn = true, areaMode = false, penAt = 0;
     function tcount() { return Object.keys(touches).length; }
     function pairNow() {
       var ids = Object.keys(touches).slice(0, 2), r = host.getBoundingClientRect();
@@ -995,7 +997,9 @@
       if (drag && drag.type === 'ink') eng.cancel();
       if (panV) { cancelAnimationFrame(panV.raf); panV = null; }
       drag = null; taps = []; clearTimeout(self._tapTimer); cancelAnimationFrame(anim); handTaps = []; clearTimeout(handTimer);
-      gest = { t: Date.now(), max: tcount(), moved: false, transformed: false };
+      var t1 = Date.now(), t0 = t1; for (var tk in touches) t0 = Math.min(t0, touches[tk].t0 || t1);
+      // first / last: when the first and the latest finger came down (for the tap test); pen: a pen stroke is going on
+      gest = { t: t1, first: t0, last: t1, max: tcount(), moved: false, transformed: false, pen: !!(drag && drag.type === 'ink' && !drag.finger) };
       // While two fingers move and zoom, the page is drawn once and the picture moved and scaled (it sharpens again
       // when the fingers lift), so big drawings don't have to be redrawn at every step of a pinch.
       stage.style.willChange = 'transform';
@@ -1031,12 +1035,13 @@
     function endGesture() {
       var g = gest; gest = null;
       stage.style.willChange = '';
-      // A double tap: two fingers undo, three redo. (A single tap did it before 3.18, and a resting hand or a slip
-      // undid things by accident.)
-      if (!g.moved && Date.now() - g.t < 450) {
-        var n = Math.min(3, g.max), now = Date.now(), prev = lastTap; lastTap = { n: n, t: now };
-        if (prev && prev.n === n && now - prev.t < 500) {
-          lastTap = null;
+      // (3.44.1, #185) One tap: two fingers undo, three redo (a double tap, from 3.18, was not what was asked for). It is a
+      // tap only if every finger came down together (within 200 ms), nothing moved or zoomed, all lifted within 400 ms,
+      // no pen stroke is going on or ended just now (a hand resting by the pen), and the system did not cancel the touches.
+      // (Drawing with a finger and then adding another one is slower than 200 ms, so it is no tap either.)
+      if (!g.moved && !g.transformed) {
+        var now = Date.now(), n = Math.min(3, g.max);
+        if (n >= 2 && !g.pen && !g.bad && g.last - g.first < 200 && now - g.first < 400 && now - penAt > 600) {
           if (n === 2) { self.undo(); if (hooks.gesture) hooks.gesture('undo'); }
           else { self.redo(); if (hooks.gesture) hooks.gesture('redo'); }
         }
@@ -1050,10 +1055,11 @@
       }
     }
     on(host, 'pointerdown', function (ev) {
+      if (ev.pointerType === 'pen') penAt = Date.now(); // (3.44.1) a hand resting by the pen is not a tap
       if (ev.pointerType !== 'touch' || ev.target.closest('.qn-nav, .inkbar, .selbar, .qn-dirs, .qn-peek, .qn-side, .qn-modebtn')) return;
-      touches[ev.pointerId] = { x0: ev.clientX, y0: ev.clientY, x: ev.clientX, y: ev.clientY };
+      touches[ev.pointerId] = { x0: ev.clientX, y0: ev.clientY, x: ev.clientX, y: ev.clientY, t0: Date.now() };
       if (tcount() >= 2) {
-        if (!gest) startGesture(); else { gest.max = Math.max(gest.max, tcount()); if (!gest.moved) startPair(); }
+        if (!gest) startGesture(); else { gest.max = Math.max(gest.max, tcount()); gest.last = Date.now(); if (!gest.moved) startPair(); }
         try { host.setPointerCapture(ev.pointerId); } catch (e) {}
         ev.stopImmediatePropagation(); ev.preventDefault();
       }
@@ -1067,6 +1073,7 @@
       if (ev.pointerType !== 'touch' || !touches[ev.pointerId]) return;
       delete touches[ev.pointerId];
       if (gest) {
+        if (ev.type === 'pointercancel') gest.bad = true; // the system took the touch (a system gesture): never a tap
         ev.stopImmediatePropagation();
         if (!tcount()) endGesture();
         else if (gest.moved && tcount() >= 2) startPair();
@@ -1739,18 +1746,6 @@
       hooks.change('restore');
       hooks.history(hist.length > 1, future.length > 0);
     }
-    // Make room on the left or at the top by shifting everything over.
-    self.addSpace = function (dir) {
-      var dx = dir === 'left' ? 240 : 0, dy = dir === 'up' ? 240 : 0;
-      if (dir === 'right' || dir === 'down') { // room on these sides grows by itself; add a text box out there
-        var c = contentRight();
-        var b = dir === 'right' ? addBox(c.r + 40, 0) : addBox(0, c.b + 60);
-        showPoint(b.x + 60, b.y + 20);
-        changed('layout'); return;
-      }
-      boxes.forEach(function (b) { b.x += dx; b.y += dy; });
-      eng.shift(dx, dy); changed('layout');
-    };
     // An image: at the caret, beside the text (both side by side), or in a new text box below.
     // An image as its own object on the page: in the middle of the screen, straight to it, at most about 60% of it.
     self.placeImage = function (src, nw, nh) {
