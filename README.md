@@ -6,7 +6,7 @@ It asks Google only for the files it makes (`drive.file`), never the rest of Dri
 
 - Opens on the notes grid. Folders (nested, real Drive folders inside Notes) and labels.
 - Each note is an endless page: pinch to zoom, two fingers to move, twist to turn (snaps straight; the compass
-  straightens it), two-finger double tap to undo, three-finger double tap to redo; Fit everything, Zoom into an area, zoom to a
+  straightens it), two-finger tap to undo, three-finger tap to redo (a quick tap with all fingers down together; not after a pinch or move, nor next to a pen stroke); Fit everything, Zoom into an area, zoom to a
   lasso selection, and a Navigator map (the same map in Linear mode and on the free canvas; double tap to jump, arrows at its edges
   show where there is more). Mouse wheel moves, Ctrl + wheel zooms.
 - Tools: the Hand only moves the page (double tap a thing to pick it with Select; triple tap to type there), Text
@@ -34,8 +34,9 @@ It asks Google only for the files it makes (`drive.file`), never the rest of Dri
 - Keeps sending changes while the phone sleeps (Background Sync in the service worker, Android Chrome).
 - A feedback button (drag it anywhere; hide it in Settings): takes a picture of the whole app to draw on, asks for a
   problem, idea or question, and saves a note in "Feedback" (or an existing "Bug reports" folder) with the picture and
-  the details (version, device, what was on screen, the last taps and any errors). `bug.js`, with `screenshot.js`
-  (html-to-image, MIT) for the picture.
+  the details (version, device, what was on screen, the last taps and any errors) and a short speed summary (`perf.js`: frame
+  times, pen delay, redraws, saves and syncs as averages, the worst 5% and counts; kept on the device in localStorage, numbers
+  only: no note text, titles or drawing positions). `bug.js`, with `screenshot.js` (html-to-image, MIT) for the picture.
 - Updates only when you tap **Update now** (Settings › Check for update).
 - A cloud icon shows at a glance whether every note is in Drive; a banner appears only when something needs you.
 - Stays signed in with the optional sign-in helper (see below).
@@ -66,6 +67,7 @@ Text of that box
 | `app.js` | The screens: notes grid, folders, a note, menus, formatting bar |
 | `canvas.js` | The note canvas: text boxes, pointer input, moving, undo/redo |
 | `ink.js` | The drawing engine: layers, brushes, erasers, lasso, nudge/smooth, fills, previews |
+| `perf.js` | The on-device speed log (ring buffers, summary for feedback reports) |
 | `privacy.html` | The privacy page linked from Google's sign-in screen |
 | `search.js` | Search on the device |
 | `notes.js` | Note file format, the copy on this device, syncing with Drive (notes and folders) |
