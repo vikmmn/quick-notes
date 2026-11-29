@@ -184,10 +184,24 @@
       var b = contentBox(); topCache = b ? Math.max(headH, -b.y + (b.y < -headH ? M : 0)) : headH;
       return topCache;
     }
+    // (3.44, #181/#184/#191) Linear mode can zoom, in and out. Before, this forced 100% and the column's own place
+    // on every move of the view, so a pinch, the − / + buttons, Fit everything and a move sideways were all undone
+    // at once in Linear mode. Now: no turning; zoom between 10% and 600%; sideways, the screen moves only within
+    // the column in focus (view.lx: where the column is, as at 100%). At 100% it is exactly as before.
+    var wasPage = null;
+    function linZ(z) { return Math.max(0.1, Math.min(6, z || 1)); }
+    function colRange(lx, z) { // the screen's x (view.x) that keeps it inside the column (zoomed in) or the column inside it (zoomed out)
+      var W = host.clientWidth, a = (lx || 0) * z, b = a + W - W * z;
+      return [Math.min(a, b), Math.max(a, b)];
+    }
+    function pageTop(z) { return topIn() + topLimit0() * z; } // the highest view.y: the title just below the top buttons
     function clampPage() {
-      if (!pageMode()) return;
-      view.z = 1; view.r = 0; view.x = view.lx || 0; // the column in focus fills the width
-      var t = topLimit(); if (view.y > t) view.y = t;
+      if (!pageMode()) { wasPage = false; return; }
+      // Coming into Linear mode by itself (opening the note, turning the phone): its own zoom, or 100%.
+      if (wasPage !== true) { view.z = view.lz || 1; view.x = (view.lx || 0) * view.z; wasPage = true; }
+      view.r = 0; view.z = view.lz = linZ(view.z);
+      var c = colRange(view.lx, view.z); view.x = Math.max(c[0], Math.min(c[1], view.x));
+      var t = pageTop(view.z); if (view.y > t) view.y = t;
     }
     self.pageMode = pageMode;
     function applyView() {
@@ -1001,11 +1015,12 @@
       dA = Math.atan2(Math.sin(dA), Math.cos(dA));
       // Turning only starts after a clear twist, so zooming and moving never turn the page by accident.
       if (rotateOn && !gest.rotOn && Math.abs(dA) > 0.3) { gest.rotOn = true; gest.rotOff = dA; }
-      if (view.lk && !pageMode()) { // locked: two fingers only move, along the page's lines or columns
+      if (view.lk) { // locked: two fingers only move, along the page's lines or columns (3.44: in Linear mode too, now that it zooms)
         var lt = axisLock(c1[0] - gest.c0[0], c1[1] - gest.c0[1], gest, c1[0] - gest.c0[0], c1[1] - gest.c0[1]);
         view.x = v0.x + lt[0]; view.y = v0.y + lt[1]; gest.transformed = false; applyView(); return;
       }
-      var r = v0.r + (gest.rotOn ? dA - gest.rotOff : 0), z = clampZ(v0.z * d1 / gest.d0);
+      var pm = pageMode(); // (3.44, #181) Linear mode: two fingers zoom and move too, but never turn
+      var r = pm ? 0 : v0.r + (gest.rotOn ? dA - gest.rotOff : 0), z = pm ? linZ(v0.z * d1 / gest.d0) : clampZ(v0.z * d1 / gest.d0);
       // Keep the page point that was under the fingers under the fingers.
       var dx = gest.c0[0] - v0.x, dy = gest.c0[1] - v0.y, c = Math.cos(-v0.r), sn = Math.sin(-v0.r);
       var wx = (dx * c - dy * sn) / v0.z, wy = (dx * sn + dy * c) / v0.z;
@@ -1085,14 +1100,18 @@
     function pageDelta(dx, dy) { var c = Math.cos(-view.r), s = Math.sin(-view.r); return [(dx * c - dy * s) / view.z, (dx * s + dy * c) / view.z]; }
     var anim = 0;
     // Glide to a zoom and turn, with page point `wc` (stage coordinates) in the middle of the screen.
-    function animateView(tz, tr, wc) {
+    // (3.44) at: the screen point where wc ends up (default: the middle). In Linear mode the column goes along, so
+    // it ends up round wc and the zoom is not undone (#191).
+    function animateView(tz, tr, wc, at) {
       cancelAnimationFrame(anim);
-      var W = host.clientWidth / 2, H = host.clientHeight / 2, c0 = toWorld(W, H), z0 = view.z, r0 = view.r, t0 = performance.now();
+      var W = at ? at[0] : host.clientWidth / 2, H = at ? at[1] : host.clientHeight / 2, c0 = toWorld(W, H), z0 = view.z, r0 = view.r, t0 = performance.now();
+      var pm = pageMode(); if (pm) { tr = 0; tz = linZ(tz); }
       var dr = Math.atan2(Math.sin(tr - r0), Math.cos(tr - r0));
+      var lx0 = view.lx || 0, lx1 = pm ? host.clientWidth / 2 - wc[0] : lx0;
       tz = clampZ(tz);
       function step(now) {
         var k = Math.min(1, (now - t0) / 280), e = 1 - Math.pow(1 - k, 3);
-        view.z = z0 * Math.pow(tz / z0, e); view.r = r0 + dr * e;
+        view.z = z0 * Math.pow(tz / z0, e); view.r = r0 + dr * e; if (pm) view.lx = lx0 + (lx1 - lx0) * e;
         var cx = c0[0] + (wc[0] - c0[0]) * e, cy = c0[1] + (wc[1] - c0[1]) * e, c = Math.cos(view.r), s = Math.sin(view.r);
         view.x = W - (cx * c - cy * s) * view.z; view.y = H - (cx * s + cy * c) * view.z;
         if (k >= 1) view.r = Math.atan2(Math.sin(view.r), Math.cos(view.r));
@@ -1102,7 +1121,9 @@
       anim = requestAnimationFrame(step);
     }
     function contentBox() { // everything on the page, in stage coordinates
-      var list = boxes.filter(function (b) { return b.md && b.md.trim() || boxes.length === 1; }).map(function (b) {
+      // (3.44, #191) Paper (sticky notes, cards, sheets) counts even with nothing written on it yet: before, empty
+      // cards were left out, so Fit everything could leave them off screen.
+      var list = boxes.filter(function (b) { return b.md && b.md.trim() || b.st || boxes.length === 1; }).map(function (b) {
         var e = editors[b.id]; return { x: b.x + M, y: b.y + M, w: e ? e.el.offsetWidth : 200, h: e ? e.el.offsetHeight : 40 };
       });
       var ib = eng.box(); if (ib) list.push({ x: ib.x + M, y: ib.y + M, w: ib.w, h: ib.h });
@@ -1113,10 +1134,18 @@
       return { x: x0, y: y0, w: x1 - x0, h: y1 - y0 };
     }
     // Fit a box (stage coordinates) on screen.
+    // (3.44, #191) Into the part of the screen the buttons leave free: below the top bar and tabs, clear of the tool
+    // rail (whichever side it is on) and of the navigator button at the bottom.
+    function freeArea() {
+      var W = host.clientWidth, H = host.clientHeight, L = 0, R = 0, hr = host.getBoundingClientRect(), t = document.getElementById('tools');
+      var tr = t && !t.classList.contains('hidden') ? t.getBoundingClientRect() : null;
+      if (tr && tr.width && tr.width < W / 2) { if (tr.left + tr.width / 2 < hr.left + W / 2) L = Math.max(0, tr.right - hr.left); else R = Math.max(0, hr.right - tr.left); }
+      return { x: L, y: topIn(), w: Math.max(80, W - L - R), h: Math.max(80, H - topIn() - 56) };
+    }
     function fitStage(b, r) {
-      var W = host.clientWidth, H = host.clientHeight, c = Math.abs(Math.cos(r)), s = Math.abs(Math.sin(r));
+      var F = freeArea(), c = Math.abs(Math.cos(r)), s = Math.abs(Math.sin(r));
       var bw = Math.max(20, b.w * c + b.h * s), bh = Math.max(20, b.w * s + b.h * c);
-      animateView(Math.min(4, (W - 40) / bw, (H - 40) / bh), r, [b.x + b.w / 2, b.y + b.h / 2]);
+      animateView(Math.min(4, (F.w - 24) / bw, (F.h - 24) / bh), r, [b.x + b.w / 2, b.y + b.h / 2], [F.x + F.w / 2, F.y + F.h / 2]);
     }
     function fitRect(b, keepR) { fitStage({ x: b.x + M, y: b.y + M, w: b.w, h: b.h }, keepR ? view.r : 0); }
     function showPoint(x, y) { // page coordinates
@@ -1238,18 +1267,27 @@
       peekTimer = setTimeout(hidePeek, 3500);
     }
     function goTo(q, d) { // the column moves to it (sideways only if it is to the side), and it comes to the top of the screen
-      glide(/[ew]/.test(d) ? (Math.abs(M - q.x) < 40 ? 0 : M - q.x) : (view.lx || 0), topIn() + 36 - q.y);
+      var side = /[ew]/.test(d), lx1 = side ? (Math.abs(M - q.x) < 40 ? 0 : M - q.x) : (view.lx || 0);
+      glide(lx1, side ? lx1 * view.z : view.x, topIn() + 36 - q.y * view.z);
     }
-    function glide(lx1, y1) {
+    // (3.44) Linear mode: glide to a column (lx1) and a place on screen (x1, y1 = view.x, view.y at the present zoom).
+    // The two move together in a straight line, so the screen stays within the column all the way.
+    function glide(lx1, x1, y1) {
       cancelAnimationFrame(anim);
-      var lx0 = view.lx || 0, y0 = view.y, t0 = performance.now();
-      topCache = null; if (y1 > topLimit()) y1 = topLimit();
+      var lx0 = view.lx || 0, x0 = view.x, y0 = view.y, t0 = performance.now();
+      topCache = null; var t = pageTop(view.z); if (y1 > t) y1 = t;
       function step(now) {
         var k = Math.min(1, (now - t0) / 320), e = 1 - Math.pow(1 - k, 3);
-        view.lx = lx0 + (lx1 - lx0) * e; view.y = y0 + (y1 - y0) * e; applyView();
+        view.lx = lx0 + (lx1 - lx0) * e; view.x = x0 + (x1 - x0) * e; view.y = y0 + (y1 - y0) * e; applyView();
         if (k < 1) anim = requestAnimationFrame(step);
       }
       anim = requestAnimationFrame(step);
+    }
+    // Linear mode: bring the page point (fx, fy) to the screen's top-left at the present zoom: what the navigator's
+    // frame shows. The column goes with it: starting at the frame (zoomed in), or in the middle of it (zoomed out).
+    function goFrame(fx, fy) {
+      var z = view.z, W = host.clientWidth, lx = z >= 1 ? -fx : -fx - (W / z - W) / 2;
+      glide(lx, -fx * z, -fy * z);
     }
     dirEl.addEventListener('pointerdown', function (ev) { ev.stopPropagation(); });
     dirEl.addEventListener('click', function (ev) {
@@ -1298,6 +1336,15 @@
       return out;
     }
     function escX(s) { return String(s).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;'); }
+    // (3.44) The drawings for the map. Zoomed out, a pen line is far thinner than a pixel and the map looked empty:
+    // below half size every shape gets a hairline edge in its own colour, one pixel wide at any zoom.
+    function mapInk(s) {
+      var m = window.QNInk.svgFor(ink, 'sd-', M, M, true);
+      if (s >= 0.5) return m;
+      return m.replace(/<path([^>]*?) fill="(#[0-9a-fA-F]{3,8}|rgba?\([^)"]*\)|var\(--[^)"]*\)|[a-z]+)"/g, function (all, pre, col) {
+        return col === 'none' || /stroke=/.test(pre) ? all : '<path' + pre + ' fill="' + col + '" stroke="' + col + '" stroke-width="1" vector-effect="non-scaling-stroke"';
+      });
+    }
     function showSide(d, sv) {
       // (3.37, #94) sv: how far the map was widened with its arrows (screens each way) and zoomed with two fingers.
       sv = sv || { n: 0, s: 0, e: 0, w: 0, z: 1, fr: null };
@@ -1323,6 +1370,9 @@
       // (3.40, #115) The navigator opens showing the whole page (width and height); two fingers zoom in from there.
       var fit = d === 'all' ? Math.min((pw - 2) / rw, (ph - 50) / rh) : (pw - 2) / rw;
       var s = sv.s ? Math.max(0.004, Math.min(4, sv.s)) : Math.max(0.004, Math.min(2, Math.max(d === 'all' ? 0.004 : 0.12, Math.min(1, fit)) * sv.z)); // (3.43, #154/#156) sv.s: the map's own scale, kept as it was // (3.41.3, #130) a very large page still fits in the map (before: stopped at 3%, so the map came out cropped and scrolled)
+      // (3.44, #184) Never zoomed in so far that the frame (the screen) is bigger than the map's window: a frame that
+      // covered the whole window took every touch, so the map could not be moved or a new place picked.
+      if (d === 'all') s = Math.max(Math.min(s, 0.75 * Math.min((pw - 2) / (b[0] - a[0]), (ph - 50) / (b[1] - a[1]))), Math.min(s, 0.004));
       var txt = boxes.map(function (bx) {
         var e = editors[bx.id]; if (!e || !(bx.md && bx.md.trim())) return '';
         var L = layerOfBox(bx); if (L && L.vis === false) return '';
@@ -1338,14 +1388,15 @@
       sideEl = el('div', 'qn-side', host);
       sideEl.dataset.d = d;
       sideEl.innerHTML = '<div class="sd-head">' + (d === 'all' ? modesHtml() : '<b>' + SIDE_NAMES[d] + '</b>') + '<span>Drag the frame, double tap</span>' +
-        '<button type="button" class="sd-z" data-g="zo" aria-label="Zoom the map out">−</button><button type="button" class="sd-z" data-g="zi" aria-label="Zoom the map in">+</button>' +
+        (d === 'all' && pageMode() ? '' : '<button type="button" class="sd-z" data-g="zo" aria-label="Zoom the map out">−</button><button type="button" class="sd-z" data-g="zi" aria-label="Zoom the map in">+</button>') + // (3.44, #183) Linear mode: two fingers zoom the map, no buttons
         '<button type="button" class="sd-x" aria-label="' + (d === 'all' ? 'Close the navigator' : 'Close') + '">×</button></div>' +
         '<div class="sd-scroll"><svg width="' + Math.round(rw * s) + '" height="' + Math.round(rh * s) + '" viewBox="' + R.x0 + ' ' + R.y0 + ' ' + rw + ' ' + rh + '">' +
-        txt + window.QNInk.svgFor(ink, 'sd-', M, M, true) + here + '</svg></div>';
-      if (!sv.pw) pw = Math.max(200, Math.min(pw, Math.round(rw * s) + 2)); // no empty strip beside a narrow map (and the same size while zooming it, #98)
+        txt + mapInk(s) + here + '</svg></div>';
+      // (3.44, #182) The window keeps one size whatever the map's zoom; a smaller map sits in its middle.
       sideEl.style.width = pw + 'px';
-      var sc = sideEl.querySelector('.sd-scroll'); sc.style.maxHeight = (ph - 50) + 'px';
-      sc.querySelector('svg').style.margin = '0 auto'; sc.querySelector('svg').style.display = 'block';
+      var sc = sideEl.querySelector('.sd-scroll'); sc.style.height = (ph - 50) + 'px';
+      var svW = Math.round(rw * s), svH = Math.round(rh * s), ox = Math.max(0, Math.floor((sc.clientWidth - svW) / 2)), oy = Math.max(0, Math.floor((sc.clientHeight - svH) / 2));
+      sc.querySelector('svg').style.margin = oy + 'px 0 0 ' + ox + 'px'; sc.querySelector('svg').style.display = 'block';
       var v = d.charAt(0), h0 = d.length === 2 ? d.charAt(1) : d;
       if (v === 'n') sideEl.style.top = (topIn() + 52) + 'px'; else if (v === 's') sideEl.style.bottom = '64px'; else sideEl.style.top = Math.max(topIn() + 8, (H - ph) / 2) + 'px';
       // Beside its arrow, and never under the tool rail or off the screen.
@@ -1354,9 +1405,9 @@
       if (d === 'all') { sideEl.style.top = ''; sideEl.style.bottom = '64px'; sideEl.style.left = Math.max(8, W - dr - pw - 12) + 'px'; }
       // Open where the screen meets that side: the edge of "here" a third of the way in, the side beyond it.
       var cw = sc.clientWidth, ch = sc.clientHeight;
-      var cx = ((a[0] + b[0]) / 2 - R.x0) * s - cw / 2, cy = ((a[1] + b[1]) / 2 - R.y0) * s - ch / 2;
-      if (h0 === 'e') cx = (b[0] - R.x0) * s - cw * 0.3; else if (h0 === 'w') cx = (a[0] - R.x0) * s - cw * 0.7;
-      if (v === 's') cy = (b[1] - R.y0) * s - ch * 0.3; else if (v === 'n') cy = (a[1] - R.y0) * s - ch * 0.7;
+      var cx = ox + ((a[0] + b[0]) / 2 - R.x0) * s - cw / 2, cy = oy + ((a[1] + b[1]) / 2 - R.y0) * s - ch / 2;
+      if (h0 === 'e') cx = ox + (b[0] - R.x0) * s - cw * 0.3; else if (h0 === 'w') cx = ox + (a[0] - R.x0) * s - cw * 0.7;
+      if (v === 's') cy = oy + (b[1] - R.y0) * s - ch * 0.3; else if (v === 'n') cy = oy + (a[1] - R.y0) * s - ch * 0.7;
       sc.scrollTop = Math.max(0, cy); sc.scrollLeft = Math.max(0, cx);
       sideEl.addEventListener('pointerdown', function (ev) { ev.stopPropagation(); if (ev.pointerType !== 'mouse') ev.preventDefault(); }); // (3.32, #87) no stray tap events reach the page under the map
       sideEl.querySelector('.sd-x').addEventListener('click', function () { if (d === 'all') setNav(false); else hideSide(); });
@@ -1378,14 +1429,14 @@
       frEl.style.width = (fw * s) + 'px'; frEl.style.height = (fh * s) + 'px';
       function placeFr() {
         fr.x = Math.max(R.x0 - fw / 2, Math.min(R.x1 - fw / 2, fr.x));
-        fr.y = Math.max(Math.max(R.y0 - fh / 2, pageMode() ? -topLimit() : -Infinity), Math.min(R.y1 - fh / 2, fr.y));
-        frEl.style.left = ((fr.x - R.x0) * s) + 'px'; frEl.style.top = ((fr.y - R.y0) * s) + 'px';
+        fr.y = Math.max(Math.max(R.y0 - fh / 2, pageMode() ? -pageTop(view.z) / view.z : -Infinity), Math.min(R.y1 - fh / 2, fr.y));
+        frEl.style.left = (ox + (fr.x - R.x0) * s) + 'px'; frEl.style.top = (oy + (fr.y - R.y0) * s) + 'px';
         frEl.classList.toggle('moved', Math.abs(fr.x - a[0]) > 2 || Math.abs(fr.y - a[1]) > 2);
       }
       placeFr();
-      if (sv.keep) { sc.scrollLeft = Math.max(0, (sv.keep.x - R.x0) * s); sc.scrollTop = Math.max(0, (sv.keep.y - R.y0) * s); sideEl.style.animation = 'none'; }
-      if (sv.fr) { sc.scrollLeft = Math.max(0, (fr.x + fw / 2 - R.x0) * s - sc.clientWidth / 2); sc.scrollTop = Math.max(0, (fr.y + fh / 2 - R.y0) * s - sc.clientHeight / 2); }
-      function goFr() { lastTap = null; swallowTap(); hideSide(); if (pageMode()) glide(-fr.x, -fr.y); else centerOn(fr.x + fw / 2, fr.y + fh / 2); if (d === 'all') setTimeout(function () { if (navOpen && !sideEl) showSide('all', { s: s, pw: pw, ph: ph }); }, 520); } // the navigator stays open, at the same zoom (3.43, #154)
+      if (sv.keep) { sc.scrollLeft = Math.max(0, ox + (sv.keep.x - R.x0) * s); sc.scrollTop = Math.max(0, oy + (sv.keep.y - R.y0) * s); sideEl.style.animation = 'none'; }
+      if (sv.fr) { sc.scrollLeft = Math.max(0, ox + (fr.x + fw / 2 - R.x0) * s - sc.clientWidth / 2); sc.scrollTop = Math.max(0, oy + (fr.y + fh / 2 - R.y0) * s - sc.clientHeight / 2); }
+      function goFr() { lastTap = null; swallowTap(); hideSide(); if (pageMode()) goFrame(fr.x, fr.y); else centerOn(fr.x + fw / 2, fr.y + fh / 2); if (d === 'all') setTimeout(function () { if (navOpen && !sideEl) showSide('all', { s: s, pw: pw, ph: ph }); }, 520); } // the navigator stays open, at the same zoom (3.43, #154)
       function mapTap(ev, inFrame) {
         var t = Date.now();
         if (lastTap && t - lastTap.t < 420 && Math.hypot(ev.clientX - lastTap.x, ev.clientY - lastTap.y) < 40) { goFr(); return; }
@@ -1397,7 +1448,7 @@
         var px = R.x0 + (ev.clientX - r.left) / s, py = R.y0 + (ev.clientY - r.top) / s;
         if (!pageMode()) { fr.x = px - fw / 2; fr.y = py - fh / 2; placeFr(); return; }
         var tg = pointTarget(px, py, d, list0);
-        fr.x = -tg[0]; fr.y = -tg[1]; placeFr();
+        fr.x = tg[0]; fr.y = tg[1]; placeFr();
       }
       var fd = null;
       frEl.addEventListener('pointerdown', function (ev) {
@@ -1479,7 +1530,7 @@
       sc.addEventListener('scroll', edgesUp); edgesUp();
       if (d === 'all') sideEl._re = function () {
         if (fd || tp || frEl.classList.contains('moved')) return; // not while the frame is being placed or the map pinched
-        showSide('all', { s: s, pw: pw, ph: ph, keep: { x: R.x0 + sc.scrollLeft / s, y: R.y0 + sc.scrollTop / s } });
+        showSide('all', { s: s, pw: pw, ph: ph, keep: { x: R.x0 + (sc.scrollLeft - ox) / s, y: R.y0 + (sc.scrollTop - oy) / s } });
       };
     }
     // (3.32, #87) The double tap that jumps there must not also start typing in the text box now under the finger:
@@ -1493,17 +1544,18 @@
         var ae = document.activeElement; if (ae && stage.contains(ae) && ae.closest('.box') && !had) ae.blur();
       }, 450);
     }
-    function pointTarget(px, py, d, list) { // -> [lx, y] that brings this point of the page to its place on screen
+    function pointTarget(px, py, d, list) { // -> [x, y]: the screen's top-left, in page coordinates, that puts this point in its place
       // (3.27.1, #82) A text box: its left edge goes to the margin. Anything else (a drawing that may run across the
       // screen and the side): the point comes to the middle of the screen, a third of the way down.
-      var W = host.clientWidth, H = host.clientHeight, lx1 = view.lx || 0, hit = null;
+      // (3.44) At any zoom: the screen is W / z by H / z of the page.
+      var W = host.clientWidth, H = host.clientHeight, z = view.z, hit = null;
       list.forEach(function (q) { if (q.box && px >= q.x && px <= q.x + q.w && py >= q.y && py <= q.y + q.h) hit = q; });
-      var a = toWorld(0, 0), b = toWorld(W, H), onScreenX = px >= a[0] && px <= b[0];
-      if (hit && hit.w < W) lx1 = Math.abs(M - hit.x) < 40 ? 0 : M - hit.x;
-      else if (/[ew]/.test(d) || !onScreenX) lx1 = W / 2 - px;
-      return [lx1, Math.min(topLimit(), topIn() + (H - topIn()) * 0.3 - py)];
+      var a = toWorld(0, 0), b = toWorld(W, H), onScreenX = px >= a[0] && px <= b[0], fx = a[0];
+      if (hit && hit.w < W / z) fx = Math.abs(M - hit.x) < 40 ? 0 : hit.x - M / z;
+      else if (/[ew]/.test(d) || !onScreenX) fx = px - W / z / 2;
+      return [fx, Math.max(-pageTop(z) / z, py - (topIn() + (H - topIn()) * 0.3) / z)];
     }
-    function goToPoint(px, py, d, list) { var t = pointTarget(px, py, d, list); glide(t[0], t[1]); }
+    function goToPoint(px, py, d, list) { var t = pointTarget(px, py, d, list); goFrame(t[0], t[1]); }
     on(host, 'pointerdown', function (ev) { if (sideEl && sideEl.dataset.d !== 'all' && !sideEl.contains(ev.target) && !(ev.target.closest && ev.target.closest('.qn-dir'))) hideSide(); }, true);
 
     // ---- Linear mode or free canvas, for this note: a shake on a phone, the button elsewhere ----
@@ -1532,14 +1584,16 @@
     }
     function toggleMode() {
       var W = host.clientWidth / 2, H = host.clientHeight / 2, wc = toWorld(W, H);
-      if (pageMode()) { modeOv = 'free'; view.x = view.lx || 0; }
-      else { // the middle of what is on screen stays in the middle of the column
-        modeOv = 'lin'; var lx = W - wc[0]; view.lx = Math.abs(lx) < 60 ? 0 : lx; view.y = H - wc[1];
+      if (pageMode()) { modeOv = 'free'; } // (3.44) the free canvas starts from what Linear mode showed, zoom included
+      else { // the middle of what is on screen stays in the middle of the column, at the zoom it had (kept within Linear mode's range, never turned)
+        modeOv = 'lin'; var lx = W - wc[0]; view.lx = Math.abs(lx) < 60 ? 0 : lx;
+        var z = linZ(view.z); view.z = z; view.r = 0; wasPage = true;
+        var c = colRange(view.lx, z); view.x = Math.max(c[0], Math.min(c[1], W - wc[0] * z)); view.y = H - wc[1] * z;
       }
       view.mo = modeOv;
       hidePeek(); hideSide(); applyView(); drawDirs(); if (navOpen) setNav(true); // the navigator follows the mode
       if (hooks.view) hooks.view({ z: view.z, r: view.r });
-      if (hooks.notice) hooks.notice(pageMode() ? 'Linear mode: scrolls up and down. Arrows show what is off to the side.' : 'Free canvas: move, zoom and turn as you like.' + (phoneNow() ? ' Shake again for Linear mode.' : ''));
+      if (hooks.notice) hooks.notice(pageMode() ? 'Linear mode: scrolls up and down; pinch to zoom in or out. Arrows show what is off to the side.' : 'Free canvas: move, zoom and turn as you like.' + (phoneNow() ? ' Shake again for Linear mode.' : ''));
     }
     var shk = { t: 0, n: 0, last: 0 };
     on(window, 'devicemotion', function (e) {
