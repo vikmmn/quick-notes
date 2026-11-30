@@ -1078,7 +1078,7 @@
   };
   // (3.33, #90) While a pen line or a moved thing passes under a button, a tab, the tool rail or another floating
   // control, that control fades out; it comes back a moment after the pen or finger lifts.
-  var DODGE = '#topChrome .bar > :not(.spacer), #tabBar, #tools .tool-row, #tools .tool-opts, #menuFab, #viewCtl, #toolQuick, #penQuick, .qn-nav, .qn-modebtn, .qn-dir, .tl-wheel, .tl-puck, .tl-corner, .tl-pal, #fbSlotNote';
+  var DODGE = '#topChrome .bar > :not(.spacer), #tabBar, #tools .tool-row, #tools .tool-opts, #menuFab, #viewCtl, #toolQuick, #penQuick, .qn-nav, .qn-modebtn, .qn-scrollbtn, .tl-wheel, .tl-puck, .tl-corner, .tl-pal, #fbSlotNote';
   var dodged = [], dodgeT = 0, dodgeLast = 0, dodgeRects = null;
   function uiDodge(x, y) {
     if (x == null) {
@@ -2336,7 +2336,7 @@
     if (PREF.ringHold !== true) return; // (3.40, #116) holding a finger on the page no longer brings the tools; the button does
     if (e.pointerType !== 'touch' || PREF.tool === 'lasso' || PREF.tool === 'type' || e.target.closest('.box, .ProseMirror')) return;
     // (3.40, #111) Only on the page itself: a finger resting on a slider, button or bar is not a hold.
-    if (!e.target.closest('#canvasHost') || e.target.closest('button, input, label, select, textarea, a, .inkbar, .linkbar, .qn-side, .qn-nav, .qn-dirs, .tool-opts, #penOpts')) return;
+    if (!e.target.closest('#canvasHost') || e.target.closest('button, input, label, select, textarea, a, .inkbar, .linkbar, .qn-side, .qn-nav, .qn-scrollbtn, .qn-modebtn, .tool-opts, #penOpts')) return;
     if (TL.hold) { clearTimeout(TL.hold.t); TL.hold = null; return; } // a second finger: a gesture, not a hold
     var h = TL.hold = { x: e.clientX, y: e.clientY, id: e.pointerId, target: e.target };
     h.t = setTimeout(function () {
@@ -2536,7 +2536,7 @@
     showOpts(false);
     (function () { // (3.41.4) the list stops above the zoom, navigator and ••• buttons and scrolls
       var top = parseFloat(p.style.top) || 0, lim = innerHeight - 10;
-      ['#viewCtl', '.qn-modebtn', '#menuFab'].forEach(function (q) { var e = document.querySelector(q); if (!e || e.classList.contains('hidden')) return; var r = e.getBoundingClientRect(); if (r.width && r.top > top + 80) lim = Math.min(lim, r.top - 10); });
+      ['#viewCtl', '.qn-modebtn', '.qn-scrollbtn', '#menuFab'].forEach(function (q) { var e = document.querySelector(q); if (!e || e.classList.contains('hidden')) return; var r = e.getBoundingClientRect(); if (r.width && r.top > top + 80) lim = Math.min(lim, r.top - 10); });
       p.style.maxHeight = Math.round(Math.max(160, lim - top)) + 'px';
     })();
     var eng = S.canvas.ink(), list = eng.layers(), blends = window.QNInk.BLENDS, th = eng.layerThumbs(92, 52, quick), tc = S.canvas.textCounts ? S.canvas.textCounts() : {};
@@ -3750,6 +3750,8 @@
   var A = 'var(--accent)', Y = '#f2c94c', INKC = 'var(--ink)', MUT = 'var(--muted)', SOFT = 'var(--accent-soft)', SURF = 'var(--surface)', RULE = 'var(--rule)';
   function art(inner) { return '<svg viewBox="0 0 240 140" class="wn-art" aria-hidden="true">' + inner + '</svg>'; }
   var SLIDES = [
+    { t: 'Scroll mode', d: 'Linear mode is gone; Scroll mode takes its place. It is the free canvas, with zoom, turning and everything else, but one finger moves the page only straight up and down or straight across the screen, whichever way you start, even on a turned page. Two fingers still zoom, turn and move freely. The Scroll / Free button next to Map at the bottom right switches, for each note; an upright phone opens notes in Scroll mode (Settings › View › Scroll mode).',
+      a: art('<rect x="20" y="14" width="200" height="112" rx="14" fill="' + SURF + '" stroke="' + RULE + '"/><g transform="rotate(-12 120 70)"><rect x="62" y="34" width="116" height="72" rx="8" fill="' + SOFT + '" stroke="' + RULE + '"/><path d="M78 56h70M78 70h84M78 84h56" stroke="' + INKC + '" stroke-width="3" stroke-linecap="round"/></g><path d="M120 22v96M104 36l16-14 16 14M104 104l16 14 16-14" fill="none" stroke="' + A + '" stroke-width="4" stroke-linecap="round" stroke-linejoin="round"/><rect x="150" y="104" width="60" height="16" rx="8" fill="' + SURF + '" stroke="' + A + '"/>') },
     { t: 'Smoother on busy pages', d: 'On a page with lots of drawing, moving, zooming and turning the page no longer draws every line again for each frame: the page moves as one picture and is drawn sharp again a moment after you stop. With many notes, the app no longer freezes for seconds while it opens, and saving a big drawing is quicker.',
       a: art('<rect x="20" y="14" width="200" height="112" rx="14" fill="' + SURF + '" stroke="' + RULE + '"/><g transform="rotate(-8 120 70)"><rect x="58" y="30" width="124" height="80" rx="8" fill="' + SOFT + '" stroke="' + RULE + '"/><path d="M72 52c12-10 22 10 34 0s22 10 34 0 20 8 28 2M72 72c14-8 24 8 38 0s22 8 34 0M72 92c10-6 20 6 30 0" fill="none" stroke="' + INKC + '" stroke-width="3" stroke-linecap="round"/></g><path d="M36 118l18-18M54 100h-10M54 100v10" stroke="' + A + '" stroke-width="4" fill="none" stroke-linecap="round"/>') },
     { t: 'Tidier panels, one-tap undo', d: 'The tool rail and the little panels beside it (sub-tools, size slider) no longer overlap: when they would not all fit, the panels stand to the right of the rail. Tap with two fingers to undo and with three to redo (a quick tap with all fingers down together; not after a pinch or a move). Add image is now in the Image menu, and the Add space arrows are gone. Tool names show on hover with their description, and a small wobble of the pen no longer cancels them. Feedback reports now carry a short summary of this device\'s speed (numbers only, no notes).',
@@ -3942,7 +3944,7 @@
         'Folder': S.folder ? pathOf(S.folder).map(function (f) { return f.name; }).join(' / ') : 'All notes',
         'Label': S.label || '', 'Search': S.q || '',
         'Tool': S.view === 'note' ? PREF.tool + (PREF.tool === 'pen' ? ' (' + INKOPT.pen.b + ')' : '') + (PREF.showTools ? '' : ', tools hidden') : '',
-        'View': v ? Math.round(v.z * 100) + '% zoom, turned ' + Math.round(v.r * 180 / Math.PI) + '°' : '',
+        'View': v ? Math.round(v.z * 100) + '% zoom, turned ' + Math.round(v.r * 180 / Math.PI) + '°' + (v.scroll ? ', Scroll mode' : '') : '',
         'Note': S.cur ? S.cur.id + ', ' + (S.cur.boxes || []).length + ' text boxes, ' + (N.hasInk(S.cur) ? 'has drawing' : 'no drawing') : '',
         'Sync': health(st).text,
         'Sign-in': Drive.demo ? 'demo' : Drive.lasting && Drive.lasting() ? 'lasting' : Drive.signedIn() ? 'one hour' : 'signed out',

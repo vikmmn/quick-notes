@@ -2658,7 +2658,7 @@
     self.viewChanged = function () { picView(); drawUi(); if (lockHost.firstChild) drawLocks(); };
     self.redraw = function () { layers.forEach(function (l) { l.items.forEach(invalidate); }); lastSig = null; render(); }; // a tip, line style or pattern changed
     self.box = function () { var all = []; layers.forEach(function (l) { if (l.vis) all = all.concat(l.items); }); return unionBox(all); };
-    // Where the drawings are, coarsely (3.25, for Linear mode's arrows): visible items gathered into grid cells, one box per cell.
+    // Where the drawings are, coarsely (3.25; the navigator map's parts): visible items gathered into grid cells, one box per cell.
     self.blocks = function (cell) {
       var cells = {}, out = [];
       layers.forEach(function (l) { if (l.vis === false) return; l.items.forEach(function (it) {

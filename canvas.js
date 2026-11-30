@@ -156,61 +156,29 @@
         var want = null;
         if (r.bottom > hi) want = lo + (hi - lo) * 0.38; else if (r.top < lo) want = lo + (hi - lo) * 0.25;
         if (want == null) return;
-        view.y += want - (r.top + r.bottom) / 2; clampPage(); applyView();
+        view.y += want - (r.top + r.bottom) / 2; applyView();
       });
     }
     if (window.visualViewport) on(window.visualViewport, 'resize', function () { if (active) keepCaret(); });
-    // Page mode (3.23): a phone held upright opens notes like a page, only scrolling up and down (no sideways moving
-    // or zooming), as in Keep. Turned sideways, or on a tablet, it is the open canvas. View › Free canvas switches.
-    // (3.24.1: in Auto, a note with drawings, pictures or text boxes out to the side of the page opens as the free canvas,
-    // so nothing seems lost; Always keeps it a page.)
-    // 3.25 (#70): Linear mode is no longer only the left column. Arrows at the screen's edges and corners show where
-    // more is; a double tap moves the column there (view.lx) and that is remembered with the note's view. A shake on a
-    // phone, or the Linear/Free button on a tablet, switches between Linear mode and the free canvas for this note.
-    // 3.27 (feedback 22 Nov): the switch is saved with the note's view (view.mo), so a note closed in Linear mode
-    // opens in Linear mode again, and one closed as a free canvas opens as a free canvas.
-    var modeOv = view.mo === 'lin' || view.mo === 'free' ? view.mo : null; // 'lin' | 'free' | null (follow View › Linear mode)
+    // (3.45) Scroll mode, in place of Linear mode (3.23 to 3.44, kept in the branch archive/linear-mode): the free canvas
+    // with all its zooming and turning, but one finger (and the mouse wheel) moves the page only straight up and down or
+    // straight across the screen, whichever way the move starts. Two fingers still zoom, turn and move freely. A phone
+    // held upright opens notes in Scroll mode (View › Scroll mode); the Scroll / Free button switches it for this note.
+    // Saved with the note's view as before (view.mo 'lin' = Scroll mode, 'free'), so earlier versions read it as Linear mode.
+    var modeOv = view.mo === 'lin' || view.mo === 'free' ? view.mo : null; // 'lin' | 'free' | null (follow View › Scroll mode)
     function phoneNow() { return Math.min(screen.width, screen.height) < 600; }
-    function pageMode() {
+    function scrollMode() {
       if (modeOv) return modeOv === 'lin';
       var pref = (window.QNPageMode || 'auto');
       return pref === 'on' || (pref === 'auto' && phoneNow() && innerHeight > innerWidth);
     }
-    var topCache = null;
-    function topLimit() { return topLimit0() + topIn(); } // the title sits just below the floating top buttons
-    function topLimit0() { // how far up Linear mode scrolls: the title, or higher if something sits above it
-      if (topCache != null) return topCache;
-      if (!eng) return headH;
-      var b = contentBox(); topCache = b ? Math.max(headH, -b.y + (b.y < -headH ? M : 0)) : headH;
-      return topCache;
-    }
-    // (3.44, #181/#184/#191) Linear mode can zoom, in and out. Before, this forced 100% and the column's own place
-    // on every move of the view, so a pinch, the − / + buttons, Fit everything and a move sideways were all undone
-    // at once in Linear mode. Now: no turning; zoom between 10% and 600%; sideways, the screen moves only within
-    // the column in focus (view.lx: where the column is, as at 100%). At 100% it is exactly as before.
-    var wasPage = null;
-    function linZ(z) { return Math.max(0.1, Math.min(6, z || 1)); }
-    function colRange(lx, z) { // the screen's x (view.x) that keeps it inside the column (zoomed in) or the column inside it (zoomed out)
-      var W = host.clientWidth, a = (lx || 0) * z, b = a + W - W * z;
-      return [Math.min(a, b), Math.max(a, b)];
-    }
-    function pageTop(z) { return topIn() + topLimit0() * z; } // the highest view.y: the title just below the top buttons
-    function clampPage() {
-      if (!pageMode()) { wasPage = false; return; }
-      // Coming into Linear mode by itself (opening the note, turning the phone): its own zoom, or 100%.
-      if (wasPage !== true) { view.z = view.lz || 1; view.x = (view.lx || 0) * view.z; wasPage = true; }
-      view.r = 0; view.z = view.lz = linZ(view.z);
-      var c = colRange(view.lx, view.z); view.x = Math.max(c[0], Math.min(c[1], view.x));
-      var t = pageTop(view.z); if (view.y > t) view.y = t;
-    }
-    self.pageMode = pageMode;
+    self.scrollMode = scrollMode;
     function applyView() {
-      clampPage();
       stage.style.transform = 'translate(' + view.x + 'px,' + view.y + 'px) rotate(' + view.r + 'rad) scale(' + view.z + ')';
       if (eng) eng.viewChanged();
       if (hooks.view) hooks.view({ z: view.z, r: view.r });
       clearTimeout(viewTimer); viewTimer = setTimeout(function () { try { localStorage.setItem(VKEY, JSON.stringify(view)); } catch (e) {} }, 400);
-      drawNavSoon(); drawDirsSoon(); refreshSideSoon();
+      drawNavSoon(); refreshSideSoon();
     }
     var eng = null;
     eng = new window.QNInk.Engine({
@@ -286,7 +254,7 @@
       return out;
     };
     function changed(kind) {
-      topCache = null; blocksC = null; drawDirsSoon();
+      blocksC = null;
       applyBoxLayers();
       hooks.change(kind);
       if (kind === 'text') { clearTimeout(textTimer); textTimer = setTimeout(record, 700); }
@@ -903,7 +871,14 @@
         var n = Object.keys(drag.fingers).length;
         var dx = (ev.clientX - prev[0]) / n, dy = (ev.clientY - prev[1]) / n;
         drag.fingers[ev.pointerId] = [ev.clientX, ev.clientY];
-        if (view.lk && !pageMode()) { var ld = axisLock(dx, dy, drag, ev.clientX - drag.lx, ev.clientY - drag.ly); dx = ld[0]; dy = ld[1]; }
+        if (n === 1 && scrollMode()) { // (3.45) Scroll mode: straight up and down or straight across the screen, as the move starts
+          if (!drag.sax) {
+            var mx = ev.clientX - drag.lx, my = ev.clientY - drag.ly;
+            if (Math.abs(mx) + Math.abs(my) < 10) { dx = 0; dy = 0; } // not yet clear which way: the page waits
+            else { drag.sax = Math.abs(mx) >= Math.abs(my) ? 'x' : 'y'; dx = mx; dy = my; } // then catches up along that way
+          }
+          if (drag.sax === 'x') dy = 0; else if (drag.sax === 'y') dx = 0;
+        } else if (view.lk) { var ld = axisLock(dx, dy, drag, ev.clientX - drag.lx, ev.clientY - drag.ly); dx = ld[0]; dy = ld[1]; }
         if (Math.abs(dx) + Math.abs(dy) > 0) {
           drag.moved = drag.moved || Math.abs(ev.clientX - drag.lx) + Math.abs(ev.clientY - drag.ly) > 8;
           view.x += dx; view.y += dy; applyView();
@@ -1019,12 +994,11 @@
       dA = Math.atan2(Math.sin(dA), Math.cos(dA));
       // Turning only starts after a clear twist, so zooming and moving never turn the page by accident.
       if (rotateOn && !gest.rotOn && Math.abs(dA) > 0.3) { gest.rotOn = true; gest.rotOff = dA; }
-      if (view.lk) { // locked: two fingers only move, along the page's lines or columns (3.44: in Linear mode too, now that it zooms)
+      if (view.lk) { // locked: two fingers only move, along the page's lines or columns
         var lt = axisLock(c1[0] - gest.c0[0], c1[1] - gest.c0[1], gest, c1[0] - gest.c0[0], c1[1] - gest.c0[1]);
         view.x = v0.x + lt[0]; view.y = v0.y + lt[1]; gest.transformed = false; applyView(); return;
       }
-      var pm = pageMode(); // (3.44, #181) Linear mode: two fingers zoom and move too, but never turn
-      var r = pm ? 0 : v0.r + (gest.rotOn ? dA - gest.rotOff : 0), z = pm ? linZ(v0.z * d1 / gest.d0) : clampZ(v0.z * d1 / gest.d0);
+      var r = v0.r + (gest.rotOn ? dA - gest.rotOff : 0), z = clampZ(v0.z * d1 / gest.d0);
       // Keep the page point that was under the fingers under the fingers.
       var dx = gest.c0[0] - v0.x, dy = gest.c0[1] - v0.y, c = Math.cos(-v0.r), sn = Math.sin(-v0.r);
       var wx = (dx * c - dy * sn) / v0.z, wy = (dx * sn + dy * c) / v0.z;
@@ -1056,7 +1030,7 @@
     }
     on(host, 'pointerdown', function (ev) {
       if (ev.pointerType === 'pen') penAt = Date.now(); // (3.44.1) a hand resting by the pen is not a tap
-      if (ev.pointerType !== 'touch' || ev.target.closest('.qn-nav, .inkbar, .selbar, .qn-dirs, .qn-peek, .qn-side, .qn-modebtn')) return;
+      if (ev.pointerType !== 'touch' || ev.target.closest('.qn-nav, .inkbar, .selbar, .qn-side, .qn-scrollbtn, .qn-modebtn')) return;
       touches[ev.pointerId] = { x0: ev.clientX, y0: ev.clientY, x: ev.clientX, y: ev.clientY, t0: Date.now() };
       if (tcount() >= 2) {
         if (!gest) startGesture(); else { gest.max = Math.max(gest.max, tcount()); gest.last = Date.now(); if (!gest.moved) startPair(); }
@@ -1087,7 +1061,7 @@
       e.preventDefault();
       var l = local(e), k = e.deltaMode === 1 ? 30 : 1;
       if (e.ctrlKey || e.metaKey) { if (!view.lk) zoomAt(l[0], l[1], Math.exp(-e.deltaY * k * 0.004)); }
-      else { view.x -= e.deltaX * k; view.y -= e.deltaY * k; applyView(); }
+      else { var wx = e.deltaX * k, wy = e.deltaY * k; if (scrollMode()) { if (Math.abs(wx) > Math.abs(wy)) wy = 0; else wx = 0; } view.x -= wx; view.y -= wy; applyView(); } // (3.45) Scroll mode: one way at a time
     }, { passive: false });
     // The browser scrolls to show the text cursor; turn that into moving the page instead.
     [host, wrap].forEach(function (el) {
@@ -1107,18 +1081,15 @@
     function pageDelta(dx, dy) { var c = Math.cos(-view.r), s = Math.sin(-view.r); return [(dx * c - dy * s) / view.z, (dx * s + dy * c) / view.z]; }
     var anim = 0;
     // Glide to a zoom and turn, with page point `wc` (stage coordinates) in the middle of the screen.
-    // (3.44) at: the screen point where wc ends up (default: the middle). In Linear mode the column goes along, so
-    // it ends up round wc and the zoom is not undone (#191).
+    // (3.44) at: the screen point where wc ends up (default: the middle).
     function animateView(tz, tr, wc, at) {
       cancelAnimationFrame(anim);
       var W = at ? at[0] : host.clientWidth / 2, H = at ? at[1] : host.clientHeight / 2, c0 = toWorld(W, H), z0 = view.z, r0 = view.r, t0 = performance.now();
-      var pm = pageMode(); if (pm) { tr = 0; tz = linZ(tz); }
       var dr = Math.atan2(Math.sin(tr - r0), Math.cos(tr - r0));
-      var lx0 = view.lx || 0, lx1 = pm ? host.clientWidth / 2 - wc[0] : lx0;
       tz = clampZ(tz);
       function step(now) {
         var k = Math.min(1, (now - t0) / 280), e = 1 - Math.pow(1 - k, 3);
-        view.z = z0 * Math.pow(tz / z0, e); view.r = r0 + dr * e; if (pm) view.lx = lx0 + (lx1 - lx0) * e;
+        view.z = z0 * Math.pow(tz / z0, e); view.r = r0 + dr * e;
         var cx = c0[0] + (wc[0] - c0[0]) * e, cy = c0[1] + (wc[1] - c0[1]) * e, c = Math.cos(view.r), s = Math.sin(view.r);
         view.x = W - (cx * c - cy * s) * view.z; view.y = H - (cx * s + cy * c) * view.z;
         if (k >= 1) view.r = Math.atan2(Math.sin(view.r), Math.cos(view.r));
@@ -1163,7 +1134,7 @@
     // ---- Zoom into an area: drag a box across it ----
     var areaEl = null;
     on(host, 'pointerdown', function (ev) {
-      if (!areaMode || ev.target.closest('.qn-nav, .qn-dirs, .qn-peek, .qn-side, .qn-modebtn')) return;
+      if (!areaMode || ev.target.closest('.qn-nav, .qn-side, .qn-modebtn, .qn-scrollbtn')) return;
       ev.stopImmediatePropagation(); ev.preventDefault();
       var l = local(ev);
       areaEl = el('div', 'qn-area', host);
@@ -1201,14 +1172,7 @@
       return [qx * c2 - qy * s2, qx * s2 + qy * c2];
     }
 
-    // ---- Linear mode's arrows: where more is, beyond the screen ----
-    var DIRS = { n: 270, ne: 315, e: 0, se: 45, s: 90, sw: 135, w: 180, nw: 225 };
-    var dirEl = el('div', 'qn-dirs hidden', host), dirRaf = 0, blocksC = null, lastDir = null;
-    dirEl.innerHTML = Object.keys(DIRS).map(function (d) {
-      return '<button type="button" class="qn-dir hidden" data-d="' + d + '" aria-label="More this way: tap to see all of it, double tap to go to the nearest" title="More this way: tap to see all of it, double tap to go to the nearest">' +
-        '<svg viewBox="0 0 24 24" width="20" height="20" style="transform:rotate(' + DIRS[d] + 'deg)"><path d="M9 5l7 7-7 7" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"/></svg></button>';
-    }).join('');
-    var dirBtns = [].slice.call(dirEl.children);
+    var blocksC = null; // (3.45) the navigator's parts; Linear mode's arrows that also used them are gone
     function blocks() { // everything there is, in stage coordinates: text boxes one by one, drawings by area
       if (blocksC) return blocksC;
       var out = [];
@@ -1220,97 +1184,9 @@
       eng.blocks(320).forEach(function (q) { out.push({ x: q.x + M, y: q.y + M, w: q.w, h: q.h }); });
       return (blocksC = out);
     }
-    function drawDirsSoon() { if (!dirRaf) dirRaf = requestAnimationFrame(drawDirs); }
-    function drawDirs() {
-      dirRaf = 0;
-      var on = !!eng && pageMode();
-      dirEl.classList.toggle('hidden', !on);
-      modeBtn.classList.remove('hidden');
-      var ml = pageMode() ? 'Linear' : 'Free'; if (modeBtn.dataset.ml !== ml) { modeBtn.dataset.ml = ml; modeBtn.innerHTML = '<svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linejoin="round"><path d="M3 6l6-2 6 2 6-2v14l-6 2-6-2-6 2z"/><path d="M9 4v14M15 6v14"/></svg><span>' + ml + '</span>'; }
-      if (!on) { hidePeek(); hideSide(); return; }
-      var W = host.clientWidth, H = host.clientHeight, best = {};
-      blocks().forEach(function (q) {
-        var p = [toScreen(q.x, q.y), toScreen(q.x + q.w, q.y + q.h)];
-        var x0 = Math.min(p[0][0], p[1][0]), x1 = Math.max(p[0][0], p[1][0]), y0 = Math.min(p[0][1], p[1][1]), y1 = Math.max(p[0][1], p[1][1]);
-        var hz = x1 < 6 ? 'w' : x0 > W - 6 ? 'e' : '', vt = y1 < topIn() + 6 ? 'n' : y0 > H - 6 ? 's' : '';
-        if (!hz && !vt) return;
-        var d = vt + hz, dist = Math.hypot(Math.max(0, -x1, x0 - W), Math.max(0, -y1, y0 - H));
-        if (!best[d] || dist < best[d].dist) best[d] = { q: q, dist: dist };
-      });
-      dirBtns.forEach(function (b) { var c = best[b.dataset.d]; b.classList.toggle('hidden', !c); b._q = c ? c.q : null; });
-      // Keep clear of the tool rail (right) and the quick corner (bottom left).
-      var hr = host.getBoundingClientRect(), t = document.getElementById('tools'), qk = document.getElementById('toolQuick');
-      var tr = t && !t.classList.contains('hidden') ? t.getBoundingClientRect() : null, qr = qk && !qk.classList.contains('hidden') ? qk.getBoundingClientRect() : null;
-      dirEl.style.setProperty('--dt', (topIn() + 8) + 'px');
-      dirEl.style.setProperty('--dr', (tr && tr.width ? Math.max(8, hr.right - tr.left + 6) : 8) + 'px');
-      dirEl.style.setProperty('--dbl', (qr && qr.width && qr.left < hr.left + hr.width / 2 ? Math.max(76, hr.bottom - qr.top + 6) : 76) + 'px');
-    }
-    function blockText(q) {
-      var e = editors[q.box.id]; var t = (e ? e.el.innerText : q.box.md || '').replace(/\s+\n/g, '\n').trim();
-      return t.length > 420 ? t.slice(0, 420) + '…' : t;
-    }
-    var peekEl = null, peekTimer = 0;
-    function hidePeek() { clearTimeout(peekTimer); if (peekEl) { peekEl.remove(); peekEl = null; } }
-    function showPeek(q, d) {
-      hidePeek();
-      peekEl = el('div', 'qn-peek', host);
-      peekEl.dataset.d = d;
-      var W = host.clientWidth, pw = Math.min(W - 40, 340);
-      if (q.box) peekEl.innerHTML = '<div class="pk-text"></div>', peekEl.firstChild.textContent = blockText(q);
-      else {
-        var pad = 12, x = q.x - pad, y = q.y - pad, w = q.w + 2 * pad, h = q.h + 2 * pad;
-        var txt = boxes.map(function (b) {
-          var e = editors[b.id]; if (!e || !(b.md && b.md.trim())) return '';
-          return '<rect x="' + (b.x + M) + '" y="' + (b.y + M) + '" width="' + e.el.offsetWidth + '" height="' + e.el.offsetHeight + '" rx="6" fill="var(--rule)"/>';
-        }).join('');
-        peekEl.innerHTML = '<svg viewBox="' + x + ' ' + y + ' ' + w + ' ' + h + '" preserveAspectRatio="xMidYMid meet">' + txt + window.QNInk.svgFor(ink, 'pk-', M, M, true) + '</svg>';
-      }
-      peekEl.insertAdjacentHTML('beforeend', '<div class="pk-hint">Double tap the arrow, or tap here, to go there</div>');
-      peekEl.style.width = pw + 'px';
-      peekEl.style.left = (W - pw) / 2 + 'px';
-      if (d.charAt(0) === 'n') peekEl.style.top = (topIn() + 52) + 'px'; else if (d.charAt(0) === 's') peekEl.style.bottom = '64px'; else peekEl.style.top = '30%';
-      peekEl.addEventListener('pointerdown', function (ev) { ev.stopPropagation(); });
-      peekEl.addEventListener('click', function () { hidePeek(); goTo(q, d); });
-      peekTimer = setTimeout(hidePeek, 3500);
-    }
-    function goTo(q, d) { // the column moves to it (sideways only if it is to the side), and it comes to the top of the screen
-      var side = /[ew]/.test(d), lx1 = side ? (Math.abs(M - q.x) < 40 ? 0 : M - q.x) : (view.lx || 0);
-      glide(lx1, side ? lx1 * view.z : view.x, topIn() + 36 - q.y * view.z);
-    }
-    // (3.44) Linear mode: glide to a column (lx1) and a place on screen (x1, y1 = view.x, view.y at the present zoom).
-    // The two move together in a straight line, so the screen stays within the column all the way.
-    function glide(lx1, x1, y1) {
-      cancelAnimationFrame(anim);
-      var lx0 = view.lx || 0, x0 = view.x, y0 = view.y, t0 = performance.now();
-      topCache = null; var t = pageTop(view.z); if (y1 > t) y1 = t;
-      function step(now) {
-        var k = Math.min(1, (now - t0) / 320), e = 1 - Math.pow(1 - k, 3);
-        view.lx = lx0 + (lx1 - lx0) * e; view.x = x0 + (x1 - x0) * e; view.y = y0 + (y1 - y0) * e; applyView();
-        if (k < 1) anim = requestAnimationFrame(step);
-      }
-      anim = requestAnimationFrame(step);
-    }
-    // Linear mode: bring the page point (fx, fy) to the screen's top-left at the present zoom: what the navigator's
-    // frame shows. The column goes with it: starting at the frame (zoomed in), or in the middle of it (zoomed out).
-    function goFrame(fx, fy) {
-      var z = view.z, W = host.clientWidth, lx = z >= 1 ? -fx : -fx - (W / z - W) / 2;
-      glide(lx, -fx * z, -fy * z);
-    }
-    dirEl.addEventListener('pointerdown', function (ev) { ev.stopPropagation(); });
-    dirEl.addEventListener('click', function (ev) {
-      var b = ev.target.closest('.qn-dir'); if (!b || !b._q) return;
-      var d = b.dataset.d, now = Date.now();
-      if (lastDir && lastDir.d === d && now - lastDir.t < 450) { lastDir = null; hidePeek(); hideSide(); goTo(b._q, d); return; }
-      lastDir = { d: d, t: now };
-      if (sideEl && sideEl.dataset.d === d) { hideSide(); return; } // a second tap on the same arrow closes it
-      showSide(d);
-    });
-
-    // ---- 3.27 (feedback 22 Nov): a side's navigator. A tap on an arrow opens a map of everything on that side, not
-    // only the nearest part: the whole strip to the right (or left, above, below), or the whole corner. It scrolls;
-    // a double tap on a part brings that part into the column. The part now on screen is outlined. ----
+    // ---- The navigator: a map of the whole page with a frame for the screen (3.27 to 3.44 also had a map per side,
+    // opened from Linear mode's arrows; gone with Linear mode in 3.45) ----
     var sideEl = null;
-    var SIDE_NAMES = { n: 'Above', s: 'Below', e: 'To the right', w: 'To the left', ne: 'Up and to the right', nw: 'Up and to the left', se: 'Down and to the right', sw: 'Down and to the left' };
     function hideSide() { if (sideEl) { sideEl.remove(); sideEl = null; } }
     // (3.43, #154/#157) The navigator map (d 'all') is the same in Linear mode and on the free canvas, and it follows the
     // screen: when the page moves under it, it is made again a moment later at the same size and scroll.
@@ -1322,16 +1198,6 @@
     function centerOn(px, py) { // free canvas: bring this point of the page to the middle of the screen (zoom and turn kept)
       var W = host.clientWidth / 2, H = host.clientHeight / 2, c = Math.cos(view.r), sn = Math.sin(view.r);
       view.x = W - (px * c - py * sn) * view.z; view.y = H - (px * sn + py * c) * view.z; applyView();
-    }
-    function sideBlocks(d) { // everything wholly off screen that way: a side takes in its corners too
-      var W = host.clientWidth, H = host.clientHeight;
-      return blocks().filter(function (q) {
-        var p = [toScreen(q.x, q.y), toScreen(q.x + q.w, q.y + q.h)];
-        var x0 = Math.min(p[0][0], p[1][0]), x1 = Math.max(p[0][0], p[1][0]), y0 = Math.min(p[0][1], p[1][1]), y1 = Math.max(p[0][1], p[1][1]);
-        var hz = x1 < 6 ? 'w' : x0 > W - 6 ? 'e' : '', vt = y1 < topIn() + 6 ? 'n' : y0 > H - 6 ? 's' : '';
-        if (d.length === 2) return vt === d.charAt(0) && hz === d.charAt(1);
-        return d === 'e' || d === 'w' ? hz === d : vt === d;
-      });
     }
     function wrapLines(t, n) { // a box's text as lines of about n characters, for the map
       var out = [];
@@ -1355,8 +1221,7 @@
     function showSide(d, sv) {
       // (3.37, #94) sv: how far the map was widened with its arrows (screens each way) and zoomed with two fingers.
       sv = sv || { n: 0, s: 0, e: 0, w: 0, z: 1, fr: null };
-      hidePeek(); hideSide();
-      var list = d === 'all' ? blocks() : sideBlocks(d); if (!list.length && d !== 'all') return; // (3.39, #100) 'all': the navigator in Linear mode
+      hideSide();
       var W = host.clientWidth, H = host.clientHeight, pad = 24;
       var c4 = [toWorld(0, 0), toWorld(W, 0), toWorld(W, H), toWorld(0, H)]; // the part on screen now, in page coordinates
       var a = [Math.min(c4[0][0], c4[1][0], c4[2][0], c4[3][0]), Math.min(c4[0][1], c4[1][1], c4[2][1], c4[3][1])];
@@ -1372,7 +1237,8 @@
       var sw0 = b[0] - a[0], sh0 = b[1] - a[1];
       R.x0 -= sv.w * sw0; R.x1 += sv.e * sw0; R.y0 -= sv.n * sh0; R.y1 += sv.s * sh0;
       var rw = R.x1 - R.x0, rh = R.y1 - R.y0;
-      var dr = parseFloat(dirEl.style.getPropertyValue('--dr')) || 8; // the tool rail's room on the right
+      var hr0 = host.getBoundingClientRect(), tl0 = document.getElementById('tools'), tr0 = tl0 && !tl0.classList.contains('hidden') ? tl0.getBoundingClientRect() : null;
+      var dr = tr0 && tr0.width ? Math.max(8, hr0.right - tr0.left + 6) : 8; // the tool rail's room on the right
       var pw = sv.pw || Math.max(200, Math.min(W - dr - 64, 360)), ph = sv.ph || Math.round(H * (d === 'all' ? 0.5 : 0.62));
       // (3.40, #115) The navigator opens showing the whole page (width and height); two fingers zoom in from there.
       var fit = d === 'all' ? Math.min((pw - 2) / rw, (ph - 50) / rh) : (pw - 2) / rw;
@@ -1394,8 +1260,8 @@
       var here = '<rect x="' + a[0] + '" y="' + a[1] + '" width="' + (b[0] - a[0]) + '" height="' + (b[1] - a[1]) + '" fill="none" stroke="var(--muted, #888)" stroke-opacity=".5" stroke-width="' + (1.5 / s) + '" stroke-dasharray="' + (4 / s) + ' ' + (4 / s) + '" rx="' + (8 / s) + '"/>';
       sideEl = el('div', 'qn-side', host);
       sideEl.dataset.d = d;
-      sideEl.innerHTML = '<div class="sd-head">' + (d === 'all' ? modesHtml() : '<b>' + SIDE_NAMES[d] + '</b>') + '<span>Drag the frame, double tap</span>' +
-        (d === 'all' && pageMode() ? '' : '<button type="button" class="sd-z" data-g="zo" aria-label="Zoom the map out">−</button><button type="button" class="sd-z" data-g="zi" aria-label="Zoom the map in">+</button>') + // (3.44, #183) Linear mode: two fingers zoom the map, no buttons
+      sideEl.innerHTML = '<div class="sd-head">' + '<b>Map</b>' + '<span>Drag the frame, double tap</span>' +
+        ('<button type="button" class="sd-z" data-g="zo" aria-label="Zoom the map out">−</button><button type="button" class="sd-z" data-g="zi" aria-label="Zoom the map in">+</button>') + // (3.44, #183) Linear mode: two fingers zoom the map, no buttons
         '<button type="button" class="sd-x" aria-label="' + (d === 'all' ? 'Close the navigator' : 'Close') + '">×</button></div>' +
         '<div class="sd-scroll"><svg width="' + Math.round(rw * s) + '" height="' + Math.round(rh * s) + '" viewBox="' + R.x0 + ' ' + R.y0 + ' ' + rw + ' ' + rh + '">' +
         txt + mapInk(s) + here + '</svg></div>';
@@ -1418,7 +1284,6 @@
       sc.scrollTop = Math.max(0, cy); sc.scrollLeft = Math.max(0, cx);
       sideEl.addEventListener('pointerdown', function (ev) { ev.stopPropagation(); if (ev.pointerType !== 'mouse') ev.preventDefault(); }); // (3.32, #87) no stray tap events reach the page under the map
       sideEl.querySelector('.sd-x').addEventListener('click', function () { if (d === 'all') setNav(false); else hideSide(); });
-      modesWire(sideEl);
       function again(ch) { var n = Object.assign({}, sv, ch, { fr: { x: fr.x, y: fr.y }, pw: pw, ph: ph }); showSide(d, n); }
       Array.prototype.forEach.call(sideEl.querySelectorAll('.sd-head [data-g]'), function (bt) {
         bt.addEventListener('click', function () {
@@ -1428,34 +1293,30 @@
         });
       });
       var lastTap = null;
-      // The frame: what the screen will show. Page mode only (z 1, no turn), so the screen's top-left in page
-      // coordinates is (-lx, -y), and going there is glide(-x, -y).
+      // The frame: what the screen will show; a double tap brings its middle to the middle of the screen.
       sc.style.position = 'relative';
-      var fw = b[0] - a[0], fh = b[1] - a[1], fr = sv.fr ? { x: sv.fr.x, y: sv.fr.y } : { x: a[0], y: a[1] }, list0 = blocks();
+      var fw = b[0] - a[0], fh = b[1] - a[1], fr = sv.fr ? { x: sv.fr.x, y: sv.fr.y } : { x: a[0], y: a[1] };
       var frEl = el('div', 'sd-frame', sc); frEl.innerHTML = '<span>Double tap to go</span>';
       frEl.style.width = (fw * s) + 'px'; frEl.style.height = (fh * s) + 'px';
       function placeFr() {
         fr.x = Math.max(R.x0 - fw / 2, Math.min(R.x1 - fw / 2, fr.x));
-        fr.y = Math.max(Math.max(R.y0 - fh / 2, pageMode() ? -pageTop(view.z) / view.z : -Infinity), Math.min(R.y1 - fh / 2, fr.y));
+        fr.y = Math.max(R.y0 - fh / 2, Math.min(R.y1 - fh / 2, fr.y));
         frEl.style.left = (ox + (fr.x - R.x0) * s) + 'px'; frEl.style.top = (oy + (fr.y - R.y0) * s) + 'px';
         frEl.classList.toggle('moved', Math.abs(fr.x - a[0]) > 2 || Math.abs(fr.y - a[1]) > 2);
       }
       placeFr();
       if (sv.keep) { sc.scrollLeft = Math.max(0, ox + (sv.keep.x - R.x0) * s); sc.scrollTop = Math.max(0, oy + (sv.keep.y - R.y0) * s); sideEl.style.animation = 'none'; }
       if (sv.fr) { sc.scrollLeft = Math.max(0, ox + (fr.x + fw / 2 - R.x0) * s - sc.clientWidth / 2); sc.scrollTop = Math.max(0, oy + (fr.y + fh / 2 - R.y0) * s - sc.clientHeight / 2); }
-      function goFr() { lastTap = null; swallowTap(); hideSide(); if (pageMode()) goFrame(fr.x, fr.y); else centerOn(fr.x + fw / 2, fr.y + fh / 2); if (d === 'all') setTimeout(function () { if (navOpen && !sideEl) showSide('all', { s: s, pw: pw, ph: ph }); }, 520); } // the navigator stays open, at the same zoom (3.43, #154)
+      function goFr() { lastTap = null; swallowTap(); hideSide(); centerOn(fr.x + fw / 2, fr.y + fh / 2); if (d === 'all') setTimeout(function () { if (navOpen && !sideEl) showSide('all', { s: s, pw: pw, ph: ph }); }, 520); } // the navigator stays open, at the same zoom (3.43, #154)
       function mapTap(ev, inFrame) {
         var t = Date.now();
         if (lastTap && t - lastTap.t < 420 && Math.hypot(ev.clientX - lastTap.x, ev.clientY - lastTap.y) < 40) { goFr(); return; }
         lastTap = { t: t, x: ev.clientX, y: ev.clientY };
         if (inFrame) return;
-        // A tap on a part brings the frame there, placed as a double tap used to place the screen: a text box with its
-        // left edge at the margin, anything else in the middle, a third of the way down.
+        // A tap brings the frame there, centred on the tap.
         var r = sc.querySelector('svg').getBoundingClientRect();
         var px = R.x0 + (ev.clientX - r.left) / s, py = R.y0 + (ev.clientY - r.top) / s;
-        if (!pageMode()) { fr.x = px - fw / 2; fr.y = py - fh / 2; placeFr(); return; }
-        var tg = pointTarget(px, py, d, list0);
-        fr.x = tg[0]; fr.y = tg[1]; placeFr();
+        fr.x = px - fw / 2; fr.y = py - fh / 2; placeFr();
       }
       var fd = null;
       frEl.addEventListener('pointerdown', function (ev) {
@@ -1551,57 +1412,41 @@
         var ae = document.activeElement; if (ae && stage.contains(ae) && ae.closest('.box') && !had) ae.blur();
       }, 450);
     }
-    function pointTarget(px, py, d, list) { // -> [x, y]: the screen's top-left, in page coordinates, that puts this point in its place
-      // (3.27.1, #82) A text box: its left edge goes to the margin. Anything else (a drawing that may run across the
-      // screen and the side): the point comes to the middle of the screen, a third of the way down.
-      // (3.44) At any zoom: the screen is W / z by H / z of the page.
-      var W = host.clientWidth, H = host.clientHeight, z = view.z, hit = null;
-      list.forEach(function (q) { if (q.box && px >= q.x && px <= q.x + q.w && py >= q.y && py <= q.y + q.h) hit = q; });
-      var a = toWorld(0, 0), b = toWorld(W, H), onScreenX = px >= a[0] && px <= b[0], fx = a[0];
-      if (hit && hit.w < W / z) fx = Math.abs(M - hit.x) < 40 ? 0 : hit.x - M / z;
-      else if (/[ew]/.test(d) || !onScreenX) fx = px - W / z / 2;
-      return [fx, Math.max(-pageTop(z) / z, py - (topIn() + (H - topIn()) * 0.3) / z)];
-    }
-    function goToPoint(px, py, d, list) { var t = pointTarget(px, py, d, list); goFrame(t[0], t[1]); }
-    on(host, 'pointerdown', function (ev) { if (sideEl && sideEl.dataset.d !== 'all' && !sideEl.contains(ev.target) && !(ev.target.closest && ev.target.closest('.qn-dir'))) hideSide(); }, true);
-
-    // ---- Linear mode or free canvas, for this note: a shake on a phone, the button elsewhere ----
+    // ---- The navigator's button, and the Scroll / Free button beside it (3.45), bottom right ----
+    var scrollBtn = el('button', 'qn-scrollbtn hidden', host);
+    scrollBtn.type = 'button';
+    scrollBtn.addEventListener('pointerdown', function (ev) { ev.stopPropagation(); });
+    scrollBtn.addEventListener('click', function () { toggleMode(); });
     var modeBtn = el('button', 'qn-modebtn hidden', host);
-    // (3.39, #100) One button, bottom right, always there: it opens and closes the navigator. Linear mode and the free
-    // canvas are chosen inside the navigator. In Linear mode the navigator is the whole-page map with the frame (drag
-    // it, double tap to go); on the free canvas it is the small map (tap or drag in it to go there).
-    modeBtn.type = 'button'; modeBtn.title = 'Navigator: a map of the page; Linear mode or the free canvas';
+    // (3.39, #100) One button, bottom right, always there: it opens and closes the navigator.
+    modeBtn.type = 'button'; modeBtn.title = 'Navigator: a map of the page';
+    modeBtn.setAttribute('aria-label', 'Navigator: a map of the page');
+    modeBtn.innerHTML = '<svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linejoin="round"><path d="M3 6l6-2 6 2 6-2v14l-6 2-6-2-6 2z"/><path d="M9 4v14M15 6v14"/></svg><span>Map</span>';
     modeBtn.addEventListener('pointerdown', function (ev) { ev.stopPropagation(); });
     modeBtn.addEventListener('click', function () { setNav(!navOpen); });
     var navOpen = false;
-    function modesHtml() { var l = pageMode(); return '<span class="nv-modes" role="group" aria-label="How the page moves"><button type="button" data-mode="lin" aria-pressed="' + l + '">Linear</button><button type="button" data-mode="free" aria-pressed="' + !l + '">Free</button></span>'; }
-    function modesWire(root) {
-      Array.prototype.forEach.call(root.querySelectorAll('[data-mode]'), function (b) {
-        b.addEventListener('pointerdown', function (ev) { ev.stopPropagation(); ev.stopImmediatePropagation(); });
-        b.addEventListener('click', function (ev) { ev.stopPropagation(); if ((b.dataset.mode === 'lin') !== pageMode()) { toggleMode(); setNav(true); } });
-      });
+    function drawBtnsSoon() { requestAnimationFrame(drawBtns); }
+    function drawBtns() { // the Scroll / Free button says which one this note is in
+      modeBtn.classList.remove('hidden'); scrollBtn.classList.remove('hidden');
+      var sm = scrollMode(); if (scrollBtn.dataset.sm === String(sm)) return;
+      scrollBtn.dataset.sm = String(sm); scrollBtn.setAttribute('aria-pressed', sm ? 'true' : 'false');
+      scrollBtn.title = sm ? 'Scroll mode: one finger moves the page straight up and down or straight across. Tap for the free canvas.' : 'Free canvas: one finger moves the page any way. Tap for Scroll mode.';
+      scrollBtn.innerHTML = '<svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round">' +
+        (sm ? '<path d="M12 3v18M3 12h18M9 6l3-3 3 3M9 18l3 3 3-3M6 9l-3 3 3 3M18 9l3 3-3 3"/>' : '<path d="M5 19L19 5M5 5l14 14M12 3v18M3 12h18"/>') + '</svg><span>' + (sm ? 'Scroll' : 'Free') + '</span>';
     }
     function setNav(on) {
-      navOpen = !!on; hidePeek(); hideSide();
-      // (3.43, #157) One navigator: the same map in Linear mode and on the free canvas; only the mode changes.
+      navOpen = !!on; hideSide();
       navOn = false; navEl.classList.add('hidden'); navContent = null;
       if (navOpen) showSide('all');
       modeBtn.setAttribute('aria-pressed', navOpen ? 'true' : 'false');
       if (hooks.navPref) hooks.navPref(navOpen);
     }
-    function toggleMode() {
-      var W = host.clientWidth / 2, H = host.clientHeight / 2, wc = toWorld(W, H);
-      if (pageMode()) { modeOv = 'free'; } // (3.44) the free canvas starts from what Linear mode showed, zoom included
-      else { // the middle of what is on screen stays in the middle of the column, at the zoom it had (kept within Linear mode's range, never turned)
-        modeOv = 'lin'; var lx = W - wc[0]; view.lx = Math.abs(lx) < 60 ? 0 : lx;
-        var z = linZ(view.z); view.z = z; view.r = 0; wasPage = true;
-        var c = colRange(view.lx, z); view.x = Math.max(c[0], Math.min(c[1], W - wc[0] * z)); view.y = H - wc[1] * z;
-      }
-      view.mo = modeOv;
-      hidePeek(); hideSide(); applyView(); drawDirs(); if (navOpen) setNav(true); // the navigator follows the mode
-      if (hooks.view) hooks.view({ z: view.z, r: view.r });
-      if (hooks.notice) hooks.notice(pageMode() ? 'Linear mode: scrolls up and down; pinch to zoom in or out. Arrows show what is off to the side.' : 'Free canvas: move, zoom and turn as you like.' + (phoneNow() ? ' Shake again for Linear mode.' : ''));
+    function toggleMode() { // (3.45) Scroll mode or the free canvas, for this note; the view itself stays where it is
+      modeOv = scrollMode() ? 'free' : 'lin'; view.mo = modeOv;
+      applyView(); drawBtns();
+      if (hooks.notice) hooks.notice(scrollMode() ? 'Scroll mode: one finger moves the page straight up and down or straight across. Pinch to zoom.' : 'Free canvas: move, zoom and turn as you like.');
     }
+    drawBtnsSoon();
     var shk = { t: 0, n: 0, last: 0 };
     on(window, 'devicemotion', function (e) {
       if (!phoneNow() || !host.isConnected) return;
@@ -1666,15 +1511,15 @@
       zoomIn: function () { animateView(view.z * 1.5, view.r, toWorld(host.clientWidth / 2, host.clientHeight / 2)); },
       zoomOut: function () { animateView(view.z / 1.5, view.r, toWorld(host.clientWidth / 2, host.clientHeight / 2)); },
       area: function () { areaMode = true; host.classList.add('picking'); },
-      navigator: function (on) { setNav(on && !pageMode()); }, // (a note opening in Linear mode doesn't open the big map by itself)
+      navigator: function (on) { setNav(on && !scrollMode()); }, // (a note opening in Scroll mode, as on an upright phone, doesn't open the big map by itself)
       gestures: function () { return 'pinch to zoom, two fingers to move, twist to turn, two-finger double tap to undo, three-finger double tap to redo'; },
       rotate: function (on) { rotateOn = !!on; },
-      info: function () { return { z: view.z, r: view.r, lk: !!view.lk, linear: pageMode() }; },
+      info: function () { return { z: view.z, r: view.r, lk: !!view.lk, scroll: scrollMode() }; },
       lock: function () { view.lk = !view.lk; applyView(); return view.lk; },
       locked: function () { return !!view.lk; },
-      linear: function () { return pageMode(); },
+      scroll: function () { return scrollMode(); },
       toggleMode: toggleMode,
-      followPref: function () { modeOv = null; delete view.mo; applyView(); }
+      followPref: function () { modeOv = null; delete view.mo; applyView(); drawBtns(); }
     };
 
     // ---- What the app can ask of the canvas ----
@@ -1800,7 +1645,7 @@
     stage.style.transformOrigin = '0 0';
     renderAll();
     applyView();
-    on(window, 'resize', function () { layout(); topCache = null; drawDirsSoon(); });
+    on(window, 'resize', function () { layout(); drawBtnsSoon(); }); // an upright phone follows View › Scroll mode
     self._unbind = function () { offs.forEach(function (f) { f(); }); offs = []; };
   }
 

@@ -7,14 +7,17 @@ It asks Google only for the files it makes (`drive.file`), never the rest of Dri
 - Opens on the notes grid. Folders (nested, real Drive folders inside Notes) and labels.
 - Each note is an endless page: pinch to zoom, two fingers to move, twist to turn (snaps straight; the compass
   straightens it), two-finger tap to undo, three-finger tap to redo (a quick tap with all fingers down together; not after a pinch or move, nor next to a pen stroke); Fit everything, Zoom into an area, zoom to a
-  lasso selection, and a Navigator map (the same map in Linear mode and on the free canvas; double tap to jump, arrows at its edges
+  lasso selection, and a Navigator map (the Map button, bottom right; double tap to jump, arrows at its edges
   show where there is more). Mouse wheel moves, Ctrl + wheel zooms.
 - Tools: the Hand only moves the page (double tap a thing to pick it with Select; triple tap to type there), Text
   types (tap text to type in it, double-tap empty space for new text). Two fingers move, zoom and turn with every tool.
   Typing carries on after coming back from another app.
-- Linear mode (upright phone): scrolls up and down; pinch to zoom in or out (10% to 600%, no turning), and when zoomed
-  in, move sideways within the column in focus. Arrows at the edges; tap one for a map of everything on that side, double
-  tap a part to go there. A note reopens in Linear mode or as a free canvas, as it was left.
+- Scroll mode (3.45, in place of Linear mode): the free canvas with zoom, turning and everything else, but one finger
+  (and the mouse wheel) moves the page only straight up and down or straight across the screen, whichever way the move
+  starts, even on a turned page. Two fingers still zoom, turn and move freely. The Scroll / Free button next to Map
+  switches it for the note (a shake does too, on a phone); an upright phone opens notes in Scroll mode (Settings › View ›
+  Scroll mode: Phone upright, Always or Never). A note reopens in the mode it was left in; notes left in Linear mode open
+  in Scroll mode. Linear mode's code (column, edge arrows, side maps) is kept in the branch `archive/linear-mode`.
 - Each note is a canvas: a text box at the top left like Keep; double-tap anywhere for another text box;
   write or draw with a pen (an S Pen draws without switching tools; the finger scrolls); move text and drawings
   with the Move tool; the canvas grows as you need it.
