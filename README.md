@@ -67,7 +67,7 @@ Text of that box
 | `app.js` | The screens: notes grid, folders, a note, menus, formatting bar |
 | `canvas.js` | The note canvas: text boxes, pointer input, moving, undo/redo |
 | `ink.js` | The drawing engine: layers, brushes, erasers, lasso, nudge/smooth, fills, previews |
-| `perf.js` | The on-device speed log (ring buffers, summary for feedback reports) |
+| `perf.js` | The on-device speed log (ring buffers, summary for feedback reports; starts again with each app version) |
 | `privacy.html` | The privacy page linked from Google's sign-in screen |
 | `search.js` | Search on the device |
 | `notes.js` | Note file format, the copy on this device, syncing with Drive (notes and folders) |
@@ -108,6 +108,19 @@ When the app goes to the background it writes its unsent changes to an outbox in
 Background Sync. The service worker sends them with the current Google sign-in even after the app is frozen,
 and updates the note's copy on the device. The app takes back anything not yet started when it comes back, so a
 change is never sent twice. Where Background Sync isn't available (iPhone), the app sends what it can before freezing.
+
+## Speed on busy pages and with many notes (3.44.4)
+- **Moving the page.** On a page with many things drawn (250 or more), moving, zooming and turning use a picture of
+  the page (Settings › Smoothness › page picture) or, where the page can't be a picture (picture off, text art,
+  shapes, live windows, clipping layers), make the page its own layer for the graphics chip while it moves. Either way
+  the lines are not drawn again on every frame; a moment after the view stops, the page is drawn sharp again.
+  Smaller pages are drawn as before.
+- **Opening the app.** The copy on this device is read in batches of 300 notes with a moment for the screen in
+  between, and a note's drawing is turned from stored text back into lines only when something first needs it (its
+  card, opening it, syncing it). The stored records are unchanged: any earlier version reads them.
+- **Saving.** Each drawn item's stored text is kept and reused while the item is unchanged, so a save after one
+  stroke doesn't write out the whole drawing again. This relies on the rule undo already depends on: a saved item is
+  never changed in place (a change makes a copy, or goes through `invalidate()` in `ink.js`).
 
 ## Feedback to the developer (through the sign-in helper)
 The feedback button sends each report (words, the annotated picture and the details) through the sign-in helper to

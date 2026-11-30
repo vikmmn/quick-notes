@@ -1033,11 +1033,11 @@
     newPattern: function () { editStyle('pat', null); }, // (3.37) Select › a picked fill › + New
     change: function (kind) { if (kind === 'typing') return; if (S.cur) touchNote(S.cur); if (kind === 'ink' || kind === 'restore') renderLayers(); },
     notice: function (t) { toast(t, null, null, 3500); },
-    view: function (v) {
-      $('zoomBtn').textContent = Math.round(v.z * 100) + '%';
-      var turned = Math.abs(Math.atan2(Math.sin(v.r), Math.cos(v.r))) > 0.01;
-      $('compass').classList.toggle('hidden', !turned);
-      $('compass').firstChild.style.transform = 'rotate(' + v.r + 'rad)';
+    view: function (v) { // (3.44.4, #175) runs on every frame of a pan or pinch: only what really changed is written
+      var zt = Math.round(v.z * 100) + '%', zb = $('zoomBtn'); if (zb.textContent !== zt) zb.textContent = zt;
+      var turned = Math.abs(Math.atan2(Math.sin(v.r), Math.cos(v.r))) > 0.01, cp = $('compass');
+      if (cp.classList.contains('hidden') === turned) cp.classList.toggle('hidden', !turned);
+      var ct = 'rotate(' + v.r + 'rad)'; if (cp.firstChild.dataset.tf !== ct) { cp.firstChild.style.transform = ct; cp.firstChild.dataset.tf = ct; }
     },
     gesture: function (g) { toast(g === 'undo' ? 'Undone' : 'Redone', null, null, 900); },
     history: function (u, r) { $('undoBtn').disabled = !u; $('redoBtn').disabled = !r; },
@@ -3737,6 +3737,8 @@
   var A = 'var(--accent)', Y = '#f2c94c', INKC = 'var(--ink)', MUT = 'var(--muted)', SOFT = 'var(--accent-soft)', SURF = 'var(--surface)', RULE = 'var(--rule)';
   function art(inner) { return '<svg viewBox="0 0 240 140" class="wn-art" aria-hidden="true">' + inner + '</svg>'; }
   var SLIDES = [
+    { t: 'Smoother on busy pages', d: 'On a page with lots of drawing, moving, zooming and turning the page no longer draws every line again for each frame: the page moves as one picture and is drawn sharp again a moment after you stop. With many notes, the app no longer freezes for seconds while it opens, and saving a big drawing is quicker.',
+      a: art('<rect x="20" y="14" width="200" height="112" rx="14" fill="' + SURF + '" stroke="' + RULE + '"/><g transform="rotate(-8 120 70)"><rect x="58" y="30" width="124" height="80" rx="8" fill="' + SOFT + '" stroke="' + RULE + '"/><path d="M72 52c12-10 22 10 34 0s22 10 34 0 20 8 28 2M72 72c14-8 24 8 38 0s22 8 34 0M72 92c10-6 20 6 30 0" fill="none" stroke="' + INKC + '" stroke-width="3" stroke-linecap="round"/></g><path d="M36 118l18-18M54 100h-10M54 100v10" stroke="' + A + '" stroke-width="4" fill="none" stroke-linecap="round"/>') },
     { t: 'Tidier panels, one-tap undo', d: 'The tool rail and the little panels beside it (sub-tools, size slider) no longer overlap: when they would not all fit, the panels stand to the right of the rail. Tap with two fingers to undo and with three to redo (a quick tap with all fingers down together; not after a pinch or a move). Add image is now in the Image menu, and the Add space arrows are gone. Tool names show on hover with their description, and a small wobble of the pen no longer cancels them. Feedback reports now carry a short summary of this device\'s speed (numbers only, no notes).',
       a: art('<rect x="20" y="14" width="200" height="112" rx="14" fill="' + SURF + '" stroke="' + RULE + '"/><rect x="34" y="26" width="26" height="88" rx="13" fill="' + INKC + '"/><rect x="72" y="62" width="40" height="52" rx="10" fill="' + SOFT + '" stroke="' + RULE + '"/><circle cx="160" cy="54" r="9" fill="' + A + '"/><circle cx="184" cy="54" r="9" fill="' + A + '"/><path d="M140 94h60" stroke="' + A + '" stroke-width="3" stroke-linecap="round"/>') },
     { t: 'Zoom in Linear mode', d: 'Linear mode now zooms: pinch, or use − and + and Fit everything in the zoom menu, which did nothing there before. Zoomed in, you can move sideways within the column you are reading; zoomed out, you see more around it. It never turns. In Linear mode the navigator map zooms with two fingers (no − and + there), keeps one size, never zooms in past its frame, and thin lines show when it is zoomed out. Fit everything now takes in empty cards and keeps clear of the toolbars. Closing a T-spline curve on its first point no longer throws a stray line.',

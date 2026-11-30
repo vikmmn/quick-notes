@@ -125,7 +125,28 @@
   // ---------- Drawing ----------
   var cache = new WeakMap(), boxCache = new WeakMap();
   var staleItems = new WeakSet(); // changed in place since last drawn (3.38: a redraw makes these afresh)
-  function invalidate(it) { cache.delete(it); boxCache.delete(it); staleItems.add(it); }
+  function invalidate(it) { cache.delete(it); boxCache.delete(it); staleItems.add(it); inkJSON.delete(it); }
+  // (3.44.4, #175) Saving on the device: each item's text is kept from the last save and used again while the item is
+  // unchanged (before, the whole drawing was written out as text again after every stroke: 1,300 lines took most of
+  // a save). This leans on the rule undo already depends on: a saved item is never changed in place; a change makes a
+  // copy (own) or goes through invalidate(). An item an open drawing is still changing (owned) is never kept.
+  var inkJSON = new WeakMap(), inkLive = [];
+  function itemJSON(it) {
+    if (!it || typeof it !== 'object') return JSON.stringify(it === undefined ? null : it) || 'null';
+    for (var i = 0; i < inkLive.length; i++) if (inkLive[i](it)) return JSON.stringify(it);
+    var s = inkJSON.get(it); if (s === undefined) { s = JSON.stringify(it); inkJSON.set(it, s); }
+    return s;
+  }
+  function inkText(layers) { // exactly the text JSON.stringify(layers) gives, with each item's part reused
+    if (!Array.isArray(layers)) return JSON.stringify(layers || []);
+    return '[' + layers.map(function (l) {
+      if (!l || typeof l !== 'object' || Array.isArray(l) || !Array.isArray(l.items)) return JSON.stringify(l === undefined ? null : l) || 'null';
+      return '{' + Object.keys(l).map(function (k) {
+        if (k === 'items') return '"items":[' + l.items.map(itemJSON).join(',') + ']';
+        var v = JSON.stringify(l[k]); return v === undefined ? null : JSON.stringify(k) + ':' + v;
+      }).filter(function (x) { return x !== null; }).join(',') + '}';
+    }).join(',') + ']';
+  }
   // The outline of a stroke (perfect-freehand), for the saved drawing and for the live stroke while drawing.
   function outline(it, pts, last) {
     var B = BRUSH[it.b] || BRUSH.pen;
@@ -1073,7 +1094,7 @@
       var P = window.QNPerf; if (P) { var dt = performance.now() - t0; P.count('redrawAll'); if (dt >= 2) { var n = 0; for (var q = 0; q < layers.length; q++) n += layers[q].items.length; P.rec(2, dt); P.rec(3, n); } }
     }
     function renderPage() {
-      picEnd();
+      picEnd(); PIC.no = false;
       cancelAnimationFrame(raf); raf = 0; pending = [];
       plan = makePlan();
       var sig = planSig(plan);
@@ -1123,8 +1144,9 @@
     // it has been saved in a version: the first change in a gesture swaps in a copy (own), and every change that is
     // recorded (commit) starts afresh.
     var owned = new WeakSet();
+    var ownedNow = function (it) { return owned.has(it); }; inkLive.push(ownedNow); // (3.44.4) never kept as saved text while being changed
     function own(it) {
-      if (owned.has(it)) { staleItems.add(it); return it; } // about to change in place: drawn afresh next time
+      if (owned.has(it)) { staleItems.add(it); inkJSON.delete(it); return it; } // about to change in place: drawn (and saved) afresh next time
       var l = layerOf(it); if (!l) return it;
       var c = JSON.parse(JSON.stringify(it));
       l.items[l.items.indexOf(it)] = c; owned.add(c);
@@ -1327,10 +1349,7 @@
     function picShow(on) { slices.forEach(function (e) { e.style.visibility = on ? 'hidden' : ''; }); }
     function picMake() { // draws the picture for the view now; false if the page can't be a picture
       var V = o.view && o.view(); if (!V) return false;
-      var R = { x: V.x - V.w * 0.4, y: V.y - V.h * 0.4, w: V.w * 1.8, h: V.h * 1.8 };
-      var dpr = Math.min(1.5, window.devicePixelRatio || 1), k = Z() * dpr;
-      var MAXP = 3e6, MAXS = 4096; // pixels: kept within what a tablet's graphics chip handles well
-      k = Math.min(k, MAXS / R.w, MAXS / R.h, Math.sqrt(MAXP / (R.w * R.h)));
+      var R = picRect(V), dpr = Math.min(1.5, window.devicePixelRatio || 1), k = picK(R, dpr);
       var W = Math.max(1, Math.round(R.w * k)), H = Math.max(1, Math.round(R.h * k));
       if (!PIC.el) { PIC.el = document.createElement('canvas'); PIC.el.className = 'ink-pic'; PIC.ctx = PIC.el.getContext('2d'); }
       var cv = PIC.el, ctx = PIC.ctx;
@@ -1341,29 +1360,50 @@
       PIC.R = R; PIC.k = k / dpr; PIC.at = performance.now();
       return true;
     }
+    function picRect(V) { return { x: V.x - V.w * 0.4, y: V.y - V.h * 0.4, w: V.w * 1.8, h: V.h * 1.8 }; }
+    function picK(R, dpr) { // the picture's pixels per page unit: the zoom, kept within what a tablet's graphics chip handles well
+      var MAXP = 3e6, MAXS = 4096;
+      return Math.min(Z() * dpr, MAXS / R.w, MAXS / R.h, Math.sqrt(MAXP / (R.w * R.h)));
+    }
     function picEnd() {
       clearTimeout(PIC.t); PIC.t = 0;
       if (!PIC.R) return;
       PIC.R = null; picShow(false);
       if (PIC.el && PIC.el.parentNode) PIC.el.remove();
     }
+    // (3.44.4, #175) A busy page that can't be a picture (picture off, or text art, shapes, live windows, clipping layers
+    // on it) is its own layer for the graphics chip while the view moves: the chip only moves, turns and scales what it
+    // already has, instead of every line being drawn again on every frame. A moment after the view stops, the page is
+    // drawn sharp at its new zoom, as before. (Not used with the picture: there it measured no better.) Small pages: as before.
+    var movT = 0;
+    function moving() {
+      if (picCount() < PIC_MIN) return;
+      stage.classList.add('qn-moving'); clearTimeout(movT);
+      movT = setTimeout(function () { stage.classList.remove('qn-moving'); PIC.no = false; }, 300);
+    }
     function picView() {
-      if (PIC.off || drag || editing) { picEnd(); return; }
+      if (drag || editing) { picEnd(); return; }
+      if (PIC.off) { picEnd(); moving(); return; }
       if (!PIC.R) {
         if (picCount() < PIC_MIN) return;
-        if (!picMake()) { picEnd(); return; }
+        // (3.44.4) a page that can't be a picture is tried once per move, not on every frame (each try drew lines up to the one it can't show)
+        if (PIC.no || !picMake()) { PIC.no = true; picEnd(); moving(); return; }
         picShow(true);
       } else {
         var V = o.view && o.view(), R = PIC.R, z = Z();
         var out = V && (V.x < R.x || V.y < R.y || V.x + V.w > R.x + R.w || V.y + V.h > R.y + R.h);
-        if ((out || z > PIC.k * 1.8 || z < PIC.k / 2.2) && performance.now() - PIC.at > 250) { if (!picMake()) { picEnd(); return; } }
+        // (3.44.4, #175) "Too soft for this zoom" only counts if a new picture could be sharper: with a big view (zoomed out,
+        // or turned) the size limit keeps it soft, and it was made again every quarter second all through a pan, each
+        // time drawing every line on the page (on a 1,300-line page at 38%, turned).
+        var dpr = Math.min(1.5, window.devicePixelRatio || 1), soft = z > PIC.k * 1.8 && V && picK(picRect(V), dpr) / dpr > PIC.k * 1.25;
+        if ((out || soft || z < PIC.k / 2.2) && performance.now() - PIC.at > 250) { if (!picMake()) { picEnd(); return; } }
       }
       clearTimeout(PIC.t); PIC.t = setTimeout(picEnd, 240);
     }
-    self.picture = function (on) { PIC.off = !on; if (!on) picEnd(); };
+    self.picture = function (on) { PIC.off = !on; PIC.no = false; if (!on) picEnd(); };
 
     // ---- Overlay: lasso line, tool circle, selection frame and handles ----
-    var cursor = null, uiRaf = 0;
+    var cursor = null, uiRaf = 0, uiLast = null;
     function uiSoon() { if (!uiRaf) uiRaf = requestAnimationFrame(function () { uiRaf = 0; drawUi(); }); }
     function drawUi() {
       var h = '', k = 1 / Z();
@@ -1404,7 +1444,7 @@
       }
       if (tool === 'curve') h += curveUi();
       if (G) h += G.svg(Z(), M);
-      ui.innerHTML = h;
+      if (h !== uiLast) { ui.innerHTML = h; uiLast = h; } // (3.44.4, #175) unchanged: not written again (this runs on every frame the view moves)
       placeBar();
     }
     self.size = function (W, H) { sizeWH = [W, H]; ui.setAttribute('width', W); ui.setAttribute('height', H); slices.forEach(function (e) { e.setAttribute('width', W); e.setAttribute('height', H); }); };
@@ -2738,7 +2778,7 @@
       if (any) { soon(); if (sel) { refreshBox(); drawUi(); } }
     }
     if (document.fonts && document.fonts.addEventListener) document.fonts.addEventListener('loadingdone', onFonts);
-    self.destroy = function () { if (document.fonts && document.fonts.removeEventListener) document.fonts.removeEventListener('loadingdone', onFonts); };
+    self.destroy = function () { clearTimeout(movT); var li = inkLive.indexOf(ownedNow); if (li > -1) inkLive.splice(li, 1); if (document.fonts && document.fonts.removeEventListener) document.fonts.removeEventListener('loadingdone', onFonts); };
     self.bounds = function () {
       var all = []; layers.forEach(function (l) { all = all.concat(l.items); });
       var b = unionBox(all); return b ? { r: b.x + b.w, b: b.y + b.h } : { r: 0, b: 0 };
@@ -2846,7 +2886,7 @@
   function shiftAll(layers, dx, dy) { layers.forEach(function (l) { l.items.forEach(function (it) { shiftItem(it, dx, dy); invalidate(it); }); }); }
   function freshIds(layers) {
     var lmap = {}, gmap = {};
-    var re = function (it) { it.id = uid(it.t || 's'); if (it.g) it.g = gmap[it.g] || (gmap[it.g] = uid('g')); if (it.t === 'b') it.k.forEach(re); };
+    var re = function (it) { inkJSON.delete(it); it.id = uid(it.t || 's'); if (it.g) it.g = gmap[it.g] || (gmap[it.g] = uid('g')); if (it.t === 'b') it.k.forEach(re); };
     layers.forEach(function (l) {
       var nid = uid('L'); lmap[l.id] = nid; l.id = nid;
       if (l.gid) l.gid = gmap['L' + l.gid] || (gmap['L' + l.gid] = uid('G'));
@@ -2856,6 +2896,6 @@
     return { layers: lmap, groups: gmap };
   }
   function boundsOf(layers) { var all = []; layers.forEach(function (l) { all = all.concat(l.items); }); return unionBox(all); }
-  window.QNInk = { recognize: recognize, pictureAuto: pictureAuto, Engine: Engine, addDefs: addDefs, defs: DEFS, itemSvg: function (it) { return itemSvg(it); }, patternDef: patternDef, widthOf: widthOf, shiftAll: shiftAll, freshIds: freshIds, boundsOf: boundsOf, svgFor: function (layers, prefix, dx, dy, plain) { return markup(layers, prefix, dx, dy, plain); }, normalize: normalize, hasInk: hasInk, toJSON: toJSON, thumb: thumb, BRUSH: BRUSH, BLENDS: BLENDS, newLayer: newLayer,
+  window.QNInk = { inkText: inkText, recognize: recognize, pictureAuto: pictureAuto, Engine: Engine, addDefs: addDefs, defs: DEFS, itemSvg: function (it) { return itemSvg(it); }, patternDef: patternDef, widthOf: widthOf, shiftAll: shiftAll, freshIds: freshIds, boundsOf: boundsOf, svgFor: function (layers, prefix, dx, dy, plain) { return markup(layers, prefix, dx, dy, plain); }, normalize: normalize, hasInk: hasInk, toJSON: toJSON, thumb: thumb, BRUSH: BRUSH, BLENDS: BLENDS, newLayer: newLayer,
     _test: { slice: slice, nudge: nudge, smooth: smooth, floodOutline: floodOutline, trace: trace, hits: hits, inPoly: inPoly } };
 })();
