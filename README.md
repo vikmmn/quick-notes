@@ -35,7 +35,7 @@ It asks Google only for the files it makes (`drive.file`), never the rest of Dri
 - A feedback button (drag it anywhere; hide it in Settings): takes a picture of the whole app to draw on, asks for a
   problem, idea or question, and saves a note in "Feedback" (or an existing "Bug reports" folder) with the picture and
   the details (version, device, what was on screen, the last taps and any errors) and a short speed summary (`perf.js`: frame
-  times, pen delay, redraws, saves and syncs as averages, the worst 5% and counts; kept on the device in localStorage, numbers
+  times, pen delay, redraws, saves and syncs as averages, the worst 5% and counts, and for slow frames how long scripts ran versus drawing the page and which function was running (Chrome's long-animation-frame, by code name); kept on the device in localStorage, numbers
   only: no note text, titles or drawing positions). `bug.js`, with `screenshot.js` (html-to-image, MIT) for the picture.
 - Updates only when you tap **Update now** (Settings › Check for update).
 - A cloud icon shows at a glance whether every note is in Drive; a banner appears only when something needs you.

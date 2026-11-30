@@ -6,12 +6,13 @@
    written to storage until a report is made, the page is hidden, or a minute has passed with something new. */
 (function () {
   var CAP = 200; // the last ~200 values of each kind
-  var K = { frame: 0, ink: 1, redraw: 2, items: 3, long: 4, save: 5, sync: 6 };
-  var NK = 7, KEY = 'qn-perf';
+  var K = { frame: 0, ink: 1, redraw: 2, items: 3, long: 4, save: 5, sync: 6, loaf: 7, loafScript: 8, loafRender: 9, loafLayout: 10 };
+  var NK = 11, KEY = 'qn-perf';
   var buf = [], pos = new Int32Array(NK), filled = new Int32Array(NK), total = new Float64Array(NK);
   for (var i = 0; i < NK; i++) buf.push(new Float32Array(CAP));
   var ctr = { redrawAll: 0, hoverPen: 0, hoverMouse: 0, tipShown: 0 }; // plain counters
   var dirty = false, since = '', dev = {};
+  var who = {}, whoN = 0, WHO_MAX = 24; // (3.44.2) which code the long frames were in: name -> [times, total ms, longest ms]
 
   function rec(k, v) { // the only thing called while working: a few instructions
     var a = buf[k], p = pos[k];
@@ -27,7 +28,7 @@
     if (!dirty) return; dirty = false;
     try {
       var d = []; for (var k = 0; k < NK; k++) d.push(oldestFirst(k));
-      localStorage.setItem(KEY, JSON.stringify({ v: 1, since: since, d: d, t: Array.prototype.slice.call(total), c: ctr, dev: dev }));
+      localStorage.setItem(KEY, JSON.stringify({ v: 1, since: since, d: d, t: Array.prototype.slice.call(total), c: ctr, dev: dev, w: who }));
     } catch (e) {}
   }
   function load() {
@@ -36,12 +37,37 @@
     since = s.since || new Date().toISOString().slice(0, 10); dev = s.dev || {};
     (s.d || []).forEach(function (list, k) { if (k >= NK || !list) return; list.slice(-CAP).forEach(function (v) { buf[k][pos[k]] = +v || 0; pos[k] = pos[k] + 1 === CAP ? 0 : pos[k] + 1; if (filled[k] < CAP) filled[k]++; }); });
     (s.t || []).forEach(function (v, k) { if (k < NK) total[k] = +v || 0; });
+    if (s.w && typeof s.w === 'object') for (var wk in s.w) if (whoN < WHO_MAX && s.w[wk] && s.w[wk].length === 3) { who[wk] = [+s.w[wk][0] || 0, +s.w[wk][1] || 0, +s.w[wk][2] || 0]; whoN++; }
     if (s.c) for (var n in ctr) if (typeof s.c[n] === 'number') ctr[n] = s.c[n];
   }
   load();
   var saveT = setInterval(function () { if (dirty) { if (window.requestIdleCallback) requestIdleCallback(save, { timeout: 5000 }); else save(); } }, 60000);
   document.addEventListener('visibilitychange', function () { if (document.visibilityState === 'hidden') save(); });
   window.addEventListener('pagehide', save);
+
+  // ---- (3.44.2, #175) Long frames: where the time went. Chrome's long-animation-frame entries say, for each frame that took
+  // over 50 ms, how long the scripts ran, how long drawing the page took, and which code ran (the name of the function
+  // and its file; never any note content). Entries arrive in batches when the page is idle, only for slow frames. ----
+  function tidy(t, n) { return String(t || '').split(/[?#]/)[0].split('/').pop().replace(/[^\w.$<>:-]/g, '?').slice(0, n); }
+  function seen(name, ms) {
+    var w = who[name];
+    if (!w) { if (whoN >= WHO_MAX) name = '(others)'; w = who[name]; if (!w) { w = who[name] = [0, 0, 0]; whoN++; } }
+    w[0]++; w[1] += ms; if (ms > w[2]) w[2] = ms;
+  }
+  try {
+    if (window.PerformanceObserver && (PerformanceObserver.supportedEntryTypes || []).indexOf('long-animation-frame') > -1) {
+      new PerformanceObserver(function (list) {
+        var es = list.getEntries();
+        for (var e = 0; e < es.length; e++) {
+          var en = es[e], sc = en.scripts || [], sum = 0, lay = 0, top = null;
+          for (var q = 0; q < sc.length; q++) { sum += sc[q].duration; lay += sc[q].forcedStyleAndLayoutDuration || 0; if (!top || sc[q].duration > top.duration) top = sc[q]; }
+          rec(K.loaf, en.duration); rec(K.loafScript, sum); rec(K.loafLayout, lay);
+          rec(K.loafRender, en.renderStart ? Math.max(0, en.startTime + en.duration - en.renderStart) : 0);
+          seen(top ? tidy(top.invokerType, 24) + ' ' + tidy(top.sourceURL, 24) + ':' + tidy(top.sourceFunctionName, 40) : '(no script: browser work)', en.duration);
+        }
+      }).observe({ type: 'long-animation-frame', buffered: true });
+    }
+  } catch (e) {}
 
   // ---- The device (model: only some browsers tell, and only when asked) ----
   try {
@@ -77,10 +103,17 @@
       line('Page redraws that took over 2 ms', K.redraw, ' ms', 0) + ' · ' + Math.round(ctr.redrawAll) + ' redraws of any size',
       line('Things on the page at those redraws', K.items, '', 0),
       line('Long tasks (the app busy over 50 ms)', K.long, ' ms', 0),
+      line('Long frames (over 50 ms), whole frame', K.loaf, ' ms', 0),
+      line('  of which scripts running', K.loafScript, ' ms', 0),
+      line('  of which drawing the page (style, layout, paint)', K.loafRender, ' ms', 0),
+      line('  of which forced layout inside scripts', K.loafLayout, ' ms', 0),
       line('Saving a note on the device', K.save, ' ms', 100),
       line('Syncing with Drive', K.sync, ' ms', 0),
       'Tool names on hover: pen hover seen ' + Math.round(ctr.hoverPen) + ' times, mouse ' + Math.round(ctr.hoverMouse) + ', names shown ' + Math.round(ctr.tipShown)
     ];
+    var names = Object.keys(who).sort(function (a, b) { return who[b][1] - who[a][1]; }).slice(0, 8);
+    if (names.length) lines.push('Where long frames came from (code names only; times, total ms, longest ms):');
+    names.forEach(function (n) { lines.push('  ' + n + ' · ' + who[n][0] + ' × · ' + Math.round(who[n][1]) + ' ms · ' + Math.round(who[n][2]) + ' ms'); });
     return lines;
   }
   window.QNPerf = { K: K, rec: rec, count: count, summary: summary, save: save, now: function () { return performance.now(); } };
