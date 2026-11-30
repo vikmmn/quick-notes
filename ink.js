@@ -125,7 +125,9 @@
   // ---------- Drawing ----------
   var cache = new WeakMap(), boxCache = new WeakMap();
   var staleItems = new WeakSet(); // changed in place since last drawn (3.38: a redraw makes these afresh)
-  function invalidate(it) { cache.delete(it); boxCache.delete(it); staleItems.add(it); inkJSON.delete(it); }
+  function invalidate(it) { cache.delete(it); boxCache.delete(it); staleItems.add(it); inkJSON.delete(it); thumbOk.delete(it); }
+  // (3.44.6, #175) Items already in a Layers-panel picture; dropped on the same changes as the saved text below.
+  var thumbOk = new WeakSet();
   // (3.44.4, #175) Saving on the device: each item's text is kept from the last save and used again while the item is
   // unchanged (before, the whole drawing was written out as text again after every stroke: 1,300 lines took most of
   // a save). This leans on the rule undo already depends on: a saved item is never changed in place; a change makes a
@@ -1154,7 +1156,7 @@
     var owned = new WeakSet();
     var ownedNow = function (it) { return owned.has(it); }; inkLive.push(ownedNow); // (3.44.4) never kept as saved text while being changed
     function own(it) {
-      if (owned.has(it)) { staleItems.add(it); inkJSON.delete(it); return it; } // about to change in place: drawn (and saved) afresh next time
+      if (owned.has(it)) { staleItems.add(it); inkJSON.delete(it); thumbOk.delete(it); return it; } // about to change in place: drawn (and saved) afresh next time
       var l = layerOf(it); if (!l) return it;
       var c = JSON.parse(JSON.stringify(it));
       l.items[l.items.indexOf(it)] = c; owned.add(c);
@@ -2807,18 +2809,38 @@
       sel = null; bar.classList.add('hidden'); owned = new WeakSet(); render();
     };
     // Little pictures of each layer, all at the same scale, for the layers panel.
-    self.layerThumbs = function (w, h) {
+    // (3.44.6, #175) Each layer's picture is kept and given again (the same text) while the layer holds the same items,
+    // unchanged, at the same scale. Before, every picture was built again from every line after each stroke while the
+    // panel was open (about a quarter of a second on a busy page). keep: a changed layer keeps its last picture for now
+    // (thumbsStale() then says so); the panel asks again once the pen rests.
+    var thumbMemo = {}, thumbStale = false;
+    function sameItems(a, b) {
+      if (a.length !== b.length) return false;
+      for (var i = 0; i < a.length; i++) if (a[i] !== b[i] || !thumbOk.has(b[i])) return false;
+      return true;
+    }
+    self.layerThumbs = function (w, h, keep) {
       var all = []; layers.forEach(function (l) { all = all.concat(l.items); });
-      var b = unionBox(all), out = {};
+      var b = unionBox(all), out = {}, memo = {}, bk = b ? [b.x, b.y, b.w, b.h, w, h].join(',') : '';
+      thumbStale = false;
       layers.forEach(function (l) {
         if (!b || !l.items.length) { out[l.id] = ''; return; }
+        var m = thumbMemo[l.id];
+        if (m && (keep || (m.bk === bk && sameItems(m.items, l.items)))) {
+          if (m.bk !== bk || !sameItems(m.items, l.items)) thumbStale = true;
+          out[l.id] = m.svg; memo[l.id] = m; return;
+        }
         var sc = Math.min(w / Math.max(1, b.w), h / Math.max(1, b.h));
         var copy = { id: l.id, vis: true, op: 1, blend: 'normal', clip: false, items: l.items };
         out[l.id] = '<svg width="' + w + '" height="' + h + '" viewBox="0 0 ' + (w / sc) + ' ' + (h / sc) + '" preserveAspectRatio="xMidYMid meet">' +
           markup([copy], 'lt' + (++thumbN) + '-', -b.x + (w / sc - b.w) / 2, -b.y + (h / sc - b.h) / 2, true) + '</svg>';
+        l.items.forEach(function (it) { thumbOk.add(it); });
+        memo[l.id] = { bk: bk, items: l.items.slice(), svg: out[l.id] };
       });
+      thumbMemo = memo; // layers that are gone are forgotten
       return out;
     };
+    self.thumbsStale = function () { return thumbStale; };
     // Layers
     self.layers = function () { return layers.map(function (l) { return { id: l.id, name: l.name, vis: l.vis, lock: l.lock, op: l.op, blend: l.blend, clip: l.clip, gid: l.gid, gname: l.gname, n: l.items.length, active: l.id === activeId }; }).reverse(); };
     self.activeLayer = function () { return activeId; };
@@ -2894,7 +2916,7 @@
   function shiftAll(layers, dx, dy) { layers.forEach(function (l) { l.items.forEach(function (it) { shiftItem(it, dx, dy); invalidate(it); }); }); }
   function freshIds(layers) {
     var lmap = {}, gmap = {};
-    var re = function (it) { inkJSON.delete(it); it.id = uid(it.t || 's'); if (it.g) it.g = gmap[it.g] || (gmap[it.g] = uid('g')); if (it.t === 'b') it.k.forEach(re); };
+    var re = function (it) { inkJSON.delete(it); thumbOk.delete(it); it.id = uid(it.t || 's'); if (it.g) it.g = gmap[it.g] || (gmap[it.g] = uid('g')); if (it.t === 'b') it.k.forEach(re); };
     layers.forEach(function (l) {
       var nid = uid('L'); lmap[l.id] = nid; l.id = nid;
       if (l.gid) l.gid = gmap['L' + l.gid] || (gmap['L' + l.gid] = uid('G'));

@@ -290,7 +290,11 @@
           if (!ic || ic.v !== n.v || ic.ink !== n.ink) { ic = { v: n.v, ink: n.ink, s: window.QNInk && window.QNInk.inkText ? window.QNInk.inkText(n.ink || []) : JSON.stringify(n.ink || []) }; inkText.set(n, ic); }
           s = ic.s;
         }
+        // (3.44.6, #175) The last Drive file text (base, megabytes on a busy drawing) is text, which can't change: it is
+        // kept as it is instead of being copied twice with the rest. The stored record is the same.
+        var base = copy.base; if (typeof base === 'string') delete copy.base;
         copy = JSON.parse(JSON.stringify(copy));
+        if (typeof base === 'string') copy.base = base;
         copy.inkS = s; delete copy.ink;
         delete copy.isDraft;
         if (!db) { mem[n.id] = copy; return Promise.resolve(); }
