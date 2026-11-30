@@ -233,7 +233,7 @@
     wait.remove(); if (btn) btn.classList.remove('busy');
     say(failed ? 'Couldn’t take a picture of the screen (' + String(failed.message || failed) + '). You can still draw and write what happened.' :
       'Draw to point at things. Text (or a finger double-tap) writes a note. Two fingers double-tap: undo · three: redo.<br>Tap the round button again to send.' +
-      '<br><small style="opacity:.75">The picture and app details (version, device, recent taps and errors) go to the developer, with a short summary of this device’s speed (frame times, redraws, saves: numbers only, no note text or drawings).</small>', failed ? 7000 : 5000);
+      '<br><small style="opacity:.75">The picture and app details (version, device, recent taps and errors) go to the developer, with a short summary of this device’s speed (frame times, redraws, saves, and which parts of the app were busy: numbers and code names only, no note text or drawings).</small>', failed ? 7000 : 5000);
     var cv = view.querySelector('canvas'), g = cv.getContext('2d');
     var w = shot ? shot.width : innerWidth, h = shot ? shot.height : innerHeight;
     // The picture and the notes sit on a stage the size of the screen at the start (exactly over the app, even when the
