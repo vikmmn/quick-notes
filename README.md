@@ -121,6 +121,8 @@ change is never sent twice. Where Background Sync isn't available (iPhone), the 
 - **Saving.** Each drawn item's stored text is kept and reused while the item is unchanged, so a save after one
   stroke doesn't write out the whole drawing again. This relies on the rule undo already depends on: a saved item is
   never changed in place (a change makes a copy, or goes through `invalidate()` in `ink.js`).
+  (3.44.6) The last Drive file text kept with each note is no longer copied on every save (the stored record is the
+  same), and a save waiting for a quiet moment holds off until the stroke being drawn has ended.
 - **Layer look.** Dragging a layer's opacity slider, hiding or showing a layer, or changing its blend now changes only
   that layer in place (3.44.5); before, each step built every line of the page again. Adding a layer, changing clipping,
   and opening a note still draw the whole page.
