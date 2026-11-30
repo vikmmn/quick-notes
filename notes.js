@@ -230,24 +230,68 @@
     }
     var inkText = new WeakMap();
     function tx(mode) { return db.transaction('notes', mode).objectStore('notes'); }
+    // (3.44.4, #175) Opening the app read every note at once (5,408 on the Tab S6 Lite) and turned every drawing from text
+    // back into lines before the list could show: up to 2.9 s with the screen frozen. Now the notes are read in batches,
+    // with a moment for the screen in between, and a drawing is turned back into lines only when something first looks
+    // at it (its card, opening it, syncing it). Until then the note keeps the drawing's text as it was stored, and a
+    // save writes that same text back. What is stored is unchanged: the same records, readable by any earlier version.
+    var rawInk = new WeakMap(), BATCH = 300;
+    function inkIs(n, v) { rawInk.delete(n); Object.defineProperty(n, 'ink', { value: v, writable: true, configurable: true, enumerable: true }); }
+    function lazyInk(n, raw) {
+      rawInk.set(n, raw);
+      Object.defineProperty(n, 'ink', { configurable: true, enumerable: true,
+        get: function () {
+          var v = null; try { v = JSON.parse(raw); } catch (e) { v = []; }
+          v = v && v.length ? window.QNInk.normalize(v) : []; // as upgrade() does
+          inkIs(n, v); return v;
+        },
+        set: function (v) { inkIs(n, v); } });
+    }
+    function fromDevice(n) { // upgrade(), with the drawing left as text for now when that is safe
+      if (typeof n.inkS !== 'string' || !n.boxes || n.inkS === '[]' || !window.QNInk) return upgrade(n);
+      var raw = n.inkS; delete n.inkS;
+      upgrade(n); lazyInk(n, raw);
+      return n;
+    }
+    function readAll() {
+      return new Promise(function (resolve, reject) {
+        var out = [], last = null;
+        (function next() {
+          var r;
+          try { r = tx('readonly').getAll(last === null ? null : IDBKeyRange.lowerBound(last, true), BATCH); } catch (e) { reject(e); return; }
+          r.onerror = function () { reject(r.error); };
+          r.onsuccess = function () {
+            var got = r.result || [];
+            for (var i = 0; i < got.length; i++) out.push(fromDevice(got[i]));
+            if (got.length < BATCH) { resolve(out); return; }
+            last = got[got.length - 1].id;
+            setTimeout(next, 0); // the screen can be drawn between batches
+          };
+        })();
+      });
+    }
     var api = {
       persistent: false,
       load: async function () {
         db = await open();
         api.persistent = !!db;
-        var list;
-        if (!db) list = Object.keys(mem).map(function (k) { return mem[k]; });
-        else { try { list = await req(tx('readonly').getAll()); } catch (e) { db = null; api.persistent = false; list = []; } }
-        return list.map(upgrade);
+        if (!db) return Object.keys(mem).map(function (k) { return upgrade(mem[k]); });
+        try { return await readAll(); } catch (e) { db = null; api.persistent = false; return []; }
       },
       put: function (n) {
         // (3.38) The drawing is stored as one piece of text: copying it as thousands of small objects (twice) was a
         // long pause after every stroke on a busy page.
-        var copy = Object.assign({}, n), ic = inkText.get(n);
-        // the same drawing as last time (only sync details changed): its text is reused
-        if (!ic || ic.v !== n.v || ic.ink !== n.ink) { ic = { v: n.v, ink: n.ink, s: JSON.stringify(n.ink || []) }; inkText.set(n, ic); }
-        copy.inkS = ic.s; delete copy.ink;
+        // (3.44.4, #175) Everything but the drawing is copied as before; the drawing's text is added after that copy (it was
+        // copied a second time with it, as long as the drawing itself), and is built from each item's kept text (QNInk.inkText).
+        var copy = {}, s = rawInk.get(n);
+        Object.keys(n).forEach(function (k) { if (k !== 'ink') copy[k] = n[k]; }); // (n.ink is not read here: it may not be turned back into lines yet)
+        if (s === undefined) { // a drawing in memory; the same as last time (only sync details changed): its text is reused
+          var ic = inkText.get(n);
+          if (!ic || ic.v !== n.v || ic.ink !== n.ink) { ic = { v: n.v, ink: n.ink, s: window.QNInk && window.QNInk.inkText ? window.QNInk.inkText(n.ink || []) : JSON.stringify(n.ink || []) }; inkText.set(n, ic); }
+          s = ic.s;
+        }
         copy = JSON.parse(JSON.stringify(copy));
+        copy.inkS = s; delete copy.ink;
         delete copy.isDraft;
         if (!db) { mem[n.id] = copy; return Promise.resolve(); }
         return req(tx('readwrite').put(copy)).catch(function () {});

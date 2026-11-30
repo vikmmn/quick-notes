@@ -12,7 +12,11 @@
   for (var i = 0; i < NK; i++) buf.push(new Float32Array(CAP));
   var ctr = { redrawAll: 0, hoverPen: 0, hoverMouse: 0, tipShown: 0 }; // plain counters
   var dirty = false, since = '', dev = {};
-  var who = {}, whoN = 0, WHO_MAX = 24; // (3.44.2) which code the long frames were in: name -> [times, total ms, longest ms]
+  // (3.44.4, #175) The log starts again when the app version changes, so a report only holds numbers from the version it names.
+  var ver = String((window.APP_CONFIG || {}).VERSION || '?');
+  // (3.44.2) which code the long frames were in: name -> [times, total ms, longest ms]. (3.44.4) 64 names; when full, the one
+  // with the least time in all is folded into "(others)", so a new caller still gets its own line.
+  var who = {}, whoN = 0, WHO_MAX = 64, OTHERS = '(others)';
 
   function rec(k, v) { // the only thing called while working: a few instructions
     var a = buf[k], p = pos[k];
@@ -28,16 +32,18 @@
     if (!dirty) return; dirty = false;
     try {
       var d = []; for (var k = 0; k < NK; k++) d.push(oldestFirst(k));
-      localStorage.setItem(KEY, JSON.stringify({ v: 1, since: since, d: d, t: Array.prototype.slice.call(total), c: ctr, dev: dev, w: who }));
+      localStorage.setItem(KEY, JSON.stringify({ v: 1, ver: ver, since: since, d: d, t: Array.prototype.slice.call(total), c: ctr, dev: dev, w: who }));
     } catch (e) {}
   }
   function load() {
     var s = null; try { s = JSON.parse(localStorage.getItem(KEY) || 'null'); } catch (e) {}
     if (!s || s.v !== 1) { since = new Date().toISOString().slice(0, 10); return; }
-    since = s.since || new Date().toISOString().slice(0, 10); dev = s.dev || {};
+    dev = s.dev || {}; // the device's own details stay; everything measured is dropped when the version changed
+    if (s.ver !== ver) { since = new Date().toISOString().slice(0, 10); dirty = true; return; }
+    since = s.since || new Date().toISOString().slice(0, 10);
     (s.d || []).forEach(function (list, k) { if (k >= NK || !list) return; list.slice(-CAP).forEach(function (v) { buf[k][pos[k]] = +v || 0; pos[k] = pos[k] + 1 === CAP ? 0 : pos[k] + 1; if (filled[k] < CAP) filled[k]++; }); });
     (s.t || []).forEach(function (v, k) { if (k < NK) total[k] = +v || 0; });
-    if (s.w && typeof s.w === 'object') for (var wk in s.w) if (whoN < WHO_MAX && s.w[wk] && s.w[wk].length === 3) { who[wk] = [+s.w[wk][0] || 0, +s.w[wk][1] || 0, +s.w[wk][2] || 0]; whoN++; }
+    if (s.w && typeof s.w === 'object') for (var wk in s.w) if ((whoN < WHO_MAX || wk === OTHERS) && s.w[wk] && s.w[wk].length === 3) { who[wk] = [+s.w[wk][0] || 0, +s.w[wk][1] || 0, +s.w[wk][2] || 0]; if (wk !== OTHERS) whoN++; }
     if (s.c) for (var n in ctr) if (typeof s.c[n] === 'number') ctr[n] = s.c[n];
   }
   load();
@@ -58,7 +64,16 @@
   function tag(t, n) { return String(t || '').replace(/[^\w.$#<>:-]/g, '?').slice(0, n); } // an element or timer name, e.g. BUTTON#saveBtn.onclick
   function seen(name, ms) {
     var w = who[name];
-    if (!w) { if (whoN >= WHO_MAX) name = '(others)'; w = who[name]; if (!w) { w = who[name] = [0, 0, 0]; whoN++; } }
+    if (!w) {
+      if (whoN >= WHO_MAX) { // fold the least-time name into "(others)" to make room (runs only for a new name, at most once per slow frame)
+        var low = null; for (var n in who) if (n !== OTHERS && (low === null || who[n][1] < who[low][1])) low = n;
+        if (low !== null) {
+          var o = who[OTHERS] || (who[OTHERS] = [0, 0, 0]), l = who[low];
+          o[0] += l[0]; o[1] += l[1]; if (l[2] > o[2]) o[2] = l[2]; delete who[low]; whoN--; // "(others)" is not counted in whoN
+        }
+      }
+      w = who[name] = [0, 0, 0]; if (name !== OTHERS) whoN++;
+    }
     w[0]++; w[1] += ms; if (ms > w[2]) w[2] = ms;
   }
   try {
@@ -104,7 +119,7 @@
   function summary() {
     var C = window.APP_CONFIG || {}, scr = window.screen || {};
     var lines = [
-      'Speed log (kept on this device since ' + since + '; durations and counts only, no note text, titles or drawings)',
+      'Speed log (kept on this device since ' + since + ', app ' + ver + ' only: it starts again with each new version; durations and counts only, no note text, titles or drawings)',
       'App ' + (C.VERSION || '?') + ' · ' + (dev.model ? 'model ' + dev.model + ' · ' : '') + (dev.os ? dev.os.trim() + ' · ' : '') + 'screen ' + (scr.width || '?') + '×' + (scr.height || '?') + ', window ' + innerWidth + '×' + innerHeight + ' @' + (window.devicePixelRatio || 1) + 'x · ' +
         (navigator.hardwareConcurrency || '?') + ' cores, ' + (navigator.deviceMemory || '?') + ' GB',
       line('Screen frames while drawing or touching', K.frame, ' ms', 34),
@@ -120,7 +135,7 @@
       line('Syncing with Drive', K.sync, ' ms', 0),
       'Tool names on hover: pen hover seen ' + Math.round(ctr.hoverPen) + ' times, mouse ' + Math.round(ctr.hoverMouse) + ', names shown ' + Math.round(ctr.tipShown)
     ];
-    var names = Object.keys(who).sort(function (a, b) { return who[b][1] - who[a][1]; }).slice(0, 8);
+    var names = Object.keys(who).sort(function (a, b) { return who[b][1] - who[a][1]; }).slice(0, 10);
     if (names.length) lines.push('Where long frames came from (code names only; times, total ms, longest ms):');
     names.forEach(function (n) { lines.push('  ' + n + ' · ' + who[n][0] + ' × · ' + Math.round(who[n][1]) + ' ms · ' + Math.round(who[n][2]) + ' ms'); });
     return lines;

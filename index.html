@@ -558,6 +558,7 @@ try { (function () { var p = JSON.parse(localStorage.getItem('qn-pen') || '{}'),
   ::placeholder { color: var(--muted); opacity: .8; }
 
   .stage { position: absolute; left: 0; top: 0; transform-origin: 0 0; touch-action: none; }
+  .stage.qn-moving { will-change: transform; } /* (3.44.4, #175) a busy page that can't be a picture is its own layer while the view moves: see moving() in ink.js */
   #noteHead.in-page { position: absolute; left: 0; box-sizing: border-box; z-index: 1; }
   .ink-live { position: absolute; left: 0; top: 0; pointer-events: none; z-index: 2; }
   .ink-layer { position: absolute; left: 0; top: 0; pointer-events: none; overflow: visible; z-index: 1; }
