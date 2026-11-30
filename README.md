@@ -109,7 +109,7 @@ Background Sync. The service worker sends them with the current Google sign-in e
 and updates the note's copy on the device. The app takes back anything not yet started when it comes back, so a
 change is never sent twice. Where Background Sync isn't available (iPhone), the app sends what it can before freezing.
 
-## Speed on busy pages and with many notes (3.44.4, 3.44.5)
+## Speed on busy pages and with many notes (3.44.4 to 3.44.6)
 - **Moving the page.** On a page with many things drawn (250 or more), moving, zooming and turning use a picture of
   the page (Settings › Smoothness › page picture) or, where the page can't be a picture (picture off, text art,
   shapes, live windows, clipping layers), make the page its own layer for the graphics chip while it moves. Either way
@@ -124,6 +124,10 @@ change is never sent twice. Where Background Sync isn't available (iPhone), the 
 - **Layer look.** Dragging a layer's opacity slider, hiding or showing a layer, or changing its blend now changes only
   that layer in place (3.44.5); before, each step built every line of the page again. Adding a layer, changing clipping,
   and opening a note still draw the whole page.
+- **Layers panel while drawing.** Each layer's little picture is kept while that layer is unchanged (3.44.6). After a
+  stroke, undo or erase with the panel open, the panel updates at once but the changed layer's picture is redrawn
+  only once the pen has rested about a second (never during a stroke); before, every layer's picture was built again
+  from every line after each stroke (about a quarter of a second on a busy page on the Tab S6 Lite).
 
 ## Feedback to the developer (through the sign-in helper)
 The feedback button sends each report (words, the annotated picture and the details) through the sign-in helper to

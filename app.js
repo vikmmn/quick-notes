@@ -1031,7 +1031,7 @@
     toNewNote: toNewNote,
     copyLink: function (b) { copyNoteLink(S.cur, b); },
     newPattern: function () { editStyle('pat', null); }, // (3.37) Select › a picked fill › + New
-    change: function (kind) { if (kind === 'typing') return; if (S.cur) touchNote(S.cur); if (kind === 'ink' || kind === 'restore') renderLayers(); },
+    change: function (kind) { if (kind === 'typing') return; if (S.cur) touchNote(S.cur); if (kind === 'ink' || kind === 'restore') renderLayers(true); }, // (3.44.6, #175) quick: pictures refresh once the pen rests
     notice: function (t) { toast(t, null, null, 3500); },
     view: function (v) { // (3.44.4, #175) runs on every frame of a pan or pinch: only what really changed is written
       var zt = Math.round(v.z * 100) + '%', zb = $('zoomBtn'); if (zb.textContent !== zt) zb.textContent = zt;
@@ -2516,8 +2516,9 @@
   // Layers, like Affinity: tap a layer to draw on it, tap it again for its controls; tap and hold to pick several
   // (then group, hide, merge or delete them); hold and drag to move a layer, into a group or out of one.
   S.lsel = null; S.lopen = null; S.gclosed = {};
-  function renderLayers() {
+  function renderLayers(quick) {
     var p = $('layersPanel');
+    clearTimeout(S.lthT);
     if (!S.canvas || p.classList.contains('hidden')) return;
     var rail = $('tools').querySelector('.tool-row').getBoundingClientRect();
     if (!rail.width) { var an = $('tools').querySelector('.tlx.anchor, .tl-pucks-r'); rail = an ? an.getBoundingClientRect() : { top: 70, left: innerWidth - 12, right: innerWidth - 12 }; if (rail.top > innerHeight - 300) rail = { top: 70, left: rail.left, right: rail.right }; }
@@ -2533,7 +2534,12 @@
       ['#viewCtl', '.qn-modebtn', '#menuFab'].forEach(function (q) { var e = document.querySelector(q); if (!e || e.classList.contains('hidden')) return; var r = e.getBoundingClientRect(); if (r.width && r.top > top + 80) lim = Math.min(lim, r.top - 10); });
       p.style.maxHeight = Math.round(Math.max(160, lim - top)) + 'px';
     })();
-    var eng = S.canvas.ink(), list = eng.layers(), blends = window.QNInk.BLENDS, th = eng.layerThumbs(92, 52), tc = S.canvas.textCounts ? S.canvas.textCounts() : {};
+    var eng = S.canvas.ink(), list = eng.layers(), blends = window.QNInk.BLENDS, th = eng.layerThumbs(92, 52, quick), tc = S.canvas.textCounts ? S.canvas.textCounts() : {};
+    // (3.44.6, #175) A picture that is the same as last time keeps its element (made again, a busy layer took about a
+    // tenth of a second); a quick refresh (after a stroke) keeps a changed layer's picture until the pen rests about 1 s.
+    var thPrev = S.lthPrev || {}, oldTh = {};
+    Array.prototype.forEach.call(p.querySelectorAll('.lcard[data-id] > .lthumb > svg'), function (e) { oldTh[e.parentNode.parentNode.getAttribute('data-id')] = e; });
+    if (quick && eng.thumbsStale && eng.thumbsStale()) S.lthT = setTimeout(function again() { if (S.canvas && S.canvas.busy && S.canvas.busy()) { S.lthT = setTimeout(again, 400); return; } renderLayers(); }, 1000);
     var sel = S.lsel, html = '';
     if (sel) {
       var ids = Object.keys(sel), anyG = list.some(function (l) { return sel[l.id] && l.gid; });
@@ -2555,7 +2561,7 @@
       if (l.clip) parts.push('masked');
       var s = '<div class="lcard' + (l.active ? ' on' : '') + (l.vis ? '' : ' hid') + (inGroup ? ' ing' : '') + (sel && sel[l.id] ? ' picked' : '') + '" data-id="' + l.id + '" data-gid="' + (l.gid || '') + '">' +
         (sel ? '<span class="lpick">' + (sel[l.id] ? '✓' : '') + '</span>' : '') +
-        '<div class="lthumb" title="' + esc(l.name + ' · ' + parts.join(' · ')) + '">' + (th[l.id] || '') + '<b class="lname">' + esc(l.name) + '</b></div>' +
+        '<div class="lthumb" title="' + esc(l.name + ' · ' + parts.join(' · ')) + '">' + (th[l.id] && oldTh[l.id] && thPrev[l.id] === th[l.id] ? '<i data-lthk="' + l.id + '"></i>' : th[l.id] || '') + '<b class="lname">' + esc(l.name) + '</b></div>' +
         (sel ? '' : '<span class="lvl">' + lic(l.vis ? 'eye' : 'eyeOff', 'data-lo="vis"', l.vis ? 'Hide' : 'Show', l.vis ? '' : 'off') +
           lic(l.lock ? 'lock' : 'unlock', 'data-lo="lock"', l.lock ? 'Unlock' : 'Lock', l.lock ? '' : 'off') + '</span>') + '</div>'; // (3.41.3) the name sits on the picture; eye over lock; the counts moved into the layer's settings
       if (!sel && l.active && S.lopen === l.id) s += '<div class="ltools" data-id="' + l.id + '"><small class="linfo">' + esc(parts.join(' · ')) + '</small>' +
@@ -2593,6 +2599,8 @@
     }
     html += '</div>' + (sel ? '' : '<p class="lhint">Tap a layer again for its settings. Hold to pick several; hold and drag to move it.</p>');
     p.innerHTML = html;
+    Array.prototype.forEach.call(p.querySelectorAll('i[data-lthk]'), function (e) { e.parentNode.replaceChild(oldTh[e.getAttribute('data-lthk')], e); });
+    S.lthPrev = th;
   }
   function bgThumb(B, kind) { // a little square of the grid (on the texture's colour) or of the texture
     var Q = window.QNBg, surf = Q.surfaceColour(B) || getComputedStyle(document.documentElement).getPropertyValue('--paper').trim();
