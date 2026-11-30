@@ -245,7 +245,12 @@
     if (S.canvas && S.canvas.busy && S.canvas.busy()) { S.saveTimer = setTimeout(function () { saveNow(idle); }, 400); return; }
     if (!S.cur || S.cur.isDraft || !notes[S.cur.id]) return;
     var n = S.cur; // (3.38) in a quiet moment when the browser offers one (within 2 s)
-    if (idle && window.requestIdleCallback) requestIdleCallback(function () { store.put(n); }, { timeout: 2000 }); else store.put(n);
+    // (3.44.6, #175) The quiet moment can come after the pen is down again (a heavy save is about 0.3 s on the Tab S6 Lite):
+    // then it waits for the stroke to end, and still saves this same note.
+    if (idle && window.requestIdleCallback) requestIdleCallback(function go() {
+      if (S.canvas && S.canvas.busy && S.canvas.busy()) { setTimeout(function () { requestIdleCallback(go, { timeout: 2000 }); }, 400); return; }
+      store.put(n);
+    }, { timeout: 2000 }); else store.put(n);
   }
 
   // ---------- Home: the notes grid ----------
