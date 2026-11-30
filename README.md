@@ -109,7 +109,7 @@ Background Sync. The service worker sends them with the current Google sign-in e
 and updates the note's copy on the device. The app takes back anything not yet started when it comes back, so a
 change is never sent twice. Where Background Sync isn't available (iPhone), the app sends what it can before freezing.
 
-## Speed on busy pages and with many notes (3.44.4)
+## Speed on busy pages and with many notes (3.44.4, 3.44.5)
 - **Moving the page.** On a page with many things drawn (250 or more), moving, zooming and turning use a picture of
   the page (Settings › Smoothness › page picture) or, where the page can't be a picture (picture off, text art,
   shapes, live windows, clipping layers), make the page its own layer for the graphics chip while it moves. Either way
@@ -121,6 +121,9 @@ change is never sent twice. Where Background Sync isn't available (iPhone), the 
 - **Saving.** Each drawn item's stored text is kept and reused while the item is unchanged, so a save after one
   stroke doesn't write out the whole drawing again. This relies on the rule undo already depends on: a saved item is
   never changed in place (a change makes a copy, or goes through `invalidate()` in `ink.js`).
+- **Layer look.** Dragging a layer's opacity slider, hiding or showing a layer, or changing its blend now changes only
+  that layer in place (3.44.5); before, each step built every line of the page again. Adding a layer, changing clipping,
+  and opening a note still draw the whole page.
 
 ## Feedback to the developer (through the sign-in helper)
 The feedback button sends each report (words, the annotated picture and the details) through the sign-in helper to
