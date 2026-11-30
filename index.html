@@ -497,31 +497,11 @@ try { (function () { var p = JSON.parse(localStorage.getItem('qn-pen') || '{}'),
   .qn-nav { display: flex; flex-direction: column; height: 156px; width: 184px; right: 72px; bottom: 64px; }
   .qn-nav.hidden { display: none; }
   .qn-nav svg { width: 100%; flex: 1; min-height: 0; display: block; }
-  /* (3.39, #100) Linear / Free inside the navigator */
   .qn-nav .nv-head { display: flex; align-items: center; gap: 4px; padding: 4px 4px 4px 6px; border-bottom: 1px solid var(--rule); cursor: default; }
-  .nv-modes { display: inline-flex; border: 1px solid var(--rule); border-radius: 9px; overflow: hidden; flex: none; }
-  .nv-modes button { min-height: 26px; padding: 2px 10px; border: 0; border-radius: 0; background: transparent; color: var(--ink); font-size: 12.5px; }
-  .nv-modes button[aria-pressed=true] { background: var(--accent-soft); color: var(--accent); font-weight: 600; }
   .qn-nav .nv-x { margin-left: auto; min-height: 0; width: 26px; height: 26px; padding: 0; border: 0; background: transparent; font-size: 18px; color: var(--ink); }
+  .qn-side[data-d=all] .sd-head > span { display: none; }
+  .qn-side[data-d=all] .sd-head b { margin-right: auto; }
   .qn-side .sd-z { min-height: 0; width: 30px; height: 30px; padding: 0; border: 1px solid var(--rule); border-radius: 8px; background: var(--field); color: var(--ink); font-size: 16px; flex: none; }
-  .qn-side[data-d=all] .sd-head > span:not(.nv-modes) { display: none; }
-  .qn-side[data-d=all] .sd-head .nv-modes { margin-right: auto; flex: none; }
-  .qn-dirs { position: absolute; inset: 0; pointer-events: none; z-index: 11; }
-  .qn-dir { position: absolute; pointer-events: auto; width: 40px; height: 40px; border-radius: 50%; padding: 0; display: grid; place-items: center; background: var(--surface); color: var(--accent); border: 1px solid var(--rule); box-shadow: var(--shadow); opacity: .9; touch-action: manipulation; }
-  .qn-dir.hidden { display: none; }
-  .qn-dir[data-d=n] { top: var(--dt, 8px); left: calc(50% - 20px); }
-  .qn-dir[data-d=s] { bottom: 16px; left: calc(50% - 20px); }
-  .qn-dir[data-d=w] { left: 8px; top: calc(50% - 20px); }
-  .qn-dir[data-d=e] { right: var(--dr, 8px); top: calc(50% - 20px); }
-  .qn-dir[data-d=nw] { left: 8px; top: var(--dt, 8px); }
-  .qn-dir[data-d=ne] { right: var(--dr, 8px); top: var(--dt, 8px); }
-  .qn-dir[data-d=sw] { left: 8px; bottom: var(--dbl, 76px); }
-  .qn-dir[data-d=se] { right: var(--dr, 8px); bottom: 76px; }
-  .qn-peek { position: absolute; z-index: 10; max-height: 46%; overflow: hidden; background: var(--paper); border: 1px solid var(--rule); border-radius: 14px; box-shadow: var(--shadow); padding: 10px; cursor: pointer; display: flex; flex-direction: column; gap: 6px; animation: qnPeek .18s ease-out; }
-  .qn-peek svg { width: 100%; max-height: 220px; display: block; }
-  .qn-peek .pk-text { white-space: pre-wrap; font-size: 14px; line-height: 1.4; color: var(--ink); max-height: 220px; overflow: hidden; }
-  .qn-peek .pk-hint { font-size: 12px; color: var(--muted, #888); text-align: center; }
-  @keyframes qnPeek { from { opacity: 0; transform: scale(.96); } to { opacity: 1; transform: none; } }
   .qn-side { position: absolute; z-index: 12; background: var(--paper); border: 1px solid var(--rule); border-radius: 14px; box-shadow: var(--shadow); display: flex; flex-direction: column; overflow: hidden; animation: qnPeek .18s ease-out; }
   .qn-side .sd-head { display: flex; align-items: center; gap: 8px; padding: 8px 6px 8px 12px; border-bottom: 1px solid var(--rule); font-size: 13px; color: var(--muted, #888); }
   .qn-side .sd-head b { color: var(--ink); font-size: 14px; white-space: nowrap; }
@@ -538,6 +518,18 @@ try { (function () { var p = JSON.parse(localStorage.getItem('qn-pen') || '{}'),
   .qn-modebtn { position: absolute; z-index: 9; bottom: 16px; right: 110px; min-height: 36px; padding: 6px 12px; display: inline-flex; align-items: center; gap: 6px; border-radius: 18px; background: var(--surface); border: 1px solid var(--rule); box-shadow: var(--shadow); font-size: 14px; color: var(--ink); }
   .qn-modebtn[aria-pressed=true] { color: var(--accent); }
   .qn-modebtn.hidden { display: none; }
+  /* (3.45) Scroll / Free, just left of Map */
+  .qn-scrollbtn { position: absolute; z-index: 9; bottom: 16px; right: 196px; min-height: 36px; padding: 6px 12px; display: inline-flex; align-items: center; gap: 6px; border-radius: 18px; background: var(--surface); border: 1px solid var(--rule); box-shadow: var(--shadow); font-size: 14px; color: var(--ink); }
+  .qn-scrollbtn[aria-pressed=true] { color: var(--accent); }
+  .qn-scrollbtn.hidden { display: none; }
+  /* (3.45) when the page is turned the compass sits left of the zoom: Map and Scroll / Free make room (Map was covered before) */
+  body:has(#compass:not(.hidden)) .qn-modebtn { right: 158px; }
+  body:has(#compass:not(.hidden)) .qn-scrollbtn { right: 244px; }
+  @media (max-width: 480px) { /* narrow phones: icons only, so the two buttons clear the ••• button */
+    .qn-modebtn span, .qn-scrollbtn span { display: none; }
+    .qn-scrollbtn { right: 162px; }
+    body:has(#compass:not(.hidden)) .qn-scrollbtn { right: 210px; }
+  }
   .qn-area { position: absolute; z-index: 9; border: 2px dashed var(--accent); background: rgba(0,121,107,.08); border-radius: 6px; pointer-events: none; }
   #viewCtl { position: fixed; right: 16px; z-index: 25; bottom: calc(22px + env(safe-area-inset-bottom)); display: flex; gap: 8px; align-items: center; }
   #viewCtl.lift { bottom: calc(70px + env(safe-area-inset-bottom) + var(--fmt-x, 0px)); }
@@ -999,7 +991,7 @@ try { (function () { var p = JSON.parse(localStorage.getItem('qn-pen') || '{}'),
     <hr>
     <button type="button" data-v="nav">Navigator <span id="navState">Off</span></button>
     <button type="button" data-v="rot">Turn with two fingers <span id="rotState">On</span></button>
-    <button type="button" data-v="page" title="Upright on a phone, notes open as a column that only scrolls up and down; arrows at the edges show what is off to the side (tap to peek, double tap to go there). Shake the phone to switch to the free canvas and back.">Linear mode <span id="pageState">Phone upright</span></button>
+    <button type="button" data-v="page" title="Scroll mode: one finger moves the page only straight up and down or straight across the screen; zooming and turning stay. When notes open in it; the Scroll / Free button (or a shake of the phone) switches each note.">Scroll mode <span id="pageState">Phone upright</span></button>
     <button type="button" data-v="lock" title="Keep this note's zoom and turn; fingers only scroll, along the lines or down the columns">Lock zoom and turn <span id="lockState">Off</span></button>
   </div>
   <div id="noteMenu" class="hidden" role="menu">
