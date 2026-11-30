@@ -1026,6 +1026,13 @@
       layers.forEach(function (l) { cnt += l.items.length; endBox[l.id] = !!taken[cnt]; });
       return { slices: out, boxZ: boxZ, endBox: endBox };
     }
+    // (3.44.5) a layer's look (opacity, blend, shown/hidden) is not part of the page's shape: changing it (a slider, the eye)
+    // only touches that layer's group, instead of building every line again.
+    function groupStyle(l) { return 'opacity:' + l.op + ';' + (l.blend && l.blend !== 'normal' ? 'mix-blend-mode:' + l.blend + ';' : '') + 'isolation:isolate'; }
+    function groupLook(g, l) {
+      var st = groupStyle(l); if (g.getAttribute('style') !== st) g.setAttribute('style', st);
+      if (l.vis) { if (g.hasAttribute('display')) g.removeAttribute('display'); } else if (g.getAttribute('display') !== 'none') g.setAttribute('display', 'none');
+    }
     function sliceMarkup(sl, k) {
       var pre = 'c' + k + '-', masks = '';
       sl.parts.forEach(function (pt) {
@@ -1037,7 +1044,7 @@
         }
       });
       return '<defs>' + masks + '</defs><g transform="translate(' + M + ' ' + M + ')">' + sl.parts.map(function (pt) {
-        var l = pt.l, st = 'opacity:' + l.op + ';' + (l.blend && l.blend !== 'normal' ? 'mix-blend-mode:' + l.blend + ';' : '') + 'isolation:isolate';
+        var l = pt.l, st = groupStyle(l);
         return '<g id="' + pre + 'L-' + l.id + '" data-l="' + l.id + '" style="' + st + '"' + (pt.mask ? ' mask="url(#' + pre + 'm-' + l.id + ')"' : '') + (l.vis ? '' : ' display="none"') + '>' +
           pt.items.map(function (it) { return itemSvg(it); }).join('') + '</g>';
       }).join('') + '</g>';
@@ -1048,7 +1055,7 @@
     // busy page on a slower tablet, for every fill, undo or delete). Anything unusual falls back to the full redraw.
     var lastSig = null, nodeItem = new WeakMap();
     function planSig(pl) {
-      return pl.slices.map(function (sl) { return sl.z + '[' + sl.parts.map(function (pt) { var l = pt.l; return l.id + '/' + l.op + '/' + (l.blend || '') + '/' + l.vis + '/' + !!l.clip; }).join(',') + ']'; }).join(';') + '#' + slices.length;
+      return pl.slices.map(function (sl) { return sl.z + '[' + sl.parts.map(function (pt) { var l = pt.l; return l.id + '/' + !!l.clip; }).join(',') + ']'; }).join(';') + '#' + slices.length;
     }
     function sliceGroups(k) { var root = slices[k] && slices[k].lastElementChild; return root ? root.children : null; }
     function renderDiff(pl, sig) {
@@ -1084,6 +1091,7 @@
           var g = gk[j], cur = g.firstElementChild;
           want[k][j].forEach(function (node) { if (cur === node) cur = cur.nextElementSibling; else g.insertBefore(node, cur); });
           while (cur) { var nx = cur.nextElementSibling; cur.remove(); cur = nx; }
+          groupLook(g, pl.slices[k].parts[j].l);
         }
       }
       return true;
