@@ -203,7 +203,8 @@
       Array.prototype.forEach.call(sc.children, function (ch) { moved.push([ch, ch.style.transform]); ch.style.transform = 'translate(' + (-x) + 'px,' + (-y) + 'px) ' + (ch.style.transform || ''); });
     });
     var back = function () { moved.forEach(function (m) { m[0].style.transform = m[1]; }); };
-    return Promise.race([window.htmlToImage.toCanvas(document.body, opts), timeout]).then(function (c) { back(); return c; }, function (e) { back(); throw e; });
+    var Q = window.QNPerf; if (Q) Q.quietBegin(); // (3.44.3) the speed log keeps this time apart
+    return Promise.race([window.htmlToImage.toCanvas(document.body, opts), timeout]).then(function (c) { back(); if (Q) Q.quietEnd(); return c; }, function (e) { back(); if (Q) Q.quietEnd(); throw e; });
   }
 
   // ---- The feedback screen: the picture lies exactly over the app. Draw on it (pen or finger), Text or a
