@@ -49,6 +49,13 @@
   // over 50 ms, how long the scripts ran, how long drawing the page took, and which code ran (the name of the function
   // and its file; never any note content). Entries arrive in batches when the page is idle, only for slow frames. ----
   function tidy(t, n) { return String(t || '').split(/[?#]/)[0].split('/').pop().replace(/[^\w.$<>:-]/g, '?').slice(0, n); }
+  // (3.44.3) The feedback picture itself is slow (a copy of the whole page is turned into a picture). The time it takes is
+  // kept apart, so that it does not pass for the app being slow while drawing: bug.js says when it starts and ends.
+  var qs = new Float64Array(8), qe = new Float64Array(8), qn = 0, qOpen = -1;
+  function quietBegin() { qOpen = performance.now(); }
+  function quietEnd() { if (qOpen < 0) return; qs[qn % 8] = qOpen; qe[qn % 8] = performance.now(); qn++; qOpen = -1; }
+  function quiet(a, b) { if (qOpen >= 0 && b >= qOpen) return true; for (var j = 0; j < 8 && j < qn; j++) if (a < qe[j] && b > qs[j]) return true; return false; }
+  function tag(t, n) { return String(t || '').replace(/[^\w.$#<>:-]/g, '?').slice(0, n); } // an element or timer name, e.g. BUTTON#saveBtn.onclick
   function seen(name, ms) {
     var w = who[name];
     if (!w) { if (whoN >= WHO_MAX) name = '(others)'; w = who[name]; if (!w) { w = who[name] = [0, 0, 0]; whoN++; } }
@@ -61,9 +68,11 @@
         for (var e = 0; e < es.length; e++) {
           var en = es[e], sc = en.scripts || [], sum = 0, lay = 0, top = null;
           for (var q = 0; q < sc.length; q++) { sum += sc[q].duration; lay += sc[q].forcedStyleAndLayoutDuration || 0; if (!top || sc[q].duration > top.duration) top = sc[q]; }
+          if (quiet(en.startTime, en.startTime + en.duration)) { seen('(while the feedback picture was made: not counted above)', en.duration); continue; }
           rec(K.loaf, en.duration); rec(K.loafScript, sum); rec(K.loafLayout, lay);
           rec(K.loafRender, en.renderStart ? Math.max(0, en.startTime + en.duration - en.renderStart) : 0);
-          seen(top ? tidy(top.invokerType, 24) + ' ' + tidy(top.sourceURL, 24) + ':' + tidy(top.sourceFunctionName, 40) : '(no script: browser work)', en.duration);
+          // what ran: how it was started (a click on a named button, a timer, a frame…), the file, the function and where in the file (character number)
+          seen(top ? tidy(top.invokerType, 24) + ' ← ' + tag(top.invoker, 36) + ' ' + tidy(top.sourceURL, 24) + ':' + tidy(top.sourceFunctionName, 40) + '@' + (top.sourceCharPosition | 0) : '(no script: browser work)', en.duration);
         }
       }).observe({ type: 'long-animation-frame', buffered: true });
     }
@@ -116,5 +125,5 @@
     names.forEach(function (n) { lines.push('  ' + n + ' · ' + who[n][0] + ' × · ' + Math.round(who[n][1]) + ' ms · ' + Math.round(who[n][2]) + ' ms'); });
     return lines;
   }
-  window.QNPerf = { K: K, rec: rec, count: count, summary: summary, save: save, now: function () { return performance.now(); } };
+  window.QNPerf = { quietBegin: quietBegin, quietEnd: quietEnd, K: K, rec: rec, count: count, summary: summary, save: save, now: function () { return performance.now(); } };
 })();
