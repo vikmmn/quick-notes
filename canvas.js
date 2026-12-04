@@ -698,6 +698,10 @@
       var onBox = ev.target.closest('.box');
       var onGrip = ev.target.closest('.grip'), onResize = ev.target.closest('.resize');
       var isFinger = ev.pointerType === 'touch';
+      // (3.45.2, #210) A key held, a pen button or the pen's eraser end changes what this stroke does: move the page, erase, or undo.
+      var pa = !isFinger && !drag && hooks.penAction ? hooks.penAction(ev) : null;
+      if (pa === 'undo') { ev.preventDefault(); self.undo(); return; }
+      if (pa === 'pan') { ev.preventDefault(); startPan(ev, true); try { host.setPointerCapture(ev.pointerId); } catch (x) {} return; }
 
       // A second finger while drawing with a finger: stop drawing, scroll instead.
       if (drag && drag.type === 'ink' && isFinger && drag.finger) { eng.cancel(); drag = null; }
@@ -727,14 +731,16 @@
       }
       // Drawing tools. A pen draws even in Type mode; once a pen has been used, a finger scrolls instead.
       var inkTool = INK[tool] ? tool : ((tool === 'type' && !onBox || tool === 'hand') && ev.pointerType === 'pen' ? 'pen' : null);
+      if (pa === 'erase' && !onGrip && !onResize) inkTool = 'erase';
       if (inkTool && !(isFinger && !fingerDraws() && inkTool !== 'guide')) { // (a finger can always move a guide)
         // The pen writing in Type mode switches the tools to Pen, so the toolbar shows what is happening.
         if ((tool === 'type' || tool === 'hand') && inkTool === 'pen' && hooks.autoTool) { hooks.autoTool('pen'); tool = 'pen'; }
+        var prevEng = eng.tool();
         if (eng.tool() !== inkTool) eng.setTool(inkTool);
         if (eng.down(p, ev)) {
           ev.preventDefault();
           if (document.activeElement && stage.contains(document.activeElement)) document.activeElement.blur();
-          drag = { type: 'ink', id: ev.pointerId, finger: isFinger, t: ev.timeStamp };
+          drag = { type: 'ink', id: ev.pointerId, finger: isFinger, t: ev.timeStamp, restore: pa === 'erase' ? prevEng : null };
           // (3.32, #85) Tap-to-pick: a finger that starts on empty space and moves is panning (only the Lasso needs two fingers).
           if (isFinger && tool === 'lasso' && eng.pickPending && eng.pickPending()) drag.pickPan = { x: ev.clientX, y: ev.clientY };
           host.setPointerCapture(ev.pointerId);
@@ -845,6 +851,13 @@
       if (!list.length) list = [ev];
       list = list.filter(function (e) { return e.timeStamp > drag.t; });
       if (!list.length) return;
+      if (ev.pointerType === 'pen' && window.QNPerf && QNPerf.add) { // (3.45.2, #210) what the pen tablet really delivers
+        list.forEach(function (e) {
+          QNPerf.add('penEv', 1); if (e.clientX % 1 || e.clientY % 1) QNPerf.add('penFrac', 1);
+          if (drag.tg != null && e.timeStamp > drag.tg && e.timeStamp - drag.tg < 200) { QNPerf.add('penGapMs', e.timeStamp - drag.tg); QNPerf.add('penGapN', 1); }
+          drag.tg = e.timeStamp;
+        });
+      }
       drag.t = list[list.length - 1].timeStamp;
       var pr = ev.getPredictedEvents ? ev.getPredictedEvents() : [];
       eng.move(point(list[list.length - 1]), ev, list.map(point), pr.map(point));
@@ -938,7 +951,7 @@
       if (ev.pointerId !== drag.id) return;
       var d = drag; drag = null;
       if (d.type === 'link') { linkEnd(d, ev); return; }
-      if (d.type === 'ink') { drag = d; inkMove(ev); drag = null; eng.up(point(ev)); if (d.lag != null && window.QNPerf) QNPerf.rec(1, d.lag); return; }
+      if (d.type === 'ink') { drag = d; inkMove(ev); drag = null; eng.up(point(ev)); if (d.restore) eng.setTool(d.restore); if (d.lag != null && window.QNPerf) QNPerf.rec(1, d.lag); return; }
       if (d.type === 'move' || d.type === 'resize') {
         var mv = d.item.x !== d.ox || d.item.y !== d.oy || d.item.w !== d.ow || d.item.h !== d.oh;
         if (mv) changed('layout');

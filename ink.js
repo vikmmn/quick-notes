@@ -2415,7 +2415,7 @@
         if (pen.cs && DEFS[pen.cs]) it.cs = pen.cs; // a home-made tip or line style
         if (pen.st != null) it.st = pen.st;
         if (isPen) { it.f = 1; if (pen.th != null) it.th = pen.th; }
-        drag = { stroke: it, layer: L, lock: lk, dirFrom: !lk && G && opt.guide.snap !== false && G.dirKind && G.dirKind() ? [p1[0], p1[1]] : null };
+        drag = { stab: pen.stab > 0 ? { x: p[0], y: p[1] } : null, stroke: it, layer: L, lock: lk, dirFrom: !lk && G && opt.guide.snap !== false && G.dirKind && G.dirKind() ? [p1[0], p1[1]] : null };
         startLive(drag); liveSoon();
         return true;
       }
@@ -2475,12 +2475,21 @@
             }
           }
           if (!drag.lock) return q; var w = G.follow(drag.lock, q); return [w[0], w[1]].concat(q.slice(2)); };
-        (pts || [p]).map(function (q) { return lockPt(shapePt(q, isPen)); }).forEach(function (q) {
+        // (3.45.2, #210) Stabiliser: the line is held back by a rope. The pen has to move further than the rope is long before the line follows, so small shakes of the hand never reach it. The rope is in screen pixels (up to 40 at the top of the slider).
+        var stabOf = function (q) {
+          var st = drag.stab; if (!st) return q;
+          var rope = opt.pen.stab * 40 / Z(), dx = q[0] - st.x, dy = q[1] - st.y, dd = Math.hypot(dx, dy);
+          if (dd > rope) { var kk = (dd - rope) / dd; st.x += dx * kk; st.y += dy * kk; }
+          return [st.x, st.y].concat(q.slice(2));
+        };
+        if (drag.stab && pts && pts.length) drag.rawLast = pts[pts.length - 1];
+        else if (drag.stab) drag.rawLast = p;
+        (pts || [p]).map(function (q) { return lockPt(shapePt(stabOf(q), isPen)); }).forEach(function (q) {
           var last = sp[sp.length - 1];
           if (last && Math.abs(q[0] - last[0]) + Math.abs(q[1] - last[1]) < 0.15 / Z()) { last[2] = Math.max(last[2], q[2]); return; } // no movement
           sp.push(q);
         });
-        drag.pred = pred && pred.length ? pred.slice(-2).map(function (q) { return lockPt(shapePt(q, isPen)); }) : null;
+        drag.pred = pred && pred.length && !drag.stab ? pred.slice(-2).map(function (q) { return lockPt(shapePt(q, isPen)); }) : null;
         liveSoon();
         return;
       }
@@ -2569,6 +2578,10 @@
       if (d.pick) { if (!d.far) tapPick(d.pick); return; }
       if (d.stroke) {
         cancelAnimationFrame(liveRaf); liveRaf = 0;
+        if (d.stab && d.rawLast && !d.snap && d.stroke.p.length > 1) { // (3.45.2) the rope lets go at the end: the line runs on to where the pen was lifted
+          var sp1 = d.stroke.p, e1 = sp1[sp1.length - 1], q1 = d.rawLast;
+          for (var ci = 1; ci <= 6; ci++) sp1.push([e1[0] + (q1[0] - e1[0]) * ci / 6, e1[1] + (q1[1] - e1[1]) * ci / 6].concat(e1.slice(2)));
+        }
         if (d.stroke.p.length === 1) { var p0 = d.stroke.p[0]; d.stroke.p.push([p0[0] + 0.4, p0[1] + 0.4].concat(p0.slice(2))); }
         if (d.snap && d.snap.name === 'line' && CV()) { // (3.42) a straight line made by holding stays straight: a nudge turns it about its other end
           var sp0 = d.stroke.p, lc = { k: 'line', c: [[sp0[0][0], sp0[0][1]], [sp0[sp0.length - 1][0], sp0[sp0.length - 1][1]]], pr: d.snap.pr };

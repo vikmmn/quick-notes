@@ -26,6 +26,9 @@ It asks Google only for the files it makes (`drive.file`), never the rest of Dri
   tap-to-fill closed shapes or draw filled shapes; layers (with previews) with opacity, blend modes, hide, lock and masking.
   The stroke being drawn is painted on a low-latency canvas and only the changed parts of the drawing are redrawn.
   Pen › Finger: a finger draws, moves the page, or (Auto) draws until a pen is used on the device.
+  Pen tablet on a computer (3.45.2): Pen › Stabiliser holds the line back with a rope so small shakes do not show; Settings › Pen tablet:
+  hold a key (Space by default; or Alt, Ctrl, Shift) and drag with the pen or mouse to move the page; each pen button and the pen's eraser end
+  can erase while held, move the page, or undo (the eraser end erases by default; the buttons do nothing until chosen).
 - Word-style formatting (bold, italic, underline, strikethrough, highlight, colour, size, headings, lists,
   checklists, quotes, alignment, links), saved as Markdown. Undo and redo for everything.
 - Smart search on the device: word forms, small typos, "exact phrases", ranked, with highlighted snippets.

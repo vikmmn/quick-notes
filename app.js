@@ -1061,6 +1061,15 @@
     },
     penKnown: function () { return !!PREF.penSeen; },
     finger: function () { return PREF.finger || 'auto'; },
+    // (3.45.2, #210) What a stroke does when a key is held or a pen button / the pen's eraser end is used: 'pan', 'erase', 'undo' or nothing.
+    penAction: function (ev) {
+      if (ev.pointerType === 'touch') return null;
+      var k = PREF.padKey == null ? 'space' : PREF.padKey;
+      if (k && (k === 'space' ? S.spaceDown : ev[k + 'Key'])) return 'pan';
+      if (ev.pointerType !== 'pen') return null;
+      var b = ev.buttons, a = (b & 32) || ev.button === 5 ? (PREF.penEraser || 'erase') : (b & 2) ? PREF.penBtn1 : (b & 4) ? PREF.penBtn2 : null;
+      return a && a !== 'none' ? a : null;
+    },
     head: function () { return $('noteHead'); },
     linkStyle: function () { return { e: PREF.linkE == null ? '>' : PREF.linkE, k: PREF.linkK || 'curve' }; },
     // (3.33, #90) The top buttons and tabs float over the page; the page keeps its title clear of them.
@@ -1595,6 +1604,34 @@
       return '<button class="swatch" type="button" data-sw="' + key + '" data-c="' + c + '" style="background:' + (c === 'ink' ? 'var(--ink)' : c) + '" aria-label="Colour ' + c + '" aria-pressed="' + (cur === c) + '"></button>';
     }).join('') + '<label class="swatch custom" aria-label="Any colour" style="background:' + (known ? 'conic-gradient(red,yellow,lime,cyan,blue,magenta,red)' : cur) + '"><input type="color" data-cc="' + key + '" value="' + (/^#/.test(cur) ? cur : '#222222') + '"></label>';
   }
+  // (3.45.2, #210) The Space key held down (to move the page with a pen or mouse), and a test box in Settings that shows which pen button the app sees.
+  (function () {
+    var typing = function (t) { return t && t.closest && t.closest('input, textarea, select, [contenteditable="true"], .ProseMirror'); };
+    window.addEventListener('keydown', function (e) {
+      if (e.code !== 'Space' || typing(e.target) || !S.canvas) return;
+      if ((PREF.padKey == null ? 'space' : PREF.padKey) !== 'space') return;
+      S.spaceDown = true; e.preventDefault(); // (a focused button would otherwise be pressed by the Space key)
+    }, true);
+    window.addEventListener('keyup', function (e) { if (e.code === 'Space') { if (S.spaceDown) e.preventDefault(); S.spaceDown = false; } }, true);
+    window.addEventListener('blur', function () { S.spaceDown = false; });
+    function probe(e) {
+      var box = $('penProbe'); if (!box || !e.target.closest || !e.target.closest('#penProbe') || e.pointerType !== 'pen') return;
+      var b = e.buttons, what = (b & 32) || e.button === 5 ? 'the eraser end' : (b & 2) ? 'pen button 1' : (b & 4) ? 'pen button 2' : 'the pen tip only';
+      box.textContent = 'The app sees: ' + what + ' (buttons code ' + b + ', button ' + e.button + ')';
+    }
+    document.addEventListener('pointerdown', probe, true); document.addEventListener('pointermove', probe, true);
+  })();
+  var PENACT = [['none', 'Nothing'], ['erase', 'Erases while held'], ['pan', 'Moves the page'], ['undo', 'Undo']];
+  function penSet() {
+    var pick = function (act, key, cur, list) { return '<div class="pick" style="margin:0">' + list.map(function (o) { var on = cur === o[0]; return '<button type="button" data-act="' + act + '" data-key="' + key + '" data-v="' + o[0] + '" aria-pressed="' + on + '">' + (on ? '◉ ' : '○ ') + o[1] + '</button>'; }).join('') + '</div>'; };
+    return '<div class="set"><b>Pen tablet, pen buttons and keyboard</b>' +
+      '<p>Hold a key while dragging with the pen (or the mouse) to move the page. If your tablet driver can make a pen button press a key, that button works too.</p>' +
+      pick('penset', 'padKey', PREF.padKey == null ? 'space' : PREF.padKey, [['space', 'Space'], ['alt', 'Alt'], ['ctrl', 'Ctrl'], ['shift', 'Shift'], ['', 'No key']]) +
+      '<p style="margin-top:12px !important">Pen button 1 (the barrel or right-click button):</p>' + pick('penset', 'penBtn1', PREF.penBtn1 || 'none', PENACT) +
+      '<p style="margin-top:12px !important">Pen button 2 (the middle-click button):</p>' + pick('penset', 'penBtn2', PREF.penBtn2 || 'none', PENACT) +
+      '<p style="margin-top:12px !important">The pen\'s eraser end:</p>' + pick('penset', 'penEraser', PREF.penEraser || 'erase', PENACT) +
+      '<div id="penProbe" style="margin-top:12px;padding:14px;border:1px dashed var(--rule);border-radius:8px;touch-action:none">Test box: touch here with the pen, holding a button or using the eraser end, to see which one the app sees.</div></div>';
+  }
   function slider(label, key, field, min, max, val, scale) {
     return '<label class="oslider">' + label + '<input type="range" data-k="' + key + '" data-f="' + field + '" data-scale="' + (scale || 1) + '" min="' + min + '" max="' + max + '" value="' + Math.round(val * (scale || 1)) + '"></label>';
   }
@@ -1623,7 +1660,8 @@
         G(swatches(o.pen.c, 'pen')) + '<div class="osec">My tips &amp; lines</div>' + G(styleChips('pen', o.pen.cs, 'data-cs')) +
         tipSpacing(o.pen.cs) +
         G(slider('Size', 'pen', 's', 1, SIZE_MAX(), o.pen.s) + chip('Bigger sizes', 'data-big title="Sizes up to 120 (or double-tap the size slider on the page)"', SIZE_MAX() > 24) + slider('Opacity', 'pen', 'o', 5, 100, o.pen.o, 100) +
-          slider('Smoothing', 'pen', 'st', 0, 95, o.pen.st != null ? o.pen.st : window.QNInk.BRUSH[o.pen.b].stream, 100)) +
+          slider('Smoothing', 'pen', 'st', 0, 95, o.pen.st != null ? o.pen.st : window.QNInk.BRUSH[o.pen.b].stream, 100) +
+          slider('Stabiliser', 'pen', 'stab', 0, 100, o.pen.stab || 0, 100)) +
         G(chip('Hold to make shapes', 'data-snap title="Draw a rough circle, box, triangle, star, line… and keep the pen still at the end: it becomes a clean shape. Keep holding and move to size or turn it."', o.pen.snap !== false)) +
         G(HINT('Finger') + chip('Auto', 'data-finger="auto" title="Draws until a pen is used, then moves the page"', fm === 'auto') +
           chip('Draws', 'data-finger="draw"', fm === 'draw') + chip('Moves the page', 'data-finger="scroll"', fm === 'scroll')) +
@@ -3689,6 +3727,7 @@
           return '<button type="button" data-act="start" data-v="' + o[0] + '" aria-pressed="' + ((PREF.start || 'all') === o[0]) + '">' + (((PREF.start || 'all') === o[0]) ? '◉ ' : '○ ') + o[1] + '</button>';
         }).join('') + '</div><p style="margin-top:8px !important">Rename, move or delete a folder from its ••• in the side menu.</p></div>' +
       lookHtml() + toolOrderHtml() + fontsHtml() +
+      penSet() +
       '<div class="set"><b>Smoothness</b><p>A small meter at the top of the screen: how many pictures a second the screen gets (60 is smooth) and the longest wait in the last few seconds. Its numbers also go with feedback, so slowness can be fixed from real figures.</p>' +
         '<button type="button" data-act="meter">' + (PREF.meter ? 'Hide the smoothness meter' : 'Show the smoothness meter') + '</button>' +
         '<p style="margin-top:12px !important">Move a busy page as a picture (smoother panning and zooming; lines can look a little soft while moving):</p><div class="pick" style="margin:0">' +
@@ -3707,6 +3746,7 @@
     function (act, b) {
       if (act === 'tup' || act === 'tdown') { moveTool(b.dataset.v, act === 'tup' ? -1 : 1); var sc = $('sheet'); var y = sc ? sc.scrollTop : 0; settingsSheet(); sc = $('sheet'); if (sc) sc.scrollTop = y; return; }
       if (act === 'addfont') { fontInput.click(); return; }
+      if (act === 'penset') { PREF[b.dataset.key] = b.dataset.v; savePref(); var sc2 = $('sheet'), y2 = sc2 ? sc2.scrollTop : 0; settingsSheet(); sc2 = $('sheet'); if (sc2) sc2.scrollTop = y2; return; }
       if (act === 'smoothfirst') { PREF.smoothFirst = b.dataset.v === 'true'; savePref(); var sc1 = $('sheet'), y1 = sc1 ? sc1.scrollTop : 0; settingsSheet(); sc1 = $('sheet'); if (sc1) sc1.scrollTop = y1; return; }
       if (act === 'pic') { PREF.pic = b.dataset.v; savePref(); applyPicture(); var sc0 = $('sheet'), y0 = sc0 ? sc0.scrollTop : 0; settingsSheet(); sc0 = $('sheet'); if (sc0) sc0.scrollTop = y0; return; }
       if (act === 'meter') { PREF.meter = !PREF.meter; savePref(); Meter.show(PREF.meter); b.textContent = PREF.meter ? 'Hide the smoothness meter' : 'Show the smoothness meter'; return; }
@@ -3750,6 +3790,8 @@
   var A = 'var(--accent)', Y = '#f2c94c', INKC = 'var(--ink)', MUT = 'var(--muted)', SOFT = 'var(--accent-soft)', SURF = 'var(--surface)', RULE = 'var(--rule)';
   function art(inner) { return '<svg viewBox="0 0 240 140" class="wn-art" aria-hidden="true">' + inner + '</svg>'; }
   var SLIDES = [
+    { t: 'Pen tablet, buttons and a stabiliser', d: 'Pen › Stabiliser holds the line back with a rope, so small shakes of the hand do not reach the page (the line catches up when you lift). Settings › Pen tablet: hold a key (Space by default, or Alt, Ctrl, Shift) and drag with the pen or mouse to move the page, and choose what each pen button and the pen\'s eraser end does: erase, move the page, or undo. A test box shows which button the app sees.',
+      a: art('<rect x="20" y="14" width="200" height="112" rx="14" fill="' + SURF + '" stroke="' + RULE + '"/><path d="M40 52c10-6 14 6 24 0s14 6 24 0 14 6 24-1 14 6 24 0 14 4 22-1" fill="none" stroke="' + RULE + '" stroke-width="3" stroke-linecap="round"/><path d="M40 92h160" fill="none" stroke="' + INKC + '" stroke-width="4" stroke-linecap="round"/>') },
     { t: 'Scroll mode', d: 'Linear mode is gone; Scroll mode takes its place. It is the free canvas, with zoom, turning and everything else, but one finger moves the page only straight up and down or straight across the screen, whichever way you start, even on a turned page. Two fingers still zoom, turn and move freely. The Scroll / Free button next to Map at the bottom right switches, for each note; an upright phone opens notes in Scroll mode (Settings › View › Scroll mode).',
       a: art('<rect x="20" y="14" width="200" height="112" rx="14" fill="' + SURF + '" stroke="' + RULE + '"/><g transform="rotate(-12 120 70)"><rect x="62" y="34" width="116" height="72" rx="8" fill="' + SOFT + '" stroke="' + RULE + '"/><path d="M78 56h70M78 70h84M78 84h56" stroke="' + INKC + '" stroke-width="3" stroke-linecap="round"/></g><path d="M120 22v96M104 36l16-14 16 14M104 104l16 14 16-14" fill="none" stroke="' + A + '" stroke-width="4" stroke-linecap="round" stroke-linejoin="round"/><rect x="150" y="104" width="60" height="16" rx="8" fill="' + SURF + '" stroke="' + A + '"/>') },
     { t: 'Smoother on busy pages', d: 'On a page with lots of drawing, moving, zooming and turning the page no longer draws every line again for each frame: the page moves as one picture and is drawn sharp again a moment after you stop. With many notes, the app no longer freezes for seconds while it opens, and saving a big drawing is quicker.',
