@@ -136,8 +136,23 @@
   function itemJSON(it) {
     if (!it || typeof it !== 'object') return JSON.stringify(it === undefined ? null : it) || 'null';
     for (var i = 0; i < inkLive.length; i++) if (inkLive[i](it)) return JSON.stringify(it);
-    var s = inkJSON.get(it); if (s === undefined) { s = JSON.stringify(it); inkJSON.set(it, s); }
+    var s = inkJSON.get(it); if (s === undefined) { s = devJSON(it); inkJSON.set(it, s); }
     return s;
+  }
+  // (3.45.1, #175) The copy of a drawing kept on this device wrote every pen point with all its decimals (about 9 MB on the
+  // busiest note, written whole on every save). A stroke's points are now written to the same precision the Drive file
+  // already uses (toJSON: x and y to 0.1, pressure and ink strength to 0.01), so reopening gives exactly what another
+  // device gets from Drive, and what is sent to Drive is unchanged. Curves (cv) keep their points as they are.
+  function devJSON(it) {
+    if (it.t !== 's' || !Array.isArray(it.p) || it.cv) return JSON.stringify(it);
+    var c = {}; Object.keys(it).forEach(function (k) { c[k] = it[k]; });
+    c.p = it.p.map(function (q) {
+      if (!q || typeof q.length !== 'number') return q;
+      var o = [r1(q[0]), r1(q[1])];
+      for (var i = 2; i < q.length; i++) o.push(q[i] == null ? q[i] : Math.round(q[i] * 100) / 100);
+      return o;
+    });
+    return JSON.stringify(c);
   }
   function inkText(layers) { // exactly the text JSON.stringify(layers) gives, with each item's part reused
     if (!Array.isArray(layers)) return JSON.stringify(layers || []);

@@ -855,7 +855,7 @@
     var show = !$('q').value && document.activeElement === $('q') && list.length;
     $('recent').classList.toggle('hidden', !show);
     $('recent').innerHTML = show ? list.map(function (r) {
-      return '<div data-r="' + esc(r) + '">' + icon('search') + '<span>' + esc(r) + '</span><button type="button" data-forget="' + esc(r) + '" aria-label="Remove">×</button></div>';
+      return '<div data-r="' + esc(r) + '"><span>' + esc(r) + '</span><button type="button" data-forget="' + esc(r) + '" aria-label="Remove">×</button></div>';
     }).join('') : '';
   }
   $('q').addEventListener('input', function () { S.q = this.value; renderList(); renderRecent(); });
