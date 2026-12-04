@@ -156,7 +156,7 @@
     r.ink = mergeById(o && o.ink, a.ink, b.ink, mergeLayer, ctx);
     // An empty layer each side made on its own (every note starts with one): keep one, not two.
     var mineL = {}; (a.ink || []).forEach(function (l) { mineL[l.id] = 1; });
-    var kept = r.ink.filter(function (l) { return (l.items && l.items.length) || mineL[l.id]; });
+    var kept = r.ink.filter(function (l) { return (l.items && l.items.length) || (l._xi && l._xi.length) || mineL[l.id]; });
     r.ink = kept.length ? kept : r.ink.slice(0, 1);
     var ids = {}; r.boxes.forEach(function (x) { ids[x.id] = 1; });
     r.links = mergeById(o && o.links, a.links, b.links, function (ol, al, bl) { return mergeFields(ol, al, bl, ctx); }, ctx)
