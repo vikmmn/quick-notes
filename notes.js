@@ -255,16 +255,21 @@
     }
     function readAll() {
       return new Promise(function (resolve, reject) {
-        var out = [], last = null;
+        var out = [], last = null, want = 4;
+        // (3.45.1, #175) A batch of 300 notes that held several busy drawings (megabytes each) took 2.4 s on the Tab S6 Lite:
+        // the records are turned into objects when first read, inside this handler. Each batch now takes about as long as
+        // the last one allowed: few notes while they are heavy, up to 300 while they are light.
         (function next() {
-          var r;
-          try { r = tx('readonly').getAll(last === null ? null : IDBKeyRange.lowerBound(last, true), BATCH); } catch (e) { reject(e); return; }
+          var r, ask = want;
+          try { r = tx('readonly').getAll(last === null ? null : IDBKeyRange.lowerBound(last, true), ask); } catch (e) { reject(e); return; }
           r.onerror = function () { reject(r.error); };
           r.onsuccess = function () {
-            var got = r.result || [];
+            var t0 = performance.now(), got = r.result || [];
             for (var i = 0; i < got.length; i++) out.push(fromDevice(got[i]));
-            if (got.length < BATCH) { resolve(out); return; }
+            if (got.length < ask) { resolve(out); return; }
             last = got[got.length - 1].id;
+            var dt = performance.now() - t0;
+            want = dt < 20 ? Math.min(BATCH, ask * 2) : dt > 50 ? Math.max(1, ask >> 1) : ask;
             setTimeout(next, 0); // the screen can be drawn between batches
           };
         })();
