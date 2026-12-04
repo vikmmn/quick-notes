@@ -34,6 +34,11 @@ It asks Google only for the files it makes (`drive.file`), never the rest of Dri
   Palettes and recents stay on the device. Pen › Pressure › Curve: Soft, Normal, Firm, or Custom, a graph with two handles to drag (a cubic Bézier
   from no pressure to full pressure); it changes the width each new point is given, so nothing new is saved in a note. Pen › Averaging (3.46)
   follows the average of the last stretch of the line (up to 40 screen pixels), next to Smoothing (rounds the line off) and the Stabiliser (a rope).
+  Pen › Speed, taper and minimum size (3.47, pen strokes): Faster = thinner makes a quick stretch of a line thinner than a slow one; Taper thins both
+  ends of a line when the pen lifts (not a dot or a tiny tick); Minimum size is the thinnest that pressure or speed will make the line. Like the
+  pressure curve they only change the width each point is given and stay on the device, so nothing new is saved in a note; all at 0 (the default)
+  the line is exactly as before. How dark the colour gets with pressure is Pressure › Opacity (it already was). With one of the three on, the
+  line is kept with the existing Thickness value set to its top and exact widths, so older versions still read and show it the same.
 - Word-style formatting (bold, italic, underline, strikethrough, highlight, colour, size, headings, lists,
   checklists, quotes, alignment, links), saved as Markdown. Undo and redo for everything.
 - Smart search on the device: word forms, small typos, "exact phrases", ranked, with highlighted snippets.
