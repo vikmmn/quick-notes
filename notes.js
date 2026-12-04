@@ -50,7 +50,7 @@
     var ink = [];
     var inkMatch = /\n?<!-- qn:ink\n([\s\S]*?)\n-->[ \t]*\n?/.exec(body);
     if (inkMatch) {
-      try { var j = JSON.parse(inkMatch[1]); ink = window.QNInk.normalize(j.layers ? j.layers : j.groups || []); } catch (e) { ink = []; }
+      try { var j = JSON.parse(inkMatch[1]); ink = window.QNInk.normalize(j.layers ? j : j.groups || []); } catch (e) { ink = []; }
       body = body.slice(0, inkMatch.index) + body.slice(inkMatch.index + inkMatch[0].length);
     }
     // (3.35) Connectors between text boxes and paper: one line, <!-- qn:links [{"id","a","b","e","k"}] -->

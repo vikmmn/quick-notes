@@ -62,7 +62,7 @@ Checklists are `- [ ]` / `- [x]` lines; underline, highlight, colour and size ar
 A drawing may hold things this version does not know (3.46): item types, extra fields on an item or a layer, extra keys next to `layers` in the block.
 Opening and saving a note keeps them and writes them back unchanged (items of an unknown type stay out of sight: not drawn, picked or erased), so an
 older version never strips a newer version's drawing. A drawing with none of these is written exactly as before. Extra keys next to `layers`
-are kept only when the whole block reaches `QNInk.normalize`; opening a note from its Drive file hands over just `layers` (`notes.js`), so they are not kept yet.
+are kept too (3.46.1: `notes.js` now hands the whole block to `QNInk.normalize`; `defs` are still ignored). A layer that holds only unknown items survives a merge.
 
 A plain note is just Markdown. A note laid out on the canvas has one section per text box after a hidden
 marker with its position, and its drawings in one hidden block at the end. Obsidian and other Markdown apps
