@@ -518,10 +518,14 @@
     var whereOf = function (n) { return labelView ? pathOf(folderOf(n)).map(function (f) { return f.name; }).join(' / ') : ''; };
     shown.sort(function (a, b) { return listKey(b) - listKey(a); });
     var pinned = shown.filter(function (n) { return n.pinned; }), others = shown.filter(function (n) { return !n.pinned; });
-    var subs = rootId() ? childrenOf(S.folder || rootId()) : [];
-    $('subfolders').innerHTML = S.label ? '' : subs.map(function (f) {
+    // (3.46, #211) Opening a folder shows the folders inside it as well as its notes; a folder here opens like any other.
+    // (The strip was built before but never shown.) Not at "All notes" (the drawer lists those), not in a label view,
+    // and not the folders where the app keeps pictures and fonts.
+    var subs = rootId() && S.folder && !S.label ? childrenOf(S.folder).filter(function (f) { return !(S.folder === rootId() && (f.name === 'Attachments' || f.name === 'Fonts')); }) : [];
+    $('subfolders').classList.toggle('hidden', !subs.length);
+    $('subfolders').innerHTML = subs.length ? subs.map(function (f) {
       return '<div class="folder" data-folder="' + esc(f.id) + '">' + icon('folder') + '<span>' + esc(f.name) + '</span><small>' + countIn(f.id) + '</small></div>';
-    }).join('') + (rootId() ? '<div class="folder" data-newfolder="1" style="color:var(--muted)">' + icon('plus') + '<span>New folder</span></div>' : '');
+    }).join('') + '<div class="folder" data-newfolder="1" style="color:var(--muted)">' + icon('plus') + '<span>New folder</span></div>' : '';
     var plimit = S.plimit || 100;
     $('pinned').innerHTML = pinned.slice(0, plimit).map(function (n) { return card(n, null, whereOf(n)); }).join('') +
       (pinned.length > plimit ? '<div style="column-span:all;text-align:center;padding:12px"><button type="button" id="morePinned">Show more pinned (' + (pinned.length - plimit) + ' left)</button></div>' : '');
@@ -1536,6 +1540,31 @@
   }
 
   var SWATCH = ['ink', '#5f6368', '#c0392b', '#d9822b', '#f2c94c', '#2f855a', '#00796b', '#2b6cb0', '#7e57c2', '#e91e63', '#ffffff'];
+  // (3.46, #190) Colour palettes, the recent colours and the eyedropper. Kept on this device (PREF.pal), never in a note:
+  // sel: the palette showing in the Colours card; mine: the user's own palettes ({ id, name, c: [#rrggbb…] }); rec: recent colours, newest first.
+  var PALETTES = [['basic', 'Basic', SWATCH],
+    ['pastel', 'Pastel', ['#f8c8c8', '#fbd9b5', '#fdf0b0', '#c9e8c5', '#bfe3e0', '#c3d9f2', '#d9ccf0', '#f6c6dc', '#e5e0d8', '#ffffff']],
+    ['earth', 'Earth', ['#3e2f23', '#6b4a2f', '#9c6b3f', '#c89b5c', '#d9c28f', '#7a8450', '#4f6b4a', '#2f4a45', '#8a4f44', '#b86b4b']],
+    ['vivid', 'Vivid', ['#e53935', '#fb8c00', '#fdd835', '#43a047', '#00acc1', '#1e88e5', '#5e35b1', '#d81b60', '#000000', '#ffffff']],
+    ['grey', 'Greys', ['#000000', '#212121', '#424242', '#616161', '#757575', '#9e9e9e', '#bdbdbd', '#e0e0e0', '#f5f5f5', '#ffffff']]];
+  function palState() {
+    var P = PREF.pal; if (!P || typeof P !== 'object') P = PREF.pal = {};
+    if (!Array.isArray(P.mine)) P.mine = [];
+    if (!Array.isArray(P.rec)) P.rec = [];
+    if (typeof P.sel !== 'string') P.sel = 'basic';
+    return P;
+  }
+  function hexOk(c) { return /^#[0-9a-f]{6}$/i.test(c || ''); }
+  function noteColour(c) { // a colour was just used: first in the recent row (savePref follows where this is called)
+    if (!hexOk(c)) return; c = c.toLowerCase();
+    var P = palState(); P.rec = [c].concat(P.rec.filter(function (x) { return x !== c; })).slice(0, 12);
+  }
+  // The browser's own eyedropper (Chrome and Edge on a computer; not on Android or Firefox, where the button is left out).
+  function eyedrop(done) {
+    if (!window.EyeDropper) return;
+    try { new window.EyeDropper().open().then(function (r) { if (r && hexOk(r.sRGBHex)) done(r.sRGBHex.toLowerCase()); }, function () {}); } catch (e) {}
+  }
+  function eyeBtn(attr) { return window.EyeDropper ? '<button type="button" class="swatch eyed" ' + attr + ' aria-label="Pick a colour from the screen" title="Pick a colour from the screen">' + icon('pipette') + '</button>' : ''; }
   var INKOPT = { guide: { snap: true }, pen: { b: 'pen', c: 'ink', s: 3, o: 1 }, erase: { m: 'stroke', s: 14 }, nudge: { m: 'nudge', r: 48, k: 0.8 }, fill: { m: 'lasso', c: '#f2c94c', o: 1 },
     lasso: { m: 'most', how: 'loop', sc: 'all' }, curve: { k: 'bspline', how: 'points' }, text: { font: '"Google Sans", Roboto, system-ui, sans-serif', fs: 32, c: 'ink', o: 1 } };
   (function migrate() { // settings saved by earlier versions
@@ -1602,7 +1631,7 @@
     var known = SWATCH.indexOf(cur) > -1;
     return SWATCH.map(function (c) {
       return '<button class="swatch" type="button" data-sw="' + key + '" data-c="' + c + '" style="background:' + (c === 'ink' ? 'var(--ink)' : c) + '" aria-label="Colour ' + c + '" aria-pressed="' + (cur === c) + '"></button>';
-    }).join('') + '<label class="swatch custom" aria-label="Any colour" style="background:' + (known ? 'conic-gradient(red,yellow,lime,cyan,blue,magenta,red)' : cur) + '"><input type="color" data-cc="' + key + '" value="' + (/^#/.test(cur) ? cur : '#222222') + '"></label>';
+    }).join('') + '<label class="swatch custom" aria-label="Any colour" style="background:' + (known ? 'conic-gradient(red,yellow,lime,cyan,blue,magenta,red)' : cur) + '"><input type="color" data-cc="' + key + '" value="' + (/^#/.test(cur) ? cur : '#222222') + '"></label>' + eyeBtn('data-eyek="' + key + '"');
   }
   // (3.45.2, #210) The Space key held down (to move the page with a pen or mouse), and a test box in Settings that shows which pen button the app sees.
   (function () {
@@ -1632,6 +1661,50 @@
       '<p style="margin-top:12px !important">The pen\'s eraser end:</p>' + pick('penset', 'penEraser', PREF.penEraser || 'erase', PENACT) +
       '<div id="penProbe" style="margin-top:12px;padding:14px;border:1px dashed var(--rule);border-radius:8px;touch-action:none">Test box: touch here with the pen, holding a button or using the eraser end, to see which one the app sees.</div></div>';
   }
+  // (3.46, #176) The pressure curve as a graph: pressure of the pen across, what the line goes by up. Soft, Normal and Firm are drawn as they are;
+  // drag either handle to make your own (Custom). Pen settings stay on this device, so nothing is saved in a note.
+  var PC_FIT = { soft: [0, 0.15, 0.125, 0.525], normal: [0.33, 0.33, 0.67, 0.67], firm: [0.1, 0, 0.475, 0.05] }, PC_G = { soft: 0.55, normal: 1, firm: 1.8 };
+  function pcHandles(pen) { return pen.pc === 'custom' && Array.isArray(pen.pcv) && pen.pcv.length === 4 ? pen.pcv : PC_FIT[pen.pc || 'normal'] || PC_FIT.normal; }
+  function pcPath(pen) { // the curve, in the graph's own 120 × 120 space (the plot is 10…110 both ways, up is bigger)
+    var X = function (x) { return (10 + x * 100).toFixed(1); }, Y = function (y) { return (110 - y * 100).toFixed(1); };
+    if (pen.pc === 'custom' || !PC_G[pen.pc || 'normal'] || (pen.pc || 'normal') === 'normal') { var h = pcHandles(pen); return 'M10 110C' + X(h[0]) + ' ' + Y(h[1]) + ' ' + X(h[2]) + ' ' + Y(h[3]) + ' 110 10'; }
+    var g = PC_G[pen.pc], d = 'M10 110'; for (var i = 1; i <= 24; i++) d += 'L' + X(i / 24) + ' ' + Y(Math.pow(i / 24, g)); return d;
+  }
+  function pressGraph(pen) {
+    var h = pcHandles(pen), X = function (x) { return (10 + x * 100).toFixed(1); }, Y = function (y) { return (110 - y * 100).toFixed(1); };
+    return '<svg class="pcg" viewBox="0 0 120 120" width="150" height="150" role="img" aria-label="Pressure curve: drag the two handles" style="touch-action:none;flex:none">' +
+      '<rect x="10" y="10" width="100" height="100" rx="3" fill="none" stroke="currentColor" stroke-opacity=".25"/>' +
+      '<path d="M10 110L110 10" stroke="currentColor" stroke-opacity=".2" stroke-dasharray="3 3" fill="none"/>' +
+      '<path data-pcline d="M10 110L' + X(h[0]) + ' ' + Y(h[1]) + 'M110 10L' + X(h[2]) + ' ' + Y(h[3]) + '" stroke="currentColor" stroke-opacity=".35" fill="none"/>' +
+      '<path data-pccurve d="' + pcPath(pen) + '" stroke="var(--accent)" stroke-width="2.5" fill="none" stroke-linecap="round"/>' +
+      [0, 1].map(function (i) { return '<g data-pcg="' + i + '" style="cursor:grab"><circle class="pch" cx="' + X(h[i * 2]) + '" cy="' + Y(h[i * 2 + 1]) + '" r="16" fill="transparent"/><circle class="pcd" cx="' + X(h[i * 2]) + '" cy="' + Y(h[i * 2 + 1]) + '" r="6" fill="var(--paper)" stroke="var(--accent)" stroke-width="2.5"/></g>'; }).join('') +
+      '<text x="60" y="119" text-anchor="middle" font-size="7" fill="currentColor" fill-opacity=".6">how hard you press</text>' +
+      '<text x="5" y="60" text-anchor="middle" font-size="7" fill="currentColor" fill-opacity=".6" transform="rotate(-90 5 60)">the line</text></svg>';
+  }
+  (function () { // dragging a handle: the pen follows at once; the card is built again when the finger lifts
+    var drag = null;
+    $('tools').addEventListener('pointerdown', function (e) {
+      var g = e.target.closest && e.target.closest('[data-pcg]'); if (!g) return;
+      var svg = g.ownerSVGElement, pn = INKOPT.pen;
+      e.preventDefault(); e.stopPropagation();
+      pn.pcv = pcHandles(pn).slice(); pn.pc = 'custom';
+      drag = { i: +g.dataset.pcg, svg: svg, g: g, id: e.pointerId };
+      try { g.setPointerCapture(e.pointerId); } catch (x) {}
+    }, true);
+    $('tools').addEventListener('pointermove', function (e) {
+      if (!drag || e.pointerId !== drag.id) return;
+      var r = drag.svg.getBoundingClientRect(), pn = INKOPT.pen, i = drag.i;
+      var x = Math.max(0, Math.min(1, ((e.clientX - r.left) / r.width * 120 - 10) / 100)), y = Math.max(0, Math.min(1, 1 - ((e.clientY - r.top) / r.height * 120 - 10) / 100));
+      pn.pcv[i * 2] = Math.round(x * 100) / 100; pn.pcv[i * 2 + 1] = Math.round(y * 100) / 100;
+      var h = pn.pcv, X = function (v) { return (10 + v * 100).toFixed(1); }, Y = function (v) { return (110 - v * 100).toFixed(1); };
+      drag.g.querySelectorAll('circle').forEach(function (c) { c.setAttribute('cx', X(h[i * 2])); c.setAttribute('cy', Y(h[i * 2 + 1])); });
+      drag.svg.querySelector('[data-pccurve]').setAttribute('d', pcPath(pn));
+      drag.svg.querySelector('[data-pcline]').setAttribute('d', 'M10 110L' + X(h[0]) + ' ' + Y(h[1]) + 'M110 10L' + X(h[2]) + ' ' + Y(h[3]));
+      applyInk();
+    }, true);
+    function end(e) { if (!drag || e.pointerId !== drag.id) return; drag = null; savePref(); setTool('pen'); }
+    $('tools').addEventListener('pointerup', end, true); $('tools').addEventListener('pointercancel', end, true);
+  })();
   function slider(label, key, field, min, max, val, scale) {
     return '<label class="oslider">' + label + '<input type="range" data-k="' + key + '" data-f="' + field + '" data-scale="' + (scale || 1) + '" min="' + min + '" max="' + max + '" value="' + Math.round(val * (scale || 1)) + '"></label>';
   }
@@ -1661,7 +1734,8 @@
         tipSpacing(o.pen.cs) +
         G(slider('Size', 'pen', 's', 1, SIZE_MAX(), o.pen.s) + chip('Bigger sizes', 'data-big title="Sizes up to 120 (or double-tap the size slider on the page)"', SIZE_MAX() > 24) + slider('Opacity', 'pen', 'o', 5, 100, o.pen.o, 100) +
           slider('Smoothing', 'pen', 'st', 0, 95, o.pen.st != null ? o.pen.st : window.QNInk.BRUSH[o.pen.b].stream, 100) +
-          slider('Stabiliser', 'pen', 'stab', 0, 100, o.pen.stab || 0, 100)) +
+          slider('Stabiliser', 'pen', 'stab', 0, 100, o.pen.stab || 0, 100) + slider('Averaging', 'pen', 'avg', 0, 100, o.pen.avg || 0, 100)) +
+        G(HINT('Smoothing rounds the line off · Stabiliser holds it back like a rope · Averaging follows the average of your last stretch')) +
         G(chip('Hold to make shapes', 'data-snap title="Draw a rough circle, box, triangle, star, line… and keep the pen still at the end: it becomes a clean shape. Keep holding and move to size or turn it."', o.pen.snap !== false)) +
         G(HINT('Finger') + chip('Auto', 'data-finger="auto" title="Draws until a pen is used, then moves the page"', fm === 'auto') +
           chip('Draws', 'data-finger="draw"', fm === 'draw') + chip('Moves the page', 'data-finger="scroll"', fm === 'scroll')) +
@@ -1670,7 +1744,9 @@
         G(slider('Thickness', 'pen', 'th', 0, 95, o.pen.th != null ? o.pen.th : Math.min(0.7, window.QNInk.BRUSH[o.pen.b].thin + 0.1), 100) +
           slider('Opacity', 'pen', 'po', 0, 100, o.pen.po || 0, 100)) +
         G(HINT('Curve') + chip('Soft', 'data-pc="soft" title="Light pressure already gives a full line"', o.pen.pc === 'soft') +
-          chip('Normal', 'data-pc="normal"', !o.pen.pc || o.pen.pc === 'normal') + chip('Firm', 'data-pc="firm" title="You have to press harder for a full line"', o.pen.pc === 'firm')) +
+          chip('Normal', 'data-pc="normal"', !o.pen.pc || o.pen.pc === 'normal') + chip('Firm', 'data-pc="firm" title="You have to press harder for a full line"', o.pen.pc === 'firm') +
+          chip('Custom', 'data-pc="custom" title="Drag the two handles of the curve below"', o.pen.pc === 'custom')) +
+        G(pressGraph(o.pen)) +
         '<div class="osec">Tilt <small>(if your pen reports it)</small></div>' +
         G(slider('Thickness', 'pen', 'tw', 0, 100, o.pen.tw || 0, 100) + slider('Opacity', 'pen', 'to', 0, 100, o.pen.to || 0, 100)) +
         G('<button type="button" class="ochip" data-act="pencheck">Check my pen</button>');
@@ -1818,11 +1894,14 @@
     if (!pop) { pop = document.createElement('div'); pop.id = 'penColPop'; pop.className = 'pop hidden'; pop.setAttribute('data-keeps-text', ''); document.body.appendChild(pop);
       pop.addEventListener('pointerdown', function (e) { e.stopPropagation(); });
       pop.addEventListener('click', function (e) {
+        var ey = e.target.closest('[data-eyek]');
+        if (ey) { eyedrop(function (c) { INKOPT.pen.c = c; noteColour(c); applyInk(); savePref(); updatePenQuick(); pop.classList.add('hidden'); if (!$('penOpts').classList.contains('hidden') && PREF.tool === 'pen') setTool('pen'); }); return; }
         var b = e.target.closest('[data-sw]'); if (!b) return;
-        INKOPT.pen.c = b.dataset.c; applyInk(); savePref(); updatePenQuick(); pop.classList.add('hidden');
+        INKOPT.pen.c = b.dataset.c; noteColour(b.dataset.c); applyInk(); savePref(); updatePenQuick(); pop.classList.add('hidden');
         if (!$('penOpts').classList.contains('hidden') && PREF.tool === 'pen') setTool('pen');
       });
       pop.addEventListener('input', function (e) { if (e.target.dataset.cc) { INKOPT.pen.c = e.target.value; applyInk(); savePref(); updatePenQuick(); } });
+      pop.addEventListener('change', function (e) { if (e.target.dataset.cc) { noteColour(e.target.value); savePref(); } });
       document.addEventListener('pointerdown', function (e) { if (!pop.classList.contains('hidden') && !e.target.closest('#penColPop, #penQuick')) pop.classList.add('hidden'); }, true);
     }
     if (!pop.classList.contains('hidden')) { pop.classList.add('hidden'); return; }
@@ -2038,7 +2117,7 @@
   }
   function tlKey() { var t = PREF.tool; return INKOPT[t] && ('s' in INKOPT[t] || 'c' in INKOPT[t]) ? t : 'pen'; }
   function tlColour() { var k = tlKey(), c = INKOPT[k] && INKOPT[k].c; return !c || c === 'ink' ? 'var(--ink)' : c; }
-  function setQuickColour(c) { var k = INKOPT[PREF.tool] && 'c' in INKOPT[PREF.tool] ? PREF.tool : 'pen'; INKOPT[k].c = c; applyInk(); savePref(); setTool(PREF.tool); }
+  function setQuickColour(c) { var k = INKOPT[PREF.tool] && 'c' in INKOPT[PREF.tool] ? PREF.tool : 'pen'; INKOPT[k].c = c; noteColour(c); applyInk(); savePref(); setTool(PREF.tool); }
   function tlRange(k, f) { // what a puck or an arc changes, and its range
     if (f === 'o') return [0.05, 1];
     if (k === 'erase') return [4, 80];
@@ -2275,15 +2354,66 @@
     pk.addEventListener('pointerup', pup); pk.addEventListener('pointercancel', pup);
     pk.addEventListener('click', function (e) { e.stopPropagation(); }, true);
   }
+  // (3.46, #190) The Colours card: a palette to choose (built in, or your own), the recent colours, the eyedropper.
+  function colourPopKey() { return INKOPT[PREF.tool] && 'c' in INKOPT[PREF.tool] ? PREF.tool : 'pen'; }
+  function myPalette() { var P = palState(); return P.mine.filter(function (m) { return m.id === P.sel; })[0] || null; }
+  function fillColourPop(p) {
+    var P = palState(), cur = INKOPT[colourPopKey()].c, mp = myPalette(), built = PALETTES.filter(function (x) { return x[0] === P.sel; })[0];
+    if (!mp && !built) { P.sel = 'basic'; built = PALETTES[0]; }
+    var edit = !!(S.palEdit && mp), list = mp ? mp.c : built[2];
+    function sw(c, attr, cls) { return '<button type="button" class="tl-sw2' + (cls || '') + '" ' + attr + '="' + c + '" aria-pressed="' + (c === cur) + '" aria-label="' + (edit ? 'Remove colour ' : 'Colour ') + c + '" style="background:' + (c === 'ink' ? 'var(--ink)' : c) + '"></button>'; }
+    var opts = PALETTES.map(function (x) { return '<option value="' + x[0] + '"' + (x[0] === P.sel ? ' selected' : '') + '>' + esc(x[1]) + '</option>'; }).join('') +
+      (P.mine.length ? '<optgroup label="My palettes">' + P.mine.map(function (m) { return '<option value="' + esc(m.id) + '"' + (m.id === P.sel ? ' selected' : '') + '>' + esc(m.name) + '</option>'; }).join('') + '</optgroup>' : '') +
+      '<option value="__new">New palette…</option>' + (mp ? '<option value="__edit">Rename or delete this palette…</option>' : '');
+    var h = '<div class="tl-palrow"><select class="tl-palsel" data-palsel aria-label="Palette">' + opts + '</select>' +
+      (window.EyeDropper ? '<button type="button" class="tl-eye" data-eye aria-label="Pick a colour from the screen" title="Pick a colour from the screen">' + icon('pipette') + '</button>' : '') + '</div>';
+    h += list.map(function (c) { return edit ? sw(c, 'data-pdel', ' del') : sw(c, 'data-qc'); }).join('');
+    if (mp) {
+      if (!list.length) h += '<div class="tl-palhint">Choose a colour (the eyedropper or “More…” find any), then add it here.</div>';
+      h += '<button type="button" class="tl-more" data-padd' + (hexOk(cur) && list.indexOf(String(cur).toLowerCase()) < 0 && list.length < 40 ? '' : ' disabled') + '>+ Add this colour</button>' +
+        (list.length ? '<button type="button" class="tl-more" data-pedit>' + (edit ? 'Done' : 'Remove…') + '</button>' : '');
+    }
+    if (P.rec.length) h += '<div class="tl-reclabel">Recent</div>' + P.rec.map(function (c) { return sw(c, 'data-qc'); }).join('');
+    h += '<button type="button" class="tl-more" data-wc>More…</button>';
+    p.innerHTML = h;
+  }
+  function paletteSheet(mp) {
+    var P = palState();
+    function refresh() { var pp = $('tools').querySelector('.tl-colpop'); if (pp) fillColourPop(pp); }
+    openSheet('<form><h2>' + (mp ? 'Rename palette' : 'New palette') + '</h2><p>A palette is a row of colours you choose. It stays on this device.</p>' +
+      '<input type="text" name="pn" value="' + esc(mp ? mp.name : '') + '" maxlength="30" autocapitalize="sentences" placeholder="Palette name" required autofocus><div class="err"></div>' +
+      '<div class="row"><button class="primary" type="submit">' + (mp ? 'Save' : 'Create') + '</button>' + (mp ? '<button type="button" data-act="pdel">Delete palette</button>' : '') + '<button type="button" data-act="close">Cancel</button></div></form>',
+      function (act) { if (act === 'pdel' && mp) { P.mine = P.mine.filter(function (m) { return m !== mp; }); if (P.sel === mp.id) P.sel = 'basic'; S.palEdit = false; savePref(); closeSheet(); refresh(); } },
+      function (e) {
+        var nm = e.target.pn.value.trim().replace(/\s+/g, ' ');
+        if (!nm) return sheetError('Type a name.');
+        if (mp) mp.name = nm; else { var np = { id: 'u' + Date.now().toString(36), name: nm, c: [] }; P.mine.push(np); P.sel = np.id; S.palEdit = false; }
+        savePref(); closeSheet(); refresh();
+      });
+  }
   function colourPop(anchor) {
     var old = $('tools').querySelector('.tl-colpop'); if (old) { old.remove(); return; }
-    var k = INKOPT[PREF.tool] && 'c' in INKOPT[PREF.tool] ? PREF.tool : 'pen', cur = INKOPT[k].c;
-    var p = tlAdd(SWATCH.map(function (c) { return '<button type="button" class="tl-sw2" data-qc="' + c + '" aria-pressed="' + (c === cur) + '" aria-label="Colour ' + c + '" style="background:' + (c === 'ink' ? 'var(--ink)' : c) + '"></button>'; }).join('') +
-      '<button type="button" class="tl-more" data-wc>More…</button>', 'tl-colpop');
+    S.palEdit = false;
+    var p = tlAdd('', 'tl-colpop'); fillColourPop(p);
+    p.addEventListener('change', function (e) {
+      if (!e.target.hasAttribute('data-palsel')) return;
+      var v = e.target.value, P = palState(), mp = myPalette();
+      if (v === '__new' || v === '__edit') { fillColourPop(p); return paletteSheet(v === '__edit' ? mp : null); }
+      P.sel = v; S.palEdit = false; savePref(); fillColourPop(p);
+    });
+    p.addEventListener('click', function (e) {
+      var b = e.target.closest('button'); if (!b || b.hasAttribute('data-qc') || b.hasAttribute('data-wc')) return; // those two go on to the tools' own handler
+      e.stopPropagation();
+      var mp = myPalette();
+      if (b.hasAttribute('data-eye')) { eyedrop(function (c) { setQuickColour(c); var a = $('tools').querySelector('[data-colpop]'); if (a && !$('tools').querySelector('.tl-colpop')) colourPop(a); }); return; }
+      if (b.hasAttribute('data-padd') && mp) { var cc = String(INKOPT[colourPopKey()].c).toLowerCase(); if (hexOk(cc) && mp.c.indexOf(cc) < 0 && mp.c.length < 40) { mp.c.push(cc); savePref(); } fillColourPop(p); return; }
+      if (b.hasAttribute('data-pedit')) { S.palEdit = !S.palEdit; fillColourPop(p); return; }
+      if (b.hasAttribute('data-pdel') && mp) { mp.c = mp.c.filter(function (x) { return x !== b.dataset.pdel; }); if (!mp.c.length) S.palEdit = false; savePref(); fillColourPop(p); }
+    });
     var a = anchor.getBoundingClientRect(), W = innerWidth, pw = Math.min(232, W - 16);
     p.style.width = pw + 'px';
     p.style.left = Math.round(a.left + a.width / 2 > W / 2 ? Math.max(8, a.left - pw - 10) : Math.min(W - pw - 8, a.right + 10)) + 'px';
-    p.style.top = Math.round(Math.max(60, Math.min(innerHeight - 200, a.top - 40))) + 'px';
+    p.style.top = Math.round(Math.max(60, Math.min(innerHeight - 300, a.top - 40))) + 'px';
   }
 
   // --- Pen first: a small palette of the last tools, and the tools come to your finger ---
@@ -2453,7 +2583,7 @@
     var b = e.target.closest('button');
     if (!b) return;
     if (b.dataset.act === 'closeopts') return showOpts(false);
-    if (b.dataset.pc) { INKOPT.pen.pc = b.dataset.pc; applyInk(); savePref(); return setTool('pen'); }
+    if (b.dataset.pc) { var pn = INKOPT.pen; if (b.dataset.pc === 'custom' && !(Array.isArray(pn.pcv) && pn.pcv.length === 4)) pn.pcv = PC_FIT[pn.pc || 'normal'].slice(); pn.pc = b.dataset.pc; applyInk(); savePref(); return setTool('pen'); }
     if (b.dataset.act === 'pencheck') return penCheck();
     if (b.dataset.act === 'side') return setSide(!PREF.toolsLeft);
     if (b.dataset.tool) {
@@ -2482,7 +2612,8 @@
     if (b.dataset.m) { INKOPT[b.dataset.k].m = b.dataset.m; return setTool(PREF.tool); }
     if (b.dataset.set) { var kv = b.dataset.set.split('.'); INKOPT[kv[0]][kv[1]] = b.dataset.v; if (kv[0] === 'curve' && kv[1] === 'k' && S.canvas) { applyInk(); S.canvas.ink().curveAct('kind', b.dataset.v); } return setTool(PREF.tool); }
     if (b.dataset.cact) { if (S.canvas) S.canvas.ink().curveAct(b.dataset.cact); return; }
-    if (b.dataset.sw) { INKOPT[b.dataset.sw].c = b.dataset.c; applyInk(); savePref(); return setTool(PREF.tool); }
+    if (b.dataset.eyek) { var ek = b.dataset.eyek; eyedrop(function (c) { INKOPT[ek].c = c; noteColour(c); applyInk(); savePref(); setTool(PREF.tool); }); return; }
+    if (b.dataset.sw) { INKOPT[b.dataset.sw].c = b.dataset.c; noteColour(b.dataset.c); applyInk(); savePref(); return setTool(PREF.tool); }
     if (b.dataset.pnew) { S.canvas.addPaper(b.dataset.pnew, b.dataset.pnew === 'sticky' ? (PREF.stickyC || STICKY_C[0]) : null); return setTool('type'); }
     if (b.dataset.pset != null) { if (!S.canvas.paper(b.dataset.pset, b.dataset.pset === 'sticky' ? (PREF.stickyC || STICKY_C[0]) : null)) toast('Pick or type in a text box first.'); return setTool('type'); }
     if (b.dataset.pcol) { PREF.stickyC = b.dataset.pcol; savePref(); var pc = S.canvas.paperOf && S.canvas.paperOf(); if (pc && pc.st === 'sticky') S.canvas.paper('sticky', b.dataset.pcol); return setTool('type'); }
@@ -2508,7 +2639,7 @@
     if (t.dataset.k) { INKOPT[t.dataset.k][t.dataset.f] = +t.value / +t.dataset.scale; inkSoon(true); }
     if (t.dataset.cw != null && S.canvas) S.canvas.ink().curveWeight(Math.pow(10, +t.value / 50));
   });
-  $('tools').addEventListener('change', function (e) { if (e.target.dataset.cc) setTool(PREF.tool); if (e.target.dataset.cw != null && S.canvas) S.canvas.ink().curveWeight(Math.pow(10, +e.target.value / 50), true); });
+  $('tools').addEventListener('change', function (e) { if (e.target.dataset.cc) { noteColour(e.target.value); savePref(); setTool(PREF.tool); } if (e.target.dataset.cw != null && S.canvas) S.canvas.ink().curveWeight(Math.pow(10, +e.target.value / 50), true); });
 
   // ---------- Zoom, navigator and turning ----------
   function applyViewPrefs() {
@@ -3790,6 +3921,8 @@
   var A = 'var(--accent)', Y = '#f2c94c', INKC = 'var(--ink)', MUT = 'var(--muted)', SOFT = 'var(--accent-soft)', SURF = 'var(--surface)', RULE = 'var(--rule)';
   function art(inner) { return '<svg viewBox="0 0 240 140" class="wn-art" aria-hidden="true">' + inner + '</svg>'; }
   var SLIDES = [
+    { t: 'Colour palettes, a pressure curve, averaging and folders in folders', d: 'The Colours card has a palette to choose (Basic, Pastel, Earth, Vivid, Greys, or your own: New palette…, then + Add this colour), a Recent row of the colours you used last, and, in Chrome or Edge on a computer, an eyedropper that picks any colour on the screen. Pen › Pressure › Custom: drag the two handles of the curve to say how hard you press for how thick a line. Pen › Averaging follows the average of your last stretch of line, next to Smoothing and the Stabiliser. Opening a folder now also shows the folders inside it. And an older version of the app no longer throws away parts of a drawing it does not know from a newer one.',
+      a: art('<rect x="20" y="14" width="200" height="112" rx="14" fill="' + SURF + '" stroke="' + RULE + '"/><circle cx="52" cy="46" r="10" fill="' + A + '"/><circle cx="80" cy="46" r="10" fill="' + Y + '"/><circle cx="108" cy="46" r="10" fill="' + INKC + '"/><circle cx="136" cy="46" r="10" fill="' + MUT + '"/><rect x="40" y="70" width="70" height="40" rx="6" fill="none" stroke="' + RULE + '"/><path d="M40 110C62 110 68 78 110 70" fill="none" stroke="' + A + '" stroke-width="3" stroke-linecap="round"/><path d="M140 100h60M140 84h60M140 68h60" stroke="' + RULE + '" stroke-width="3" stroke-linecap="round"/>') },
     { t: 'Pen tablet, buttons and a stabiliser', d: 'Pen › Stabiliser holds the line back with a rope, so small shakes of the hand do not reach the page (the line catches up when you lift). Settings › Pen tablet: hold a key (Space by default, or Alt, Ctrl, Shift) and drag with the pen or mouse to move the page, and choose what each pen button and the pen\'s eraser end does: erase, move the page, or undo. A test box shows which button the app sees.',
       a: art('<rect x="20" y="14" width="200" height="112" rx="14" fill="' + SURF + '" stroke="' + RULE + '"/><path d="M40 52c10-6 14 6 24 0s14 6 24 0 14 6 24-1 14 6 24 0 14 4 22-1" fill="none" stroke="' + RULE + '" stroke-width="3" stroke-linecap="round"/><path d="M40 92h160" fill="none" stroke="' + INKC + '" stroke-width="4" stroke-linecap="round"/>') },
     { t: 'Scroll mode', d: 'Linear mode is gone; Scroll mode takes its place. It is the free canvas, with zoom, turning and everything else, but one finger moves the page only straight up and down or straight across the screen, whichever way you start, even on a turned page. Two fingers still zoom, turn and move freely. The Scroll / Free button next to Map at the bottom right switches, for each note; an upright phone opens notes in Scroll mode (Settings › View › Scroll mode).',

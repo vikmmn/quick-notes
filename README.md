@@ -4,7 +4,7 @@ A quick-capture notes app (a Google Keep replacement) that saves every note as a
 Google Drive › Serendipity (made on first sign-in). Installable on phone, tablet and laptop; works offline.
 It asks Google only for the files it makes (`drive.file`), never the rest of Drive.
 
-- Opens on the notes grid. Folders (nested, real Drive folders inside Notes) and labels.
+- Opens on the notes grid. Folders (nested, real Drive folders inside Notes) and labels. Opening a folder shows the folders inside it above its notes (3.46); tap one to open it.
 - Each note is an endless page: pinch to zoom, two fingers to move, twist to turn (snaps straight; the compass
   straightens it), two-finger tap to undo, three-finger tap to redo (a quick tap with all fingers down together; not after a pinch or move, nor next to a pen stroke); Fit everything, Zoom into an area, zoom to a
   lasso selection, and a Navigator map (the Map button, bottom right; double tap to jump, arrows at its edges
@@ -29,6 +29,11 @@ It asks Google only for the files it makes (`drive.file`), never the rest of Dri
   Pen tablet on a computer (3.45.2): Pen › Stabiliser holds the line back with a rope so small shakes do not show; Settings › Pen tablet:
   hold a key (Space by default; or Alt, Ctrl, Shift) and drag with the pen or mouse to move the page; each pen button and the pen's eraser end
   can erase while held, move the page, or undo (the eraser end erases by default; the buttons do nothing until chosen).
+  Colours (3.46): the Colours card has a palette to choose (Basic, Pastel, Earth, Vivid, Greys, and your own: New palette…, + Add this colour, Remove…),
+  a Recent row, and an eyedropper (the browser's EyeDropper: Chrome and Edge on a computer; the button is left out where there is none, e.g. Android).
+  Palettes and recents stay on the device. Pen › Pressure › Curve: Soft, Normal, Firm, or Custom, a graph with two handles to drag (a cubic Bézier
+  from no pressure to full pressure); it changes the width each new point is given, so nothing new is saved in a note. Pen › Averaging (3.46)
+  follows the average of the last stretch of the line (up to 40 screen pixels), next to Smoothing (rounds the line off) and the Stabiliser (a rope).
 - Word-style formatting (bold, italic, underline, strikethrough, highlight, colour, size, headings, lists,
   checklists, quotes, alignment, links), saved as Markdown. Undo and redo for everything.
 - Smart search on the device: word forms, small typos, "exact phrases", ranked, with highlighted snippets.
@@ -53,6 +58,11 @@ Anywhere other than https://vikmmn.github.io it opens in demo mode with a preten
 `YYYY-MM-DD HHmm <title or first words>.md`, in Notes › Inbox, with front matter for `id`, `created`,
 `updated`, `labels`, `pinned` and `source` (notes, keep, notion or obsidian), then `# Title` and the note.
 Checklists are `- [ ]` / `- [x]` lines; underline, highlight, colour and size are small inline HTML tags.
+
+A drawing may hold things this version does not know (3.46): item types, extra fields on an item or a layer, extra keys next to `layers` in the block.
+Opening and saving a note keeps them and writes them back unchanged (items of an unknown type stay out of sight: not drawn, picked or erased), so an
+older version never strips a newer version's drawing. A drawing with none of these is written exactly as before. Extra keys next to `layers`
+are kept only when the whole block reaches `QNInk.normalize`; opening a note from its Drive file hands over just `layers` (`notes.js`), so they are not kept yet.
 
 A plain note is just Markdown. A note laid out on the canvas has one section per text box after a hidden
 marker with its position, and its drawings in one hidden block at the end. Obsidian and other Markdown apps

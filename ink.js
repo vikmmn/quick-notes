@@ -47,15 +47,43 @@
   var DEFS = {};
   // A note's copy only fills a gap: the one in this device's own collection (maybe just edited) wins.
   function addDefs(list, weak) { (list || []).forEach(function (d) { if (d && d.id && d.items && !(weak && DEFS[d.id])) DEFS[d.id] = d; }); }
+  // (3.46) Keeping what this version does not understand, so an older app never deletes a newer app's drawing.
+  // - An item of a type this version does not know (and a collective holding one) is taken out of the layer's items and kept in
+  //   the layer's hidden list `_xi` ({ a: the id of the known item before it, it: the item }); no tool ever sees it (it is not
+  //   drawn, picked, erased or counted), and saving puts it back in its place, unchanged.
+  // - Fields an item or a layer has that this version does not know stay on it and are written back.
+  // - Top-level keys of the drawing file (next to layers and defs) are kept on the first layer as `_xt` and written back.
+  // A drawing with none of these is written exactly as before.
+  var KNOWN_T = { s: 1, f: 1, x: 1, i: 1, b: 1 };
+  var LAYER_KEYS = { id: 1, name: 1, vis: 1, lock: 1, op: 1, blend: 1, clip: 1, gid: 1, gname: 1, items: 1, _xi: 1, _xt: 1 };
+  var TOP_KEYS = { v: 1, layers: 1, defs: 1, groups: 1 };
+  // Every key this version puts on an item. pc and cva stay on this device (they are not written to Drive); the rest is what toJSON writes.
+  var ITEM_KEYS = { id: 1, t: 1, c: 1, L: 1, cs: 1, pt: 1, o: 1, g: 1, co: 1, lk: 1, d: 1, ps: 1, pd: 1, pr: 1, pc: 1, op: 1, k: 1, src: 1, x: 1, y: 1, w: 1, h: 1, r: 1, cp: 1, mk: 1, ttl: 1, pg: 1, of: 1, txt: 1, fs: 1, font: 1, b: 1, s: 1, f: 1, st: 1, th: 1, cv: 1, cva: 1, p: 1 };
+  function has(o, k) { return Object.prototype.hasOwnProperty.call(o, k); }
+  function setKey(o, k, v) { Object.defineProperty(o, k, { value: v, writable: true, enumerable: true, configurable: true }); } // also safe for a key named __proto__
+  function unknownType(it) { return !!it && typeof it === 'object' && !Array.isArray(it) && ((it.t != null && !has(KNOWN_T, it.t)) || (it.t === 'b' && Array.isArray(it.k) && it.k.some(unknownType))); }
   function normalize(raw) {
+    var top = null;
     if (raw && !Array.isArray(raw) && raw.defs) addDefs(raw.defs, true);
-    if (raw && !Array.isArray(raw) && raw.layers) raw = raw.layers;
+    if (raw && !Array.isArray(raw) && raw.layers) { Object.keys(raw).forEach(function (k) { if (!has(TOP_KEYS, k)) { top = top || {}; setKey(top, k, raw[k]); } }); raw = raw.layers; }
     if (!Array.isArray(raw) || !raw.length) return [newLayer()];
     if (raw[0] && raw[0].items) {
-      return raw.map(function (l, i) {
-        return { id: l.id || uid('L'), name: l.name || 'Layer ' + (i + 1), vis: l.vis !== false, lock: !!l.lock, op: l.op == null ? 1 : +l.op,
-          blend: l.blend || 'normal', clip: !!l.clip, gid: l.gid || undefined, gname: l.gname || undefined, items: (l.items || []).filter(validItem) };
+      var made = raw.map(function (l, i) {
+        var keep = [], xi = [], last = null;
+        (Array.isArray(l._xi) ? l._xi : []).forEach(function (e) { if (e && typeof e === 'object' && e.it && typeof e.it === 'object') xi.push({ a: e.a == null ? null : e.a, it: e.it }); });
+        (l.items || []).forEach(function (it) {
+          if (unknownType(it)) xi.push({ a: last, it: it });
+          else if (validItem(it)) { keep.push(it); last = it.id == null ? null : it.id; }
+        });
+        var o = { id: l.id || uid('L'), name: l.name || 'Layer ' + (i + 1), vis: l.vis !== false, lock: !!l.lock, op: l.op == null ? 1 : +l.op,
+          blend: l.blend || 'normal', clip: !!l.clip, gid: l.gid || undefined, gname: l.gname || undefined, items: keep };
+        Object.keys(l).forEach(function (k) { if (!has(LAYER_KEYS, k)) setKey(o, k, l[k]); });
+        if (xi.length) o._xi = xi;
+        if (l._xt && typeof l._xt === 'object') o._xt = l._xt;
+        return o;
       });
+      if (top && made.length) made[0]._xt = top;
+      return made;
     }
     // Version 1: groups of strokes, each placed at the group's position.
     var L = newLayer();
@@ -77,12 +105,11 @@
     if (it.t === 'b') { it.k = (it.k || []).filter(validItem); return it.k.length > 1; }
     return it.t === 'f' ? it.d && it.d.length : it.t === 'x' ? !!it.txt : it.t === 'i' ? !!it.src && it.w > 0 : it.p && it.p.length;
   }
-  function hasInk(layers) { return Array.isArray(layers) && layers.some(function (l) { return l.items && l.items.length; }); }
+  function hasInk(layers) { return Array.isArray(layers) && layers.some(function (l) { return (l.items && l.items.length) || (l._xi && l._xi.length) || l._xt; }); } // (3.46) a drawing holding only things this version can't show is still a drawing
   function r1(v) { return Math.round(v * 10) / 10; }
   function toJSON(layers) {
     var used = {};
-    var out = { v: 2, layers: layers.map(function (l) {
-      var o = { id: l.id, name: l.name, items: l.items.map(function ser(it) {
+    function ser(it) {
         var x = { id: it.id, t: it.t, c: it.c };
         if (it.L) x.L = it.L;
         if (it.cs) { x.cs = it.cs; used[it.cs] = 1; }
@@ -107,8 +134,25 @@
           // tilt changes how strong the ink is, a fourth number: the ink's strength there (0–1).
           x.p = it.p.map(function (q) { var o = [r1(q[0]), r1(q[1]), Math.round((q[2] == null ? 0.5 : q[2]) * 100) / 100]; if (q[3] != null) o.push(Math.round(q[3] * 100) / 100); return o; });
         }
+        for (var uk in it) if (has(it, uk) && !has(ITEM_KEYS, uk) && !has(x, uk)) setKey(x, uk, it[uk]); // (3.46) fields from a newer version, unchanged
         return x;
-      }) };
+    }
+    // (3.46) Put back the items of types this version doesn't know, each after the known item it followed.
+    function withHidden(l, list) {
+      var xi = l._xi; if (!Array.isArray(xi) || !xi.length) return list;
+      var ids = {}, after = {}, head = [], tail = [], res;
+      l.items.forEach(function (it) { if (it && it.id != null) ids[it.id] = 1; });
+      xi.forEach(function (e) {
+        if (!e || !e.it) return;
+        if (e.a == null) head.push(e.it); else if (has(ids, e.a)) (has(after, e.a) ? after[e.a] : (after[e.a] = [])).push(e.it); else tail.push(e.it);
+      });
+      res = head;
+      l.items.forEach(function (it, i) { res.push(list[i]); if (it && it.id != null && has(after, it.id)) { res.push.apply(res, after[it.id]); delete after[it.id]; } });
+      return res.concat(tail);
+    }
+    var out = { v: 2, layers: layers.map(function (l) {
+      var o = { id: l.id, name: l.name, items: withHidden(l, l.items.map(ser)) };
+      Object.keys(l).forEach(function (k) { if (!has(LAYER_KEYS, k)) setKey(o, k, l[k]); }); // (3.46) layer fields from a newer version
       if (!l.vis) o.vis = false;
       if (l.lock) o.lock = true;
       if (l.op !== 1) o.op = Math.round(l.op * 100) / 100;
@@ -119,6 +163,10 @@
     }) };
     var defs = Object.keys(used).map(function (id) { return DEFS[id]; }).filter(Boolean);
     if (defs.length) out.defs = defs;
+    for (var li = 0; li < layers.length; li++) { // (3.46) top-level keys from a newer version
+      var xt = layers[li] && layers[li]._xt;
+      if (xt && typeof xt === 'object') { Object.keys(xt).forEach(function (k) { if (!has(TOP_KEYS, k) && !has(out, k)) setKey(out, k, xt[k]); }); break; }
+    }
     return out;
   }
 
@@ -2376,11 +2424,43 @@
 
     // A pen point as it is kept: its width from pressure (through the pressure curve) and tilt, and, when pressure
     // or tilt is set to change the ink's strength, that strength. Input: [x, y, pressure, tilt 0 (upright)–1 (flat)].
+    // (3.46, #176) The pressure curve: the pen's pressure (0–1) in, the pressure the line goes by out. Soft, Normal and Firm are ready-made
+    // curves (pen.pc). 'custom' uses the curve dragged in the pen's card: pen.pcv = the two handles [x1, y1, x2, y2] of a cubic Bézier from
+    // (0,0) to (1,1), like a CSS easing, read from a table of 64 steps made once per curve. Nothing new is saved in a note: a stroke keeps
+    // the widths this gives, as before.
+    var pcKey = '', pcLut = null;
+    function pressCurve(x) {
+      var pen = opt.pen, v = pen.pcv;
+      if (pen.pc === 'custom' && Array.isArray(v) && v.length === 4) {
+        var key = v.join(',');
+        if (key !== pcKey) {
+          pcKey = key; pcLut = [];
+          var xs = [], ys = [], n = 256, i, t, mt;
+          for (i = 0; i <= n; i++) { t = i / n; mt = 1 - t; xs.push(3 * mt * mt * t * v[0] + 3 * mt * t * t * v[2] + t * t * t); ys.push(3 * mt * mt * t * v[1] + 3 * mt * t * t * v[3] + t * t * t); }
+          for (var j = 0, k = 0; j <= 64; j++) { while (k < n && xs[k + 1] < j / 64) k++; var dx = xs[k + 1] - xs[k]; pcLut.push(Math.max(0, Math.min(1, dx > 1e-9 ? ys[k] + (ys[k + 1] - ys[k]) * Math.max(0, Math.min(1, (j / 64 - xs[k]) / dx)) : ys[k]))); }
+        }
+        var f = x * 64, fi = Math.min(63, Math.floor(f)); return pcLut[fi] + (pcLut[fi + 1] - pcLut[fi]) * (f - fi);
+      }
+      return Math.pow(x, pen.pc === 'soft' ? 0.55 : pen.pc === 'firm' ? 1.8 : 1);
+    }
+    // (3.46, #174) Averaging: the line goes through the average of the last stretch of the pen's path (a stretch up to 40 screen pixels
+    // long at the top of the slider; newer points count more), so a shaky hand comes out smooth. Takes a point and gives it with its
+    // position averaged; the rest of the point (pressure, tilt) is kept. av.b holds the recent positions.
+    function avgOf(av, q) {
+      var b = av.b, W = Math.max(0.001, opt.pen.avg * 40 / Z()), i, d = 0, cut = 0, sx = 0, sy = 0, sw = 0, w;
+      b.push([q[0], q[1]]); if (b.length > 400) b.splice(0, b.length - 400); // (a pen held still keeps adding points)
+      for (i = b.length - 1; i >= 0; i--) {
+        if (i < b.length - 1) d += Math.hypot(b[i][0] - b[i + 1][0], b[i][1] - b[i + 1][1]);
+        if (d > W) { cut = i; break; }
+        w = 1 - 0.9 * d / W; sx += b[i][0] * w; sy += b[i][1] * w; sw += w;
+      }
+      if (cut) b.splice(0, cut);
+      return [sx / sw, sy / sw].concat(q.slice(2));
+    }
     function shapePt(q, isPen) {
       if (!isPen) return [q[0], q[1], q[2]];
       var pen = opt.pen, t = q[3] || 0;
-      var g = pen.pc === 'soft' ? 0.55 : pen.pc === 'firm' ? 1.8 : 1;
-      var pc = Math.pow(Math.max(0.01, Math.min(1, q[2] == null ? 0.5 : q[2])), g);
+      var pc = pressCurve(Math.max(0.01, Math.min(1, q[2] == null ? 0.5 : q[2])));
       var out = [q[0], q[1], Math.max(0.03, Math.min(1, pc + (pen.tw || 0) * t * 0.7))];
       if (pen.po || pen.to) out.push(Math.max(0.06, Math.min(1, 1 - (pen.po || 0) * (1 - pc) - (pen.to || 0) * t * 0.85)));
       return out;
@@ -2415,7 +2495,7 @@
         if (pen.cs && DEFS[pen.cs]) it.cs = pen.cs; // a home-made tip or line style
         if (pen.st != null) it.st = pen.st;
         if (isPen) { it.f = 1; if (pen.th != null) it.th = pen.th; }
-        drag = { stab: pen.stab > 0 ? { x: p[0], y: p[1] } : null, stroke: it, layer: L, lock: lk, dirFrom: !lk && G && opt.guide.snap !== false && G.dirKind && G.dirKind() ? [p1[0], p1[1]] : null };
+        drag = { stab: pen.stab > 0 ? { x: p[0], y: p[1] } : null, avg: pen.avg > 0 ? { b: [[p[0], p[1]]] } : null, stroke: it, layer: L, lock: lk, dirFrom: !lk && G && opt.guide.snap !== false && G.dirKind && G.dirKind() ? [p1[0], p1[1]] : null };
         startLive(drag); liveSoon();
         return true;
       }
@@ -2482,14 +2562,14 @@
           if (dd > rope) { var kk = (dd - rope) / dd; st.x += dx * kk; st.y += dy * kk; }
           return [st.x, st.y].concat(q.slice(2));
         };
-        if (drag.stab && pts && pts.length) drag.rawLast = pts[pts.length - 1];
-        else if (drag.stab) drag.rawLast = p;
-        (pts || [p]).map(function (q) { return lockPt(shapePt(stabOf(q), isPen)); }).forEach(function (q) {
+        if ((drag.stab || drag.avg) && pts && pts.length) drag.rawLast = pts[pts.length - 1];
+        else if (drag.stab || drag.avg) drag.rawLast = p;
+        (pts || [p]).map(function (q) { q = stabOf(q); if (drag.avg) q = avgOf(drag.avg, q); return lockPt(shapePt(q, isPen)); }).forEach(function (q) {
           var last = sp[sp.length - 1];
           if (last && Math.abs(q[0] - last[0]) + Math.abs(q[1] - last[1]) < 0.15 / Z()) { last[2] = Math.max(last[2], q[2]); return; } // no movement
           sp.push(q);
         });
-        drag.pred = pred && pred.length && !drag.stab ? pred.slice(-2).map(function (q) { return lockPt(shapePt(q, isPen)); }) : null;
+        drag.pred = pred && pred.length && !drag.stab && !drag.avg ? pred.slice(-2).map(function (q) { return lockPt(shapePt(q, isPen)); }) : null;
         liveSoon();
         return;
       }
@@ -2578,7 +2658,11 @@
       if (d.pick) { if (!d.far) tapPick(d.pick); return; }
       if (d.stroke) {
         cancelAnimationFrame(liveRaf); liveRaf = 0;
-        if (d.stab && d.rawLast && !d.snap && d.stroke.p.length > 1) { // (3.45.2) the rope lets go at the end: the line runs on to where the pen was lifted
+        if (d.avg && d.rawLast && !d.snap && d.stroke.p.length > 1) { // (3.46, #174) the average catches up: the pen's last point is fed in until the line has reached it
+          var sa = d.stroke.p, ea = sa[sa.length - 1], ra = d.rawLast, ka;
+          for (ka = 0; ka < 40 && Math.hypot(ea[0] - ra[0], ea[1] - ra[1]) > 0.3 / Z(); ka++) { var na = avgOf(d.avg, [ra[0], ra[1]]); if (Math.hypot(na[0] - ea[0], na[1] - ea[1]) < 1e-6) break; ea = [na[0], na[1]].concat(ea.slice(2)); sa.push(ea); }
+        }
+        if ((d.stab || d.avg) && d.rawLast && !d.snap && d.stroke.p.length > 1) { // (3.45.2) the rope lets go at the end: the line runs on to where the pen was lifted
           var sp1 = d.stroke.p, e1 = sp1[sp1.length - 1], q1 = d.rawLast;
           for (var ci = 1; ci <= 6; ci++) sp1.push([e1[0] + (q1[0] - e1[0]) * ci / 6, e1[1] + (q1[1] - e1[1]) * ci / 6].concat(e1.slice(2)));
         }
@@ -2895,12 +2979,13 @@
       if (op === 'gname') set.forEach(function (l) { l.gname = String(val || '').trim().slice(0, 40) || l.gname; });
       if (op === 'merge') {
         var order = set.slice().sort(function (a, b) { return layers.indexOf(a) - layers.indexOf(b); }), base = order[0];
-        order.slice(1).forEach(function (l) { base.items = base.items.concat(l.items); layers.splice(layers.indexOf(l), 1); });
+        order.slice(1).forEach(function (l) { base.items = base.items.concat(l.items); carry(l, base); layers.splice(layers.indexOf(l), 1); });
         activeId = base.id;
       }
       if (op === 'delete') {
         set.forEach(function (l) { layers.splice(layers.indexOf(l), 1); });
         if (!layers.length) layers.push(newLayer());
+        keepTop(set);
         if (!layers.some(function (l) { return l.id === activeId; })) activeId = layers[layers.length - 1].id;
       }
       setSel(null); done('ink');
@@ -2914,6 +2999,10 @@
       if (gid) { l.gid = gid; l.gname = gname || 'Group'; } else { delete l.gid; delete l.gname; }
       setSel(null); done('ink');
     };
+    // (3.46) What a layer holds that this version can't show (_xi, _xt) goes with it when layers are merged; the top-level keys
+    // (_xt) are never lost when the layer carrying them is deleted.
+    function carry(from, to) { if (from._xi && from._xi.length) to._xi = (to._xi || []).concat(from._xi); if (from._xt && !to._xt) to._xt = from._xt; }
+    function keepTop(gone) { var t = null; gone.forEach(function (l) { if (l._xt) t = l._xt; }); if (t && layers.length && !layers.some(function (l) { return l._xt; })) layers[0]._xt = t; }
     self.layerOp = function (op, id, val) {
       var i = layers.findIndex(function (l) { return l.id === id; }), l = layers[i];
       if (op === 'add') { var nl = newLayer('Layer ' + (layers.length + 1)); var at = i < 0 ? layers.length : i + 1; layers.splice(at, 0, nl); activeId = nl.id; done('ink'); return; }
@@ -2928,13 +3017,14 @@
       if (op === 'name') l.name = String(val || '').trim().slice(0, 40) || l.name;
       if (op === 'up' && i < layers.length - 1) { layers.splice(i, 1); layers.splice(i + 1, 0, l); }
       if (op === 'down' && i > 0) { layers.splice(i, 1); layers.splice(i - 1, 0, l); }
-      if (op === 'merge' && i > 0) { layers[i - 1].items = layers[i - 1].items.concat(l.items); layers.splice(i, 1); activeId = layers[i - 1].id; }
+      if (op === 'merge' && i > 0) { layers[i - 1].items = layers[i - 1].items.concat(l.items); carry(l, layers[i - 1]); layers.splice(i, 1); activeId = layers[i - 1].id; }
       if (op === 'delete') {
         layers.splice(i, 1);
         if (!layers.length) layers.push(newLayer());
+        keepTop([l]);
         if (activeId === id) activeId = layers[Math.max(0, i - 1)].id;
       }
-      if (op === 'dup') { var c = JSON.parse(JSON.stringify(l)); c.id = uid('L'); c.name = l.name + ' copy'; c.items.forEach(function (it) { it.id = uid(it.t); }); layers.splice(i + 1, 0, c); activeId = c.id; }
+      if (op === 'dup') { var c = JSON.parse(JSON.stringify(l)); delete c._xi; delete c._xt; c.id = uid('L'); c.name = l.name + ' copy'; c.items.forEach(function (it) { it.id = uid(it.t); }); layers.splice(i + 1, 0, c); activeId = c.id; }
       setSel(null); done('ink');
     };
     render();
