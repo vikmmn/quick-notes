@@ -2457,11 +2457,45 @@
       if (cut) b.splice(0, cut);
       return [sx / sw, sy / sw].concat(q.slice(2));
     }
-    function shapePt(q, isPen) {
+    // (3.47, #176) Speed, taper and minimum size: device-side pen settings (pen.spd, pen.tap, pen.mnz, each 0–1; none set = nothing below runs
+    // and the stroke is exactly what it was). They only change each point's width (the pressure number the stroke already keeps), so
+    // nothing new is saved. The line's width follows the pen's pressure through `thinning` (th), so when one of them is on, the stroke is
+    // kept with th = FX_TH (an existing saved field) and each point's number says the width exactly, whatever Thickness is set to:
+    //   width in the line's own units r = 0.5 - th * (0.5 - number)   ·   number = (r - 0.5 + FX_TH / 2) / FX_TH
+    // Pressure darkness is Pressure › Opacity (pen.po, the ink strength above); it is not repeated here.
+    var FX_TH = 0.95, FX_FULL = 3; // FX_FULL: pen speed (screen px per ms) that counts as "full speed"
+    function fxOn(pen) { return pen.spd > 0 || pen.tap > 0 || pen.mnz > 0; }
+    function fxThick(pen) { return pen.th != null ? pen.th : Math.min(0.7, (BRUSH[pen.b] || BRUSH.pen).thin + 0.1); } // what outline() uses when th isn't kept
+    function fxWidth(pen, num, sv, q, dt) { // num: the number shapePt made (pressure curve and tilt); sv: this stroke's speed state, if any
+      var th = fxThick(pen), r = 0.5 - th * (0.5 - num);
+      if (sv) { // how fast the pen is going: distance since the last point over its time, smoothed
+        var d = Math.hypot(q[0] - sv.x, q[1] - sv.y) * Z(); sv.x = q[0]; sv.y = q[1];
+        if (dt > 0) sv.v += (d / dt - sv.v) * 0.3;
+        if (pen.spd > 0) r *= 1 - 0.75 * pen.spd * Math.min(1, sv.v / FX_FULL);
+      }
+      if (pen.mnz > 0) r = Math.max(r, pen.mnz * (0.5 + 0.5 * th)); // never thinner than this share of the widest the pen gives
+      return Math.max(0.03, Math.min(1, (r - 0.5 + FX_TH / 2) / FX_TH));
+    }
+    // The two ends thin out, each over up to `tap` × 60 screen pixels (never more than 45% of the line); done when the pen lifts,
+    // when the line's length is known.
+    function fxTaper(p) {
+      var n = p.length, cum = [0], tot = 0, i, L, f, r, q;
+      if (n < 3) return;
+      for (i = 1; i < n; i++) { tot += Math.hypot(p[i][0] - p[i - 1][0], p[i][1] - p[i - 1][1]); cum.push(tot); }
+      if (tot * Z() < 12) return; // a dot or a tiny tick stays as it is
+      L = Math.min(opt.pen.tap * 60 / Z(), tot * 0.45);
+      for (i = 0; i < n; i++) {
+        f = Math.min(cum[i], tot - cum[i]) / L; if (f >= 1) continue;
+        q = p[i]; r = 0.5 - FX_TH * (0.5 - q[2]); r *= 0.08 + 0.92 * f * f * (3 - 2 * f);
+        q[2] = Math.max(0.03, Math.min(1, (r - 0.5 + FX_TH / 2) / FX_TH));
+      }
+    }
+    function shapePt(q, isPen, sv, dt) {
       if (!isPen) return [q[0], q[1], q[2]];
       var pen = opt.pen, t = q[3] || 0;
       var pc = pressCurve(Math.max(0.01, Math.min(1, q[2] == null ? 0.5 : q[2])));
       var out = [q[0], q[1], Math.max(0.03, Math.min(1, pc + (pen.tw || 0) * t * 0.7))];
+      if (fxOn(pen)) out[2] = fxWidth(pen, out[2], sv, q, dt);
       if (pen.po || pen.to) out.push(Math.max(0.06, Math.min(1, 1 - (pen.po || 0) * (1 - pc) - (pen.to || 0) * t * 0.85)));
       return out;
     }
@@ -2494,8 +2528,8 @@
         var it = { id: uid('s'), t: 's', b: pen.b, c: pen.c, s: pen.s, o: pen.o, p: [p1] };
         if (pen.cs && DEFS[pen.cs]) it.cs = pen.cs; // a home-made tip or line style
         if (pen.st != null) it.st = pen.st;
-        if (isPen) { it.f = 1; if (pen.th != null) it.th = pen.th; }
-        drag = { stab: pen.stab > 0 ? { x: p[0], y: p[1] } : null, avg: pen.avg > 0 ? { b: [[p[0], p[1]]] } : null, stroke: it, layer: L, lock: lk, dirFrom: !lk && G && opt.guide.snap !== false && G.dirKind && G.dirKind() ? [p1[0], p1[1]] : null };
+        if (isPen) { it.f = 1; if (fxOn(pen)) it.th = FX_TH; else if (pen.th != null) it.th = pen.th; } // (3.47) with speed / taper / minimum size on, the line keeps th = FX_TH and exact widths
+        drag = { stab: pen.stab > 0 ? { x: p[0], y: p[1] } : null, avg: pen.avg > 0 ? { b: [[p[0], p[1]]] } : null, sv: isPen && (pen.spd > 0) ? { x: p[0], y: p[1], v: 0, tm: ev && ev.timeStamp > 0 ? ev.timeStamp : null } : null, stroke: it, layer: L, lock: lk, dirFrom: !lk && G && opt.guide.snap !== false && G.dirKind && G.dirKind() ? [p1[0], p1[1]] : null };
         startLive(drag); liveSoon();
         return true;
       }
@@ -2564,7 +2598,9 @@
         };
         if ((drag.stab || drag.avg) && pts && pts.length) drag.rawLast = pts[pts.length - 1];
         else if (drag.stab || drag.avg) drag.rawLast = p;
-        (pts || [p]).map(function (q) { q = stabOf(q); if (drag.avg) q = avgOf(drag.avg, q); return lockPt(shapePt(q, isPen)); }).forEach(function (q) {
+        var sv = drag.sv, dtE = 0; // (3.47) the time each of this move's points stands for (the pen's points between two moves share the time between them)
+        if (sv) { var t1 = ev && ev.timeStamp > 0 ? ev.timeStamp : 0; dtE = sv.tm != null && t1 > sv.tm ? Math.max(1, (t1 - sv.tm) / (pts ? pts.length : 1)) : 8; if (t1) sv.tm = t1; }
+        (pts || [p]).map(function (q) { q = stabOf(q); if (drag.avg) q = avgOf(drag.avg, q); return lockPt(shapePt(q, isPen, sv, dtE)); }).forEach(function (q) {
           var last = sp[sp.length - 1];
           if (last && Math.abs(q[0] - last[0]) + Math.abs(q[1] - last[1]) < 0.15 / Z()) { last[2] = Math.max(last[2], q[2]); return; } // no movement
           sp.push(q);
@@ -2667,6 +2703,7 @@
           for (var ci = 1; ci <= 6; ci++) sp1.push([e1[0] + (q1[0] - e1[0]) * ci / 6, e1[1] + (q1[1] - e1[1]) * ci / 6].concat(e1.slice(2)));
         }
         if (d.stroke.p.length === 1) { var p0 = d.stroke.p[0]; d.stroke.p.push([p0[0] + 0.4, p0[1] + 0.4].concat(p0.slice(2))); }
+        if (opt.pen.tap > 0 && d.stroke.f && d.stroke.th === FX_TH && !d.snap) fxTaper(d.stroke.p); // (3.47) the ends thin out as the pen lifts
         if (d.snap && d.snap.name === 'line' && CV()) { // (3.42) a straight line made by holding stays straight: a nudge turns it about its other end
           var sp0 = d.stroke.p, lc = { k: 'line', c: [[sp0[0][0], sp0[0][1]], [sp0[sp0.length - 1][0], sp0[sp0.length - 1][1]]], pr: d.snap.pr };
           if (d.snap.q3 != null) lc.q3 = d.snap.q3; d.stroke.cv = lc; cvApply(d.stroke);
