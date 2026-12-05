@@ -5,6 +5,7 @@
 // Items, bottom first, in note coordinates:
 //   stroke { id, t: 's', b: brush, c: colour, s: size, o: opacity, f: 1 if drawn with a pen (real pressure), st: smoothing 0–1 (optional),
 //            th: how much pressure thins the line 0–1 (optional), g: group id,
+//            dk: Pressure › Darkness 0–1 (optional, 3.49): the colour is darker where the point's width number is high, lighter where low,
 //   text   { id, t: 'x', txt, x, y (top-left corner), r: angle (radians), fs: font size, font: CSS font family, c, o, g }
 //            (artistic text: a drawing object in its layer, in front of or behind other layers, masked, lassoed…)
 //   shapes { id, t: 'b', op: 'union'|'subtract'|'intersect'|'exclude', k: [items, bottom one first], c, o, g }
@@ -40,6 +41,70 @@
   function uid(p) { return (p || 'i') + Math.random().toString(36).slice(2, 9); }
   function newLayer(name) { return { id: uid('L'), name: name || 'Layer 1', vis: true, lock: false, op: 1, blend: 'normal', clip: false, items: [] }; }
   function colorOf(c) { return !c || c === 'ink' ? 'var(--ink)' : c; }
+  // (3.49.0, #176, Founder's choice 5 Dec) Pressure › Darkness: the colour itself changes along the line with how hard the
+  // pen pressed, worked out from each point's width number (no new number per point): a hard press darkens it towards
+  // black, a light one lightens it towards white, by up to 70% at Darkness 100. The ink stays fully opaque (Opacity is
+  // separate and still uses the strength number). Drawn as the line in its own colour, with short runs of it in their
+  // shades painted over it, clipped to the line's outline (so no seams at the joins).
+  var DK_MIX = 0.7;
+  function dkT(it, w) { return Math.max(-1, Math.min(1, (+it.dk || 0) * ((w == null ? 0.5 : w) * 2 - 1))); }
+  function dkRuns(it) { // short runs of the line's points, each with its shade (-1 lighter … 1 darker), in tenths
+    var P = it.p, n = P.length, step = Math.max(2, Math.round(n / 16)), out = [];
+    if (n === 1) return [{ pts: [P[0], P[0]], t: Math.round(dkT(it, P[0][2]) * 10) / 10 }];
+    for (var i = 0; i < n - 1; i += step) {
+      var seg = P.slice(i, Math.min(n, i + step + 1)), a = 0;
+      seg.forEach(function (q) { a += q[2] == null ? 0.5 : q[2]; });
+      var t = Math.round(dkT(it, a / seg.length) * 10) / 10, prev = out[out.length - 1];
+      if (prev && prev.t === t) prev.pts = prev.pts.concat(seg.slice(1)); // the same shade as the run before: one run
+      else out.push({ pts: seg, t: t });
+    }
+    return out;
+  }
+  function dkBase(runs) { // the shade covering most of the line: the line is filled with it, and runs of it aren't painted again
+    var len = {}, best = 0, bt = 0;
+    runs.forEach(function (r) { len[r.t] = (len[r.t] || 0) + r.pts.length; if (len[r.t] > best) { best = len[r.t]; bt = r.t; } });
+    return bt;
+  }
+  function hexRgb(c) {
+    var m = /^#([0-9a-f]{3}|[0-9a-f]{6})$/i.exec(String(c || '').trim()); if (!m) return null;
+    var h = m[1].length === 3 ? m[1].replace(/./g, '$&$&') : m[1];
+    return [parseInt(h.slice(0, 2), 16), parseInt(h.slice(2, 4), 16), parseInt(h.slice(4, 6), 16)];
+  }
+  function mixRgb(rgb, t) { // t > 0 towards black, t < 0 towards white
+    var a = Math.abs(t) * DK_MIX, to = t > 0 ? 0 : 255;
+    return '#' + rgb.map(function (v) { var x = Math.round(v + (to - v) * a); return (x < 16 ? '0' : '') + x.toString(16); }).join('');
+  }
+  function dkColor(c, t) { // a CSS colour for the page
+    if (!t) return colorOf(c);
+    var rgb = hexRgb(c); if (rgb) return mixRgb(rgb, t);
+    var a = Math.round(Math.abs(t) * DK_MIX * 100);
+    return 'color-mix(in srgb, ' + colorOf(c) + ' ' + (100 - a) + '%, ' + (t > 0 ? '#000' : '#fff') + ')';
+  }
+  var dkCv = null, dkRgbC = {};
+  function dkCanvasColor(col, t) { // for canvases (the live line and the page picture), which can't read var(--ink)
+    if (!t) return col;
+    var rgb = dkRgbC[col];
+    if (!rgb) {
+      if (!dkCv) dkCv = document.createElement('canvas').getContext('2d');
+      dkCv.fillStyle = '#000'; dkCv.fillStyle = col; var f = String(dkCv.fillStyle), m = /\d+(\.\d+)?/g, v = f.match(m);
+      rgb = dkRgbC[col] = hexRgb(f) || (v && v.length >= 3 ? [+v[0], +v[1], +v[2]] : [0, 0, 0]);
+    }
+    return mixRgb(rgb, t);
+  }
+  function dkPaint(ctx, it, P, col) { // the shades over a line already filled on a canvas (P: its outline as a Path2D, or null for the current path)
+    var W = widthOf(it) * 2.2;
+    ctx.save(); if (P) ctx.clip(P, 'nonzero'); else ctx.clip();
+    ctx.lineCap = 'round'; ctx.lineJoin = 'round'; ctx.lineWidth = W;
+    var runs = dkRuns(it), bt = dkBase(runs);
+    if (bt) { ctx.fillStyle = dkCanvasColor(col, bt); ctx.fillRect(-1e7, -1e7, 2e7, 2e7); }
+    runs.forEach(function (r) {
+      if (r.t === bt) return;
+      ctx.strokeStyle = dkCanvasColor(col, r.t); ctx.beginPath(); ctx.moveTo(r.pts[0][0], r.pts[0][1]);
+      for (var i = 1; i < r.pts.length; i++) ctx.lineTo(r.pts[i][0], r.pts[i][1]);
+      ctx.stroke();
+    });
+    ctx.restore();
+  }
   function boundsOfPts(P) { var x0 = Infinity, y0 = Infinity, x1 = -Infinity, y1 = -Infinity; P.forEach(function (q) { x0 = Math.min(x0, q[0]); y0 = Math.min(y0, q[1]); x1 = Math.max(x1, q[0]); y1 = Math.max(y1, q[1]); }); return { x: x0, y: y0, w: x1 - x0, h: y1 - y0 }; }
   function widthOf(it) { return (it.s || 3) * ((BRUSH[it.b] || BRUSH.pen).size); }
 
@@ -58,7 +123,7 @@
   var LAYER_KEYS = { id: 1, name: 1, vis: 1, lock: 1, op: 1, blend: 1, clip: 1, gid: 1, gname: 1, items: 1, _xi: 1, _xt: 1 };
   var TOP_KEYS = { v: 1, layers: 1, defs: 1, groups: 1 };
   // Every key this version puts on an item. pc and cva stay on this device (they are not written to Drive); the rest is what toJSON writes.
-  var ITEM_KEYS = { id: 1, t: 1, c: 1, L: 1, cs: 1, pt: 1, o: 1, g: 1, co: 1, lk: 1, d: 1, ps: 1, pd: 1, pr: 1, pc: 1, op: 1, k: 1, src: 1, x: 1, y: 1, w: 1, h: 1, r: 1, cp: 1, mk: 1, ttl: 1, pg: 1, of: 1, txt: 1, fs: 1, font: 1, b: 1, s: 1, f: 1, st: 1, th: 1, cv: 1, cva: 1, p: 1 };
+  var ITEM_KEYS = { id: 1, t: 1, c: 1, L: 1, cs: 1, pt: 1, o: 1, g: 1, co: 1, lk: 1, d: 1, ps: 1, pd: 1, pr: 1, pc: 1, op: 1, k: 1, src: 1, x: 1, y: 1, w: 1, h: 1, r: 1, cp: 1, mk: 1, ttl: 1, pg: 1, of: 1, txt: 1, fs: 1, font: 1, b: 1, s: 1, f: 1, st: 1, th: 1, cv: 1, cva: 1, p: 1, dk: 1 };
   function has(o, k) { return Object.prototype.hasOwnProperty.call(o, k); }
   function setKey(o, k, v) { Object.defineProperty(o, k, { value: v, writable: true, enumerable: true, configurable: true }); } // also safe for a key named __proto__
   function unknownType(it) { return !!it && typeof it === 'object' && !Array.isArray(it) && ((it.t != null && !has(KNOWN_T, it.t)) || (it.t === 'b' && Array.isArray(it.k) && it.k.some(unknownType))); }
@@ -133,6 +198,7 @@
           // Each point: x, y, width (pressure, after the pen's pressure and tilt settings), and, when the pen's pressure or
           // tilt changes how strong the ink is, a fourth number: the ink's strength there (0–1).
           x.p = it.p.map(function (q) { var o = [r1(q[0]), r1(q[1]), Math.round((q[2] == null ? 0.5 : q[2]) * 100) / 100]; if (q[3] != null) o.push(Math.round(q[3] * 100) / 100); return o; });
+          if (it.dk) x.dk = Math.round(it.dk * 100) / 100; // (3.49, #176) Pressure › Darkness; after the points, where 3.46–3.48 put it back too
         }
         for (var uk in it) if (has(it, uk) && !has(ITEM_KEYS, uk) && !has(x, uk)) setKey(x, uk, it[uk]); // (3.46) fields from a newer version, unchanged
         return x;
@@ -471,6 +537,16 @@
     }
     var B = plain ? {} : BRUSH[it.b] || {};
     var o = (it.o == null ? 1 : it.o) * (it.co || 1), fade = !plain && hasFade(it);
+    if (!plain && it.dk && it.t === 's' && it.p && it.p.length) { // (3.49, #176) Pressure › Darkness
+      var dd = itemD(it), cid = 'dk-' + it.id, W = (widthOf(it) * 2.2).toFixed(1), paint = function (c) { return B.grain ? grainFill(c) : c; };
+      var all = dkRuns(it), bt = dkBase(all);
+      var runs = all.filter(function (r) { return r.t !== bt; }).map(function (r) {
+        return '<path d="M' + r.pts.map(function (q) { return q[0].toFixed(1) + ' ' + q[1].toFixed(1); }).join('L') + '" fill="none" stroke="' + paint(dkColor(it.c, r.t)) + '" stroke-width="' + W + '" stroke-linecap="round" stroke-linejoin="round"/>';
+      }).join('');
+      return '<g data-i="' + it.id + '"><defs><clipPath id="' + cid + '"><path d="' + dd + '"/></clipPath>' + (fade ? fadeMask(it) : '') + '</defs>' +
+        '<g clip-path="url(#' + cid + ')"' + (o !== 1 ? ' opacity="' + o + '"' : '') + (fade ? ' mask="url(#pm-' + it.id + ')"' : '') + (B.blend ? ' style="mix-blend-mode:' + B.blend + '"' : '') + '>' +
+        '<path d="' + dd + '" fill="' + paint(dkColor(it.c, bt)) + '"/>' + runs + '</g></g>';
+    }
     var path = '<path' + (fade ? '' : ' data-i="' + it.id + '"') + ' d="' + itemD(it) + '" fill="' + (B.grain ? grainFill(it.c) : colorOf(it.c)) + '"' +
       (it.t === 'f' ? ' fill-rule="evenodd"' : '') + (o !== 1 ? ' fill-opacity="' + o + '"' : '') + (fade ? ' mask="url(#pm-' + it.id + ')"' : '') +
       (B.blend ? ' style="mix-blend-mode:' + B.blend + '"' : '') + '/>';
@@ -1404,6 +1480,7 @@
       for (var i = 1; i < out.length; i++) lctx.lineTo(out[i][0], out[i][1]);
       lctx.closePath();
       lctx.globalAlpha = d.alpha; lctx.fillStyle = d.grain || d.color; lctx.fill();
+      if (it.dk) dkPaint(lctx, { dk: it.dk, b: it.b, s: it.s, p: pts }, null, d.color); // (3.49, #176) the shades, as the line is drawn
       live.style.display = '';
     }
     function liveSoon() { if (!liveRaf) liveRaf = requestAnimationFrame(drawLive); }
@@ -1465,6 +1542,7 @@
           else ctx.fillStyle = col;
           if (hasFade(it)) ctx.globalAlpha *= 0.75;
           ctx.fill(P, it.t === 'f' ? 'evenodd' : 'nonzero');
+          if (it.dk && it.t === 's' && it.p) dkPaint(ctx, it, P, col); // (3.49, #176)
         }
       }
       ctx.globalAlpha = 1; ctx.globalCompositeOperation = 'source-over';
@@ -2594,7 +2672,7 @@
         var it = { id: uid('s'), t: 's', b: pen.b, c: pen.c, s: pen.s, o: pen.o, p: [p1] };
         if (pen.cs && DEFS[pen.cs]) it.cs = pen.cs; // a home-made tip or line style
         if (pen.st != null) it.st = pen.st;
-        if (isPen) { it.f = 1; if (fxOn(pen)) it.th = FX_TH; else if (pen.th != null) it.th = pen.th; } // (3.47) with speed / taper / minimum size on, the line keeps th = FX_TH and exact widths
+        if (isPen) { it.f = 1; if (fxOn(pen)) it.th = FX_TH; else if (pen.th != null) it.th = pen.th; if (pen.dk > 0) it.dk = Math.round(pen.dk * 100) / 100; } // (3.47) with speed / taper / minimum size on, the line keeps th = FX_TH and exact widths
         drag = { stab: pen.stab > 0 ? { x: p[0], y: p[1] } : null, avg: pen.avg > 0 ? { b: [[p[0], p[1]]] } : null, sv: isPen && (pen.spd > 0) ? { x: p[0], y: p[1], v: 0, tm: ev && ev.timeStamp > 0 ? ev.timeStamp : null } : null, stroke: it, layer: L, lock: lk, dirFrom: !lk && G && opt.guide.snap !== false && G.dirKind && G.dirKind() ? [p1[0], p1[1]] : null };
         startLive(drag); liveSoon();
         return true;

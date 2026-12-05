@@ -1753,7 +1753,8 @@
         // How the pen's pressure and tilt shape the line (from the next stroke on; like Affinity's pressure and tilt).
         '<div class="osec">Pressure</div>' +
         G(slider('Thickness', 'pen', 'th', 0, 95, o.pen.th != null ? o.pen.th : Math.min(0.7, window.QNInk.BRUSH[o.pen.b].thin + 0.1), 100) +
-          slider('Opacity', 'pen', 'po', 0, 100, o.pen.po || 0, 100)) +
+          slider('Opacity', 'pen', 'po', 0, 100, o.pen.po || 0, 100) + slider('Darkness', 'pen', 'dk', 0, 100, o.pen.dk || 0, 100)) +
+        G(HINT('Opacity: lighter presses let more of the page show through · Darkness: the colour itself gets darker the harder you press (lighter for a light touch), still fully covering')) + // (3.49, #176)
         G(HINT('Curve') + chip('Soft', 'data-pc="soft" title="Light pressure already gives a full line"', o.pen.pc === 'soft') +
           chip('Normal', 'data-pc="normal"', !o.pen.pc || o.pen.pc === 'normal') + chip('Firm', 'data-pc="firm" title="You have to press harder for a full line"', o.pen.pc === 'firm') +
           chip('Custom', 'data-pc="custom" title="Drag the two handles of the curve below"', o.pen.pc === 'custom')) +
@@ -1761,7 +1762,7 @@
         // (3.47, #176) Speed, taper and minimum size: how fast the pen goes and where the line starts and ends also shape its width. Device-side, nothing is saved in a note; all at 0 = as before.
         '<div class="osec">Speed, taper and minimum size <small>(pen strokes)</small></div>' +
         G(slider('Faster = thinner', 'pen', 'spd', 0, 100, o.pen.spd || 0, 100) + slider('Taper', 'pen', 'tap', 0, 100, o.pen.tap || 0, 100) + slider('Minimum size', 'pen', 'mnz', 0, 90, o.pen.mnz || 0, 100)) +
-        G(HINT('Taper thins both ends of a line when the pen lifts · Minimum size is the thinnest that pressure or speed will make the line · How dark the colour gets with pressure is Pressure › Opacity above')) +
+        G(HINT('Taper thins both ends of a line when the pen lifts · Minimum size is the thinnest that pressure or speed will make the line · How see-through or dark the line gets with pressure: Pressure › Opacity and Darkness above')) +
         '<div class="osec">Tilt <small>(if your pen reports it)</small></div>' +
         G(slider('Thickness', 'pen', 'tw', 0, 100, o.pen.tw || 0, 100) + slider('Opacity', 'pen', 'to', 0, 100, o.pen.to || 0, 100)) +
         G('<button type="button" class="ochip" data-act="pencheck">Check my pen</button>');
@@ -3967,6 +3968,8 @@
   var A = 'var(--accent)', Y = '#f2c94c', INKC = 'var(--ink)', MUT = 'var(--muted)', SOFT = 'var(--accent-soft)', SURF = 'var(--surface)', RULE = 'var(--rule)';
   function art(inner) { return '<svg viewBox="0 0 240 140" class="wn-art" aria-hidden="true">' + inner + '</svg>'; }
   var SLIDES = [
+    { t: 'Pressure › Darkness', d: 'Pen › Pressure › Darkness: the colour itself gets darker the harder you press, and lighter with a light touch, while the line stays fully opaque (Pressure › Opacity, which lets the page show through, is still there and can be used with it). It works for pen strokes, from the next line on, and is kept in the note so other devices show it too (an app older than 3.46 shows such a line in its plain colour).',
+      a: art('<rect x="20" y="14" width="200" height="112" rx="14" fill="' + SURF + '" stroke="' + RULE + '"/><path d="M40 70h40" stroke="#9aa7b3" stroke-width="10" stroke-linecap="round"/><path d="M80 70h40" stroke="#5f7182" stroke-width="12" stroke-linecap="round"/><path d="M120 70h40" stroke="#2c3e50" stroke-width="14" stroke-linecap="round"/><path d="M160 70h40" stroke="#101820" stroke-width="16" stroke-linecap="round"/>') },
     { t: 'Smoother on busy notes', d: 'On notes with many lines: opening shows the page at once and fills in the rest of the lines in a moment, adding a layer and tapping in the Layers panel no longer redraw every line, moving the page with two fingers and erasing do less work on each move, and the folders list opens faster with thousands of notes. Nothing about your notes or how they are saved has changed.',
       a: art('<rect x="20" y="14" width="200" height="112" rx="14" fill="' + SURF + '" stroke="' + RULE + '"/><path d="M40 96c20-40 40-40 60-10s40 30 60-10 30-20 40-6" fill="none" stroke="' + INKC + '" stroke-width="4" stroke-linecap="round"/><path d="M150 40h44M160 52h34M170 64h24" stroke="' + A + '" stroke-width="4" stroke-linecap="round"/>') },
     { t: 'Speed, taper and minimum size', d: 'Pen › Speed, taper and minimum size: Faster = thinner makes a quick stroke thinner than a slow one; Taper thins both ends of a line as the pen lifts; Minimum size is the thinnest that pressure or speed will make it. They are pen settings on this device (nothing new is saved in a note), all at 0 until you move them. How dark the colour gets with pressure is Pressure › Opacity.',
