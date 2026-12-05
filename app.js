@@ -1060,7 +1060,8 @@
       var ct = 'rotate(' + v.r + 'rad)'; if (cp.firstChild.dataset.tf !== ct) { cp.firstChild.style.transform = ct; cp.firstChild.dataset.tf = ct; }
     },
     gesture: function (g) { toast(g === 'undo' ? 'Undone' : 'Redone', null, null, 900); },
-    history: function (u, r) { $('undoBtn').disabled = !u; $('redoBtn').disabled = !r; },
+    history: function (u, r) { $('undoBtn').disabled = !u; $('redoBtn').disabled = !r; histSoon(); },
+    histTag: function () { return PREF.tool === 'nudge' ? 'nudge:' + (INKOPT.nudge.m || 'nudge') : PREF.tool; }, // (3.51, #141) which tool made a step
     // (3.43, #152) With a drawing tool in hand (pen, curve, eraser, fill, nudge, guide), a text box doesn't take the
     // keyboard: no typing into the page and no text formatting bar. The Text tool, Hand, Lasso and Link still can.
     focus: function (ed) {
@@ -1289,6 +1290,7 @@
   function showList() {
     setTimeout(function () { if (typeof renderTabs === 'function') renderTabs(); }, 0);
     S.view = 'list'; dockFeedback(); if (S.pick) endPick(); setTimeout(renderImportBar, 0);
+    if (HP && !$('histPanel').classList.contains('hidden')) toggleHist(false); // (3.51, #141) History belongs to the open note
     $('editorView').classList.add('hidden'); $('listView').classList.remove('hidden');
     renderList();
   }
@@ -2059,7 +2061,20 @@
     pad.addEventListener('pointermove', function (e) { if (e.buttons || e.pressure) show(e); });
   }
   // The settings card opens beside the tool, when the chosen tool is tapped again.
-  function placeOpts() {
+  function placeOpts() { placeOpts0(); cardOnScreen(); }
+  // (3.51, #137) With the bars movable, the card can be asked to open where there is no room (a rail moved low, a narrow
+  // phone): slide it back onto the screen, and never taller than the screen. A card moved by hand is placed by its own rules.
+  function cardOnScreen() {
+    var c = $('penOpts'); if (!$('tools').classList.contains('opts') || c.classList.contains('mv-free')) return;
+    var W = innerWidth, H = innerHeight, fixed = getComputedStyle(c).position === 'fixed', o = fixed ? { left: 0, top: 0 } : $('tools').getBoundingClientRect();
+    function box() { return { left: o.left + c.offsetLeft, top: o.top + c.offsetTop, width: c.offsetWidth, height: c.offsetHeight }; } // not the rect: the card may be mid pop-in (scaled)
+    var r = box(); if (!r.width) return;
+    if (r.height > H - 16) { c.style.maxHeight = (H - 16) + 'px'; r = box(); }
+    var x = Math.max(8, Math.min(W - 8 - r.width, r.left)), y = Math.max(8, Math.min(H - 8 - r.height, r.top));
+    if (Math.abs(x - r.left) > 0.5) { c.style.left = Math.round(x - o.left) + 'px'; c.style.right = 'auto'; }
+    if (Math.abs(y - r.top) > 0.5) { c.style.top = Math.round(y - o.top) + 'px'; c.style.bottom = 'auto'; }
+  }
+  function placeOpts0() {
     var card0 = $('penOpts');
     if ((PREF.tl || 'rail') === 'ws') { // (3.41) a fixed-size panel beside the tool; scroll inside it for every sub-tool
       var col = $('tools').querySelector('.tl-wscol'), tb = col && col.querySelector('.tlb[aria-pressed="true"]'), cr = col ? col.getBoundingClientRect() : { right: 60 }, br = tb ? tb.getBoundingClientRect() : cr;
@@ -2161,6 +2176,7 @@
     tlClear(); applyWs();
     if (tl === 'wheel') buildWheel(); else if (tl === 'pucks') buildPucks(); else if (tl === 'pen1') buildPal(); else if (tl === 'ws') buildWs();
     if ($('tools').classList.contains('opts')) placeOpts();
+    if (MV) mvApply(); // (3.51, #137) moved and resized bars
   }
   function tlRefresh() { // after a tool, colour or size change: the parts that show them
     var c = tlColour();
@@ -2214,8 +2230,9 @@
     var col = $('tools') && $('tools').querySelector('.tl-wscol'); if (!col) return;
     var root = document.documentElement, top = 8, panelTop = Infinity, fabTop = Infinity;
     ['topChrome', 'tabBar'].forEach(function (id) { var r = wsShown($(id)); if (r && r.left < 80) top = Math.max(top, r.bottom + 8); });
-    ['toolQuick', 'penQuick'].forEach(function (id) { var r = wsShown($(id)); if (r) panelTop = Math.min(panelTop, r.top); });
+    ['toolQuick', 'penQuick'].forEach(function (id) { var r = !mvFree($(id)) && wsShown($(id)); if (r) panelTop = Math.min(panelTop, r.top); }); // (3.51, #137) a panel moved by hand is where the user put it
     var fr = wsShown($('menuFab')); if (fr) fabTop = fr.top;
+    if (mvFree(col)) { col.style.maxHeight = ''; root.classList.remove('ws-beside'); root.style.setProperty('--ws-rr', Math.round(col.getBoundingClientRect().right) + 'px'); return; } // moved by hand: it stays there
     var need = col.scrollHeight, stackBot = Math.min(innerHeight - 8, panelTop - 8, fabTop - 8);
     var beside = panelTop < Infinity && stackBot - top < need;       // it would have to scroll: put the panels beside it instead
     var bot = beside ? Math.min(innerHeight - 8, fabTop - 8) : stackBot;
@@ -2668,6 +2685,151 @@
   });
   $('tools').addEventListener('change', function (e) { if (e.target.dataset.cc) { noteColour(e.target.value); savePref(); setTool(PREF.tool); } if (e.target.dataset.cw != null && S.canvas) S.canvas.ink().curveWeight(Math.pow(10, +e.target.value / 50), true); });
 
+  // ---------- Movable bars and cards (3.51, #137/#177) ----------
+  // Every tool bar and card has a grip (the short line on its top, or on its left for a bar lying across) to move it,
+  // and the ones where it makes sense a resize mark at the bottom: a tool bar then flows into more columns (or rows),
+  // a card gets wider or taller. Positions are kept on this device per layout and per screen kind and turn (PREF.mv),
+  // as a share of the free room, so a bar left at an edge stays at that edge. Always kept on the screen, and a bar is
+  // never made smaller than its tools: every tool stays visible. Settings › Tool layout › Reset positions.
+  // The grip and the mark are ::before / ::after of the bar itself (they survive its contents being rebuilt); only a
+  // pointerdown on them starts anything, so drawing on the page never runs this code beyond one class test.
+  var MV = { live: null, ro: null, t: 0 };
+  function mvKey() { return (PREF.tl || 'rail') + '.' + (TL.dev || devClass()); }
+  function mvSaved() { var a = PREF.mv && PREF.mv[mvKey()]; return a || {}; }
+  function mvItems() { // { k: name, g: element with the grip, m: element that moves, z: 'flow' | 'box' | '' }
+    var tl = PREF.tl || 'rail', T = $('tools'), out = [];
+    function add(k, g, m, z) { if (g) out.push({ k: k, g: g, m: m || g, z: z || '' }); }
+    if (tl === 'rail' || tl === 'pucks') add('bar', T.querySelector('.tool-row'), T, 'flow');
+    add('wscol', T.querySelector('.tl-wscol'), null, 'flow');
+    add('wslay', T.querySelector('.tl-wslayers'));
+    add('pal', T.querySelector('.tl-pal'), null, 'flow');
+    add('puckl', T.querySelector('.tl-pucks-l')); add('puckr', T.querySelector('.tl-pucks-r'));
+    add('card', $('penOpts'), null, 'box'); add('quick', $('toolQuick')); add('size', $('penQuick')); add('layers', $('layersPanel'), null, 'box'); add('history', $('histPanel'), null, 'box');
+    return out;
+  }
+  function mvShown(e) { var r = e.getBoundingClientRect(); return r.width && r.height && getComputedStyle(e).display !== 'none' ? r : null; }
+  function mvCells(g) { return [].filter.call(g.children, function (c) { return c.offsetWidth || c.offsetHeight; }); }
+  function mvPitch(g) { var c = mvCells(g)[0], cs = getComputedStyle(g), gap = parseFloat(cs.gap) || 3; return c ? [c.offsetWidth + gap, c.offsetHeight + gap] : [46, 46]; }
+  function mvCols(it, want) { // columns for a tool bar: never so few that it runs off the screen top to bottom, nor so many it runs off sideways
+    var g = it.g, n = mvCells(g).length || 1, p = mvPitch(g), W = innerWidth, H = innerHeight;
+    var maxC = Math.max(1, Math.floor((W - 34) / p[0])), maxR = Math.max(1, Math.floor((H - 70) / p[1]));
+    return Math.max(Math.ceil(n / maxR), Math.min(maxC, n, Math.max(1, Math.round(want || 1))));
+  }
+  function mvSize(it, s) { // apply (or clear) a saved size
+    var g = it.g;
+    if (it.z === 'flow') { var on = !!(s && s.c); g.classList.toggle('mv-flow', on); if (on) g.style.setProperty('--mvc', mvCols(it, s.c)); return; }
+    if (it.z === 'box') {
+      var b = !!(s && s.w); g.classList.toggle('mv-box', b); if (!b) return;
+      g.style.setProperty('--mvw', Math.round(Math.min(innerWidth - 16, Math.max(180, s.w))) + 'px');
+      g.style.setProperty('--mvh', Math.round(Math.min(innerHeight - 16, Math.max(120, s.h))) + 'px');
+    }
+  }
+  function mvPlace(it, s) { // a share of the free room to screen pixels, always on the screen
+    var m = it.m, r = mvShown(m); if (!r) return;
+    var W = innerWidth, H = innerHeight, x = 8 + Math.max(0, Math.min(1, s.x)) * Math.max(0, W - 16 - r.width), y = 8 + Math.max(0, Math.min(1, s.y)) * Math.max(0, H - 16 - r.height);
+    m.style.setProperty('--mvx', Math.round(x) + 'px'); m.style.setProperty('--mvy', Math.round(y) + 'px');
+    if (m === $('tools') && (PREF.tl || 'rail') === 'rail') m.classList.toggle('left', x + r.width / 2 < W / 2); // the card opens on the side with room
+  }
+  function mvZone(g, x, y) { // 'move' on the grip, 'size' on the resize mark, '' elsewhere
+    var r = g.getBoundingClientRect(), row = g.classList.contains('mv-row'), G = 22;
+    if (g.classList.contains('mv-rs') && (row ? x > r.right - G : y > r.bottom - G)) return 'size';
+    return (row ? x < r.left + G : y < r.top + G) ? 'move' : '';
+  }
+  function mvTouch(e) { // a finger on a grip must not scroll the bar instead (only on the bars themselves, so the page's touches are never held up)
+    if (e.target === e.currentTarget && e.touches.length === 1 && mvZone(e.currentTarget, e.touches[0].clientX, e.touches[0].clientY)) e.preventDefault();
+  }
+  function mvApply() {
+    var sv = mvSaved(), items = mvItems();
+    (MV.hosts || []).forEach(function (o) { if (!items.some(function (it) { return it.g === o.g; })) { o.g.classList.remove('mv-on', 'mv-rs', 'mv-row', 'mv-flow', 'mv-box'); if (!items.some(function (it) { return it.m === o.m; })) o.m.classList.remove('mv-free'); } });
+    MV.hosts = items;
+    items.forEach(function (it) {
+      var s = sv[it.k], g = it.g, cs = getComputedStyle(g);
+      g.classList.add('mv-on'); g.classList.toggle('mv-rs', !!it.z);
+      if (!g._mvT) { g._mvT = true; g.addEventListener('touchstart', mvTouch, { passive: false }); }
+      g.classList.toggle('mv-row', !(s && s.c) && cs.display.indexOf('flex') > -1 && cs.flexDirection === 'row' && cs.flexWrap === 'nowrap');
+      mvSize(it, s);
+      var free = !!(s && s.x != null); it.m.classList.toggle('mv-free', free);
+      if (free) mvPlace(it, s);
+      if (window.ResizeObserver) { if (!MV.ro) MV.ro = new ResizeObserver(function () { if (!MV.live) mvSoon(); }); MV.ro.observe(it.m); }
+    });
+    if (!(sv.bar && sv.bar.x != null) && (PREF.tl || 'rail') === 'rail') $('tools').classList.toggle('left', !!PREF.toolsLeft);
+  }
+  function mvSoon() { cancelAnimationFrame(MV.t); MV.t = requestAnimationFrame(function () { if (!MV.live) mvApply(); }); }
+  function mvFree(m) { return m && m.classList.contains('mv-free'); }
+  addEventListener('resize', function () { clearTimeout(MV.rt); MV.rt = setTimeout(mvApply, 160); });
+  function mvSave(it, part) { PREF.mv = PREF.mv || {}; var a = PREF.mv[mvKey()] = PREF.mv[mvKey()] || {}; a[it.k] = Object.assign(a[it.k] || {}, part); savePref(); }
+  function mvShare(m, x, y) { var r = m.getBoundingClientRect(), W = innerWidth, H = innerHeight; return { x: W - 16 - r.width > 0 ? (x - 8) / (W - 16 - r.width) : 0, y: H - 16 - r.height > 0 ? (y - 8) / (H - 16 - r.height) : 0 }; }
+  function mvAvoid(it) { // after a drop: step out of whatever it landed on (other bars, the menu button, the top bar), if there is room
+    var m = it.m, W = innerWidth, H = innerHeight, others = [];
+    mvItems().forEach(function (o) { if (o.m !== m && !m.contains(o.m) && !o.m.contains(m)) { var r = mvShown(o.m); if (r) others.push(r); } });
+    ['menuFab', 'topChrome', 'tabBar', 'viewCtl'].forEach(function (id) { var e = $(id), r = e && mvShown(e); if (r && r.height < H / 2) others.push(r); });
+    [].forEach.call(document.querySelectorAll('.qn-modebtn, .qn-scrollbtn'), function (e) { var r = mvShown(e); if (r) others.push(r); });
+    for (var pass = 0; pass < 4; pass++) {
+      var r = m.getBoundingClientRect(), hit = others.filter(function (o) { return r.left < o.right && r.right > o.left && r.top < o.bottom && r.bottom > o.top; })[0];
+      if (!hit) return;
+      var x = r.left, y = r.top, opts = [[hit.left - 6 - r.width, y], [hit.right + 6, y], [x, hit.top - 6 - r.height], [x, hit.bottom + 6]].filter(function (p) { return p[0] >= 8 && p[1] >= 8 && p[0] + r.width <= W - 8 && p[1] + r.height <= H - 8; });
+      if (!opts.length) return;
+      opts.sort(function (a, b) { return Math.hypot(a[0] - x, a[1] - y) - Math.hypot(b[0] - x, b[1] - y); });
+      m.style.setProperty('--mvx', Math.round(opts[0][0]) + 'px'); m.style.setProperty('--mvy', Math.round(opts[0][1]) + 'px');
+    }
+  }
+  document.addEventListener('pointerdown', function (e) {
+    var g = e.target; if (!g.classList || !g.classList.contains('mv-on') || MV.live) return;
+    var mode = mvZone(g, e.clientX, e.clientY); if (!mode) return;
+    var r = g.getBoundingClientRect();
+    var it = mvItems().filter(function (x) { return x.g === g; })[0]; if (!it) return;
+    e.preventDefault(); e.stopPropagation();
+    var mr = it.m.getBoundingClientRect();
+    if (!mvFree(it.m)) { // let go of its usual place without a jump: the bar stays where it is on the screen
+      it.m.style.setProperty('--mvx', Math.round(mr.left) + 'px'); it.m.style.setProperty('--mvy', Math.round(mr.top) + 'px'); it.m.classList.add('mv-free');
+      var r1 = g.getBoundingClientRect();
+      it.m.style.setProperty('--mvx', Math.round(mr.left + r.left - r1.left) + 'px'); it.m.style.setProperty('--mvy', Math.round(mr.top + r.top - r1.top) + 'px');
+      mr = it.m.getBoundingClientRect();
+    }
+    var st = MV.live = { it: it, mode: mode, id: e.pointerId, x: e.clientX, y: e.clientY, l: mr.left, t: mr.top, w: r.width, h: r.height, n: mvCells(g).length, p: mvPitch(g), c: +getComputedStyle(g).getPropertyValue('--mvc') || 1 };
+    document.documentElement.classList.add('mv-dragging');
+    try { g.setPointerCapture(e.pointerId); } catch (x) {}
+    function mv(ev) {
+      if (ev.pointerId !== st.id) return; ev.preventDefault();
+      var dx = ev.clientX - st.x, dy = ev.clientY - st.y, m = it.m, W = innerWidth, H = innerHeight;
+      if (st.mode === 'move') {
+        var b = m.getBoundingClientRect();
+        m.style.setProperty('--mvx', Math.round(Math.max(8, Math.min(W - 8 - b.width, st.l + dx))) + 'px');
+        m.style.setProperty('--mvy', Math.round(Math.max(8, Math.min(H - 8 - b.height, st.t + dy))) + 'px');
+        if (m === $('tools') && (PREF.tl || 'rail') === 'rail') m.classList.toggle('left', st.l + dx + b.width / 2 < W / 2);
+        if (!mvFree($('penOpts')) && $('tools').classList.contains('opts') && (PREF.tl || 'rail') !== 'rail') placeOpts();
+      } else if (it.z === 'flow') {
+        var want = Math.abs(dx) > Math.abs(dy) ? (st.w + dx) / st.p[0] : st.n / Math.max(1, Math.round((st.h + dy - 40) / st.p[1]));
+        st.cols = mvCols(it, want); mvSize(it, { c: st.cols }); g.classList.remove('mv-row');
+      } else {
+        st.sz = { w: Math.min(W - 8 - st.l, st.w + dx), h: Math.min(H - 8 - st.t, st.h + dy) }; mvSize(it, st.sz);
+      }
+    }
+    function up(ev) {
+      if (ev.pointerId !== st.id) return;
+      g.removeEventListener('pointermove', mv); g.removeEventListener('pointerup', up); g.removeEventListener('pointercancel', up);
+      document.documentElement.classList.remove('mv-dragging');
+      var m = it.m, part = {};
+      if (st.mode === 'size') { if (st.cols) part.c = st.cols; if (st.sz) { var gr = g.getBoundingClientRect(); part.w = gr.width; part.h = gr.height; } }
+      else mvAvoid(it);
+      var b = m.getBoundingClientRect(), keep = mvShare(m, b.left, b.top); part.x = keep.x; part.y = keep.y;
+      MV.live = null; mvSave(it, part); mvApply();
+      if ((PREF.tl || 'rail') === 'ws') wsFitSoon();
+      if ($('tools').classList.contains('opts')) placeOpts();
+    }
+    g.addEventListener('pointermove', mv); g.addEventListener('pointerup', up); g.addEventListener('pointercancel', up);
+  }, true);
+  document.addEventListener('click', function (e) { if (e.target.classList && e.target.classList.contains('mv-on') && document.documentElement.classList.contains('mv-dragging')) e.stopPropagation(); }, true);
+  mvApply();
+  function mvReset() { // this layout's positions and sizes, on every kind of screen; the wheel too
+    var tl = PREF.tl || 'rail';
+    if (PREF.mv) Object.keys(PREF.mv).forEach(function (k) { if (k.split('.')[0] === tl) delete PREF.mv[k]; });
+    if (tl === 'wheel') delete PREF.wheelAt;
+    savePref();
+    mvItems().forEach(function (it) { it.m.classList.remove('mv-free'); it.g.classList.remove('mv-flow', 'mv-box'); });
+    applyLayout();
+  }
+
   // ---------- Zoom, navigator and turning ----------
   function applyViewPrefs() {
     if (!S.canvas) return;
@@ -3014,6 +3176,83 @@
     renderLayers();
   });
 
+  // ---------- History panel (3.51, #141) ----------
+  // Every step of the open note, oldest at the top; a tap goes straight to that step (undo and redo work as before).
+  // Steps undone and then replaced by something new stay as a side branch under the step they leave from; saved points
+  // (☆) keep a step by name, even when it is older than the 200 steps kept. All of it lasts while the note is open, on
+  // this device only: nothing of it is saved in the note. The steps' names are worked out when the panel shows them.
+  var HP = { rows: [], open: {}, t: 0 };
+  function histTime(at) {
+    if (!at) return '';
+    var s = Math.round((Date.now() - at) / 1000);
+    if (s < 50) return 'now'; if (s < 3600) return Math.round(s / 60) + ' min';
+    var d = new Date(at); return d.getHours() + ':' + String(d.getMinutes()).padStart(2, '0');
+  }
+  function histSoon() { // after a stroke, once the pen has rested: never while drawing
+    if ($('histPanel').classList.contains('hidden')) return;
+    clearTimeout(HP.t); HP.t = setTimeout(function () { if (S.canvas && S.canvas.busy && S.canvas.busy()) return histSoon(); renderHist(); }, 250);
+  }
+  function renderHist() {
+    var p = $('histPanel'); if (p.classList.contains('hidden')) return;
+    if (!S.canvas || !S.canvas.histTree || S.view !== 'note') { p.classList.add('hidden'); histBtn(); return; }
+    var T = S.canvas.histTree(), rows = HP.rows = [], pinOf = new Map(), placed = new Set();
+    T.pins.forEach(function (x) { pinOf.set(x.s, x.name); });
+    function row(s, prev, cls, depth) {
+      var i = rows.push(s) - 1, nm = pinOf.get(s); if (nm != null) placed.add(s);
+      return '<li class="hrow' + (cls || '') + '"' + (depth ? ' style="--hd:' + depth + '"' : '') + '><button type="button" data-hr="' + i + '"><span>' + esc(S.canvas.stepLabel(s, prev)) + '</span><small>' + histTime(s.at) + '</small></button>' +
+        '<button type="button" class="hpin' + (nm != null ? ' on' : '') + '" data-hp="' + i + '" aria-label="' + (nm != null ? 'Saved point: ' + esc(nm) + ' (rename or remove)' : 'Save this step as a point') + '" title="' + (nm != null ? esc(nm) : 'Save this step') + '">' + (nm != null ? '★ <em>' + esc(nm) + '</em>' : '☆') + '</button></li>';
+    }
+    function branchesAt(s, depth) {
+      var h = '';
+      T.branches.forEach(function (b, bi) {
+        if (b.from !== s) return;
+        var key = 'b' + bi + ':' + (b.steps[0] && b.steps[0].at), on = !!HP.open[key];
+        h += '<li class="hfork" style="--hd:' + (depth + 1) + '"><button type="button" data-hb="' + esc(key) + '" aria-expanded="' + on + '">' + (on ? '▾' : '▸') + ' Side branch · ' + b.steps.length + (b.steps.length === 1 ? ' step' : ' steps') + '</button></li>';
+        if (on) b.steps.forEach(function (st, k) { h += row(st, k ? b.steps[k - 1] : b.from, ' side', depth + 1); });
+      });
+      return h;
+    }
+    var list = '', all = T.past.concat(T.ahead);
+    all.forEach(function (s, i) {
+      list += row(s, all[i - 1], i === T.past.length - 1 ? ' cur' : i >= T.past.length ? ' ahead' : '', 0);
+      list += branchesAt(s, 0);
+    });
+    var loose = T.pins.filter(function (x) { return !placed.has(x.s); });
+    var head = '<div class="lhead"><b>History</b><button type="button" class="lic" data-hact="pin" aria-label="Save this point" title="Save this point">☆</button><button type="button" class="lic" data-hact="close" aria-label="Close" title="Close"><svg viewBox="0 0 24 24"><path d="M6 6l12 12M18 6L6 18"/></svg></button></div>';
+    var savedH = loose.length ? '<div class="hsec">Saved points</div><ol class="hlist">' + loose.map(function (x) { return row(x.s, null, ' saved', 0).replace('<span>Opened</span>', '<span>' + esc(x.name) + '</span>'); }).join('') + '</ol>' : '';
+    var keep = p.scrollTop, atEnd = p.scrollTop + p.clientHeight >= p.scrollHeight - 8;
+    p.innerHTML = head + savedH + '<ol class="hlist">' + list + '</ol><p class="hhint">Tap a step to go straight to it. Undo and redo still work. Drawing after going back keeps the later steps as a side branch. ☆ saves a step by name. History lasts while the note is open.</p>';
+    if (!HP.shown) { HP.shown = true; var c = p.querySelector('.hrow.cur'); if (c) c.scrollIntoView({ block: 'center' }); } else p.scrollTop = atEnd ? p.scrollHeight : keep;
+  }
+  function histBtn() { $('histBtn').setAttribute('aria-pressed', !$('histPanel').classList.contains('hidden')); }
+  function toggleHist(on) {
+    var p = $('histPanel'); if (on == null) on = p.classList.contains('hidden');
+    p.classList.toggle('hidden', !on); HP.shown = false; histBtn();
+    if (on) renderHist();
+  }
+  function histPinSheet(s, name) {
+    var n = (S.canvas.histTree().pins.length || 0) + 1;
+    openSheet('<form><h2>' + (name == null ? 'Save this point' : 'Saved point') + '</h2><p>A name for this step. It stays in History while the note is open, even after many more steps.</p>' +
+      '<input type="text" name="hn" value="' + esc(name == null ? 'Point ' + n : name) + '" maxlength="40" autocapitalize="sentences" required autofocus><div class="err"></div>' +
+      '<div class="row"><button class="primary" type="submit">Save</button>' + (name != null ? '<button type="button" data-act="hunpin">Remove</button>' : '') + '<button type="button" data-act="close">Cancel</button></div></form>',
+      function (act) { if (act === 'hunpin') { S.canvas.pinName(s, ''); closeSheet(); renderHist(); } },
+      function (e) {
+        var nm = e.target.hn.value.trim().replace(/\s+/g, ' '); if (!nm) return sheetError('Type a name.');
+        if (s) S.canvas.pinName(s, nm); else S.canvas.pinNow(nm);
+        closeSheet(); renderHist();
+      });
+  }
+  $('histBtn').onclick = function () { toggleHist(); };
+  $('histPanel').addEventListener('pointerdown', function (e) { e.stopPropagation(); });
+  $('histPanel').addEventListener('click', function (e) {
+    var b = e.target.closest('button'); if (!b || !S.canvas) return;
+    if (b.dataset.hact === 'close') return toggleHist(false);
+    if (b.dataset.hact === 'pin') return histPinSheet(null, null);
+    if (b.dataset.hb) { HP.open[b.dataset.hb] = !HP.open[b.dataset.hb]; return renderHist(); }
+    if (b.dataset.hp != null) { var sp = HP.rows[+b.dataset.hp], nm = null; S.canvas.histTree().pins.forEach(function (x) { if (x.s === sp) nm = x.name; }); return histPinSheet(sp, nm); }
+    if (b.dataset.hr != null) { var s = HP.rows[+b.dataset.hr]; if (s && S.canvas.jumpTo(s)) renderHist(); }
+  });
+
   // ---------- Names on hover (3.41.3, #136; one label for everything from 3.44.1, #193) ----------
   // A pen held over a button sends hover events but never shows the browser's own title text, so the tools and panels
   // got no name. This label shows the name, and under it the longer description (the button's title). It reacts to a
@@ -3027,7 +3266,7 @@
     tip.style.cssText = 'position:fixed;z-index:210;left:0;top:0;';
     var nm = document.createElement('b'), ds = document.createElement('span'); tip.appendChild(nm); tip.appendChild(ds); document.body.appendChild(tip);
     var SEL = 'button, [role="button"], input[type="range"], .swatch, [data-tip]';
-    var SCOPE = '#tools, #penOpts, #penQuick, #toolQuick, #layersPanel, #noteMenu, #fmtBar, #topChrome, #topBar, #tabBar, #viewCtl, #menuFab, .tl-wspop, .tl-wheel, .tl-puck, .tl-radial, .inkbar, .selbar, .linkbar, .qn-bugview, #editorView header';
+    var SCOPE = '#tools, #penOpts, #penQuick, #toolQuick, #layersPanel, #histPanel, #noteMenu, #fmtBar, #topChrome, #topBar, #tabBar, #viewCtl, #menuFab, .tl-wspop, .tl-wheel, .tl-puck, .tl-radial, .inkbar, .selbar, .linkbar, .qn-bugview, #editorView header';
     var on = null, pend = null, dwellT = 0, hideT = 0, px = -1, py = -1, DWELL = 260, GRACE = 320, WOB = 16;
     function nameOf(b) {
       var al = (b.getAttribute('aria-label') || '').trim(), ti = (b.getAttribute('title') || '').trim(), dt = (b.getAttribute('data-tip') || '').trim();
@@ -3071,7 +3310,7 @@
       dwellT = setTimeout(function () { var p = pend; pend = null; if (p && p.isConnected && near(p)) show(p); }, DWELL);
     }
     // Moves are watched on the panels only (some pens send hover only as moves), never on the page being drawn on.
-    ['#tools', '#penOpts', '#toolQuick', '#penQuick', '#layersPanel', '#topChrome', '#fmtBar', '#viewCtl', '#menuFab', '#noteMenu', '#tabBar'].forEach(function (q) {
+    ['#tools', '#penOpts', '#toolQuick', '#penQuick', '#layersPanel', '#histPanel', '#topChrome', '#fmtBar', '#viewCtl', '#menuFab', '#noteMenu', '#tabBar'].forEach(function (q) {
       var e = document.querySelector(q); if (e) e.addEventListener('pointermove', over, { passive: true });
     });
     document.addEventListener('pointerover', over, { passive: true, capture: true });
@@ -3890,6 +4129,7 @@
        ['pucks', 'Pucks', 'like Sketchbook: a tool bar, a size puck (drag ↕ size, ↔ opacity), a colour puck and a corner menu'], ['pen1', 'Pen first', 'almost nothing on screen: one button opens all the tools in two rings (everyday ones inside, the rest outside), then Colours and Layers'],
        ['ws', 'Workspaces', 'Write, Draw, Board or All: the workspace button on the left edge with its tools above and below; tap it for the next workspace, hold and slide to choose; Layers alone on the right; tap a tool again for its sub-tools in a small panel that scrolls']]
         .map(function (o) { return opt('tl', o[0], o[1], (PREF.tl || 'rail') === o[0], o[2]); }).join('') + '</div>' +
+      '<p style="margin-top:10px !important">Move a bar or card by the short line on its top (on its left for a bar lying across); drag the mark at its bottom corner to resize it. Kept for each layout, upright and sideways, on this device.</p><button type="button" data-act="mvreset">Reset positions</button>' +
       ((PREF.tl || 'rail') === 'pen1' ? '<p style="margin-top:10px !important">Rings (Pen first; try each and send feedback)</p><div class="pick" style="margin:0">' +
         opt('rings', 'full', 'A · Full rings', (PREF.rings || 'full') === 'full', 'everyday tools inside, every other tool outside, settings in the middle') +
         opt('rings', 'arcs', 'B · Arcs from the button', PREF.rings === 'arcs', 'the same two rings as quarter arcs, fanning out from the button') +
@@ -3943,6 +4183,7 @@
         if (act === 'deffont') PREF.defFont = b.dataset.v || ''; else PREF.defSize = +b.dataset.v;
         savePref(); applyTextDefault(); var sc2 = $('sheet'), y2 = sc2 ? sc2.scrollTop : 0; settingsSheet(); sc2 = $('sheet'); if (sc2) sc2.scrollTop = y2; return;
       }
+      if (act === 'mvreset') { mvReset(); toast('Bars and cards are back where they start (this layout).', null, null, 2500); return; }
       if (act === 'treset') { delete PREF.toolOrder; savePref(); location.reload(); return; }
       if (act === 'start') { PREF.start = b.dataset.v; savePref(); settingsSheet(); return; }
       if (act === 'skin' || act === 'shade' || act === 'motion') { PREF[act] = b.dataset.v; savePref(); applyLook(); settingsSheet(); return; }
@@ -3979,6 +4220,8 @@
   var A = 'var(--accent)', Y = '#f2c94c', INKC = 'var(--ink)', MUT = 'var(--muted)', SOFT = 'var(--accent-soft)', SURF = 'var(--surface)', RULE = 'var(--rule)';
   function art(inner) { return '<svg viewBox="0 0 240 140" class="wn-art" aria-hidden="true">' + inner + '</svg>'; }
   var SLIDES = [
+    { t: 'Move your tool bars, and a History of every step', d: 'Every tool bar and card has a short line on its top (on its left for a bar lying across): drag it to put the bar anywhere. Drag the mark at the bottom to resize: a tool bar flows into two or more columns (or into a row), a card gets wider or taller. Each layout keeps its own places, upright and sideways; Settings › Tool layout › Reset positions puts them back. The clock beside Redo opens History: every step with a name (Pen line, Erase, Fill, Move, Layer added…); tap one to go straight to it. Draw after going back and the later steps stay as a side branch you can open and go back to. ☆ saves a step by name. History lasts while the note is open.',
+      a: art('<rect x="20" y="14" width="200" height="112" rx="14" fill="' + SURF + '" stroke="' + RULE + '"/><rect x="34" y="28" width="26" height="84" rx="13" fill="' + INKC + '"/><path d="M41 34h12" stroke="' + SURF + '" stroke-width="2.5" stroke-linecap="round"/><path d="M66 70h26" stroke="' + A + '" stroke-width="3" stroke-linecap="round" stroke-dasharray="4 4"/><path d="M88 64l6 6-6 6" fill="none" stroke="' + A + '" stroke-width="3" stroke-linecap="round"/><rect x="100" y="56" width="48" height="30" rx="10" fill="' + INKC + '"/><rect x="156" y="28" width="52" height="84" rx="10" fill="' + SOFT + '" stroke="' + RULE + '"/><path d="M164 42h30M164 56h24M164 70h30" stroke="' + MUT + '" stroke-width="3" stroke-linecap="round"/><rect x="160" y="78" width="44" height="14" rx="5" fill="' + A + '"/><path d="M172 98l8 8 8-8" fill="none" stroke="' + MUT + '" stroke-width="2"/>') },
     { t: 'Flip, turn, Replace and more ways to pick', d: 'Select › Arrange now flips (left to right, upside down) and turns by 90°. Select › Replace: draw, write or fill the new version, press Replace, and it takes the old one\'s place, layer and group. Select › Tap and lasso: tap picks, hold adds or takes out, drag draws a loop (New / Adds / Takes out still work). Nudge / Smooth › Works on: everything under the circle, the first thing touched, or only the selection. Fill › Smoothing rounds off drawn shapes. Connect has the Paper choices too. In the Workspaces layout a tap goes round the workspaces without All tools (hold to choose All).',
       a: art('<rect x="20" y="14" width="200" height="112" rx="14" fill="' + SURF + '" stroke="' + RULE + '"/><path d="M120 30v80" stroke="' + RULE + '" stroke-width="2" stroke-dasharray="4 4"/><path d="M110 40L60 100h50zM130 40l50 60h-50z" fill="' + A + '"/>') },
     { t: 'Pressure › Darkness', d: 'Pen › Pressure › Darkness: the colour itself gets darker the harder you press, and lighter with a light touch, while the line stays fully opaque (Pressure › Opacity, which lets the page show through, is still there and can be used with it). It works for pen strokes, from the next line on, and is kept in the note so other devices show it too (an app older than 3.46 shows such a line in its plain colour).',

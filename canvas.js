@@ -220,6 +220,7 @@
     });
     var selected = null;       // { kind: 'box'|'ink', id }
     var hist = [], future = [], textTimer = null, mdTimer = null;
+    var branches = [], pins = []; // (3.51, #141) side branches { from: the version they leave, steps: [versions, in order], at } and saved points { s: version, name }
     var active = null;         // the editor with the caret
 
     // A version for undo: the text boxes as text, the drawing as its layers and the (unchanging) items in them.
@@ -235,13 +236,22 @@
       }
       return true;
     }
-    hist.push(snapshot());
+    hist.push(snapshot()); hist[0].at = Date.now();
     var lastRec = Date.now();
+    // (3.51, #141) Each version also keeps the tool in use and the time (two small fields: the cost per stroke stays the
+    // same). Its name in the History panel is worked out only when the panel shows it (stepLabel). Steps undone and then
+    // replaced by a new one are kept as a side branch (by reference, nothing copied).
+    function trimHist() {
+      while (hist.length > 200) { var gone = hist.shift(); branches = branches.filter(function (b) { return b.from !== gone; }); }
+    }
+    function keepBranch(from, steps) { if (!steps.length) return; branches.push({ from: from, steps: steps, at: Date.now() }); if (branches.length > 12) branches.shift(); }
     function record() {
       lastRec = Date.now();
       var s = snapshot();
       if (sameAs(s, hist[hist.length - 1])) return;
-      hist.push(s); if (hist.length > 200) hist.shift();
+      s.at = lastRec; s.tl = hooks.histTag ? hooks.histTag() : eng.tool();
+      if (future.length) keepBranch(hist[hist.length - 1], future.slice().reverse());
+      hist.push(s); trimHist();
       future = [];
       hooks.history(hist.length > 1, false);
     }
@@ -1607,15 +1617,103 @@
       future.push(hist.pop()); restore(hist[hist.length - 1]);
     };
     // (3.40, #114) When the page is made again (a change from another device), undo keeps what came before.
-    self.history = function () { return { hist: hist, future: future }; };
+    self.history = function () { return { hist: hist, future: future, branches: branches, pins: pins }; };
     self.adoptHistory = function (h) {
       if (!h || !h.hist || h.hist.length < 2) return;
       var s = snapshot(), last = h.hist[h.hist.length - 1];
-      hist = h.hist.slice(); if (!sameAs(s, last)) hist.push(s);
-      while (hist.length > 200) hist.shift();
+      hist = h.hist.slice(); branches = (h.branches || []).slice(); pins = (h.pins || []).slice();
+      if (h.future && h.future.length) keepBranch(last, h.future.slice().reverse());
+      if (!sameAs(s, last)) { s.at = Date.now(); s.tl = 'sync'; hist.push(s); }
+      trimHist();
       future = [];
       hooks.history(hist.length > 1, false);
     };
+    // ---- (3.51, #141) The History panel: every step, side branches and saved points; a tap goes straight to one ----
+    self.histTree = function () { return { past: hist, ahead: future.slice().reverse(), branches: branches, pins: pins }; };
+    self.jumpTo = function (target) {
+      flushAll(); clearTimeout(textTimer); record();
+      var i = hist.indexOf(target);
+      if (i > -1) { if (i === hist.length - 1) return true; future = future.concat(hist.splice(i + 1).reverse()); restore(target); return true; }
+      var a = future.indexOf(target);
+      if (a > -1) { hist = hist.concat(future.splice(a).reverse()); trimHist(); restore(target); return true; }
+      for (var bi = 0; bi < branches.length; bi++) {
+        var b = branches[bi], k = b.steps.indexOf(target); if (k < 0) continue;
+        var f = hist.indexOf(b.from); if (f < 0) { branches.splice(bi, 1); break; }
+        var tail = hist.slice(f + 1).concat(future.slice().reverse()); // the line we leave becomes the side branch
+        hist = hist.slice(0, f + 1).concat(b.steps.slice(0, k + 1)); future = b.steps.slice(k + 1).reverse();
+        branches.splice(bi, 1); keepBranch(b.from, tail); trimHist();
+        restore(target); return true;
+      }
+      for (var pi = 0; pi < pins.length; pi++) if (pins[pi].s === target) { // a saved point no longer in the steps: going back to it is a new step
+        var back = {}; for (var key in target) back[key] = target[key];
+        back.at = Date.now(); back.back = pins[pi].name; back.tl = '';
+        if (future.length) keepBranch(hist[hist.length - 1], future.slice().reverse());
+        future = []; hist.push(back); trimHist(); restore(back); return true;
+      }
+      return false;
+    };
+    self.pinNow = function (name) { flushAll(); clearTimeout(textTimer); record(); var s = hist[hist.length - 1], p = pins.filter(function (x) { return x.s === s; })[0]; if (p) p.name = name; else pins.push({ s: s, name: name }); hooks.history(hist.length > 1, future.length > 0); return s; };
+    self.pinName = function (s, name) { pins = pins.filter(function (p) { return p.s !== s || (name && (p.name = name)); }); hooks.history(hist.length > 1, future.length > 0); };
+    var labelOf = typeof WeakMap === 'function' ? new WeakMap() : null;
+    var BRUSHN = { pen: 'Pen line', pencil: 'Pencil line', marker: 'Marker line', brush: 'Brush line', highlighter: 'Highlighter' };
+    self.stepLabel = function (s, prev) { // what changed from prev to s, in a few words (worked out once per version, when shown)
+      if (s.back) return 'Back to “' + s.back + '”';
+      if (!prev) return 'Opened';
+      var key = labelOf && labelOf.get(s); if (key && key.p === prev) return key.t;
+      var t = stepLabel0(s, prev); if (labelOf) labelOf.set(s, { p: prev, t: t }); return t;
+    };
+    function itemName(it, n) {
+      var t = it.t === 's' ? (it.cv ? 'Curve' : BRUSHN[it.b] || 'Line') : it.t === 'f' ? 'Fill' : it.t === 'x' ? 'Text art' : it.t === 'i' ? 'Image' : it.t === 'b' ? 'Shapes combined' : 'Drawing';
+      return n > 1 ? t + ' ×' + n : t;
+    }
+    function stepLabel0(s, p) {
+      var tl = String(s.tl || ''), tool = tl.split(':')[0];
+      if (tl === 'sync') return 'Changed on another device';
+      if (s.ink.length > p.ink.length) return 'Layer added';
+      if (s.ink.length < p.ink.length) return 'Layer deleted';
+      for (var i = 0; i < s.ink.length; i++) {
+        var a = s.ink[i], b = p.ink[i];
+        if (a.id !== b.id) return 'Layers reordered';
+        if (a.vis !== b.vis) return a.vis === false ? 'Layer hidden' : 'Layer shown';
+        if (a.lock !== b.lock) return a.lock ? 'Layer locked' : 'Layer unlocked';
+        if (a.op !== b.op) return 'Layer opacity';
+        if (a.name !== b.name || a.gname !== b.gname) return 'Layer renamed';
+        if (a.blend !== b.blend || a.clip !== b.clip || a.gid !== b.gid) return 'Layer changed';
+      }
+      var before = new Set(), after = new Set(), add = [], del = [], same = 0;
+      p.ink.forEach(function (l) { l.items.forEach(function (it) { before.add(it); }); });
+      s.ink.forEach(function (l) { l.items.forEach(function (it) { after.add(it); if (!before.has(it)) add.push(it); }); });
+      before.forEach(function (it) { if (!after.has(it)) del.push(it); });
+      if (add.length || del.length) {
+        var ids = {}; del.forEach(function (it) { ids[it.id] = it; });
+        var mod = add.filter(function (it) { return ids[it.id]; });
+        if (mod.length && mod.length === add.length && mod.length === del.length) { // the same things, changed
+          if (tool === 'nudge') return tl === 'nudge:smooth' ? 'Smooth' : 'Nudge';
+          if (tool === 'erase') return 'Erase';
+          if (tool === 'curve') return 'Curve edited';
+          var o = ids[mod[0].id], m = mod[0];
+          if (m.c !== o.c) return 'Colour';
+          if (m.o !== o.o) return 'Opacity';
+          if (m.t === 'x' && m.txt !== o.txt) return 'Text art edited';
+          return mod.length > 1 ? 'Move ×' + mod.length : 'Move';
+        }
+        if (tool === 'erase') return del.length > 1 && !add.length ? 'Erase ×' + del.length : 'Erase';
+        if (add.length && !del.length) return tool === 'lasso' && add.length > 1 ? 'Paste ×' + add.length : itemName(add[0], add.length);
+        if (del.length && !add.length) return del.length > 1 ? 'Delete ×' + del.length : 'Delete';
+        if (add.some(function (it) { return it.t === 'b'; })) return 'Shapes combined';
+        return add.length === 1 && del.length > 1 ? 'Joined' : 'Change';
+      }
+      if (s.links !== p.links) return 'Connector';
+      if (s.boxes !== p.boxes) {
+        var A = JSON.parse(s.boxes), B = JSON.parse(p.boxes);
+        if (A.length > B.length) return 'Text box added';
+        if (A.length < B.length) return 'Text box deleted';
+        for (var j = 0; j < A.length; j++) { var x = A[j], y = B[j]; if (!y || x.id !== y.id) return 'Text boxes'; if (x.md !== y.md) return 'Typing'; if (x.x !== y.x || x.y !== y.y) return 'Text box moved'; if (x.w !== y.w || x.h !== y.h) return 'Text box resized'; if (x.st !== y.st || x.sc !== y.sc) return 'Paper'; }
+        return 'Text box changed';
+      }
+      for (var q = 0; q < s.ink.length; q++) if (s.ink[q].items.length !== p.ink[q].items.length || s.ink[q].items.some(function (it, n) { return it !== p.ink[q].items[n]; })) return 'Order changed';
+      return 'Change';
+    }
     self.redo = function () {
       if (!future.length) return;
       var s = future.pop(); hist.push(s); restore(s);
