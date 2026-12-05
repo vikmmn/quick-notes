@@ -1060,7 +1060,8 @@
       var ct = 'rotate(' + v.r + 'rad)'; if (cp.firstChild.dataset.tf !== ct) { cp.firstChild.style.transform = ct; cp.firstChild.dataset.tf = ct; }
     },
     gesture: function (g) { toast(g === 'undo' ? 'Undone' : 'Redone', null, null, 900); },
-    history: function (u, r) { $('undoBtn').disabled = !u; $('redoBtn').disabled = !r; },
+    history: function (u, r) { $('undoBtn').disabled = !u; $('redoBtn').disabled = !r; histSoon(); },
+    histTag: function () { return PREF.tool === 'nudge' ? 'nudge:' + (INKOPT.nudge.m || 'nudge') : PREF.tool; }, // (3.51, #141) which tool made a step
     // (3.43, #152) With a drawing tool in hand (pen, curve, eraser, fill, nudge, guide), a text box doesn't take the
     // keyboard: no typing into the page and no text formatting bar. The Text tool, Hand, Lasso and Link still can.
     focus: function (ed) {
@@ -1289,6 +1290,7 @@
   function showList() {
     setTimeout(function () { if (typeof renderTabs === 'function') renderTabs(); }, 0);
     S.view = 'list'; dockFeedback(); if (S.pick) endPick(); setTimeout(renderImportBar, 0);
+    if (HP && !$('histPanel').classList.contains('hidden')) toggleHist(false); // (3.51, #141) History belongs to the open note
     $('editorView').classList.add('hidden'); $('listView').classList.remove('hidden');
     renderList();
   }
@@ -2702,7 +2704,7 @@
     add('wslay', T.querySelector('.tl-wslayers'));
     add('pal', T.querySelector('.tl-pal'), null, 'flow');
     add('puckl', T.querySelector('.tl-pucks-l')); add('puckr', T.querySelector('.tl-pucks-r'));
-    add('card', $('penOpts'), null, 'box'); add('quick', $('toolQuick')); add('size', $('penQuick')); add('layers', $('layersPanel'), null, 'box');
+    add('card', $('penOpts'), null, 'box'); add('quick', $('toolQuick')); add('size', $('penQuick')); add('layers', $('layersPanel'), null, 'box'); add('history', $('histPanel'), null, 'box');
     return out;
   }
   function mvShown(e) { var r = e.getBoundingClientRect(); return r.width && r.height && getComputedStyle(e).display !== 'none' ? r : null; }
@@ -3174,6 +3176,83 @@
     renderLayers();
   });
 
+  // ---------- History panel (3.51, #141) ----------
+  // Every step of the open note, oldest at the top; a tap goes straight to that step (undo and redo work as before).
+  // Steps undone and then replaced by something new stay as a side branch under the step they leave from; saved points
+  // (☆) keep a step by name, even when it is older than the 200 steps kept. All of it lasts while the note is open, on
+  // this device only: nothing of it is saved in the note. The steps' names are worked out when the panel shows them.
+  var HP = { rows: [], open: {}, t: 0 };
+  function histTime(at) {
+    if (!at) return '';
+    var s = Math.round((Date.now() - at) / 1000);
+    if (s < 50) return 'now'; if (s < 3600) return Math.round(s / 60) + ' min';
+    var d = new Date(at); return d.getHours() + ':' + String(d.getMinutes()).padStart(2, '0');
+  }
+  function histSoon() { // after a stroke, once the pen has rested: never while drawing
+    if ($('histPanel').classList.contains('hidden')) return;
+    clearTimeout(HP.t); HP.t = setTimeout(function () { if (S.canvas && S.canvas.busy && S.canvas.busy()) return histSoon(); renderHist(); }, 250);
+  }
+  function renderHist() {
+    var p = $('histPanel'); if (p.classList.contains('hidden')) return;
+    if (!S.canvas || !S.canvas.histTree || S.view !== 'note') { p.classList.add('hidden'); histBtn(); return; }
+    var T = S.canvas.histTree(), rows = HP.rows = [], pinOf = new Map(), placed = new Set();
+    T.pins.forEach(function (x) { pinOf.set(x.s, x.name); });
+    function row(s, prev, cls, depth) {
+      var i = rows.push(s) - 1, nm = pinOf.get(s); if (nm != null) placed.add(s);
+      return '<li class="hrow' + (cls || '') + '"' + (depth ? ' style="--hd:' + depth + '"' : '') + '><button type="button" data-hr="' + i + '"><span>' + esc(S.canvas.stepLabel(s, prev)) + '</span><small>' + histTime(s.at) + '</small></button>' +
+        '<button type="button" class="hpin' + (nm != null ? ' on' : '') + '" data-hp="' + i + '" aria-label="' + (nm != null ? 'Saved point: ' + esc(nm) + ' (rename or remove)' : 'Save this step as a point') + '" title="' + (nm != null ? esc(nm) : 'Save this step') + '">' + (nm != null ? '★ <em>' + esc(nm) + '</em>' : '☆') + '</button></li>';
+    }
+    function branchesAt(s, depth) {
+      var h = '';
+      T.branches.forEach(function (b, bi) {
+        if (b.from !== s) return;
+        var key = 'b' + bi + ':' + (b.steps[0] && b.steps[0].at), on = !!HP.open[key];
+        h += '<li class="hfork" style="--hd:' + (depth + 1) + '"><button type="button" data-hb="' + esc(key) + '" aria-expanded="' + on + '">' + (on ? '▾' : '▸') + ' Side branch · ' + b.steps.length + (b.steps.length === 1 ? ' step' : ' steps') + '</button></li>';
+        if (on) b.steps.forEach(function (st, k) { h += row(st, k ? b.steps[k - 1] : b.from, ' side', depth + 1); });
+      });
+      return h;
+    }
+    var list = '', all = T.past.concat(T.ahead);
+    all.forEach(function (s, i) {
+      list += row(s, all[i - 1], i === T.past.length - 1 ? ' cur' : i >= T.past.length ? ' ahead' : '', 0);
+      list += branchesAt(s, 0);
+    });
+    var loose = T.pins.filter(function (x) { return !placed.has(x.s); });
+    var head = '<div class="lhead"><b>History</b><button type="button" class="lic" data-hact="pin" aria-label="Save this point" title="Save this point">☆</button><button type="button" class="lic" data-hact="close" aria-label="Close" title="Close"><svg viewBox="0 0 24 24"><path d="M6 6l12 12M18 6L6 18"/></svg></button></div>';
+    var savedH = loose.length ? '<div class="hsec">Saved points</div><ol class="hlist">' + loose.map(function (x) { return row(x.s, null, ' saved', 0).replace('<span>Opened</span>', '<span>' + esc(x.name) + '</span>'); }).join('') + '</ol>' : '';
+    var keep = p.scrollTop, atEnd = p.scrollTop + p.clientHeight >= p.scrollHeight - 8;
+    p.innerHTML = head + savedH + '<ol class="hlist">' + list + '</ol><p class="hhint">Tap a step to go straight to it. Undo and redo still work. Drawing after going back keeps the later steps as a side branch. ☆ saves a step by name. History lasts while the note is open.</p>';
+    if (!HP.shown) { HP.shown = true; var c = p.querySelector('.hrow.cur'); if (c) c.scrollIntoView({ block: 'center' }); } else p.scrollTop = atEnd ? p.scrollHeight : keep;
+  }
+  function histBtn() { $('histBtn').setAttribute('aria-pressed', !$('histPanel').classList.contains('hidden')); }
+  function toggleHist(on) {
+    var p = $('histPanel'); if (on == null) on = p.classList.contains('hidden');
+    p.classList.toggle('hidden', !on); HP.shown = false; histBtn();
+    if (on) renderHist();
+  }
+  function histPinSheet(s, name) {
+    var n = (S.canvas.histTree().pins.length || 0) + 1;
+    openSheet('<form><h2>' + (name == null ? 'Save this point' : 'Saved point') + '</h2><p>A name for this step. It stays in History while the note is open, even after many more steps.</p>' +
+      '<input type="text" name="hn" value="' + esc(name == null ? 'Point ' + n : name) + '" maxlength="40" autocapitalize="sentences" required autofocus><div class="err"></div>' +
+      '<div class="row"><button class="primary" type="submit">Save</button>' + (name != null ? '<button type="button" data-act="hunpin">Remove</button>' : '') + '<button type="button" data-act="close">Cancel</button></div></form>',
+      function (act) { if (act === 'hunpin') { S.canvas.pinName(s, ''); closeSheet(); renderHist(); } },
+      function (e) {
+        var nm = e.target.hn.value.trim().replace(/\s+/g, ' '); if (!nm) return sheetError('Type a name.');
+        if (s) S.canvas.pinName(s, nm); else S.canvas.pinNow(nm);
+        closeSheet(); renderHist();
+      });
+  }
+  $('histBtn').onclick = function () { toggleHist(); };
+  $('histPanel').addEventListener('pointerdown', function (e) { e.stopPropagation(); });
+  $('histPanel').addEventListener('click', function (e) {
+    var b = e.target.closest('button'); if (!b || !S.canvas) return;
+    if (b.dataset.hact === 'close') return toggleHist(false);
+    if (b.dataset.hact === 'pin') return histPinSheet(null, null);
+    if (b.dataset.hb) { HP.open[b.dataset.hb] = !HP.open[b.dataset.hb]; return renderHist(); }
+    if (b.dataset.hp != null) { var sp = HP.rows[+b.dataset.hp], nm = null; S.canvas.histTree().pins.forEach(function (x) { if (x.s === sp) nm = x.name; }); return histPinSheet(sp, nm); }
+    if (b.dataset.hr != null) { var s = HP.rows[+b.dataset.hr]; if (s && S.canvas.jumpTo(s)) renderHist(); }
+  });
+
   // ---------- Names on hover (3.41.3, #136; one label for everything from 3.44.1, #193) ----------
   // A pen held over a button sends hover events but never shows the browser's own title text, so the tools and panels
   // got no name. This label shows the name, and under it the longer description (the button's title). It reacts to a
@@ -3187,7 +3266,7 @@
     tip.style.cssText = 'position:fixed;z-index:210;left:0;top:0;';
     var nm = document.createElement('b'), ds = document.createElement('span'); tip.appendChild(nm); tip.appendChild(ds); document.body.appendChild(tip);
     var SEL = 'button, [role="button"], input[type="range"], .swatch, [data-tip]';
-    var SCOPE = '#tools, #penOpts, #penQuick, #toolQuick, #layersPanel, #noteMenu, #fmtBar, #topChrome, #topBar, #tabBar, #viewCtl, #menuFab, .tl-wspop, .tl-wheel, .tl-puck, .tl-radial, .inkbar, .selbar, .linkbar, .qn-bugview, #editorView header';
+    var SCOPE = '#tools, #penOpts, #penQuick, #toolQuick, #layersPanel, #histPanel, #noteMenu, #fmtBar, #topChrome, #topBar, #tabBar, #viewCtl, #menuFab, .tl-wspop, .tl-wheel, .tl-puck, .tl-radial, .inkbar, .selbar, .linkbar, .qn-bugview, #editorView header';
     var on = null, pend = null, dwellT = 0, hideT = 0, px = -1, py = -1, DWELL = 260, GRACE = 320, WOB = 16;
     function nameOf(b) {
       var al = (b.getAttribute('aria-label') || '').trim(), ti = (b.getAttribute('title') || '').trim(), dt = (b.getAttribute('data-tip') || '').trim();
@@ -3231,7 +3310,7 @@
       dwellT = setTimeout(function () { var p = pend; pend = null; if (p && p.isConnected && near(p)) show(p); }, DWELL);
     }
     // Moves are watched on the panels only (some pens send hover only as moves), never on the page being drawn on.
-    ['#tools', '#penOpts', '#toolQuick', '#penQuick', '#layersPanel', '#topChrome', '#fmtBar', '#viewCtl', '#menuFab', '#noteMenu', '#tabBar'].forEach(function (q) {
+    ['#tools', '#penOpts', '#toolQuick', '#penQuick', '#layersPanel', '#histPanel', '#topChrome', '#fmtBar', '#viewCtl', '#menuFab', '#noteMenu', '#tabBar'].forEach(function (q) {
       var e = document.querySelector(q); if (e) e.addEventListener('pointermove', over, { passive: true });
     });
     document.addEventListener('pointerover', over, { passive: true, capture: true });
