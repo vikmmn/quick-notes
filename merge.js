@@ -129,8 +129,11 @@
     return r;
   }
   function mergeLayer(o, a, b, ctx) {
-    var r = mergeFields(o, a, b, ctx, { items: 1 });
+    var r = mergeFields(o, a, b, ctx, { items: 1, _ab: 1 });
     r.items = mergeById(o && o.items, a.items, b.items, function (oi, ai, bi) { return clone(ctx.mineNewer ? ai : bi); }, ctx);
+    // (3.52, #145) Artboards (kept on a layer as _ab) one by one by id: added, moved, resized, renamed or deleted on either side
+    // stays; one changed on both sides takes each field from the side that changed it (both changed the same field: the newer).
+    if (a._ab || b._ab || (o && o._ab)) { var ab = mergeById(o && o._ab, a._ab, b._ab, function (oa, aa, ba) { return mergeFields(oa, aa, ba, ctx); }, ctx); if (ab.length) r._ab = ab; }
     return r;
   }
   function mergeSet(o, a, b) { // labels: what each side added or removed
@@ -156,7 +159,7 @@
     r.ink = mergeById(o && o.ink, a.ink, b.ink, mergeLayer, ctx);
     // An empty layer each side made on its own (every note starts with one): keep one, not two.
     var mineL = {}; (a.ink || []).forEach(function (l) { mineL[l.id] = 1; });
-    var kept = r.ink.filter(function (l) { return (l.items && l.items.length) || (l._xi && l._xi.length) || mineL[l.id]; });
+    var kept = r.ink.filter(function (l) { return (l.items && l.items.length) || (l._xi && l._xi.length) || (l._ab && l._ab.length) || mineL[l.id]; });
     r.ink = kept.length ? kept : r.ink.slice(0, 1);
     var ids = {}; r.boxes.forEach(function (x) { ids[x.id] = 1; });
     r.links = mergeById(o && o.links, a.links, b.links, function (ol, al, bl) { return mergeFields(ol, al, bl, ctx); }, ctx)

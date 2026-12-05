@@ -51,6 +51,18 @@ It asks Google only for the files it makes (`drive.file`), never the rest of Dri
   oldest first; a tap goes straight to a step, and undo and redo work as before. Drawing after going back keeps the later steps
   as a side branch under the step they left from (tap it to open, tap a step in it to go there); ☆ saves a step by name and keeps
   it even past the 200 steps kept. Lasts while the note is open, on the device only: nothing of it is written in the note.
+  Artboards (3.52): the Artboard tool (in every tool layout; in the Draw, Board and All tools workspaces) draws named frames on
+  the page; drag inside one for an artboard in it (any depth). What belongs to an artboard is worked out from where things are:
+  a line, fill, picture, Text art, text box, paper or smaller artboard belongs when its middle is inside (or, chosen in the
+  Artboard card, only when all of it is), to the smallest artboard holding it; a collective goes as one. So drawing over an
+  artboard adds to it, an artboard drawn over things gathers them, and dragging something off takes it out. Its outline (Artboard
+  and Select tools) or its name label (any tool: hold, then drag) moves it with everything on it, also on locked or hidden
+  layers, as one undo step. Tap one to pick it: corner and side handles resize it (what it holds is not moved or cut); its bar
+  has Name, Export (a PNG cut to its edge, at most 4096 px a side), Delete artboard (what is on it stays) and Delete with
+  contents. The edge is only drawn, nothing is cut off while drawing. The Map shows the artboards with their names and a row
+  to jump to each. Kept in the note as one list next to the layers in the drawing block (`"ab": [{ id, n, x, y, w, h }]`,
+  after `defs`); 3.46 to 3.51 keep it untouched and write the same text, older versions drop it. Two devices: artboards are
+  merged one by one, each field from the side that changed it. The Layers panel is unchanged.
   Pen › Pressure › Darkness (3.49, pen strokes): the colour itself gets darker where the pen pressed hard and lighter where it
   pressed lightly (up to 70% towards black or white at 100), worked out from each point's width number, while the line stays
   opaque; Pressure › Opacity is separate and can be used with it. Kept in the note as one number per line (`dk`, after the
