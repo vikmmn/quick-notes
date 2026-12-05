@@ -42,6 +42,15 @@ It asks Google only for the files it makes (`drive.file`), never the rest of Dri
   touched in each stroke, or only what was picked with Select before. Fill › Smoothing: a drawn shape's outline is averaged
   along itself (up to 40 screen px). The Connect card also has the Paper choices. Workspaces: a tap goes round Write, Draw,
   Board; All tools is chosen from the list (hold), and in All a tap opens the list.
+  Movable bars (3.51): every tool bar and card has a grip (the short line on its top, or on its left for a bar lying across) to
+  move it, and a resize mark at its bottom where it makes sense: a tool bar flows into more columns or rows (every tool stays
+  visible), a card (a tool's settings, Layers, History) gets wider or taller. Kept on the device for each layout and each screen
+  kind upright and sideways, always on the screen; a bar dropped on another steps aside. Settings › Tool layout › Reset positions.
+  The Wheel moves by its ring as before; the Pucks corner menu stays in its corner.
+  History (3.51): the clock button beside Redo opens every step of the open note (Pen line, Erase, Fill, Move, Layer added…),
+  oldest first; a tap goes straight to a step, and undo and redo work as before. Drawing after going back keeps the later steps
+  as a side branch under the step they left from (tap it to open, tap a step in it to go there); ☆ saves a step by name and keeps
+  it even past the 200 steps kept. Lasts while the note is open, on the device only: nothing of it is written in the note.
   Pen › Pressure › Darkness (3.49, pen strokes): the colour itself gets darker where the pen pressed hard and lighter where it
   pressed lightly (up to 70% towards black or white at 100), worked out from each point's width number, while the line stays
   opaque; Pressure › Opacity is separate and can be used with it. Kept in the note as one number per line (`dk`, after the
