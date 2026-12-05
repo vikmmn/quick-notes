@@ -34,6 +34,10 @@ It asks Google only for the files it makes (`drive.file`), never the rest of Dri
   Palettes and recents stay on the device. Pen › Pressure › Curve: Soft, Normal, Firm, or Custom, a graph with two handles to drag (a cubic Bézier
   from no pressure to full pressure); it changes the width each new point is given, so nothing new is saved in a note. Pen › Averaging (3.46)
   follows the average of the last stretch of the line (up to 40 screen pixels), next to Smoothing (rounds the line off) and the Stabiliser (a rope).
+  Pen › Pressure › Darkness (3.49, pen strokes): the colour itself gets darker where the pen pressed hard and lighter where it
+  pressed lightly (up to 70% towards black or white at 100), worked out from each point's width number, while the line stays
+  opaque; Pressure › Opacity is separate and can be used with it. Kept in the note as one number per line (`dk`, after the
+  points); 3.46 to 3.48 keep it when they re-save, older versions drop it (the line then shows in its plain colour).
   Pen › Speed, taper and minimum size (3.47, pen strokes): Faster = thinner makes a quick stretch of a line thinner than a slow one; Taper thins both
   ends of a line when the pen lifts (not a dot or a tiny tick); Minimum size is the thinnest that pressure or speed will make the line. Like the
   pressure curve they only change the width each point is given and stay on the device, so nothing new is saved in a note; all at 0 (the default)
