@@ -60,7 +60,7 @@
   function clone(o) { return JSON.parse(JSON.stringify(o)); }
 
   // Drawing lives in ink.js (layers, brushes, erasers, lasso, nudge, fills).
-  var INK = { pen: 1, curve: 1, erase: 1, lasso: 1, nudge: 1, fill: 1, guide: 1 };
+  var INK = { pen: 1, curve: 1, erase: 1, lasso: 1, nudge: 1, fill: 1, guide: 1, artboard: 1 }; // (3.52, #145) artboard
   // (3.35) Paper on the page: its starting size (px). A sheet and cardboard go behind drawings, to draw and stick on.
   var PAPER = { sticky: { w: 200, h: 200 }, card: { w: 300, h: 180 }, sheet: { w: 520, h: 700 }, kraft: { w: 380, h: 280 } };
 
@@ -202,6 +202,9 @@
       uiHost: host, toScreen: function (x, y) { return toScreen(x + M, y + M); }, zoom: function () { return view.z; },
       zoomTo: function (b) { fitRect(b, true); },
       layers: ink, svg: svg, stage: stage, margin: M, boxes: boxApi(),
+      toPage: function (cx, cy) { var r = hostRect(), w = toWorld(cx - r.left, cy - r.top); return [w[0] - M, w[1] - M]; }, // (3.52, #145) a point on screen, on the page
+      fingerScrolls: function () { return !fingerDraws(); },
+      artboard: function (k, a) { if (k === 'export') self.exportArtboard(a.id); else if (hooks.artboard) hooks.artboard(k, a); },
       changed: function () { changed('ink'); },
       notice: function (t) { if (hooks.notice) hooks.notice(t); },
       textLook: function (t) { if (hooks.textLook) hooks.textLook(t); },
@@ -231,7 +234,7 @@
       if (!b || a.boxes !== b.boxes || a.links !== b.links || a.ink.length !== b.ink.length) return false;
       for (var i = 0; i < a.ink.length; i++) {
         var x = a.ink[i], y = b.ink[i];
-        if (x.id !== y.id || x.name !== y.name || x.gid !== y.gid || x.gname !== y.gname || x.vis !== y.vis || x.lock !== y.lock || x.op !== y.op || x.blend !== y.blend || x.clip !== y.clip || x.items.length !== y.items.length) return false;
+        if (x.id !== y.id || x.name !== y.name || x.gid !== y.gid || x.gname !== y.gname || x.vis !== y.vis || x.lock !== y.lock || x.op !== y.op || x.blend !== y.blend || x.clip !== y.clip || x._ab !== y._ab || x.items.length !== y.items.length) return false; // (3.52) _ab: artboards (a new list on each change)
         for (var j = 0; j < x.items.length; j++) if (x.items[j] !== y.items[j]) return false;
       }
       return true;
@@ -766,7 +769,7 @@
       // Drawing tools. A pen draws even in Type mode; once a pen has been used, a finger scrolls instead.
       var inkTool = INK[tool] ? tool : ((tool === 'type' && !onBox || tool === 'hand') && ev.pointerType === 'pen' ? 'pen' : null);
       if (pa === 'erase' && !onGrip && !onResize) inkTool = 'erase';
-      if (inkTool && !(isFinger && !fingerDraws() && inkTool !== 'guide')) { // (a finger can always move a guide)
+      if (inkTool && !(isFinger && !fingerDraws() && inkTool !== 'guide' && inkTool !== 'artboard')) { // (a finger can always move a guide; with the Artboard tool the engine decides: outlines and handles yes, empty space moves the page)
         // The pen writing in Type mode switches the tools to Pen, so the toolbar shows what is happening.
         if ((tool === 'type' || tool === 'hand') && inkTool === 'pen' && hooks.autoTool) { hooks.autoTool('pen'); tool = 'pen'; }
         var prevEng = eng.tool();
@@ -1229,6 +1232,7 @@
         out.push({ x: b.x + M, y: b.y + M, w: e.el.offsetWidth, h: e.el.offsetHeight, box: b });
       });
       eng.blocks(320).forEach(function (q) { out.push({ x: q.x + M, y: q.y + M, w: q.w, h: q.h }); });
+      eng.artboards().forEach(function (a) { out.push({ x: a.x + M, y: a.y + M, w: a.w, h: a.h, ab: a }); }); // (3.52, #145)
       return (blocksC = out);
     }
     // ---- The navigator: a map of the whole page with a frame for the screen (3.27 to 3.44 also had a map per side,
@@ -1305,16 +1309,26 @@
       // (3.33, #86) Where the screen is now: a faint outline. The frame on top of it can be moved (drag it, or tap a
       // part to bring it there) to choose what the screen will show; a double tap goes there.
       var here = '<rect x="' + a[0] + '" y="' + a[1] + '" width="' + (b[0] - a[0]) + '" height="' + (b[1] - a[1]) + '" fill="none" stroke="var(--muted, #888)" stroke-opacity=".5" stroke-width="' + (1.5 / s) + '" stroke-dasharray="' + (4 / s) + ' ' + (4 / s) + '" rx="' + (8 / s) + '"/>';
+      // (3.52, #145) Artboards on the map: their edges and names, and a row of them to jump to.
+      var abs = eng.artboards();
+      var abMap = abs.map(function (q) {
+        return '<rect x="' + (q.x + M) + '" y="' + (q.y + M) + '" width="' + q.w + '" height="' + q.h + '" fill="none" stroke="var(--accent)" stroke-width="' + (1.5 / s) + '"/>' +
+          '<text x="' + (q.x + M) + '" y="' + (q.y + M - 4 / s) + '" font-size="' + (12 / s) + '" fill="var(--accent)">' + escX(q.n || 'Artboard') + '</text>';
+      }).join('');
       sideEl = el('div', 'qn-side', host);
       sideEl.dataset.d = d;
       sideEl.innerHTML = '<div class="sd-head">' + '<b>Map</b>' + '<span>Drag the frame, double tap</span>' +
         ('<button type="button" class="sd-z" data-g="zo" aria-label="Zoom the map out">−</button><button type="button" class="sd-z" data-g="zi" aria-label="Zoom the map in">+</button>') + // (3.44, #183) Linear mode: two fingers zoom the map, no buttons
         '<button type="button" class="sd-x" aria-label="' + (d === 'all' ? 'Close the navigator' : 'Close') + '">×</button></div>' +
         '<div class="sd-scroll"><svg width="' + Math.round(rw * s) + '" height="' + Math.round(rh * s) + '" viewBox="' + R.x0 + ' ' + R.y0 + ' ' + rw + ' ' + rh + '">' +
-        txt + mapInk(s) + here + '</svg></div>';
+        txt + mapInk(s) + abMap + here + '</svg></div>' +
+        (abs.length ? '<div class="sd-abs"><span>Artboards</span>' + abs.map(function (q) { return '<button type="button" data-abgo="' + escX(q.id) + '">' + escX(q.n || 'Artboard') + '</button>'; }).join('') + '</div>' : '');
       // (3.44, #182) The window keeps one size whatever the map's zoom; a smaller map sits in its middle.
       sideEl.style.width = pw + 'px';
-      var sc = sideEl.querySelector('.sd-scroll'); sc.style.height = (ph - 50) + 'px';
+      var sc = sideEl.querySelector('.sd-scroll'); sc.style.height = (ph - 50 - (abs.length ? 36 : 0)) + 'px';
+      Array.prototype.forEach.call(sideEl.querySelectorAll('[data-abgo]'), function (bt) {
+        bt.addEventListener('click', function () { swallowTap(); hideSide(); self.goArtboard(bt.dataset.abgo); if (d === 'all') setTimeout(function () { if (navOpen && !sideEl) showSide('all', { s: s, pw: pw, ph: ph }); }, 520); });
+      });
       var svW = Math.round(rw * s), svH = Math.round(rh * s), ox = Math.max(0, Math.floor((sc.clientWidth - svW) / 2)), oy = Math.max(0, Math.floor((sc.clientHeight - svH) / 2));
       sc.querySelector('svg').style.margin = oy + 'px 0 0 ' + ox + 'px'; sc.querySelector('svg').style.display = 'block';
       var v = d.charAt(0), h0 = d.length === 2 ? d.charAt(1) : d;
@@ -1579,6 +1593,40 @@
       if (t !== 'type' && ae && stage.contains(ae) && !(t === 'text' && ae.classList.contains('ink-textedit'))) ae.blur();
     };
     self.ink = function () { return eng; };
+    // (3.52, #145) Exporting one artboard: a PNG picture of the page cut to its edge, made from the page itself by
+    // html-to-image (screenshot.js, loaded the first time), at twice the size (at most 4096 px a side). Only the lines and
+    // text boxes that show inside it are copied for the picture, so a busy page is still quick.
+    self.exportArtboard = function (id) {
+      var a = eng.artboards().filter(function (x) { return x.id === id; })[0]; if (!a) return Promise.resolve(null);
+      flushAll();
+      var sc = Math.max(0.25, Math.min(2, 4096 / Math.max(a.w, a.h))), show = eng.abShowing(a), keepBox = {};
+      show.boxes.forEach(function (b) { keepBox[b] = 1; });
+      if (hooks.notice) hooks.notice('Making the picture of ' + (a.n || 'the artboard') + '…');
+      var load = window.htmlToImage ? Promise.resolve() : new Promise(function (ok, bad) { var sp = document.createElement('script'); sp.src = 'screenshot.js'; sp.onload = ok; sp.onerror = bad; document.head.appendChild(sp); });
+      var bg = getComputedStyle(stage).getPropertyValue('--paper').trim() || '#ffffff';
+      return load.then(function () {
+        return window.htmlToImage.toBlob(stage, {
+          width: Math.max(1, Math.round(a.w * sc)), height: Math.max(1, Math.round(a.h * sc)), pixelRatio: 1, backgroundColor: bg,
+          style: { transform: 'scale(' + sc + ') translate(' + (-(a.x + M)) + 'px,' + (-(a.y + M)) + 'px)', transformOrigin: '0 0' },
+          filter: function (n) {
+            if (!n || n.nodeType !== 1) return true;
+            var c = n.classList;
+            if (c && (c.contains('ink-ui') || c.contains('ink-live') || c.contains('ink-locks') || c.contains('ab-labels') || c.contains('sel') || c.contains('selbar') || c.contains('in-page'))) return false;
+            var di = n.getAttribute('data-i'), pa = n.parentNode;
+            if (di && pa && pa.getAttribute && pa.getAttribute('data-l')) return !!show.items[di];
+            if (c && c.contains('box') && n.dataset && n.dataset.id) return !!keepBox[n.dataset.id];
+            return true;
+          }
+        });
+      }).then(function (blob) {
+        if (!blob) throw new Error('no picture');
+        var name = String(a.n || 'Artboard').replace(/[\\/:*?"<>|#%&]+/g, ' ').replace(/\s+/g, ' ').trim() || 'Artboard';
+        if (hooks.saveExport) hooks.saveExport(blob, name + '.png');
+        else { var url = URL.createObjectURL(blob), ln = document.createElement('a'); ln.href = url; ln.download = name + '.png'; document.body.appendChild(ln); ln.click(); ln.remove(); setTimeout(function () { URL.revokeObjectURL(url); }, 60000); }
+        return blob;
+      }).catch(function (e) { if (hooks.notice) hooks.notice('The picture could not be made: ' + (e && e.message || e)); return null; });
+    };
+    self.goArtboard = function (id) { var a = eng.artboards().filter(function (x) { return x.id === id; })[0]; if (a) { fitRect(a, true); eng.abSelect(id); } };
     self.resuming = function () { return !!away || !!(eng.awayPending && eng.awayPending()); };
     self.tool = function () { return tool; };
     self.penSeen = function () { return penSeen; };
@@ -1679,6 +1727,15 @@
         if (a.op !== b.op) return 'Layer opacity';
         if (a.name !== b.name || a.gname !== b.gname) return 'Layer renamed';
         if (a.blend !== b.blend || a.clip !== b.clip || a.gid !== b.gid) return 'Layer changed';
+      }
+      var abS = [], abP = []; s.ink.forEach(function (l) { if (l._ab) abS = abS.concat(l._ab); }); p.ink.forEach(function (l) { if (l._ab) abP = abP.concat(l._ab); }); // (3.52, #145)
+      if (abS.length !== abP.length || abS.some(function (a, n) { return a !== abP[n]; })) {
+        if (abS.length > abP.length) return 'Artboard added';
+        if (abS.length < abP.length) return 'Artboard deleted';
+        var ch = abS.filter(function (a, n) { return a !== abP[n]; })[0], was = abP.filter(function (a) { return ch && a.id === ch.id; })[0];
+        if (ch && was && ch.n !== was.n) return 'Artboard renamed';
+        if (ch && was && (ch.w !== was.w || ch.h !== was.h)) return 'Artboard resized';
+        return 'Artboard moved';
       }
       var before = new Set(), after = new Set(), add = [], del = [], same = 0;
       p.ink.forEach(function (l) { l.items.forEach(function (it) { before.add(it); }); });

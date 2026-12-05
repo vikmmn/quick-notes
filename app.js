@@ -1065,7 +1065,7 @@
     // (3.43, #152) With a drawing tool in hand (pen, curve, eraser, fill, nudge, guide), a text box doesn't take the
     // keyboard: no typing into the page and no text formatting bar. The Text tool, Hand, Lasso and Link still can.
     focus: function (ed) {
-      if ({ pen: 1, curve: 1, erase: 1, nudge: 1, fill: 1, guide: 1 }[PREF.tool]) { var ae = document.activeElement; if (ae && ae.blur && ae.closest && ae.closest('.ProseMirror')) ae.blur(); return; }
+      if ({ pen: 1, curve: 1, erase: 1, nudge: 1, fill: 1, guide: 1, artboard: 1 }[PREF.tool]) { var ae = document.activeElement; if (ae && ae.blur && ae.closest && ae.closest('.ProseMirror')) ae.blur(); return; }
       showFmt(true);
     },
     blur: function () { setTimeout(function () { if (!S.canvas || !S.canvas.active() || !document.activeElement.closest || !document.activeElement.closest('.ProseMirror')) showFmt(false); }, 120); },
@@ -1092,6 +1092,7 @@
     topInset: function () { var b = document.querySelector('#topChrome .bar'), t = $('tabBar'); var inRow = t && getComputedStyle(t).position === 'absolute'; return (b ? b.offsetHeight : 0) + (inRow ? 0 : (t && t.offsetHeight ? t.offsetHeight : 38)) + 6; }, // (3.39) tabs in the top row add nothing
     dodge: uiDodge,
     autoTool: function (t) { setTool(t); },
+    artboard: function (k, a) { if (k === 'name') artboardName(a); }, // (3.52, #145) the artboard bar's Name
     curveInfo: function (st) { // (3.42) the curve being edited: its kind shows in the card and the quick panel
       S.curveSt = st; if (st.editing && st.kind) INKOPT.curve.k = st.kind;
       if (PREF.tool !== 'curve') return;
@@ -1579,7 +1580,7 @@
   }
   function eyeBtn(attr) { return window.EyeDropper ? '<button type="button" class="swatch eyed" ' + attr + ' aria-label="Pick a colour from the screen" title="Pick a colour from the screen">' + icon('pipette') + '</button>' : ''; }
   var INKOPT = { guide: { snap: true }, pen: { b: 'pen', c: 'ink', s: 3, o: 1 }, erase: { m: 'stroke', s: 14 }, nudge: { m: 'nudge', r: 48, k: 0.8 }, fill: { m: 'lasso', c: '#f2c94c', o: 1 },
-    lasso: { m: 'most', how: 'loop', sc: 'all' }, curve: { k: 'bspline', how: 'points' }, text: { font: '"Google Sans", Roboto, system-ui, sans-serif', fs: 32, c: 'ink', o: 1 } };
+    lasso: { m: 'most', how: 'loop', sc: 'all' }, curve: { k: 'bspline', how: 'points' }, artboard: { m: 'mid' }, text: { font: '"Google Sans", Roboto, system-ui, sans-serif', fs: 32, c: 'ink', o: 1 } };
   (function migrate() { // settings saved by earlier versions
     if (PREF.ink) { Object.keys(INKOPT).forEach(function (k) { Object.assign(INKOPT[k], PREF.ink[k] || {}); }); }
     else if (PREF.pen) { INKOPT.pen.c = PREF.pen.c || 'ink'; INKOPT.pen.s = PREF.pen.s || 3; }
@@ -1593,6 +1594,8 @@
     }
     // 3.42: the Curve tool goes next to the Pen in an order the user has set.
     if (PREF.toolOrder && PREF.toolOrder.indexOf('curve') < 0) { var pi0 = PREF.toolOrder.indexOf('pen'); PREF.toolOrder.splice(pi0 < 0 ? PREF.toolOrder.length : pi0 + 1, 0, 'curve'); }
+    // 3.52 (#145): the Artboard tool goes after Guides in an order the user has set.
+    if (PREF.toolOrder && PREF.toolOrder.indexOf('artboard') < 0) { var gi0 = PREF.toolOrder.indexOf('guide'); PREF.toolOrder.splice(gi0 < 0 ? PREF.toolOrder.length : gi0 + 1, 0, 'artboard'); }
     PREF.ink = INKOPT;
   })();
   // (3.38) Sliders: the new value reaches the pen once per frame and is stored when the slider is let go.
@@ -1847,7 +1850,16 @@
         G(chip('Clear all', 'data-gclear'));
     }
     else if (t === 'select') html = G(HINT('Drag text boxes by their dots to move them; drag the bar on the right to change the width.'));
-    var NAMES = { hand: 'Hand', type: 'Text', text: 'Text art', pen: 'Pen', curve: 'Curve', erase: 'Erase', lasso: 'Select', nudge: 'Nudge / Smooth', fill: 'Fill', guide: 'Guides', select: 'Move' };
+    else if (t === 'artboard') { // (3.52, #145)
+      var abs = S.canvas ? S.canvas.ink().artboards() : [];
+      html = G(HINT('Drag to draw an artboard; drag inside one for an artboard in it. Whatever is on an artboard belongs to it: draw over it, or draw it over things, and they move with it.')) +
+        '<div class="olabel">Belongs to an artboard when</div>' +
+        G(chip('Its middle is inside', 'data-abm="mid" title="Mostly inside goes with the artboard; mostly outside stays"', (o.artboard.m || 'mid') === 'mid') +
+          chip('All of it is inside', 'data-abm="full" title="Anything sticking out over the edge stays where it is"', o.artboard.m === 'full')) +
+        G(HINT('Move it: drag its outline, or hold its name and drag (with any tool). Tap one to pick it: drag a corner or side to resize; its bar has Name, Export (a picture cut to its edge), Delete artboard and Delete with contents.')) +
+        (abs.length ? '<div class="olabel">On this page</div>' + G(abs.map(function (a) { return chip(esc(a.n || 'Artboard'), 'data-abgo="' + esc(a.id) + '" title="Go there"', false); }).join('')) : '');
+    }
+    var NAMES = { hand: 'Hand', type: 'Text', text: 'Text art', pen: 'Pen', curve: 'Curve', erase: 'Erase', lasso: 'Select', nudge: 'Nudge / Smooth', fill: 'Fill', guide: 'Guides', select: 'Move', artboard: 'Artboard' };
     if (html) html = '<div class="ohead"><b>' + NAMES[t] + '</b><button type="button" data-act="side" title="Move the tools to the other side" aria-label="Move the tools to the other side">⇄</button>' +
       '<button type="button" data-act="closeopts" aria-label="Close">×</button></div>' + html;
     $('penOpts').innerHTML = html;
@@ -2111,7 +2123,7 @@
   // ---- Workspaces (3.40, #117): Write, Draw, Links, Board on the same page. Hand, Select and Layers are in every
   // workspace (and Colours in every tool's card); each workspace adds its own tools. "All tools" shows everything,
   // so no tool is ever out of reach. Only which tools show changes: the page, and what is on it, stays the same.
-  var WS = { write: ['type', 'text'], draw: ['pen', 'curve', 'erase', 'nudge', 'fill', 'guide'], board: ['type', 'link', 'pen', 'erase', 'image'], all: null }; // (3.41.1, #121/#123/#126/#127) tidied; Links folded into Board
+  var WS = { write: ['type', 'text'], draw: ['pen', 'curve', 'erase', 'nudge', 'fill', 'guide', 'artboard'], board: ['type', 'link', 'pen', 'erase', 'image', 'artboard'], all: null }; // (3.52, #145) Artboard in Draw and Board // (3.41.1, #121/#123/#126/#127) tidied; Links folded into Board
   var WS_ORDER = ['write', 'draw', 'board', 'all'], WS_ABOVE = { write: 3 }; // how many tools sit above the workspace button (the rest, and Colours, below); others: half
   var WS_SHARED = ['hand', 'lasso', 'layers'], WS_NAMES = { all: 'All tools', write: 'Write', draw: 'Draw', links: 'Links', board: 'Board' }, WS_SHORT = { all: 'All', write: 'W', draw: 'D', links: 'L', board: 'B' };
   // (3.41.3, #129) Each workspace has its own little picture and colour on its button (and in its list)
@@ -2647,6 +2659,8 @@
     if (b.dataset.gsnap != null) { INKOPT.guide.snap = INKOPT.guide.snap === false; applyInk(); savePref(); return setTool('guide'); }
     if (b.dataset.gclear != null) { if (S.canvas) S.canvas.ink().guideClear(); return setTool('guide'); }
     if (b.dataset.snap != null) { INKOPT.pen.snap = INKOPT.pen.snap === false; applyInk(); savePref(); return setTool('pen'); }
+    if (b.dataset.abm) { INKOPT.artboard.m = b.dataset.abm; applyInk(); savePref(); return setTool('artboard'); } // (3.52, #145)
+    if (b.dataset.abgo) { if (S.canvas) S.canvas.goArtboard(b.dataset.abgo); showOpts(false); return; }
     if (b.dataset.cs != null) { switchPen(function () { if (b.dataset.cs) INKOPT.pen.cs = b.dataset.cs; else delete INKOPT.pen.cs; }); return setTool('pen'); }
     if (b.dataset.big != null) { PREF.bigSize = SIZE_MAX() <= 24; if (!PREF.bigSize && INKOPT.pen.s > 24) INKOPT.pen.s = 24; applyInk(); savePref(); return setTool('pen'); }
     if (b.dataset.pt != null) { if (b.dataset.pt) INKOPT.fill.pt = b.dataset.pt; else delete INKOPT.fill.pt; applyInk(); savePref(); return setTool('fill'); }
@@ -3948,6 +3962,14 @@
     }).catch(function (e) { openSheet('<h2>Version history</h2><p>' + esc(e.message) + '</p><div class="row"><button type="button" data-act="close">Close</button></div>'); });
   }
 
+  // (3.52, #145) An artboard's name (its label on the page, in the Map and the exported picture's file name).
+  function artboardName(a) {
+    openSheet('<form><h2>Artboard name</h2><input type="text" name="abn" maxlength="60" value="' + esc(a.n || '') + '" autocomplete="off">' +
+      '<div class="row"><button class="primary" type="submit">Save</button><button type="button" data-act="close">Cancel</button></div></form>', null, function (e) {
+      var v = e.target.abn.value.trim(); if (v && S.canvas) S.canvas.ink().abRename(a.id, v); closeSheet();
+    });
+    setTimeout(function () { var i = document.querySelector('#sheet input[name=abn]'); if (i) { i.focus(); i.select(); } }, 50);
+  }
   function labelsSheet(n) {
     function render() {
       var all = allLabels();
@@ -4220,6 +4242,8 @@
   var A = 'var(--accent)', Y = '#f2c94c', INKC = 'var(--ink)', MUT = 'var(--muted)', SOFT = 'var(--accent-soft)', SURF = 'var(--surface)', RULE = 'var(--rule)';
   function art(inner) { return '<svg viewBox="0 0 240 140" class="wn-art" aria-hidden="true">' + inner + '</svg>'; }
   var SLIDES = [
+    { t: 'Artboards', d: 'A new Artboard tool (in every tool layout, and in the Draw, Board and All tools workspaces): drag to draw an artboard, or drag inside one for an artboard in it. Whatever is on an artboard belongs to it: draw over it, or draw it over things, and they move with it. Drag its outline, or hold its name and drag (with any tool), to move it with everything on it; tap one to pick it, then drag a corner or side to resize, and use its bar to name it, export it as a picture cut to its edge, or delete it (with or without what is on it). Artboards show in the Map too, with a list to jump to each. In the Artboard card choose whether a thing belongs when its middle is inside or only when all of it is.',
+      a: art('<rect x="20" y="14" width="200" height="112" rx="14" fill="' + SURF + '" stroke="' + RULE + '"/><rect x="44" y="40" width="96" height="70" fill="none" stroke="' + A + '" stroke-width="2"/><rect x="44" y="27" width="46" height="11" rx="3" fill="' + SOFT + '" stroke="' + A + '"/><rect x="152" y="52" width="48" height="58" fill="none" stroke="' + MUT + '" stroke-width="1.5"/><path d="M58 88c12-24 24-24 34-6s20 12 30-6" fill="none" stroke="' + INKC + '" stroke-width="4" stroke-linecap="round"/><circle cx="112" cy="58" r="8" fill="' + Y + '"/><path d="M150 80h-12m6-6l6 6-6 6" fill="none" stroke="' + A + '" stroke-width="2"/>') },
     { t: 'Move your tool bars, and a History of every step', d: 'Every tool bar and card has a short line on its top (on its left for a bar lying across): drag it to put the bar anywhere. Drag the mark at the bottom to resize: a tool bar flows into two or more columns (or into a row), a card gets wider or taller. Each layout keeps its own places, upright and sideways; Settings › Tool layout › Reset positions puts them back. The clock beside Redo opens History: every step with a name (Pen line, Erase, Fill, Move, Layer added…); tap one to go straight to it. Draw after going back and the later steps stay as a side branch you can open and go back to. ☆ saves a step by name. History lasts while the note is open.',
       a: art('<rect x="20" y="14" width="200" height="112" rx="14" fill="' + SURF + '" stroke="' + RULE + '"/><rect x="34" y="28" width="26" height="84" rx="13" fill="' + INKC + '"/><path d="M41 34h12" stroke="' + SURF + '" stroke-width="2.5" stroke-linecap="round"/><path d="M66 70h26" stroke="' + A + '" stroke-width="3" stroke-linecap="round" stroke-dasharray="4 4"/><path d="M88 64l6 6-6 6" fill="none" stroke="' + A + '" stroke-width="3" stroke-linecap="round"/><rect x="100" y="56" width="48" height="30" rx="10" fill="' + INKC + '"/><rect x="156" y="28" width="52" height="84" rx="10" fill="' + SOFT + '" stroke="' + RULE + '"/><path d="M164 42h30M164 56h24M164 70h30" stroke="' + MUT + '" stroke-width="3" stroke-linecap="round"/><rect x="160" y="78" width="44" height="14" rx="5" fill="' + A + '"/><path d="M172 98l8 8 8-8" fill="none" stroke="' + MUT + '" stroke-width="2"/>') },
     { t: 'Flip, turn, Replace and more ways to pick', d: 'Select › Arrange now flips (left to right, upside down) and turns by 90°. Select › Replace: draw, write or fill the new version, press Replace, and it takes the old one\'s place, layer and group. Select › Tap and lasso: tap picks, hold adds or takes out, drag draws a loop (New / Adds / Takes out still work). Nudge / Smooth › Works on: everything under the circle, the first thing touched, or only the selection. Fill › Smoothing rounds off drawn shapes. Connect has the Paper choices too. In the Workspaces layout a tap goes round the workspaces without All tools (hold to choose All).',

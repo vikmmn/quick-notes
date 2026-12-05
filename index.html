@@ -676,6 +676,17 @@ try { (function () { var p = JSON.parse(localStorage.getItem('qn-pen') || '{}'),
   .ink-ui { position: absolute; left: 0; top: 0; pointer-events: none; overflow: visible; z-index: 100000; }
   .inkbar { position: absolute; z-index: 7; display: flex; flex-wrap: wrap; gap: 6px; align-items: center; max-width: min(92vw, 520px); padding: 6px; background: var(--surface); border-radius: 14px; box-shadow: var(--shadow); }
   .inkbar button { min-height: 34px; padding: 6px 12px; font-size: 14px; }
+  /* (3.52, #145) Artboards: name labels on the page (the same size at any zoom), the picked artboard's bar, the Map's list */
+  .ab-labels { position: absolute; left: 0; top: 0; width: 0; height: 0; z-index: 100003; }
+  .ab-label { position: absolute; transform-origin: 0 0; min-height: 0 !important; margin: 0; padding: 2px 7px 2px 6px !important; border-radius: 6px 6px 6px 0; font-size: 12px; line-height: 16px; white-space: nowrap; max-width: 260px; overflow: hidden; text-overflow: ellipsis;
+    background: var(--surface); color: var(--muted, #888); border: 1px solid var(--rule); box-shadow: none; touch-action: none; user-select: none; -webkit-user-select: none; cursor: grab; }
+  .ab-label.on { color: var(--accent); border-color: var(--accent); }
+  .ab-label.held { background: var(--accent); color: var(--surface); border-color: var(--accent); cursor: grabbing; }
+  .abbar { position: absolute; z-index: 7; display: flex; flex-wrap: wrap; gap: 6px; align-items: center; max-width: min(92vw, 520px); padding: 6px; background: var(--surface); border-radius: 14px; box-shadow: var(--shadow); }
+  .abbar.hidden { display: none; }
+  .abbar button { min-height: 34px; padding: 6px 12px; font-size: 14px; }
+  .qn-side .sd-abs { display: flex; gap: 6px; align-items: center; overflow-x: auto; padding: 4px 8px; border-top: 1px solid var(--rule); font-size: 12px; color: var(--muted, #888); white-space: nowrap; }
+  .qn-side .sd-abs button { min-height: 26px; padding: 2px 10px; font-size: 12px; border-radius: 13px; flex: none; }
   .inkbar .sw { width: 28px; height: 28px; min-height: 0; padding: 0; border-radius: 50%; border: 2px solid var(--rule); }
   .inkbar .bop { display: inline-flex; flex-direction: column; align-items: center; gap: 1px; font-size: 11px; padding: 4px 8px; }
   .inkbar .bop[aria-pressed="true"] { background: var(--accent-soft); color: var(--accent); }
@@ -918,6 +929,7 @@ try { (function () { var p = JSON.parse(localStorage.getItem('qn-pen') || '{}'),
   <symbol id="i-lasso" viewBox="0 0 24 24"><ellipse cx="12" cy="9.5" rx="8" ry="5.5" stroke-dasharray="3 2.4"/><path d="M8.5 14.3c-1.6 1.2-1.4 3.4.6 3.9 1.6.4 2-1.4.9-2.2M9 18l-1.5 3"/></symbol>
   <symbol id="i-curve" viewBox="0 0 24 24"><path d="M3 19C6 7 17 18 21 5"/><path d="M3 19L9 6.5M21 5l-6 11" stroke-dasharray="1.6 2"/><rect x="7.6" y="5" width="3" height="3"/><rect x="13.6" y="14.6" width="3" height="3"/></symbol>
   <symbol id="i-nudge" viewBox="0 0 24 24"><path d="M3 15c3-6 6 2 9-3s5-6 9-2"/><circle cx="12" cy="12" r="5.5" stroke-dasharray="2 2"/></symbol>
+  <symbol id="i-artboard" viewBox="0 0 24 24"><path d="M7 2.5v4M17 2.5v4M7 17.5v4M17 17.5v4M2.5 7h4M2.5 17h4M17.5 7h4M17.5 17h4"/><rect x="7" y="7" width="10" height="10" rx="1"/></symbol>
   <symbol id="i-ruler" viewBox="0 0 24 24"><rect x="2.5" y="8" width="19" height="8" rx="1.5"/><path d="M6 8v3M9.5 8v4.5M13 8v3M16.5 8v4.5"/></symbol>
   <symbol id="i-fill" viewBox="0 0 24 24"><path d="M5 11l6-6 7 7-6 6a2 2 0 01-2.8 0L5 13.8A2 2 0 015 11z"/><path d="M5 12h13M19.5 15.5s1.5 1.8 1.5 2.8a1.5 1.5 0 01-3 0c0-1 1.5-2.8 1.5-2.8z"/></symbol>
   <symbol id="i-layers" viewBox="0 0 24 24"><path d="M12 4l9 5-9 5-9-5 9-5z"/><path d="M3 13.5l9 5 9-5"/></symbol>
@@ -1006,6 +1018,7 @@ try { (function () { var p = JSON.parse(localStorage.getItem('qn-pen') || '{}'),
     <button class="tool" type="button" data-tool="nudge" aria-pressed="false" title="Nudge / Smooth" aria-label="Nudge / Smooth"><svg class="i"><use href="#i-nudge"/></svg><span class="tl">Nudge / Smooth</span></button>
     <button class="tool" type="button" data-tool="fill" aria-pressed="false" title="Fill" aria-label="Fill"><svg class="i"><use href="#i-fill"/></svg><span class="tl">Fill</span></button>
     <button class="tool" type="button" data-tool="guide" aria-pressed="false" title="Guides: ruler, set squares, protractor" aria-label="Guides: ruler, set squares, protractor"><svg class="i"><use href="#i-ruler"/></svg><span class="tl">Guides</span></button>
+    <button class="tool" type="button" data-tool="artboard" aria-pressed="false" title="Artboard: drag to draw one; what is on it moves with it" aria-label="Artboard"><svg class="i"><use href="#i-artboard"/></svg><span class="tl">Artboard</span></button>
     <button class="tool" type="button" data-act="image" title="Add: pictures, videos, sounds, PDFs, any file (hold: add the link you copied)" aria-label="Add files or a link"><svg class="i"><use href="#i-image"/></svg><span class="tl">Image</span></button>
     <button class="tool" type="button" data-act="layers" title="Layers" aria-label="Layers"><svg class="i"><use href="#i-layers"/></svg><span class="tl">Layers</span></button>
     </div>
