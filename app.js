@@ -80,7 +80,17 @@
     return out;
   }
   function inSubtree(fid, top) { for (var t = tree(), f = fid; f; f = t[f] && t[f].parentId) if (f === top) return true; return false; }
-  function countIn(id) { return live().filter(function (n) { return inSubtree(folderOf(n), id); }).length; }
+  // (3.48.0, #175) Notes per folder, counted in one pass and kept until the current task ends: the folders drawer counted
+  // every note again for every folder (and every label), 0.15 to 0.7 s on the Tab S6 Lite with 5,400 notes.
+  var countMemo = null;
+  function countIn(id) {
+    if (!countMemo) {
+      var t = tree(), m = {};
+      live().forEach(function (n) { for (var f = folderOf(n), hops = 0; f && hops < 64; f = t[f] && t[f].parentId, hops++) m[f] = (m[f] || 0) + 1; });
+      countMemo = m; setTimeout(function () { countMemo = null; }, 0);
+    }
+    return countMemo[id] || 0;
+  }
   function folderName(id) { var f = tree()[id]; return f ? f.name : id === rootId() ? sync.rootName() : ''; }
 
   // ---------- Files linked from notes (Keep images, recordings) live in an Attachments folder in Drive ----------
@@ -904,8 +914,9 @@
     $('labelsHead').innerHTML = icon(lopen ? 'chevd' : 'chev') + '<span>Labels</span><small>' + labels.length + '</small>';
     $('labelsHead').setAttribute('aria-expanded', lopen);
     $('labelTree').classList.toggle('hidden', !lopen);
+    var lcount = {}; if (lopen) live().forEach(function (x) { var seen = {}; (x.labels || []).forEach(function (y) { var k = y.toLowerCase(); if (!seen[k]) { seen[k] = 1; lcount[k] = (lcount[k] || 0) + 1; } }); });
     $('labelTree').innerHTML = labels.length ? labels.map(function (l) {
-      var n = live().filter(function (x) { return (x.labels || []).some(function (y) { return y.toLowerCase() === l.toLowerCase(); }); }).length;
+      var n = lcount[l.toLowerCase()] || 0;
       return '<div class="tree-row' + (S.label === l ? ' on' : '') + '"><span class="tw"></span><div class="nm" data-label="' + esc(l) + '">' + icon('label') + '<span>' + esc(l) + '</span><small>' + n + '</small></div>' +
         '<button class="more" type="button" data-lmore="' + esc(l) + '" aria-label="Rename label">' + icon('more') + '</button></div>';
     }).join('') : '<p class="where" style="padding:2px 12px">Add labels to a note from its ••• menu.</p>';
@@ -2678,7 +2689,7 @@
 
   // ---------- Layers panel ----------
   function layersBtn() { var b = $('tools').querySelector('[data-act="layers"]'); if (b) b.setAttribute('aria-pressed', !$('layersPanel').classList.contains('hidden')); }
-  function toggleLayers() { var p = $('layersPanel'); p.classList.toggle('hidden'); if (!p.classList.contains('hidden')) renderLayers(); layersBtn(); }
+  function toggleLayers() { var p = $('layersPanel'); p.classList.toggle('hidden'); delete p.dataset.pk; if (!p.classList.contains('hidden')) renderLayers(); layersBtn(); }
   var LIC = {
     eye: '<path d="M2 12s3.6-7 10-7 10 7 10 7-3.6 7-10 7S2 12 2 12z"/><circle cx="12" cy="12" r="3"/>',
     eyeOff: '<path d="M3 3l18 18M10.6 5.1A10.4 10.4 0 0112 5c6.4 0 10 7 10 7a17 17 0 01-3.2 4.1M6.6 6.6A17 17 0 002 12s3.6 7 10 7a9.8 9.8 0 005.4-1.6M9.9 9.9a3 3 0 004.2 4.2"/>',
@@ -2698,25 +2709,36 @@
     var p = $('layersPanel');
     clearTimeout(S.lthT);
     if (!S.canvas || p.classList.contains('hidden')) return;
-    var rail = $('tools').querySelector('.tool-row').getBoundingClientRect();
-    if (!rail.width) { var an = $('tools').querySelector('.tlx.anchor, .tl-pucks-r'); rail = an ? an.getBoundingClientRect() : { top: 70, left: innerWidth - 12, right: innerWidth - 12 }; if (rail.top > innerHeight - 300) rail = { top: 70, left: rail.left, right: rail.right }; }
-    var wl = document.documentElement.dataset.tl === 'ws' && $('tools').querySelector('.tl-wslayers'); // (3.41.1, #122) Workspaces: Layers is alone on the right edge, so the panel opens beside that button
-    p.style.maxHeight = '';
-    if (wl) { var lr = wl.getBoundingClientRect(); if (lr.width) { p.style.top = Math.round(lr.bottom + 8) + 'px'; p.style.right = Math.round(Math.max(8, innerWidth - lr.right)) + 'px'; p.style.left = 'auto'; p.style.maxHeight = Math.round(Math.max(160, Math.min(innerHeight * 0.66, innerHeight - lr.bottom - 20))) + 'px'; rail = null; } } // (3.41.3) Workspaces: the panel opens just under the Layers button
-    if (rail) p.style.top = Math.round(rail.top) + 'px';
-    if (!rail) { /* placed above */ } else if (PREF.toolsLeft) { p.style.left = Math.round(rail.right + 8) + 'px'; p.style.right = 'auto'; }
-    else { p.style.right = Math.round(innerWidth - rail.left + 8) + 'px'; p.style.left = 'auto'; }
+    // (3.48.0, #175) Where the panel goes is worked out when it opens or the window or tool rail changes, not after every
+    // tap in it: measuring the rail made the browser lay out the busy page again in the middle of each tap.
+    var pk = [innerWidth, innerHeight, !!PREF.toolsLeft, document.documentElement.dataset.tl, $('tools').className].join('|');
+    if (p.dataset.pk !== pk) {
+      var rail = $('tools').querySelector('.tool-row').getBoundingClientRect();
+      if (!rail.width) { var an = $('tools').querySelector('.tlx.anchor, .tl-pucks-r'); rail = an ? an.getBoundingClientRect() : { top: 70, left: innerWidth - 12, right: innerWidth - 12 }; if (rail.top > innerHeight - 300) rail = { top: 70, left: rail.left, right: rail.right }; }
+      var wl = document.documentElement.dataset.tl === 'ws' && $('tools').querySelector('.tl-wslayers'); // (3.41.1, #122) Workspaces: Layers is alone on the right edge, so the panel opens beside that button
+      p.style.maxHeight = '';
+      if (wl) { var lr = wl.getBoundingClientRect(); if (lr.width) { p.style.top = Math.round(lr.bottom + 8) + 'px'; p.style.right = Math.round(Math.max(8, innerWidth - lr.right)) + 'px'; p.style.left = 'auto'; p.style.maxHeight = Math.round(Math.max(160, Math.min(innerHeight * 0.66, innerHeight - lr.bottom - 20))) + 'px'; rail = null; } } // (3.41.3) Workspaces: the panel opens just under the Layers button
+      if (rail) p.style.top = Math.round(rail.top) + 'px';
+      if (!rail) { /* placed above */ } else if (PREF.toolsLeft) { p.style.left = Math.round(rail.right + 8) + 'px'; p.style.right = 'auto'; }
+      else { p.style.right = Math.round(innerWidth - rail.left + 8) + 'px'; p.style.left = 'auto'; }
+      (function () { // (3.41.4) the list stops above the zoom, navigator and ••• buttons and scrolls
+        var top = parseFloat(p.style.top) || 0, lim = innerHeight - 10;
+        ['#viewCtl', '.qn-modebtn', '.qn-scrollbtn', '#menuFab'].forEach(function (q) { var e = document.querySelector(q); if (!e || e.classList.contains('hidden')) return; var r = e.getBoundingClientRect(); if (r.width && r.top > top + 80) lim = Math.min(lim, r.top - 10); });
+        p.style.maxHeight = Math.round(Math.max(160, lim - top)) + 'px';
+      })();
+      p.dataset.pk = pk;
+    }
     showOpts(false);
-    (function () { // (3.41.4) the list stops above the zoom, navigator and ••• buttons and scrolls
-      var top = parseFloat(p.style.top) || 0, lim = innerHeight - 10;
-      ['#viewCtl', '.qn-modebtn', '.qn-scrollbtn', '#menuFab'].forEach(function (q) { var e = document.querySelector(q); if (!e || e.classList.contains('hidden')) return; var r = e.getBoundingClientRect(); if (r.width && r.top > top + 80) lim = Math.min(lim, r.top - 10); });
-      p.style.maxHeight = Math.round(Math.max(160, lim - top)) + 'px';
-    })();
     var eng = S.canvas.ink(), list = eng.layers(), blends = window.QNInk.BLENDS, th = eng.layerThumbs(92, 52, quick), tc = S.canvas.textCounts ? S.canvas.textCounts() : {};
     // (3.44.6, #175) A picture that is the same as last time keeps its element (made again, a busy layer took about a
     // tenth of a second); a quick refresh (after a stroke) keeps a changed layer's picture until the pen rests about 1 s.
+    // (3.48.0, #175) Each picture is shown as an image made from its drawing, not as a copy of every line in the page:
+    // putting the panel together again then moves one element per layer, where the copies made the browser work out the
+    // style and layout of every line of the note (all 1,320 on the busy note) after every tap in the panel. A layer with
+    // pictures or live windows in it keeps the copy (an image can't show those).
+    th = thumbImgs(th);
     var thPrev = S.lthPrev || {}, oldTh = {};
-    Array.prototype.forEach.call(p.querySelectorAll('.lcard[data-id] > .lthumb > svg'), function (e) { oldTh[e.parentNode.parentNode.getAttribute('data-id')] = e; });
+    Array.prototype.forEach.call(p.querySelectorAll('.lcard[data-id] > .lthumb > svg, .lcard[data-id] > .lthumb > img.lthimg'), function (e) { oldTh[e.parentNode.parentNode.getAttribute('data-id')] = e; });
     if (quick && eng.thumbsStale && eng.thumbsStale()) S.lthT = setTimeout(function again() { if (S.canvas && S.canvas.busy && S.canvas.busy()) { S.lthT = setTimeout(again, 400); return; } renderLayers(); }, 1000);
     var sel = S.lsel, html = '';
     if (sel) {
@@ -2779,6 +2801,26 @@
     p.innerHTML = html;
     Array.prototype.forEach.call(p.querySelectorAll('i[data-lthk]'), function (e) { e.parentNode.replaceChild(oldTh[e.getAttribute('data-lthk')], e); });
     S.lthPrev = th;
+  }
+  var thumbUrl = {}; // layer id -> { svg, ink, url, html }
+  function thumbImgs(th) {
+    var ink = getComputedStyle(document.documentElement).getPropertyValue('--ink').trim() || '#222', out = {}, keep = {};
+    Object.keys(th).forEach(function (id) {
+      var svg = th[id], c = thumbUrl[id];
+      if (c && c.svg === svg && c.ink === ink) { keep[id] = c; out[id] = c.html; return; } // unchanged (the usual case)
+      if (!svg || /<image|<foreignObject/.test(svg) || !window.Blob || !window.URL || !URL.createObjectURL) { out[id] = svg; return; }
+      {
+        if (c) URL.revokeObjectURL(c.url);
+        var txt = svg.replace('<svg ', '<svg xmlns="http://www.w3.org/2000/svg" ').replace(/var\(--ink\)/g, ink);
+        var m = /width="(\d+)" height="(\d+)"/.exec(svg) || [0, 92, 52];
+        c = { svg: svg, ink: ink, url: URL.createObjectURL(new Blob([txt], { type: 'image/svg+xml' })) };
+        c.html = '<img class="lthimg" alt="" width="' + m[1] + '" height="' + m[2] + '" src="' + c.url + '">';
+      }
+      keep[id] = c; out[id] = c.html;
+    });
+    Object.keys(thumbUrl).forEach(function (id) { if (!keep[id]) URL.revokeObjectURL(thumbUrl[id].url); });
+    thumbUrl = keep;
+    return out;
   }
   function bgThumb(B, kind) { // a little square of the grid (on the texture's colour) or of the texture
     var Q = window.QNBg, surf = Q.surfaceColour(B) || getComputedStyle(document.documentElement).getPropertyValue('--paper').trim();
@@ -3925,6 +3967,8 @@
   var A = 'var(--accent)', Y = '#f2c94c', INKC = 'var(--ink)', MUT = 'var(--muted)', SOFT = 'var(--accent-soft)', SURF = 'var(--surface)', RULE = 'var(--rule)';
   function art(inner) { return '<svg viewBox="0 0 240 140" class="wn-art" aria-hidden="true">' + inner + '</svg>'; }
   var SLIDES = [
+    { t: 'Smoother on busy notes', d: 'On notes with many lines: opening shows the page at once and fills in the rest of the lines in a moment, adding a layer and tapping in the Layers panel no longer redraw every line, moving the page with two fingers and erasing do less work on each move, and the folders list opens faster with thousands of notes. Nothing about your notes or how they are saved has changed.',
+      a: art('<rect x="20" y="14" width="200" height="112" rx="14" fill="' + SURF + '" stroke="' + RULE + '"/><path d="M40 96c20-40 40-40 60-10s40 30 60-10 30-20 40-6" fill="none" stroke="' + INKC + '" stroke-width="4" stroke-linecap="round"/><path d="M150 40h44M160 52h34M170 64h24" stroke="' + A + '" stroke-width="4" stroke-linecap="round"/>') },
     { t: 'Speed, taper and minimum size', d: 'Pen › Speed, taper and minimum size: Faster = thinner makes a quick stroke thinner than a slow one; Taper thins both ends of a line as the pen lifts; Minimum size is the thinnest that pressure or speed will make it. They are pen settings on this device (nothing new is saved in a note), all at 0 until you move them. How dark the colour gets with pressure is Pressure › Opacity.',
       a: art('<rect x="20" y="14" width="200" height="112" rx="14" fill="' + SURF + '" stroke="' + RULE + '"/><path d="M36 92C70 40 120 40 204 92C120 70 70 70 36 92Z" fill="' + INKC + '"/>') },
     { t: 'Colour palettes, a pressure curve, averaging and folders in folders', d: 'The Colours card has a palette to choose (Basic, Pastel, Earth, Vivid, Greys, or your own: New palette…, then + Add this colour), a Recent row of the colours you used last, and, in Chrome or Edge on a computer, an eyedropper that picks any colour on the screen. Pen › Pressure › Custom: drag the two handles of the curve to say how hard you press for how thick a line. Pen › Averaging follows the average of your last stretch of line, next to Smoothing and the Stabiliser. Opening a folder now also shows the folders inside it. And an older version of the app no longer throws away parts of a drawing it does not know from a newer one.',

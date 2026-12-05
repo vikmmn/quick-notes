@@ -130,7 +130,7 @@ Background Sync. The service worker sends them with the current Google sign-in e
 and updates the note's copy on the device. The app takes back anything not yet started when it comes back, so a
 change is never sent twice. Where Background Sync isn't available (iPhone), the app sends what it can before freezing.
 
-## Speed on busy pages and with many notes (3.44.4 to 3.44.6)
+## Speed on busy pages and with many notes (3.44.4 to 3.48.0)
 - **Moving the page.** On a page with many things drawn (250 or more), moving, zooming and turning use a picture of
   the page (Settings › Smoothness › page picture) or, where the page can't be a picture (picture off, text art,
   shapes, live windows, clipping layers), make the page its own layer for the graphics chip while it moves. Either way
@@ -145,12 +145,23 @@ change is never sent twice. Where Background Sync isn't available (iPhone), the 
   (3.44.6) The last Drive file text kept with each note is no longer copied on every save (the stored record is the
   same), and a save waiting for a quiet moment holds off until the stroke being drawn has ended.
 - **Layer look.** Dragging a layer's opacity slider, hiding or showing a layer, or changing its blend now changes only
-  that layer in place (3.44.5); before, each step built every line of the page again. Adding a layer, changing clipping,
-  and opening a note still draw the whole page.
+  that layer in place (3.44.5); before, each step built every line of the page again. (3.48.0) Adding, deleting,
+  moving or masking a layer makes the layer groups again but keeps every unchanged line's element and moves it into
+  place; each line's page markup is kept while the line is unchanged (same rule as saving). Opening a busy note
+  (over 400 things) puts the first 200 on the page at once and the rest a few dozen at a time between frames,
+  bottom first; anything that redraws the page meanwhile finishes the rest straight away.
 - **Layers panel while drawing.** Each layer's little picture is kept while that layer is unchanged (3.44.6). After a
   stroke, undo or erase with the panel open, the panel updates at once but the changed layer's picture is redrawn
   only once the pen has rested about a second (never during a stroke); before, every layer's picture was built again
   from every line after each stroke (about a quarter of a second on a busy page on the Tab S6 Lite).
+  (3.48.0) The pictures are shown as images made from each layer's drawing (a layer with pictures or live windows
+  keeps the vector copy), so rebuilding the panel after a tap no longer restyles every line of the note; where the
+  panel goes is worked out when it opens or the window or tool rail changes, not after every tap.
+- **Fingers and pen on a busy page (3.48.0).** Where the page area sits on screen is measured once when a pen or
+  finger comes down (and its size kept by a resize watcher), instead of on every move: each measurement after a
+  change forced the browser to restyle and lay out the whole page inside the move handler. The page picture used
+  while moving hides the drawing with opacity rather than visibility, which restyled every line.
+- **Folders drawer (3.48.0).** Notes per folder and per label are counted in one pass, not once per folder.
 
 ## Feedback to the developer (through the sign-in helper)
 The feedback button sends each report (words, the annotated picture and the details) through the sign-in helper to
