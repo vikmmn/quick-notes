@@ -86,6 +86,21 @@ try { (function () { var p = JSON.parse(localStorage.getItem('qn-pen') || '{}'),
   :root { --puck: #26272b; --puck-ink: #ececef; }
   .tlx { position: fixed; z-index: 31; }
   .tlx button { min-height: 0; padding: 0; border: 0; letter-spacing: 0; }
+  /* (3.51, #137/#177) Movable bars and cards: the grip (::before, a short line on top; on the left for a bar lying across) and
+     the resize mark (::after, at the bottom; on the right for a bar lying across). Placed by app.js (Movable bars and cards). */
+  .mv-free { position: fixed !important; left: var(--mvx) !important; top: var(--mvy) !important; right: auto !important; bottom: auto !important; transform: none !important; margin: 0 !important; }
+  .mv-on::before, .mv-rs::after { content: ''; display: block; flex: none; align-self: stretch; box-sizing: border-box; width: 100%; height: 14px; position: sticky; z-index: 3; grid-column: 1 / -1; --mvl: color-mix(in srgb, currentColor 42%, transparent); border-radius: 3px; touch-action: none; }
+  .mv-on::before { order: -99; top: 0; margin: -2px 0 2px; cursor: grab; background: linear-gradient(var(--mvl), var(--mvl)) center / 20px 3px no-repeat; }
+  .mv-rs::after { order: 99; bottom: 0; margin: 2px 0 -2px; cursor: nwse-resize; background: linear-gradient(135deg, transparent 0 52%, var(--mvl) 52% 61%, transparent 61% 70%, var(--mvl) 70% 79%, transparent 79%) center bottom 1px / 12px 12px no-repeat; }
+  #penOpts.mv-on::before, #penOpts.mv-rs::after, #layersPanel.mv-on::before, #layersPanel.mv-rs::after { background-color: var(--surface); } /* text scrolling under them stays readable */
+  .mv-row::before, .mv-row.mv-rs::after { width: 14px; height: auto; top: auto; bottom: auto; }
+  .mv-row::before { left: 0; margin: 0 2px 0 -2px; background-size: 3px 20px; }
+  .mv-row.mv-rs::after { right: 0; margin: 0 -2px 0 2px; cursor: ew-resize; }
+  .mv-flow { display: grid !important; grid-template-columns: repeat(var(--mvc, 1), auto); grid-auto-flow: row; justify-content: start; align-content: start; width: auto !important; height: auto !important; max-height: none !important; max-width: none !important; overflow: visible !important; }
+  .mv-box { width: var(--mvw) !important; height: var(--mvh) !important; max-height: var(--mvh) !important; max-width: none !important; }
+  :root[data-tl=pucks] .tool-row.mv-on, :root[data-skin=studio] .tool-row.mv-on { color: var(--puck-ink, #eee); } /* the grip shows on a dark bar */
+  .mv-dragging, .mv-dragging * { user-select: none !important; -webkit-user-select: none !important; }
+  .mv-dragging .mv-free { transition: none !important; }
   :root:not([data-tl=rail]) .tools .tool-opts { z-index: 33; }
   /* Rail on phones: an upright phone gets a tall, narrow card (the page stays visible beside it); a sideways
      phone a wide, short one and a rail that uses the whole height. */

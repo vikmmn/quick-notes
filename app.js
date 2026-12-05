@@ -2059,7 +2059,20 @@
     pad.addEventListener('pointermove', function (e) { if (e.buttons || e.pressure) show(e); });
   }
   // The settings card opens beside the tool, when the chosen tool is tapped again.
-  function placeOpts() {
+  function placeOpts() { placeOpts0(); cardOnScreen(); }
+  // (3.51, #137) With the bars movable, the card can be asked to open where there is no room (a rail moved low, a narrow
+  // phone): slide it back onto the screen, and never taller than the screen. A card moved by hand is placed by its own rules.
+  function cardOnScreen() {
+    var c = $('penOpts'); if (!$('tools').classList.contains('opts') || c.classList.contains('mv-free')) return;
+    var W = innerWidth, H = innerHeight, fixed = getComputedStyle(c).position === 'fixed', o = fixed ? { left: 0, top: 0 } : $('tools').getBoundingClientRect();
+    function box() { return { left: o.left + c.offsetLeft, top: o.top + c.offsetTop, width: c.offsetWidth, height: c.offsetHeight }; } // not the rect: the card may be mid pop-in (scaled)
+    var r = box(); if (!r.width) return;
+    if (r.height > H - 16) { c.style.maxHeight = (H - 16) + 'px'; r = box(); }
+    var x = Math.max(8, Math.min(W - 8 - r.width, r.left)), y = Math.max(8, Math.min(H - 8 - r.height, r.top));
+    if (Math.abs(x - r.left) > 0.5) { c.style.left = Math.round(x - o.left) + 'px'; c.style.right = 'auto'; }
+    if (Math.abs(y - r.top) > 0.5) { c.style.top = Math.round(y - o.top) + 'px'; c.style.bottom = 'auto'; }
+  }
+  function placeOpts0() {
     var card0 = $('penOpts');
     if ((PREF.tl || 'rail') === 'ws') { // (3.41) a fixed-size panel beside the tool; scroll inside it for every sub-tool
       var col = $('tools').querySelector('.tl-wscol'), tb = col && col.querySelector('.tlb[aria-pressed="true"]'), cr = col ? col.getBoundingClientRect() : { right: 60 }, br = tb ? tb.getBoundingClientRect() : cr;
@@ -2161,6 +2174,7 @@
     tlClear(); applyWs();
     if (tl === 'wheel') buildWheel(); else if (tl === 'pucks') buildPucks(); else if (tl === 'pen1') buildPal(); else if (tl === 'ws') buildWs();
     if ($('tools').classList.contains('opts')) placeOpts();
+    if (MV) mvApply(); // (3.51, #137) moved and resized bars
   }
   function tlRefresh() { // after a tool, colour or size change: the parts that show them
     var c = tlColour();
@@ -2214,8 +2228,9 @@
     var col = $('tools') && $('tools').querySelector('.tl-wscol'); if (!col) return;
     var root = document.documentElement, top = 8, panelTop = Infinity, fabTop = Infinity;
     ['topChrome', 'tabBar'].forEach(function (id) { var r = wsShown($(id)); if (r && r.left < 80) top = Math.max(top, r.bottom + 8); });
-    ['toolQuick', 'penQuick'].forEach(function (id) { var r = wsShown($(id)); if (r) panelTop = Math.min(panelTop, r.top); });
+    ['toolQuick', 'penQuick'].forEach(function (id) { var r = !mvFree($(id)) && wsShown($(id)); if (r) panelTop = Math.min(panelTop, r.top); }); // (3.51, #137) a panel moved by hand is where the user put it
     var fr = wsShown($('menuFab')); if (fr) fabTop = fr.top;
+    if (mvFree(col)) { col.style.maxHeight = ''; root.classList.remove('ws-beside'); root.style.setProperty('--ws-rr', Math.round(col.getBoundingClientRect().right) + 'px'); return; } // moved by hand: it stays there
     var need = col.scrollHeight, stackBot = Math.min(innerHeight - 8, panelTop - 8, fabTop - 8);
     var beside = panelTop < Infinity && stackBot - top < need;       // it would have to scroll: put the panels beside it instead
     var bot = beside ? Math.min(innerHeight - 8, fabTop - 8) : stackBot;
@@ -2667,6 +2682,151 @@
     if (t.dataset.cw != null && S.canvas) S.canvas.ink().curveWeight(Math.pow(10, +t.value / 50));
   });
   $('tools').addEventListener('change', function (e) { if (e.target.dataset.cc) { noteColour(e.target.value); savePref(); setTool(PREF.tool); } if (e.target.dataset.cw != null && S.canvas) S.canvas.ink().curveWeight(Math.pow(10, +e.target.value / 50), true); });
+
+  // ---------- Movable bars and cards (3.51, #137/#177) ----------
+  // Every tool bar and card has a grip (the short line on its top, or on its left for a bar lying across) to move it,
+  // and the ones where it makes sense a resize mark at the bottom: a tool bar then flows into more columns (or rows),
+  // a card gets wider or taller. Positions are kept on this device per layout and per screen kind and turn (PREF.mv),
+  // as a share of the free room, so a bar left at an edge stays at that edge. Always kept on the screen, and a bar is
+  // never made smaller than its tools: every tool stays visible. Settings › Tool layout › Reset positions.
+  // The grip and the mark are ::before / ::after of the bar itself (they survive its contents being rebuilt); only a
+  // pointerdown on them starts anything, so drawing on the page never runs this code beyond one class test.
+  var MV = { live: null, ro: null, t: 0 };
+  function mvKey() { return (PREF.tl || 'rail') + '.' + (TL.dev || devClass()); }
+  function mvSaved() { var a = PREF.mv && PREF.mv[mvKey()]; return a || {}; }
+  function mvItems() { // { k: name, g: element with the grip, m: element that moves, z: 'flow' | 'box' | '' }
+    var tl = PREF.tl || 'rail', T = $('tools'), out = [];
+    function add(k, g, m, z) { if (g) out.push({ k: k, g: g, m: m || g, z: z || '' }); }
+    if (tl === 'rail' || tl === 'pucks') add('bar', T.querySelector('.tool-row'), T, 'flow');
+    add('wscol', T.querySelector('.tl-wscol'), null, 'flow');
+    add('wslay', T.querySelector('.tl-wslayers'));
+    add('pal', T.querySelector('.tl-pal'), null, 'flow');
+    add('puckl', T.querySelector('.tl-pucks-l')); add('puckr', T.querySelector('.tl-pucks-r'));
+    add('card', $('penOpts'), null, 'box'); add('quick', $('toolQuick')); add('size', $('penQuick')); add('layers', $('layersPanel'), null, 'box');
+    return out;
+  }
+  function mvShown(e) { var r = e.getBoundingClientRect(); return r.width && r.height && getComputedStyle(e).display !== 'none' ? r : null; }
+  function mvCells(g) { return [].filter.call(g.children, function (c) { return c.offsetWidth || c.offsetHeight; }); }
+  function mvPitch(g) { var c = mvCells(g)[0], cs = getComputedStyle(g), gap = parseFloat(cs.gap) || 3; return c ? [c.offsetWidth + gap, c.offsetHeight + gap] : [46, 46]; }
+  function mvCols(it, want) { // columns for a tool bar: never so few that it runs off the screen top to bottom, nor so many it runs off sideways
+    var g = it.g, n = mvCells(g).length || 1, p = mvPitch(g), W = innerWidth, H = innerHeight;
+    var maxC = Math.max(1, Math.floor((W - 34) / p[0])), maxR = Math.max(1, Math.floor((H - 70) / p[1]));
+    return Math.max(Math.ceil(n / maxR), Math.min(maxC, n, Math.max(1, Math.round(want || 1))));
+  }
+  function mvSize(it, s) { // apply (or clear) a saved size
+    var g = it.g;
+    if (it.z === 'flow') { var on = !!(s && s.c); g.classList.toggle('mv-flow', on); if (on) g.style.setProperty('--mvc', mvCols(it, s.c)); return; }
+    if (it.z === 'box') {
+      var b = !!(s && s.w); g.classList.toggle('mv-box', b); if (!b) return;
+      g.style.setProperty('--mvw', Math.round(Math.min(innerWidth - 16, Math.max(180, s.w))) + 'px');
+      g.style.setProperty('--mvh', Math.round(Math.min(innerHeight - 16, Math.max(120, s.h))) + 'px');
+    }
+  }
+  function mvPlace(it, s) { // a share of the free room to screen pixels, always on the screen
+    var m = it.m, r = mvShown(m); if (!r) return;
+    var W = innerWidth, H = innerHeight, x = 8 + Math.max(0, Math.min(1, s.x)) * Math.max(0, W - 16 - r.width), y = 8 + Math.max(0, Math.min(1, s.y)) * Math.max(0, H - 16 - r.height);
+    m.style.setProperty('--mvx', Math.round(x) + 'px'); m.style.setProperty('--mvy', Math.round(y) + 'px');
+    if (m === $('tools') && (PREF.tl || 'rail') === 'rail') m.classList.toggle('left', x + r.width / 2 < W / 2); // the card opens on the side with room
+  }
+  function mvZone(g, x, y) { // 'move' on the grip, 'size' on the resize mark, '' elsewhere
+    var r = g.getBoundingClientRect(), row = g.classList.contains('mv-row'), G = 22;
+    if (g.classList.contains('mv-rs') && (row ? x > r.right - G : y > r.bottom - G)) return 'size';
+    return (row ? x < r.left + G : y < r.top + G) ? 'move' : '';
+  }
+  function mvTouch(e) { // a finger on a grip must not scroll the bar instead (only on the bars themselves, so the page's touches are never held up)
+    if (e.target === e.currentTarget && e.touches.length === 1 && mvZone(e.currentTarget, e.touches[0].clientX, e.touches[0].clientY)) e.preventDefault();
+  }
+  function mvApply() {
+    var sv = mvSaved(), items = mvItems();
+    (MV.hosts || []).forEach(function (o) { if (!items.some(function (it) { return it.g === o.g; })) { o.g.classList.remove('mv-on', 'mv-rs', 'mv-row', 'mv-flow', 'mv-box'); if (!items.some(function (it) { return it.m === o.m; })) o.m.classList.remove('mv-free'); } });
+    MV.hosts = items;
+    items.forEach(function (it) {
+      var s = sv[it.k], g = it.g, cs = getComputedStyle(g);
+      g.classList.add('mv-on'); g.classList.toggle('mv-rs', !!it.z);
+      if (!g._mvT) { g._mvT = true; g.addEventListener('touchstart', mvTouch, { passive: false }); }
+      g.classList.toggle('mv-row', !(s && s.c) && cs.display.indexOf('flex') > -1 && cs.flexDirection === 'row' && cs.flexWrap === 'nowrap');
+      mvSize(it, s);
+      var free = !!(s && s.x != null); it.m.classList.toggle('mv-free', free);
+      if (free) mvPlace(it, s);
+      if (window.ResizeObserver) { if (!MV.ro) MV.ro = new ResizeObserver(function () { if (!MV.live) mvSoon(); }); MV.ro.observe(it.m); }
+    });
+    if (!(sv.bar && sv.bar.x != null) && (PREF.tl || 'rail') === 'rail') $('tools').classList.toggle('left', !!PREF.toolsLeft);
+  }
+  function mvSoon() { cancelAnimationFrame(MV.t); MV.t = requestAnimationFrame(function () { if (!MV.live) mvApply(); }); }
+  function mvFree(m) { return m && m.classList.contains('mv-free'); }
+  addEventListener('resize', function () { clearTimeout(MV.rt); MV.rt = setTimeout(mvApply, 160); });
+  function mvSave(it, part) { PREF.mv = PREF.mv || {}; var a = PREF.mv[mvKey()] = PREF.mv[mvKey()] || {}; a[it.k] = Object.assign(a[it.k] || {}, part); savePref(); }
+  function mvShare(m, x, y) { var r = m.getBoundingClientRect(), W = innerWidth, H = innerHeight; return { x: W - 16 - r.width > 0 ? (x - 8) / (W - 16 - r.width) : 0, y: H - 16 - r.height > 0 ? (y - 8) / (H - 16 - r.height) : 0 }; }
+  function mvAvoid(it) { // after a drop: step out of whatever it landed on (other bars, the menu button, the top bar), if there is room
+    var m = it.m, W = innerWidth, H = innerHeight, others = [];
+    mvItems().forEach(function (o) { if (o.m !== m && !m.contains(o.m) && !o.m.contains(m)) { var r = mvShown(o.m); if (r) others.push(r); } });
+    ['menuFab', 'topChrome', 'tabBar', 'viewCtl'].forEach(function (id) { var e = $(id), r = e && mvShown(e); if (r && r.height < H / 2) others.push(r); });
+    [].forEach.call(document.querySelectorAll('.qn-modebtn, .qn-scrollbtn'), function (e) { var r = mvShown(e); if (r) others.push(r); });
+    for (var pass = 0; pass < 4; pass++) {
+      var r = m.getBoundingClientRect(), hit = others.filter(function (o) { return r.left < o.right && r.right > o.left && r.top < o.bottom && r.bottom > o.top; })[0];
+      if (!hit) return;
+      var x = r.left, y = r.top, opts = [[hit.left - 6 - r.width, y], [hit.right + 6, y], [x, hit.top - 6 - r.height], [x, hit.bottom + 6]].filter(function (p) { return p[0] >= 8 && p[1] >= 8 && p[0] + r.width <= W - 8 && p[1] + r.height <= H - 8; });
+      if (!opts.length) return;
+      opts.sort(function (a, b) { return Math.hypot(a[0] - x, a[1] - y) - Math.hypot(b[0] - x, b[1] - y); });
+      m.style.setProperty('--mvx', Math.round(opts[0][0]) + 'px'); m.style.setProperty('--mvy', Math.round(opts[0][1]) + 'px');
+    }
+  }
+  document.addEventListener('pointerdown', function (e) {
+    var g = e.target; if (!g.classList || !g.classList.contains('mv-on') || MV.live) return;
+    var mode = mvZone(g, e.clientX, e.clientY); if (!mode) return;
+    var r = g.getBoundingClientRect();
+    var it = mvItems().filter(function (x) { return x.g === g; })[0]; if (!it) return;
+    e.preventDefault(); e.stopPropagation();
+    var mr = it.m.getBoundingClientRect();
+    if (!mvFree(it.m)) { // let go of its usual place without a jump: the bar stays where it is on the screen
+      it.m.style.setProperty('--mvx', Math.round(mr.left) + 'px'); it.m.style.setProperty('--mvy', Math.round(mr.top) + 'px'); it.m.classList.add('mv-free');
+      var r1 = g.getBoundingClientRect();
+      it.m.style.setProperty('--mvx', Math.round(mr.left + r.left - r1.left) + 'px'); it.m.style.setProperty('--mvy', Math.round(mr.top + r.top - r1.top) + 'px');
+      mr = it.m.getBoundingClientRect();
+    }
+    var st = MV.live = { it: it, mode: mode, id: e.pointerId, x: e.clientX, y: e.clientY, l: mr.left, t: mr.top, w: r.width, h: r.height, n: mvCells(g).length, p: mvPitch(g), c: +getComputedStyle(g).getPropertyValue('--mvc') || 1 };
+    document.documentElement.classList.add('mv-dragging');
+    try { g.setPointerCapture(e.pointerId); } catch (x) {}
+    function mv(ev) {
+      if (ev.pointerId !== st.id) return; ev.preventDefault();
+      var dx = ev.clientX - st.x, dy = ev.clientY - st.y, m = it.m, W = innerWidth, H = innerHeight;
+      if (st.mode === 'move') {
+        var b = m.getBoundingClientRect();
+        m.style.setProperty('--mvx', Math.round(Math.max(8, Math.min(W - 8 - b.width, st.l + dx))) + 'px');
+        m.style.setProperty('--mvy', Math.round(Math.max(8, Math.min(H - 8 - b.height, st.t + dy))) + 'px');
+        if (m === $('tools') && (PREF.tl || 'rail') === 'rail') m.classList.toggle('left', st.l + dx + b.width / 2 < W / 2);
+        if (!mvFree($('penOpts')) && $('tools').classList.contains('opts') && (PREF.tl || 'rail') !== 'rail') placeOpts();
+      } else if (it.z === 'flow') {
+        var want = Math.abs(dx) > Math.abs(dy) ? (st.w + dx) / st.p[0] : st.n / Math.max(1, Math.round((st.h + dy - 40) / st.p[1]));
+        st.cols = mvCols(it, want); mvSize(it, { c: st.cols }); g.classList.remove('mv-row');
+      } else {
+        st.sz = { w: Math.min(W - 8 - st.l, st.w + dx), h: Math.min(H - 8 - st.t, st.h + dy) }; mvSize(it, st.sz);
+      }
+    }
+    function up(ev) {
+      if (ev.pointerId !== st.id) return;
+      g.removeEventListener('pointermove', mv); g.removeEventListener('pointerup', up); g.removeEventListener('pointercancel', up);
+      document.documentElement.classList.remove('mv-dragging');
+      var m = it.m, part = {};
+      if (st.mode === 'size') { if (st.cols) part.c = st.cols; if (st.sz) { var gr = g.getBoundingClientRect(); part.w = gr.width; part.h = gr.height; } }
+      else mvAvoid(it);
+      var b = m.getBoundingClientRect(), keep = mvShare(m, b.left, b.top); part.x = keep.x; part.y = keep.y;
+      MV.live = null; mvSave(it, part); mvApply();
+      if ((PREF.tl || 'rail') === 'ws') wsFitSoon();
+      if ($('tools').classList.contains('opts')) placeOpts();
+    }
+    g.addEventListener('pointermove', mv); g.addEventListener('pointerup', up); g.addEventListener('pointercancel', up);
+  }, true);
+  document.addEventListener('click', function (e) { if (e.target.classList && e.target.classList.contains('mv-on') && document.documentElement.classList.contains('mv-dragging')) e.stopPropagation(); }, true);
+  mvApply();
+  function mvReset() { // this layout's positions and sizes, on every kind of screen; the wheel too
+    var tl = PREF.tl || 'rail';
+    if (PREF.mv) Object.keys(PREF.mv).forEach(function (k) { if (k.split('.')[0] === tl) delete PREF.mv[k]; });
+    if (tl === 'wheel') delete PREF.wheelAt;
+    savePref();
+    mvItems().forEach(function (it) { it.m.classList.remove('mv-free'); it.g.classList.remove('mv-flow', 'mv-box'); });
+    applyLayout();
+  }
 
   // ---------- Zoom, navigator and turning ----------
   function applyViewPrefs() {
@@ -3890,6 +4050,7 @@
        ['pucks', 'Pucks', 'like Sketchbook: a tool bar, a size puck (drag ↕ size, ↔ opacity), a colour puck and a corner menu'], ['pen1', 'Pen first', 'almost nothing on screen: one button opens all the tools in two rings (everyday ones inside, the rest outside), then Colours and Layers'],
        ['ws', 'Workspaces', 'Write, Draw, Board or All: the workspace button on the left edge with its tools above and below; tap it for the next workspace, hold and slide to choose; Layers alone on the right; tap a tool again for its sub-tools in a small panel that scrolls']]
         .map(function (o) { return opt('tl', o[0], o[1], (PREF.tl || 'rail') === o[0], o[2]); }).join('') + '</div>' +
+      '<p style="margin-top:10px !important">Move a bar or card by the short line on its top (on its left for a bar lying across); drag the mark at its bottom corner to resize it. Kept for each layout, upright and sideways, on this device.</p><button type="button" data-act="mvreset">Reset positions</button>' +
       ((PREF.tl || 'rail') === 'pen1' ? '<p style="margin-top:10px !important">Rings (Pen first; try each and send feedback)</p><div class="pick" style="margin:0">' +
         opt('rings', 'full', 'A · Full rings', (PREF.rings || 'full') === 'full', 'everyday tools inside, every other tool outside, settings in the middle') +
         opt('rings', 'arcs', 'B · Arcs from the button', PREF.rings === 'arcs', 'the same two rings as quarter arcs, fanning out from the button') +
@@ -3943,6 +4104,7 @@
         if (act === 'deffont') PREF.defFont = b.dataset.v || ''; else PREF.defSize = +b.dataset.v;
         savePref(); applyTextDefault(); var sc2 = $('sheet'), y2 = sc2 ? sc2.scrollTop : 0; settingsSheet(); sc2 = $('sheet'); if (sc2) sc2.scrollTop = y2; return;
       }
+      if (act === 'mvreset') { mvReset(); toast('Bars and cards are back where they start (this layout).', null, null, 2500); return; }
       if (act === 'treset') { delete PREF.toolOrder; savePref(); location.reload(); return; }
       if (act === 'start') { PREF.start = b.dataset.v; savePref(); settingsSheet(); return; }
       if (act === 'skin' || act === 'shade' || act === 'motion') { PREF[act] = b.dataset.v; savePref(); applyLook(); settingsSheet(); return; }
