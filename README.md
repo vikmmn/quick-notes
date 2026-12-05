@@ -162,6 +162,8 @@ change is never sent twice. Where Background Sync isn't available (iPhone), the 
   change forced the browser to restyle and lay out the whole page inside the move handler. The page picture used
   while moving hides the drawing with opacity rather than visibility, which restyled every line.
 - **Folders drawer (3.48.0).** Notes per folder and per label are counted in one pass, not once per folder.
+- **Device copy (3.48.0).** A note's stored record that is exactly the same as the one this device last wrote for it
+  (for example Drive's change list bringing this device's own upload back) is not written again. The record layout is unchanged.
 
 ## Feedback to the developer (through the sign-in helper)
 The feedback button sends each report (words, the annotated picture and the details) through the sign-in helper to

@@ -228,7 +228,7 @@
         } catch (e) { resolve(null); }
       });
     }
-    var inkText = new WeakMap();
+    var inkText = new WeakMap(), lastPut = {}, putting = {}; // note id -> what was last written for it (put)
     function tx(mode) { return db.transaction('notes', mode).objectStore('notes'); }
     // (3.44.4, #175) Opening the app read every note at once (5,408 on the Tab S6 Lite) and turned every drawing from text
     // back into lines before the list could show: up to 2.9 s with the screen frozen. Now the notes are read in batches,
@@ -298,14 +298,23 @@
         // (3.44.6, #175) The last Drive file text (base, megabytes on a busy drawing) is text, which can't change: it is
         // kept as it is instead of being copied twice with the rest. The stored record is the same.
         var base = copy.base; if (typeof base === 'string') delete copy.base;
-        copy = JSON.parse(JSON.stringify(copy));
+        var cj = JSON.stringify(copy);
+        // (3.48.0, #175, Founder OK 5 Dec) A record exactly the same as the one this device last wrote for the note is not
+        // written again. Drive's change list bringing this device's own save back (only the checksum, unchanged) wrote the
+        // whole record (drawing text and last Drive text, megabytes on a busy note) a second time after every upload.
+        var lw = lastPut[n.id];
+        if (lw && lw.j === cj && lw.s === s && lw.b === base) return Promise.resolve();
+        copy = JSON.parse(cj);
         if (typeof base === 'string') copy.base = base;
         copy.inkS = s; delete copy.ink;
         delete copy.isDraft;
-        if (!db) { mem[n.id] = copy; return Promise.resolve(); }
-        return req(tx('readwrite').put(copy)).catch(function () {});
+        var mark = { j: cj, s: s, b: base };
+        if (!db) { mem[n.id] = copy; lastPut[n.id] = mark; return Promise.resolve(); }
+        delete lastPut[n.id]; putting[n.id] = mark; // only the newest write for the note counts when it lands
+        return req(tx('readwrite').put(copy)).then(function () { if (putting[n.id] === mark) { lastPut[n.id] = mark; delete putting[n.id]; } }, function () { if (putting[n.id] === mark) delete putting[n.id]; });
       },
       del: function (id) {
+        delete lastPut[id]; delete putting[id];
         if (!db) { delete mem[id]; return Promise.resolve(); }
         return req(tx('readwrite').delete(id)).catch(function () {});
       },
