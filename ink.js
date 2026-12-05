@@ -1965,9 +1965,13 @@
           (count > 2 ? I('dx', 'Spread evenly across', '<path d="M4 4v16M20 4v16M10 8v8M14 8v8"/>') + I('dy', 'Spread evenly down', '<path d="M4 4h16M4 20h16M8 10h8M8 14h8"/>') : '') +
           '<button type="button" data-act="back">Done</button>';
       } else if (mode === 'arrange') { // in front of or behind other things
+        var I3 = function (act, label, d) { return '<button type="button" class="ic" data-act="' + act + '" data-tip="' + label + '" aria-label="' + label + '"><svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">' + d + '</svg></button>'; };
         var I2 = function (act, label, d) { return '<button type="button" class="ic" data-arr="' + act + '" data-tip="' + label + '" aria-label="' + label + '"><svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round">' + d + '</svg></button>'; };
         h = T('Arrange') + I2('front', 'To the front', '<rect x="8" y="8" width="10" height="10" rx="1" fill="currentColor"/><path d="M5 15V5h10"/>') + I2('fwd', 'Forward', '<rect x="8" y="8" width="10" height="10" rx="1"/><path d="M13 11v4M11 13h4"/><path d="M5 15V5h10"/>') +
           I2('bwd', 'Backward', '<rect x="8" y="8" width="10" height="10" rx="1"/><path d="M11 13h4"/><path d="M5 15V5h10"/>') + I2('back', 'To the back', '<rect x="5" y="5" width="10" height="10" rx="1" fill="currentColor"/><path d="M18 9v9H9"/>') +
+          // (3.50.0, #138) Flip (mirror) and quarter turns
+          '<span class="bt">Flip, turn</span>' + I3('fliph', 'Flip left to right', '<path d="M12 3v18" stroke-dasharray="2 2"/><path d="M9 7L4 17h5zM15 7l5 10h-5z"/>') + I3('flipv', 'Flip upside down', '<path d="M3 12h18" stroke-dasharray="2 2"/><path d="M7 9L17 4v5zM7 15l10 5v-5z"/>') +
+          I3('rot-90', 'Turn 90° left', '<path d="M9 4H4v5"/><path d="M4 9a8 8 0 1 1 2 7"/>') + I3('rot90', 'Turn 90° right', '<path d="M15 4h5v5"/><path d="M20 9a8 8 0 1 0-2 7"/>') +
           '<button type="button" data-act="back">Done</button>';
       } else if (mode === 'lock') { // two locks: can't be rubbed out, can't be selected (a small sign shows on each)
         var hasE = sel.items.length && sel.items.every(lockedE);
@@ -1993,6 +1997,7 @@
           (sel.items.length > 1 || isShape ? B('bool', isShape ? 'Shape: join, cut out, overlap, exclude' : 'Combine shapes: join, cut out, overlap, exclude', '<path d="M3 6h11v11H3z"/><path d="M9 9h12v12H9z"/>') : '') +
           (sel.boxes.length && BX.hasImages(sel.boxes) ? B('imgout', 'Take images out (each becomes its own object)', '<rect x="3" y="6" width="13" height="12" rx="2"/><path d="M3 15l4-4 4 4M15 3h6v6M21 3l-7 7"/>') : '') +
           (sel.items.length ? B('warp', sel.warp ? 'Done distorting' : 'Distort (corners: perspective, sides: skew)', sel.warp ? '<path d="M5 12l5 5 9-10"/>' : '<path d="M4 6l16-2-2 16-14-3z"/><path d="M4 6l6 6M20 4l-8 8"/>') : '') +
+          (sel.items.length ? B('replace', 'Replace: draw the new version, then press Replace; it takes this one\'s place, layer and group', '<path d="M4 7h11l-3-3M20 17H9l3 3"/>') : '') + // (3.50.0, #142)
           (o.toNewNote ? B('newnote', 'To new note', '<path d="M6 3h8l4 4v14H6z"/><path d="M12 11v6M9 14h6"/>') : '') +
           (sel.boxes.length ? B('toart', 'To Text art (part of the drawing)', '<path d="M4 20l6-16 6 16M7 14h6"/><path d="M19 3v5M16.5 5.5h5"/>') : '') +
           (hasArt ? B('outline', 'To outlines (each letter becomes lines you can erase, nudge, fill)', '<path d="M5 20l7-16 7 16h-3l-1.6-4H9.6L8 20z"/><path d="M10.6 13h2.8L12 9.5z"/>') : '') +
@@ -2161,6 +2166,8 @@
         o.notice(act === 'topen' ? 'Pen line: Nudge and Smooth bend it freely now.' : 'Curve: nudge moves its points (or a line\'s end); use the Curve tool to edit, join or break it.');
         return;
       }
+      if (act === 'replace') { replaceStart(); return; }
+      if (act === 'fliph' || act === 'flipv' || act === 'rot90' || act === 'rot-90') { quickXf(act); return renderBar('arrange'); }
       if (act === 'editcurve') { var cid = sel.items[0].id; o.toTool('curve'); self.editCurve(cid); return; }
       if (act === 'zoom') { o.zoomTo(sel.box); return; }
       if (act === 'copylink') { o.copyLink(sel.box); return; }
@@ -2496,6 +2503,58 @@
       if (p[0] >= x && p[0] <= x + w && p[1] >= y && p[1] <= y + h) return 'move';
       return null;
     }
+    // (3.50.0, #142) Replace: the picked things are remembered (with their layer, where they sit in it and the collective they
+    // are in); whatever is drawn, written or filled after that, on any layer, takes their place when Replace is pressed:
+    // same layer, same place in front/behind, same collective, as one undo step. Cancel leaves everything as it is.
+    var repl = null;
+    function replaceStart() {
+      if (!sel || !sel.items.length) return;
+      var ids = {}, before = {}, L = null, at = Infinity, g = sel.items[0].g || null;
+      sel.items.forEach(function (it) { ids[it.id] = 1; if (it.g !== g) g = null; });
+      layers.forEach(function (l) { l.items.forEach(function (it, i) { before[it.id] = 1; if (ids[it.id] && (!L || l === L)) { if (!L) L = l; at = Math.min(at, i); } }); });
+      if (!L) return;
+      repl = { ids: ids, before: before, layer: L.id, at: at, g: g };
+      setSel(null); replaceBar();
+      if (o.toTool) o.toTool('pen');
+    }
+    function replaceBar() {
+      var host = o.uiHost; if (!host) return;
+      var bar = host.querySelector('.qn-replbar');
+      if (!repl) { if (bar) bar.remove(); return; }
+      if (!bar) {
+        bar = document.createElement('div'); bar.className = 'qn-replbar';
+        bar.style.cssText = 'position:absolute;left:50%;bottom:76px;transform:translateX(-50%);z-index:40;display:flex;gap:8px;align-items:center;padding:8px 10px 8px 14px;border-radius:14px;background:var(--surface);border:1px solid var(--rule);box-shadow:0 10px 30px rgba(0,0,0,.18);font:500 14px/1.3 var(--font);color:var(--ink);max-width:calc(100% - 24px)';
+        bar.innerHTML = '<span>Draw, write or fill the new version, then</span><button type="button" data-rp="go" style="padding:6px 12px;border-radius:10px;border:0;background:var(--accent);color:var(--accent-ink);font:inherit">Replace</button><button type="button" data-rp="no" style="padding:6px 10px;border-radius:10px;border:1px solid var(--rule);background:transparent;color:inherit;font:inherit">Cancel</button>';
+        bar.addEventListener('pointerdown', function (e) { e.stopPropagation(); });
+        bar.addEventListener('click', function (e) { var b = e.target.closest('[data-rp]'); if (!b) return; e.stopPropagation(); if (b.dataset.rp === 'go') replaceFinish(); else { repl = null; replaceBar(); } });
+        host.appendChild(bar);
+      }
+    }
+    function replaceFinish() {
+      var R = repl; if (!R) return;
+      var fresh = [];
+      layers.forEach(function (l) { l.items.forEach(function (it) { if (!R.before[it.id]) fresh.push(it); }); });
+      if (!fresh.length) { o.notice('Nothing new yet: draw the new version first (or Cancel).'); return; }
+      var L = layers.filter(function (l) { return l.id === R.layer; })[0];
+      if (!L) { o.notice('Its layer is gone, so there is nothing to replace.'); repl = null; replaceBar(); return; }
+      layers.forEach(function (l) { l.items = l.items.filter(function (it) { return !R.ids[it.id] && fresh.indexOf(it) < 0; }); });
+      var at = Math.min(R.at, L.items.length);
+      fresh.forEach(function (it) { if (R.g) it.g = R.g; else delete it.g; invalidate(it); });
+      Array.prototype.splice.apply(L.items, [at, 0].concat(fresh));
+      repl = null; replaceBar(); done('ink');
+      if (o.toTool) o.toTool('lasso'); setSel(fresh, []);
+    }
+    // (3.50.0, #138) Flip and quarter turns from the Select bar: the same as dragging the handles exactly that far (a side
+    // handle dragged across the middle mirrors; the turn handle a quarter of the way round), so everything picked, text
+    // boxes and pictures included, behaves as it does by hand, and it is one undo step.
+    function quickXf(kind) {
+      if (!sel || !sel.box || (!sel.items.length && !sel.boxes.length)) return;
+      var b = sel.box, cx = b.x + b.w / 2, cy = b.y + b.h / 2, R = 100, keep = drag;
+      if (kind === 'rot90' || kind === 'rot-90') { startTransform('rotate', [cx + R, cy]); applyTransform(kind === 'rot90' ? [cx, cy + R] : [cx, cy - R]); }
+      else if (kind === 'fliph') { startTransform('sx1', [cx + R, cy]); drag.b = { x: cx, y: cy, w: 0, h: 0 }; applyTransform([cx - R, cy]); }
+      else { startTransform('sy1', [cx, cy + R]); drag.b = { x: cx, y: cy, w: 0, h: 0 }; applyTransform([cx, cy - R]); }
+      drag = keep; refreshBox(); flushPatch(); commit();
+    }
     function startTransform(kind, p) {
       sel.items.slice().forEach(own);
       var b = sel.box;
@@ -2657,10 +2716,11 @@
         // Tap (3.21.1): a quick tap picks just that thing (or, on empty space, picks nothing); tap and hold adds it to
         // what is picked, or takes it away if it is already in. A drag on the selection still moves it.
         var holdTap = function (d) { d.holdT = setTimeout(function () { if (drag === d && !d.far) { d.held = true; toggleAt(p); if (navigator.vibrate) navigator.vibrate(15); } }, 450); };
-        if (hnd) { startTransform(hnd, p); if (opt.lasso.how === 'tap' && hnd === 'move') holdTap(drag); return true; }
+        if (hnd) { startTransform(hnd, p); if ((opt.lasso.how === 'tap' || opt.lasso.how === 'both') && hnd === 'move') holdTap(drag); return true; }
         if (opt.lasso.how === 'tap') { drag = { pick: p }; holdTap(drag); return true; }
         drag = { lasso: [p], t: Date.now(), prev: sel ? { items: sel.items.slice(), boxes: sel.boxes.slice() } : null };
-        if ((opt.lasso.op || 'new') === 'new') setSel(null); return true;
+        if (opt.lasso.how === 'both') holdTap(drag); // (3.50.0, #149) Tap and lasso: holding still adds the thing under the pen, or takes it out
+        if ((opt.lasso.op || 'new') === 'new' && opt.lasso.how !== 'both') setSel(null); return true; // (Tap and lasso keeps it until the loop or tap decides)
       }
       if (tool === 'curve') return curveDown(p);
       if (tool === 'pen') {
@@ -2678,7 +2738,7 @@
         return true;
       }
       if (tool === 'erase') { drag = { erase: true, any: false }; cursor = [p[0], p[1], opt.erase.s / Z()]; eraseAt(p); drawUi(); return true; }
-      if (tool === 'nudge') { drag = { nudge: true, last: p, any: false }; cursor = [p[0], p[1], opt.nudge.r / Z()]; drawUi(); return true; }
+      if (tool === 'nudge') { if (opt.nudge.sc === 'sel' && !nudgeSel) o.notice('Nudge / Smooth works on the selection: pick lines with Select first, then come back.'); drag = { nudge: true, last: p, any: false }; cursor = [p[0], p[1], opt.nudge.r / Z()]; drawUi(); return true; }
       if (tool === 'fill') {
         if (opt.fill.m === 'lasso') drag = { lasso: [p], fillShape: true };
         else drag = { tap: p, t: Date.now() };
@@ -2761,6 +2821,8 @@
         drawUi(); return;
       }
       if (drag.lasso) {
+        if (drag.held) return;
+        if (drag.holdT && Math.hypot(p[0] - drag.lasso[0][0], p[1] - drag.lasso[0][1]) > 6 / Z()) { clearTimeout(drag.holdT); drag.holdT = null; }
         drag.lasso.push(p);
         if (drag.fillShape && opt.pen.snap !== false) { // hold still at the end: a clean filled shape, like the pen's shapes
           var fh = drag.fhold;
@@ -2772,10 +2834,20 @@
       if (drag.nudge) {
         cursor = [p[0], p[1], opt.nudge.r / Z()];
         var R = opt.nudge.r / Z(), k = opt.nudge.k, dx = p[0] - drag.last[0], dy = p[1] - drag.last[1];
+        // (3.50.0, #139/#140) What it works on: everything under the circle (as before), only the first thing the circle
+        // touched in this stroke (the top one), or only what was picked with Select before switching to Nudge / Smooth.
+        var nsc = opt.nudge.sc || 'all';
+        if (nsc === 'first' && !drag.only) {
+          for (var li = layers.length - 1; li >= 0 && !drag.only; li--) { var l0 = layers[li]; if (!editable(l0)) continue;
+            for (var ii = l0.items.length - 1; ii >= 0; ii--) { var c0 = l0.items[ii]; if (!boxy(c0) && c0.t !== 'b' && hits(c0, drag.last[0], drag.last[1], R)) { drag.only = c0.id; break; } } }
+          if (!drag.only) { drag.last = p; drawUi(); return; }
+        }
         layers.forEach(function (l) {
           if (!editable(l)) return;
           l.items.forEach(function (it) {
             if (boxy(it) || it.t === 'b') return; // nudging bends lines; text, images and shapes are moved with Select
+            if (nsc === 'first' && it.id !== drag.only) return;
+            if (nsc === 'sel' && !(nudgeSel && nudgeSel[it.id])) return;
             var b = itemBox(it);
             if (p[0] < b.x - R || p[0] > b.x + b.w + R || p[1] < b.y - R || p[1] > b.y + b.h + R) return;
             if (it.cv) { // (3.42) a curve doesn't bend: the control point (or line end) nearest takes the whole move
@@ -2833,7 +2905,7 @@
       clearTimeout(d.holdT);
       if (d.held) return; // tap and hold: already added or taken away
       if (d.crop) { if (d.far) { refreshBox(); commit(); } drawUi(); return; }
-      if (d.kind && !d.far && opt.lasso.how === 'tap' && d.kind === 'move') { tapPick(d.start); return; } // a quick tap: just that
+      if (d.kind && !d.far && (opt.lasso.how === 'tap' || opt.lasso.how === 'both') && d.kind === 'move') { if (d.held) return; tapPick(d.start); return; } // a quick tap: just that
       if (d.kind) { if (!d.far) return; refreshBox(); flushPatch(); commit(); return; }
       if (d.pick) { if (!d.far) tapPick(d.pick); return; }
       if (d.stroke) {
@@ -2862,6 +2934,7 @@
       if (d.nudge) { cursor = null; flushPatch(); if (d.any) commit(); return; }
       if (d.tap) { fillAt(d.tap); return; }
       if (d.lasso) {
+        clearTimeout(d.holdT); if (d.held) { drawUi(); return; } // (3.50.0, #149) the hold already added or took out the thing
         var poly = d.lasso, len = 0;
         for (var i = 1; i < poly.length; i++) len += Math.hypot(poly[i][0] - poly[i - 1][0], poly[i][1] - poly[i - 1][1]);
         if (d.fillShape) {
@@ -2869,7 +2942,7 @@
           if (len < 20 / Z()) return;
           var L = active();
           if (!editable(L)) { o.notice('This layer is locked or hidden.'); return; }
-          addFill(L, [simplify(poly.map(function (q) { return [q[0], q[1]]; }), Math.min(0.8, 0.6 / Z()))], true); // (3.43, #166) tolerance of under a screen pixel: zoomed in, a curved fill no longer comes out as a polygon
+          addFill(L, [simplify(smoothRing(poly.map(function (q) { return [q[0], q[1]]; }), (opt.fill.sm || 0) * 40 / Z()), Math.min(0.8, 0.6 / Z()))], true); // (3.43, #166) tolerance of under a screen pixel: zoomed in, a curved fill no longer comes out as a polygon
           return;
         }
         if (len < 12 / Z()) { // a tap: pick what is under it
@@ -2929,6 +3002,19 @@
         }
       });
     }
+    // (3.50.0, #164) Fill › Smoothing: each point of a drawn shape's outline moves to the average of the outline within R
+    // (page units) either side of it, measured along the outline, which goes all the way round; R 0 leaves it as drawn.
+    function smoothRing(P, R) {
+      var n = P.length; if (!(R > 0) || n < 5) return P;
+      var acc = [0]; for (var i = 1; i <= n; i++) acc.push(acc[i - 1] + Math.hypot(P[i % n][0] - P[i - 1][0], P[i % n][1] - P[i - 1][1]));
+      var L = acc[n]; if (L < R * 2) R = L / 2; if (!(R > 0)) return P;
+      return P.map(function (q, i) {
+        var sx = q[0], sy = q[1], c = 1;
+        for (var d = 1; d < n; d++) { var j = (i + d) % n, a = acc[i + d >= n ? i + d - n : i + d] - acc[i] + (i + d >= n ? L : 0); if (a > R) break; sx += P[j][0]; sy += P[j][1]; c++; }
+        for (d = 1; d < n; d++) { var k = (i - d + n) % n, b = acc[i] - acc[i - d < 0 ? i - d + n : i - d] + (i - d < 0 ? L : 0); if (b > R) break; sx += P[k][0]; sy += P[k][1]; c++; }
+        return [sx / c, sy / c];
+      });
+    }
     function addFill(L, rings, onTop) {
       var f = { id: uid('f'), t: 'f', c: opt.fill.c, o: opt.fill.o, d: rings };
       if (opt.fill.pt && DEFS[opt.fill.pt]) { f.pt = opt.fill.pt; if (opt.fill.ps && opt.fill.ps !== 1) f.ps = opt.fill.ps; if (opt.fill.pd && opt.fill.pd !== 1) f.pd = opt.fill.pd; } // a home-made pattern
@@ -2963,7 +3049,12 @@
       for (var k in cells) { var c = cells[k]; out.push({ x: c.x, y: c.y, w: c.r - c.x, h: c.b - c.y }); }
       return out;
     };
-    self.setTool = function (t) { if (t !== 'text') finishText(); if (t !== 'curve' && cedit) curveEnd(); tool = t; if (t !== 'lasso') setSel(null); cursor = null; drawUi(); };
+    var nudgeSel = null; // (3.50.0, #140) what was picked when Nudge / Smooth was chosen: ids
+    self.setTool = function (t) {
+      if (t !== 'text') finishText(); if (t !== 'curve' && cedit) curveEnd();
+      if (t === 'nudge' && tool !== 'nudge') { nudgeSel = null; if (sel && sel.items.length) { nudgeSel = {}; sel.items.forEach(function (it) { nudgeSel[it.id] = 1; }); } }
+      tool = t; if (t !== 'lasso') setSel(null); cursor = null; drawUi();
+    };
     self.tool = function () { return tool; };
     // Guides (3.24): put one on the page (or take it away), ask which are there, clear them all.
     self.guideToggle = function (k) { var c = (o.center ? o.center() : [200, 200, 0]).slice(); c[3] = 1 / Z(); var on = G.toggle(k, c, c[2] || 0); drawUi(); return on; };

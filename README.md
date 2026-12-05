@@ -34,6 +34,14 @@ It asks Google only for the files it makes (`drive.file`), never the rest of Dri
   Palettes and recents stay on the device. Pen › Pressure › Curve: Soft, Normal, Firm, or Custom, a graph with two handles to drag (a cubic Bézier
   from no pressure to full pressure); it changes the width each new point is given, so nothing new is saved in a note. Pen › Averaging (3.46)
   follows the average of the last stretch of the line (up to 40 screen pixels), next to Smoothing (rounds the line off) and the Stabiliser (a rope).
+  (3.50) Select › Arrange: Flip left to right, Flip upside down, Turn 90° left/right (as if the side or turn handle had been
+  dragged exactly; pictures and Text art keep their reading direction when flipped). Select › Replace: the picked things are
+  remembered; what is drawn, written or filled next (any layer) takes their place, layer, front-to-back position and collective
+  when Replace is pressed (one undo step; Cancel keeps everything). Select › Tap and lasso: a tap picks, holding adds or takes
+  out, a drag draws a loop (with New / Adds / Takes out). Nudge / Smooth › Works on: all under the circle, the first thing
+  touched in each stroke, or only what was picked with Select before. Fill › Smoothing: a drawn shape's outline is averaged
+  along itself (up to 40 screen px). The Connect card also has the Paper choices. Workspaces: a tap goes round Write, Draw,
+  Board; All tools is chosen from the list (hold), and in All a tap opens the list.
   Pen › Pressure › Darkness (3.49, pen strokes): the colour itself gets darker where the pen pressed hard and lighter where it
   pressed lightly (up to 70% towards black or white at 100), worked out from each point's width number, while the line stays
   opaque; Pressure › Opacity is separate and can be used with it. Kept in the note as one number per line (`dk`, after the

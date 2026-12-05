@@ -1791,7 +1791,8 @@
     } else if (t === 'lasso') {
       var lm = (o.lasso && o.lasso.m) || 'most', how = o.lasso.how || 'loop', sc = o.lasso.sc || 'all';
       html = G(chip('Lasso', 'data-set="lasso.how" data-v="loop" title="Draw a loop round things"', how === 'loop') +
-          chip('Tap to pick', 'data-set="lasso.how" data-v="tap" title="A quick tap picks just that (empty space: nothing); tap and hold adds it, or takes it out if already picked"', how === 'tap')) +
+          chip('Tap to pick', 'data-set="lasso.how" data-v="tap" title="A quick tap picks just that (empty space: nothing); tap and hold adds it, or takes it out if already picked"', how === 'tap') +
+          chip('Tap and lasso', 'data-set="lasso.how" data-v="both" title="One tap picks a thing; hold on another to add it (hold again to take it out); drag to draw a loop"', how === 'both')) + // (3.50.0, #149)
         G(HINT('From') + chip('All layers', 'data-set="lasso.sc" data-v="all"', sc === 'all') + chip('This layer', 'data-set="lasso.sc" data-v="layer"', sc === 'layer') +
           chip('This group', 'data-set="lasso.sc" data-v="group" title="The layer group the current layer is in"', sc === 'group')) +
         G(HINT('Picks what is') + chip('Partly in', 'data-k="lasso" data-m="part" title="Anything the loop touches"', lm === 'part') +
@@ -1802,13 +1803,17 @@
         G(HINT(how === 'tap' ? 'Tap picks one. Tap and hold adds it, or takes it out. Tap empty space to clear. Drag to move, corner to resize, knob to rotate.' : 'Circle to select, or tap one. Tap empty space to clear. Drag to move, corner to resize, knob to rotate.'));
     } else if (t === 'nudge') {
       html = G(chip('Nudge', 'data-k="nudge" data-m="nudge"', o.nudge.m === 'nudge') + chip('Smooth', 'data-k="nudge" data-m="smooth"', o.nudge.m === 'smooth')) +
-        G(slider('Reach', 'nudge', 'r', 10, 160, o.nudge.r) + slider('Strength', 'nudge', 'k', 5, 100, o.nudge.k, 100));
+        G(slider('Reach', 'nudge', 'r', 10, 160, o.nudge.r) + slider('Strength', 'nudge', 'k', 5, 100, o.nudge.k, 100)) +
+        G(HINT('Works on') + chip('All under the circle', 'data-set="nudge.sc" data-v="all"', (o.nudge.sc || 'all') === 'all') + // (3.50.0, #139/#140)
+          chip('First thing touched', 'data-set="nudge.sc" data-v="first" title="Only the line the circle touched first in each stroke"', o.nudge.sc === 'first') +
+          chip('Only the selection', 'data-set="nudge.sc" data-v="sel" title="Pick lines with Select first, then choose Nudge / Smooth: only those change"', o.nudge.sc === 'sel'));
     } else if (t === 'fill') {
       html = G(chip('Draw a shape', 'data-k="fill" data-m="lasso"', o.fill.m === 'lasso') + chip('Tap an area', 'data-k="fill" data-m="tap"', o.fill.m === 'tap')) +
         G(swatches(o.fill.c, 'fill')) + '<div class="osec">Pattern</div>' + G(styleChips('fill', o.fill.pt, 'data-pt')) +
         (o.fill.pt ? G(slider('Pattern size', 'fill', 'ps', 20, 400, o.fill.ps || 1, 100) + slider('Spacing', 'fill', 'pd', 100, 400, o.fill.pd || 1, 100)) +
           G(HINT('Hold the pen still at the end of a shape for a clean circle, box, star…')) : G(HINT('Hold the pen still at the end of a shape for a clean circle, box, star…'))) +
-        G(slider('Opacity', 'fill', 'o', 5, 100, o.fill.o, 100));
+        G(slider('Opacity', 'fill', 'o', 5, 100, o.fill.o, 100)) +
+        G(slider('Smoothing', 'fill', 'sm', 0, 100, o.fill.sm || 0, 100)) + G(HINT('Smoothing rounds off a drawn shape\'s outline (Draw a shape)')); // (3.50.0, #164)
     } else if (t === 'text') {
       // Artistic text: part of the drawing, in the current layer. (Double-tap still makes a normal text box.)
       var TF = [['"Google Sans", Roboto, system-ui, sans-serif', 'Sans'], ['Lora, serif', 'Serif'], ['"JetBrains Mono", monospace', 'Mono'],
@@ -1823,7 +1828,8 @@
       var le = PREF.linkE == null ? '>' : PREF.linkE, lk = PREF.linkK || 'curve';
       html = G(HINT('Drag from one note or paper to another to join them. Drag out to empty space: a new one there, already joined. Tap a line to change or delete it.')) +
         '<div class="olabel">New lines</div>' + G(chip('→', 'data-lnke=">" title="Arrow at the end"', le === '>') + chip('↔', 'data-lnke="<>" title="Arrows at both ends"', le === '<>') + chip('—', 'data-lnke="" title="No arrows"', le === '')) +
-        G(chip('Curved', 'data-lnkk="curve"', lk === 'curve') + chip('Straight', 'data-lnkk="line"', lk === 'line'));
+        G(chip('Curved', 'data-lnkk="curve"', lk === 'curve') + chip('Straight', 'data-lnkk="line"', lk === 'line')) +
+        paperCard(); // (3.50.0, #145) Paper (sticky notes, cards, sheets, cardboard) to connect, here too; it stays on the Text card as well
     }
     else if (t === 'hand') html = G(HINT('One finger moves the page; a tap does nothing. Double tap a thing to pick it (Select). Triple tap to type: in the text you tap, or new text on empty space.')) +
         G(HINT('Two fingers move, zoom and turn the page with every tool. Writing with the pen switches to Pen by itself.'));
@@ -2251,7 +2257,12 @@
       if (!g || e.pointerId !== g.id) return;
       var d = g; g = null; clearTimeout(d.t);
       if (e.type === 'pointercancel') return;
-      if (!d.open) { var i = WS_ORDER.indexOf(wsCur()); wsSet(WS_ORDER[(i + 1) % WS_ORDER.length]); return; }
+      // (3.50.0, #163) A tap goes round the workspaces without "All tools"; All is chosen from the list (hold). In All, a tap
+      // opens the list instead of moving on, and picking a workspace there starts the round again.
+      if (!d.open) {
+        if (wsCur() === 'all') { wsList(d.b); return; }
+        var ring = WS_ORDER.filter(function (w) { return w !== 'all'; }), i = ring.indexOf(wsCur()); wsSet(ring[(i + 1) % ring.length]); return;
+      }
       var hot = $('tools').querySelector('.tl-wspop button.hot');
       if (hot) { wsListClose(); wsSet(hot.dataset.wsv); } // otherwise the list stays open: tap one
     }
@@ -3968,6 +3979,8 @@
   var A = 'var(--accent)', Y = '#f2c94c', INKC = 'var(--ink)', MUT = 'var(--muted)', SOFT = 'var(--accent-soft)', SURF = 'var(--surface)', RULE = 'var(--rule)';
   function art(inner) { return '<svg viewBox="0 0 240 140" class="wn-art" aria-hidden="true">' + inner + '</svg>'; }
   var SLIDES = [
+    { t: 'Flip, turn, Replace and more ways to pick', d: 'Select › Arrange now flips (left to right, upside down) and turns by 90°. Select › Replace: draw, write or fill the new version, press Replace, and it takes the old one\'s place, layer and group. Select › Tap and lasso: tap picks, hold adds or takes out, drag draws a loop (New / Adds / Takes out still work). Nudge / Smooth › Works on: everything under the circle, the first thing touched, or only the selection. Fill › Smoothing rounds off drawn shapes. Connect has the Paper choices too. In the Workspaces layout a tap goes round the workspaces without All tools (hold to choose All).',
+      a: art('<rect x="20" y="14" width="200" height="112" rx="14" fill="' + SURF + '" stroke="' + RULE + '"/><path d="M120 30v80" stroke="' + RULE + '" stroke-width="2" stroke-dasharray="4 4"/><path d="M110 40L60 100h50zM130 40l50 60h-50z" fill="' + A + '"/>') },
     { t: 'Pressure › Darkness', d: 'Pen › Pressure › Darkness: the colour itself gets darker the harder you press, and lighter with a light touch, while the line stays fully opaque (Pressure › Opacity, which lets the page show through, is still there and can be used with it). It works for pen strokes, from the next line on, and is kept in the note so other devices show it too (an app older than 3.46 shows such a line in its plain colour).',
       a: art('<rect x="20" y="14" width="200" height="112" rx="14" fill="' + SURF + '" stroke="' + RULE + '"/><path d="M40 70h40" stroke="#9aa7b3" stroke-width="10" stroke-linecap="round"/><path d="M80 70h40" stroke="#5f7182" stroke-width="12" stroke-linecap="round"/><path d="M120 70h40" stroke="#2c3e50" stroke-width="14" stroke-linecap="round"/><path d="M160 70h40" stroke="#101820" stroke-width="16" stroke-linecap="round"/>') },
     { t: 'Smoother on busy notes', d: 'On notes with many lines: opening shows the page at once and fills in the rest of the lines in a moment, adding a layer and tapping in the Layers panel no longer redraw every line, moving the page with two fingers and erasing do less work on each move, and the folders list opens faster with thousands of notes. Nothing about your notes or how they are saved has changed.',
