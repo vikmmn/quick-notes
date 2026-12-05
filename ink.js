@@ -173,7 +173,10 @@
   // ---------- Drawing ----------
   var cache = new WeakMap(), boxCache = new WeakMap();
   var staleItems = new WeakSet(); // changed in place since last drawn (3.38: a redraw makes these afresh)
-  function invalidate(it) { cache.delete(it); boxCache.delete(it); staleItems.add(it); inkJSON.delete(it); thumbOk.delete(it); }
+  function invalidate(it) { cache.delete(it); boxCache.delete(it); staleItems.add(it); inkJSON.delete(it); thumbOk.delete(it); svgC.delete(it); }
+  // (3.48.0, #175) Each line's page markup is kept too (same rule as the saved text below): opening a note again, adding a
+  // layer or any full redraw no longer works out every line's outline markup again (fading lines were the slowest).
+  var svgC = new WeakMap();
   // (3.44.6, #175) Items already in a Layers-panel picture; dropped on the same changes as the saved text below.
   var thumbOk = new WeakSet();
   // (3.44.4, #175) Saving on the device: each item's text is kept from the last save and used again while the item is
@@ -452,6 +455,12 @@
     return url;
   }
   function itemSvg(it, plain) {
+    if (plain || it.t === 'x' || it.t === 'i' || it.t === 'b') return itemSvg0(it, plain);
+    for (var i = 0; i < inkLive.length; i++) if (inkLive[i](it)) return itemSvg0(it);
+    var s = svgC.get(it); if (s === undefined) { s = itemSvg0(it); svgC.set(it, s); }
+    return s;
+  }
+  function itemSvg0(it, plain) {
     if (it.t === 'x') return textSvg(it, plain);
     if (it.t === 'i') return it.mk && it.mk !== 'pdf' ? embedSvg(it, plain) : imageSvg(it);
     if (it.t === 'b') return boolSvg(it);
@@ -1098,7 +1107,7 @@
       var st = groupStyle(l); if (g.getAttribute('style') !== st) g.setAttribute('style', st);
       if (l.vis) { if (g.hasAttribute('display')) g.removeAttribute('display'); } else if (g.getAttribute('display') !== 'none') g.setAttribute('display', 'none');
     }
-    function sliceMarkup(sl, k) {
+    function sliceMarkup(sl, k, reuse, lim) {
       var pre = 'c' + k + '-', masks = '';
       sl.parts.forEach(function (pt) {
         var li = layers.indexOf(pt.l), below = layers[li - 1];
@@ -1111,7 +1120,12 @@
       return '<defs>' + masks + '</defs><g transform="translate(' + M + ' ' + M + ')">' + sl.parts.map(function (pt) {
         var l = pt.l, st = groupStyle(l);
         return '<g id="' + pre + 'L-' + l.id + '" data-l="' + l.id + '" style="' + st + '"' + (pt.mask ? ' mask="url(#' + pre + 'm-' + l.id + ')"' : '') + (l.vis ? '' : ' display="none"') + '>' +
-          pt.items.map(function (it) { return itemSvg(it); }).join('') + '</g>';
+          pt.items.map(function (it) {
+            var n = reuse && reuse[it.id]; if (n && nodeItem.get(n) === it) { building.delete(it); return '<g data-qnr="' + it.id + '"></g>'; }
+            if (lim) { if (lim.n <= 0) { lim.rest.push([k, sl.parts.indexOf(pt), it]); building.add(it); return ''; } lim.n--; }
+            building.delete(it);
+            return itemSvg(it);
+          }).join('') + '</g>';
       }).join('') + '</g>';
     }
     var sizeWH = null;
@@ -1130,13 +1144,17 @@
         var gs = sliceGroups(k); if (!gs || gs.length !== pl.slices[k].parts.length) return false;
         for (j = 0; j < gs.length; j++) for (n = gs[j].firstElementChild; n; n = n.nextElementSibling) { var id = n.getAttribute('data-i'); if (!id || have[id]) return false; have[id] = n; }
       }
-      var want = [], used = {}, tmp = document.createElementNS(NS, 'svg');
+      var want = [], used = {}, tmp = document.createElementNS(NS, 'svg'), rest = [];
       for (k = 0; k < pl.slices.length; k++) {
         var parts = pl.slices[k].parts, row = [];
         for (j = 0; j < parts.length; j++) {
-          var list = [];
-          for (i = 0; i < parts[j].items.length; i++) {
-            var it = parts[j].items[i], node = have[it.id];
+          var list = [], its = parts[j].items, end = its.length;
+          // (3.48.0) lines still waiting to be put on the page (see buildRest) stay waiting, if they are the last of their group
+          while (end > 0 && !have[its[end - 1].id] && building.has(its[end - 1]) && !staleItems.has(its[end - 1])) end--;
+          for (i = end; i < its.length; i++) rest.push([k, j, its[i]]);
+          for (i = 0; i < end; i++) {
+            var it = its[i], node = have[it.id];
+            building.delete(it);
             if (!node || used[it.id] || nodeItem.get(node) !== it || staleItems.has(it)) {
               staleItems.delete(it);
               tmp.innerHTML = itemSvg(it);
@@ -1159,6 +1177,7 @@
           groupLook(g, pl.slices[k].parts[j].l);
         }
       }
+      if (rest.length) buildRest(rest);
       return true;
     }
     // (3.44.1) the speed log: how long a redraw of the page takes (those over 2 ms), and how much was on the page then
@@ -1166,7 +1185,30 @@
       var t0 = performance.now(); renderPage();
       var P = window.QNPerf; if (P) { var dt = performance.now() - t0; P.count('redrawAll'); if (dt >= 2) { var n = 0; for (var q = 0; q < layers.length; q++) n += layers[q].items.length; P.rec(2, dt); P.rec(3, n); } }
     }
+    // (3.48.0, #175) A busy page drawn from nothing (opening a note) is put on the page in parts: the first lines at once, the
+    // rest a few dozen at a time between frames, bottom first, so the app answers while it fills in (opening the 1,320-line
+    // note was one 1.1 s freeze at CPU 4x). Anything that redraws the page meanwhile finishes the rest straight away.
+    var buildGen = 0, BUILD_FIRST = 200, BUILD_MIN = 400, building = new WeakSet();
+    function buildRest(q) {
+      var gen = buildGen;
+      (function step() {
+        if (gen !== buildGen) return;
+        var t0 = performance.now();
+        while (q.length && performance.now() - t0 < 12) {
+          var k = q[0][0], j = q[0][1], gs = sliceGroups(k), g = gs && gs[j];
+          if (!g) { q = []; soon(); return; }
+          var batch = [];
+          while (q.length && batch.length < 40 && q[0][0] === k && q[0][1] === j) batch.push(q.shift()[2]);
+          var last = g.lastElementChild;
+          g.insertAdjacentHTML('beforeend', batch.map(function (it) { return itemSvg(it); }).join(''));
+          var n = last ? last.nextElementSibling : g.firstElementChild;
+          batch.forEach(function (it) { building.delete(it); if (n) { nodeItem.set(n, it); n = n.nextElementSibling; } });
+        }
+        if (q.length) setTimeout(step, 0); else drawLocks();
+      })();
+    }
     function renderPage() {
+      buildGen++;
       picEnd(); PIC.no = false;
       cancelAnimationFrame(raf); raf = 0; pending = [];
       plan = makePlan();
@@ -1175,21 +1217,39 @@
         if (BX && BX.setZ) Object.keys(plan.boxZ).forEach(function (id) { BX.setZ(id, plan.boxZ[id]); });
         drawLocks(); drawUi(); return;
       }
+      // (3.48.0, #175) The page's layout changed (a layer added, deleted, moved or masked, text moved in front): the slices and
+      // layer groups are made again, but every line that is still the same keeps its element and is moved into place.
+      // Before, every line was turned into text and back again (adding a layer on a 1,320-line page: about 0.6 s, CPU 4x).
+      var reuse = null;
+      if (lastSig !== null && !window.QNInkFullRedraw) {
+        reuse = {};
+        slices.forEach(function (e) {
+          var root = e.lastElementChild; if (!root) return;
+          for (var g = root.firstElementChild; g; g = g.nextElementSibling) for (var n = g.firstElementChild; n; n = n.nextElementSibling) {
+            var id = n.getAttribute('data-i'), it = id && nodeItem.get(n);
+            if (it && it.id === id && !staleItems.has(it) && !reuse[id]) reuse[id] = n;
+          }
+        });
+      }
       while (slices.length < plan.slices.length) {
         var e = document.createElementNS(NS, 'svg'); e.setAttribute('class', 'ink-layer');
         if (sizeWH) { e.setAttribute('width', sizeWH[0]); e.setAttribute('height', sizeWH[1]); }
         stage.insertBefore(e, ui); slices.push(e);
       }
+      var lim = null;
+      if (!reuse || !Object.keys(reuse).length) { var cnt = 0; plan.slices.forEach(function (sl) { sl.parts.forEach(function (pt) { cnt += pt.items.length; }); }); if (cnt > BUILD_MIN && !window.QNInkFullRedraw) lim = { n: BUILD_FIRST, rest: [] }; }
       slices.forEach(function (e, k) {
         var sl = plan.slices[k];
         if (!sl) { e.innerHTML = ''; e.style.display = 'none'; return; }
-        e.style.display = ''; e.style.zIndex = sl.z; e.innerHTML = sliceMarkup(sl, k);
+        e.style.display = ''; e.style.zIndex = sl.z; e.innerHTML = sliceMarkup(sl, k, reuse, lim);
+        if (reuse) Array.prototype.forEach.call(e.querySelectorAll('g[data-qnr]'), function (ph) { ph.parentNode.replaceChild(reuse[ph.getAttribute('data-qnr')], ph); });
         var gs = sliceGroups(k);
-        if (gs) sl.parts.forEach(function (pt, j) { var g = gs[j]; if (!g) return; var n = g.firstElementChild; pt.items.forEach(function (it) { staleItems.delete(it); if (n) { nodeItem.set(n, it); n = n.nextElementSibling; } }); });
+        if (gs) sl.parts.forEach(function (pt, j) { var g = gs[j]; if (!g) return; var n = g.firstElementChild; pt.items.forEach(function (it) { staleItems.delete(it); if (n && !building.has(it)) { nodeItem.set(n, it); n = n.nextElementSibling; } }); });
       });
       lastSig = planSig(plan);
       if (BX && BX.setZ) Object.keys(plan.boxZ).forEach(function (id) { BX.setZ(id, plan.boxZ[id]); });
       drawLocks(); drawUi();
+      if (lim && lim.rest.length) buildRest(lim.rest);
     }
     function soon() { if (!raf) raf = requestAnimationFrame(render); }
     // (3.38) Redraw only the given things, in place, once per frame: a slider used to rebuild the whole page on every
@@ -1219,7 +1279,7 @@
     var owned = new WeakSet();
     var ownedNow = function (it) { return owned.has(it); }; inkLive.push(ownedNow); // (3.44.4) never kept as saved text while being changed
     function own(it) {
-      if (owned.has(it)) { staleItems.add(it); inkJSON.delete(it); thumbOk.delete(it); return it; } // about to change in place: drawn (and saved) afresh next time
+      if (owned.has(it)) { staleItems.add(it); inkJSON.delete(it); thumbOk.delete(it); svgC.delete(it); return it; } // about to change in place: drawn (and saved) afresh next time
       var l = layerOf(it); if (!l) return it;
       var c = JSON.parse(JSON.stringify(it));
       l.items[l.items.indexOf(it)] = c; owned.add(c);
@@ -1419,7 +1479,10 @@
       if (pat.setTransform && window.DOMMatrix) pat.setTransform(new DOMMatrix().scale(GRAIN_U / N));
       return (picGrains[col] = pat);
     }
-    function picShow(on) { slices.forEach(function (e) { e.style.visibility = on ? 'hidden' : ''; }); }
+    // (3.48.0, #175) Hidden with opacity, not visibility: visibility passes down to every line, so the browser worked out the
+    // style of all of them (about 80 ms on a 1,320-line page, CPU 4x) each time the picture came and went during a pan.
+    // The slices take no pointer events either way.
+    function picShow(on) { slices.forEach(function (e) { e.style.opacity = on ? '0' : ''; }); }
     function picMake() { // draws the picture for the view now; false if the page can't be a picture
       var V = o.view && o.view(); if (!V) return false;
       var R = picRect(V), dpr = Math.min(1.5, window.devicePixelRatio || 1), k = picK(R, dpr);
@@ -1520,7 +1583,10 @@
       if (h !== uiLast) { ui.innerHTML = h; uiLast = h; } // (3.44.4, #175) unchanged: not written again (this runs on every frame the view moves)
       placeBar();
     }
-    self.size = function (W, H) { sizeWH = [W, H]; ui.setAttribute('width', W); ui.setAttribute('height', H); slices.forEach(function (e) { e.setAttribute('width', W); e.setAttribute('height', H); }); };
+    // (3.48.0, #175) Only when the size really changes: setting the same width again still made the browser lay out every
+    // line of the page at the next measurement (after each layer tap, stroke or undo on a busy page).
+    function setWH(e, W, H) { if (e.getAttribute('width') !== String(W)) e.setAttribute('width', W); if (e.getAttribute('height') !== String(H)) e.setAttribute('height', H); }
+    self.size = function (W, H) { sizeWH = [W, H]; setWH(ui, W, H); slices.forEach(function (e) { setWH(e, W, H); }); };
     self.topAnchor = topAnchor;
 
     // ---- Curves (3.42): the Curve tool places, traces and edits mathematical curves (curves.js) ----

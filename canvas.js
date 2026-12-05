@@ -72,6 +72,9 @@
     var offs = [];
     function on(t, type, fn, opt) { t.addEventListener(type, fn, opt); offs.push(function () { t.removeEventListener(type, fn, opt); }); }
     var stage = el('div', 'stage', host);
+    on(host, 'pointerdown', function (ev) { hostR = null; hostDown[ev.pointerId] = 1; hostRect(); }, true);
+    on(host, 'pointerup', hostUp, true); on(host, 'pointercancel', hostUp, true);
+    on(window, 'resize', function () { hostR = null; });
     // The page behind everything (3.19): plain, grid, dots or lines, on the theme's paper or a paper colour.
     var pageBg = el('div', 'page-bg', stage);
     // (3.23) Two background layers, drawn by bg.js: a grid over a texture (paper, cloth, wood, steel, boards…).
@@ -138,7 +141,20 @@
     function clampZ(z) { return Math.max(ZMIN, Math.min(ZMAX, z)); }
     function toWorld(sx, sy) { var dx = sx - view.x, dy = sy - view.y, c = Math.cos(-view.r), s = Math.sin(-view.r); return [(dx * c - dy * s) / view.z, (dx * s + dy * c) / view.z]; }
     function toScreen(wx, wy) { var c = Math.cos(view.r), s = Math.sin(view.r); return [view.x + (wx * c - wy * s) * view.z, view.y + (wx * s + wy * c) * view.z]; }
-    function local(ev) { var r = host.getBoundingClientRect(); return [ev.clientX - r.left, ev.clientY - r.top]; }
+    // (3.48.0, #175) Where the page area is on screen. Asking the browser for it after the page has changed (a line rubbed
+    // out, the view moved, the picture shown) makes it work out the whole page's style and layout there and then, inside
+    // the pointer-move handler: on a busy page that was most of the 100 ms moves seen on the Tab S6 Lite while erasing,
+    // slicing and panning. The page area doesn't move while a pen or finger is down, so it is measured once when one comes
+    // down and kept until the last one lifts (otherwise kept for one frame).
+    var hostR = null, hostDown = {}, hostRaf = 0;
+    function hostRect() {
+      if (hostR) return hostR;
+      hostR = host.getBoundingClientRect();
+      if (!Object.keys(hostDown).length && !hostRaf) hostRaf = requestAnimationFrame(function () { hostRaf = 0; if (!Object.keys(hostDown).length) hostR = null; });
+      return hostR;
+    }
+    function hostUp(ev) { delete hostDown[ev.pointerId]; setTimeout(function () { if (!Object.keys(hostDown).length) hostR = null; }, 0); } // after this lift's own handlers
+    function local(ev) { var r = hostRect(); return [ev.clientX - r.left, ev.clientY - r.top]; }
     // While typing, the line being typed stays in view, about a third of the way down the space the keyboard leaves
     // (3.23). The page moves only when the caret gets near the edges of that space.
     var caretRaf = 0;
@@ -272,7 +288,15 @@
       var q = eng.bounds(); r = Math.max(r, q.r); b = Math.max(b, q.b);
       return { r: r, b: b };
     }
-    function autoWidth() { return Math.max(240, host.clientWidth - 2 * M); }
+    // (3.48.0, #175) The page area's size, kept up to date by a resize watcher: asking for it after each change made the
+    // browser lay out the busy page in the middle of every layer tap, stroke and undo.
+    var hostSz = null, hostRO = null;
+    function hostWH() { if (!hostSz || !hostRO) hostSz = [host.clientWidth, host.clientHeight]; return hostSz; }
+    if (window.ResizeObserver) {
+      hostRO = new ResizeObserver(function () { var w = host.clientWidth, h = host.clientHeight; if (hostSz && hostSz[0] === w && hostSz[1] === h) return; hostSz = [w, h]; layout(); });
+      hostRO.observe(host); offs.push(function () { hostRO.disconnect(); });
+    }
+    function autoWidth() { return Math.max(240, hostWH()[0] - 2 * M); }
     var TEXT_W = 620;
     function layout() {
       boxes.forEach(function (b) {
@@ -292,11 +316,11 @@
       });
       drawLinks();
       var c = contentRight();
-      var W = Math.max(host.clientWidth, c.r + 2 * M + 160);
-      var H = Math.max(host.clientHeight, c.b + 2 * M + 200);
+      var W = Math.max(hostWH()[0], c.r + 2 * M + 160);
+      var H = Math.max(hostWH()[1], c.b + 2 * M + 200);
       stage.style.width = W + 'px'; stage.style.height = H + 'px';
       placeHead();
-      svg.setAttribute('width', W); svg.setAttribute('height', H); eng.size(W, H);
+      if (svg.getAttribute('width') !== String(W)) svg.setAttribute('width', W); if (svg.getAttribute('height') !== String(H)) svg.setAttribute('height', H); eng.size(W, H); // (3.48.0, #175) only when changed
       drawSelection(); drawNavSoon(true);
     }
 
@@ -969,7 +993,7 @@
     var touches = {}, gest = null, rotateOn = true, areaMode = false, penAt = 0;
     function tcount() { return Object.keys(touches).length; }
     function pairNow() {
-      var ids = Object.keys(touches).slice(0, 2), r = host.getBoundingClientRect();
+      var ids = Object.keys(touches).slice(0, 2), r = hostRect();
       return ids.map(function (k) { return [touches[k].x - r.left, touches[k].y - r.top]; });
     }
     function startPair() {
