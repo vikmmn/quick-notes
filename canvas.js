@@ -341,6 +341,14 @@
     function backPaper(e) { // (3.35) a sheet or cardboard lies under the other notes when they are at the same depth
       var first = stage.querySelector('.box'); if (first && first !== e) stage.insertBefore(e, first);
     }
+    function auBtn(e, b) { // (3.53, voice notes) the small play button on a card that remembers its part of a recording
+      var x = e.querySelector('.au-play');
+      if (!b.au || !b.au.f) { if (x) x.remove(); return; }
+      if (x) return;
+      x = el('button', 'au-play', e); x.type = 'button'; x.title = 'Play this part of the recording'; x.setAttribute('aria-label', x.title); x.textContent = '▶';
+      x.addEventListener('pointerdown', function (ev) { ev.stopPropagation(); });
+      x.addEventListener('click', function (ev) { ev.stopPropagation(); ev.preventDefault(); if (hooks.voicePlay) hooks.voicePlay(b.au, x); });
+    }
     function mountBox(b) {
       var e = el('div', 'box', stage);
       if (b.st === 'sheet' || b.st === 'kraft') backPaper(e);
@@ -349,6 +357,7 @@
       var grip = el('div', 'grip', e); grip.title = 'Drag to move'; grip.innerHTML = '<svg viewBox="0 0 10 16" width="10" height="16"><circle cx="2" cy="3" r="1.4"/><circle cx="8" cy="3" r="1.4"/><circle cx="2" cy="8" r="1.4"/><circle cx="8" cy="8" r="1.4"/><circle cx="2" cy="13" r="1.4"/><circle cx="8" cy="13" r="1.4"/></svg>';
       var mount = el('div', 'ed', e);
       el('div', 'resize', e).title = 'Drag to change the width';
+      auBtn(e, b); // (3.53) a card made from speech: plays its part of the recording
       var isFirst = boxes[0] === b;
       var pr = protect(b.md);
       var ed = LIB().makeEditor(mount, toEditor(pr.text), {
@@ -1802,6 +1811,58 @@
       eng.addMedia(spec, cx - (w / 2 * Math.cos(a) - h / 2 * Math.sin(a)), cy - (w / 2 * Math.sin(a) + h / 2 * Math.cos(a)), w, h, a);
       return h;
     };
+    // ---- Voice notes (3.53): cards made from speech, laid out in columns, joined by connectors ----
+    // Cards are ordinary text boxes on Card paper; a card may remember its part of a recording (au: file, start, end
+    // in seconds), kept in the box's marker in the note file.
+    function vInfo(b) { var e = editors[b.id]; return { id: b.id, x: b.x, y: b.y, w: e ? e.el.offsetWidth : (b.w || 300), h: e ? e.el.offsetHeight : (b.h || 40), md: b.md || '', au: b.au || null }; }
+    function vFit(b) { // Card paper keeps its size: make it as tall as what is written on it
+      var e = editors[b.id]; if (!e || !b.st) return;
+      layout();
+      var pm = e.el.querySelector('.ProseMirror'), last = pm && pm.lastElementChild; // the bottom of the last paragraph (not the editor, which fills the paper)
+      if (last) b.h = Math.max(110, Math.ceil(last.offsetTop + last.offsetHeight + (last.offsetParent === pm ? pm.offsetTop : 0) + 30));
+    }
+    function vBox(id) { return boxes.filter(function (x) { return x.id === id; })[0]; }
+    self.voiceBoxes = function () { return boxes.filter(function (b) { return editors[b.id]; }).map(vInfo); };
+    self.voiceSpace = function () { // what the page already holds (text, drawings, artboards): left, top, right, bottom
+      var r = null;
+      function add(x, y, w, h) { if (!r) r = { x: x, y: y, r: x + w, b: y + h }; else { r.x = Math.min(r.x, x); r.y = Math.min(r.y, y); r.r = Math.max(r.r, x + w); r.b = Math.max(r.b, y + h); } }
+      self.voiceBoxes().forEach(function (b) { if (b.md.trim() || b.id !== boxes[0].id) add(b.x, b.y, b.w, b.h); });
+      var ib = eng.box ? eng.box() : null; if (ib) add(ib.x, ib.y, ib.w, ib.h);
+      (eng.artboards ? eng.artboards() : []).forEach(function (a) { add(a.x, a.y, a.w, a.h); });
+      return r;
+    };
+    self.pagePoint = function (cx, cy) { var r = hostRect(), w = toWorld(cx - r.left, cy - r.top); return [w[0] - M, w[1] - M]; };
+    self.artboardList = function () { return eng.artboards ? eng.artboards() : []; };
+    self.voiceCard = function (x, y, md, o) {
+      o = o || {};
+      var b = { id: 'b' + window.Notes.shortId(), x: Math.max(0, Math.round(x)), y: Math.max(0, Math.round(y)), w: o.w || 300, md: md || '' };
+      b.st = 'card'; b.h = PAPER.card.h; if (o.sc) b.sc = o.sc;
+      if (o.au) b.au = o.au;
+      if (eng && eng.topAnchor) b.z = eng.topAnchor();
+      var al = eng && eng.activeLayer ? eng.activeLayer() : null; if (al && al !== ink[0].id) b.l = al;
+      boxes.push(b); mountBox(b); applyBoxLayers(); vFit(b); layout(); changed('layout'); record();
+      return vInfo(b);
+    };
+    self.voiceSet = function (id, md, au) { // new words for a card (each pause sends what was said since the last one)
+      var b = vBox(id); if (!b) return null;
+      b.md = md; if (au) b.au = au;
+      var e = editors[id]; if (e) { e.ed.destroy(); e.el.remove(); delete editors[id]; }
+      mountBox(b); applyBoxLayers(); vFit(b); layout(); changed('layout'); record();
+      return vInfo(b);
+    };
+    self.voiceMove = function (id, x, y) { var b = vBox(id); if (!b) return; b.x = Math.max(0, Math.round(x)); b.y = Math.max(0, Math.round(y)); layout(); changed('layout'); record(); };
+    self.voiceLink = function (a, bId) {
+      if (a === bId || !vBox(a) || !vBox(bId) || links.some(function (l) { return l.a === a && l.b === bId || l.a === bId && l.b === a; })) return false;
+      var st = hooks.linkStyle ? hooks.linkStyle() : { e: '>', k: 'curve' };
+      links.push({ id: 'k' + window.Notes.shortId(), a: bId, b: a, e: st.e, k: st.k }); // from the earlier point to the new one
+      layout(); changed('layout'); record(); return true;
+    };
+    self.voiceAudio = function (ids, f) { // the recording reached Drive: its cards learn the file's name
+      ids.forEach(function (id) { var b = vBox(id); if (b && b.au) { b.au.f = f; if (editors[id]) auBtn(editors[id].el, b); } });
+      changed('layout');
+    };
+    self.voiceMedia = function (spec, x, y, w, h) { eng.addMedia(spec, x, y, w, h, 0); if (eng.clearSelection) eng.clearSelection(); }; // placed quietly, not picked
+    self.voiceShow = function (id) { var i = vBox(id) && vInfo(vBox(id)); if (i) centerOn(i.x + M + i.w / 2, i.y + M + i.h / 2); };
     self.insertImage = function (src, where) {
       var a = self.active() ? active : null;
       if (where === 'caret' && a) { a.ed.chain().focus().setImage({ src: src }).run(); flushText(a.box.id); changed('text'); return; }

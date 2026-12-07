@@ -77,6 +77,7 @@
         if (o.h) cur.h = +o.h; // its height (paper keeps its size; plain text grows with what is in it)
         if (o.l) cur.l = String(o.l); // the drawing layer the text belongs to (hidden, locked and faded with it)
         if (o.z != null) cur.z = String(o.z); // the drawing item it sits just in front of ('' = the back of its layer)
+        if (o.au && typeof o.au === 'object') cur.au = { f: String(o.au.f || ''), s: +o.au.s || 0, e: +o.au.e || 0 }; // (3.53) a card from a voice note: its part of the recording (file in Attachments, start, end in seconds)
         boxes.push(cur);
       } else if (cur) cur.lines.push(line);
       else before.push(line);
@@ -111,6 +112,7 @@
       if (b.tk != null) meta.tk = b.tk;
       if (b.st) { meta.st = b.st; if (b.sc) meta.sc = b.sc; if (b.h) meta.h = Math.round(b.h); }
       if (b.z != null) meta.z = b.z;
+      if (b.au) meta.au = { f: b.au.f || '', s: Math.round((+b.au.s || 0) * 10) / 10, e: Math.round((+b.au.e || 0) * 10) / 10 };
       return '<!-- qn:box ' + JSON.stringify(meta) + ' -->\n' +
         String(b.md || '').replace(/\s+$/, '');
     });

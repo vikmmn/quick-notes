@@ -475,7 +475,7 @@
     var foot = (n.labels || []).map(function (l) { return '<span class="chip">' + esc(l) + '</span>'; });
     if (n.conflict) foot.push('<span class="flag">Changed elsewhere</span>');
     if (foot.length) inner += '<div class="foot">' + foot.join('') + '</div>';
-    return '<article class="card' + (S.pick && S.pick.ids[n.id] ? ' picked' : '') + '" tabindex="0" data-id="' + esc(n.id) + '"' + (extra ? '' : cardBg(n)) + '>' + (inner || '<p class="where">Empty note</p>') + '</article>';
+    return '<article class="card' + (S.pick && S.pick.ids[n.id] ? ' picked' : '') + ((PREF.voiceNew || []).indexOf(n.id) > -1 ? ' voice-new' : '') + '" tabindex="0" data-id="' + esc(n.id) + '"' + (extra ? '' : cardBg(n)) + '>' + (inner || '<p class="where">Empty note</p>') + '</article>';
   }
   function renderList() {
     var words = S.q.trim();
@@ -1129,6 +1129,7 @@
     if (typeof hideOverview === 'function') hideOverview();
     if (!isNew && Date.now() - (sync.status().lastSynced || 0) > 5000) setTimeout(function () { sync.run({ pull: true }); }, 0); // (3.39) the newest from other devices
     if (S.cur) closeNote();
+    if ((PREF.voiceNew || []).indexOf(n.id) > -1 && !(V.on && V.noteId === n.id)) { PREF.voiceNew = PREF.voiceNew.filter(function (x) { return x !== n.id; }); savePref(); } // (3.53) seen: no more highlight
     S.cur = n; S.lastOpened = n.id;
     S.view = 'note'; dockFeedback();
     $('listView').classList.add('hidden'); $('editorView').classList.remove('hidden');
@@ -1324,6 +1325,7 @@
     else { closeNote(); showList(); }
   };
   $('newFab').onclick = function () { openNote(newDraft(), true); };
+  $('voiceFab').onclick = function () { if (V.on) vShowScreen(true); else voiceStart('new'); }; // (3.53) a voice note into a new note in the main folder
 
   function setPin(on) {
     $('pinBtn').setAttribute('aria-pressed', on ? 'true' : 'false');
@@ -2123,14 +2125,15 @@
   // ---- Workspaces (3.40, #117): Write, Draw, Links, Board on the same page. Hand, Select and Layers are in every
   // workspace (and Colours in every tool's card); each workspace adds its own tools. "All tools" shows everything,
   // so no tool is ever out of reach. Only which tools show changes: the page, and what is on it, stays the same.
-  var WS = { write: ['type', 'text'], draw: ['pen', 'curve', 'erase', 'nudge', 'fill', 'guide', 'artboard'], board: ['type', 'link', 'pen', 'erase', 'image', 'artboard'], all: null }; // (3.52, #145) Artboard in Draw and Board // (3.41.1, #121/#123/#126/#127) tidied; Links folded into Board
-  var WS_ORDER = ['write', 'draw', 'board', 'all'], WS_ABOVE = { write: 3 }; // how many tools sit above the workspace button (the rest, and Colours, below); others: half
-  var WS_SHARED = ['hand', 'lasso', 'layers'], WS_NAMES = { all: 'All tools', write: 'Write', draw: 'Draw', links: 'Links', board: 'Board' }, WS_SHORT = { all: 'All', write: 'W', draw: 'D', links: 'L', board: 'B' };
+  var WS = { write: ['type', 'text'], draw: ['pen', 'curve', 'erase', 'nudge', 'fill', 'guide', 'artboard'], board: ['type', 'link', 'pen', 'erase', 'image', 'artboard', 'voice'], talk: ['voice', 'type', 'link', 'image'], all: null }; // (3.53) Talk: voice notes // (3.52, #145) Artboard in Draw and Board // (3.41.1, #121/#123/#126/#127) tidied; Links folded into Board
+  var WS_ORDER = ['write', 'draw', 'board', 'talk', 'all'], WS_ABOVE = { write: 3 }; // how many tools sit above the workspace button (the rest, and Colours, below); others: half
+  var WS_SHARED = ['hand', 'lasso', 'layers'], WS_NAMES = { all: 'All tools', write: 'Write', draw: 'Draw', links: 'Links', board: 'Board', talk: 'Talk' }, WS_SHORT = { all: 'All', write: 'W', draw: 'D', links: 'L', board: 'B', talk: 'T' };
   // (3.41.3, #129) Each workspace has its own little picture and colour on its button (and in its list)
   var WS_ICON = {
     write: '<path d="M4 6h16M4 11h16M4 16h10"/><path d="M15 19l1.2-3.6 3.3-3.3a1.3 1.3 0 011.8 1.8l-3.3 3.3z"/>',
     draw: '<path d="M12 3a9 9 0 100 18c1.5 0 2-1.2 1.4-2.2-.7-1.2.1-2.6 1.6-2.6H17a4 4 0 004-4c0-5-4-9.2-9-9.2z"/><circle cx="7.8" cy="11" r="1.1"/><circle cx="10.5" cy="7.3" r="1.1"/><circle cx="15" cy="7.8" r="1.1"/>',
     board: '<rect x="3" y="3" width="8" height="8" rx="1.5"/><rect x="13" y="3" width="8" height="5" rx="1.5"/><rect x="13" y="10" width="8" height="11" rx="1.5"/><rect x="3" y="13" width="8" height="8" rx="1.5"/>',
+    talk: '<rect x="9" y="3" width="6" height="11" rx="3"/><path d="M5.5 11a6.5 6.5 0 0013 0M12 17.5V21"/>',
     all: '<rect x="4" y="4" width="6" height="6" rx="1.5"/><rect x="14" y="4" width="6" height="6" rx="1.5"/><rect x="4" y="14" width="6" height="6" rx="1.5"/><rect x="14" y="14" width="6" height="6" rx="1.5"/>'
   };
   function wsIcon(k, sz) { return '<svg viewBox="0 0 24 24" width="' + (sz || 20) + '" height="' + (sz || 20) + '" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">' + (WS_ICON[k] || '') + '</svg>'; }
@@ -2654,6 +2657,7 @@
       return setTool(PREF.tool);
     }
     if (b.dataset.act === 'layers') return toggleLayers();
+    if (b.dataset.act === 'voice') return voiceSheet(); // (3.53) voice notes
     if (b.dataset.act === 'image') { if (addHeld) { addHeld = false; return; } addToPage(); return; } // any files onto the page
     if (b.dataset.guide) { if (S.canvas) S.canvas.ink().guideToggle(b.dataset.guide); return setTool('guide'); }
     if (b.dataset.gsnap != null) { INKOPT.guide.snap = INKOPT.guide.snap === false; applyInk(); savePref(); return setTool('guide'); }
@@ -3858,6 +3862,589 @@
     } catch (e) { return file; }
   }
 
+  // ---------- Voice notes (3.53): talk while walking; each spurt of thought becomes a card ----------
+  // One recording per walk, paused and resumed. Each short pause sends what was said since the last one to the engine
+  // chosen in Settings › Voice notes, written in Roman Hinglish. A longer pause or "agla point" starts a new card,
+  // "naya column" a new column, "new recording" a new recording; "connect to <words>" joins this card to the earlier
+  // card those words match (a connector, or the card moved beside it). Cards stack in columns (so many per column)
+  // from the chosen place. The recording goes to Drive › Attachments (Opus, about 16 kbps, about 7 MB an hour) and each
+  // card remembers its part (▶ on the card). Keys and the usage counts stay on this device.
+  var VKEY = 'qn-voice-keys', VUSE = 'qn-voice-use', VLIVE = 'qn-voice-live';
+  var VENG = {
+    gemini: { name: 'Gemini', long: 'Gemini (key from Google AI Studio)', key: true, note: 'Free tier. Google may use what you send on the free tier to improve its products, and people may review it.' },
+    groq: { name: 'Groq Whisper', long: 'Groq (Whisper)', key: true, note: 'Free tier, no card: up to 8 hours of audio and 2,000 requests a day.' },
+    chrome: { name: 'Phone speech', long: 'Phone speech (Chrome, no key)', key: false, note: 'Free, no key; Google’s servers listen. Words show as you speak. Hindi comes in Devanagari and is turned into Roman letters here, so spellings can look stiff.' },
+    sarvam: { name: 'Sarvam', long: 'Sarvam (Saaras v3)', key: true, note: 'Paid: ₹30 an hour of audio, by the second (new accounts get free credit). Writes Roman Hinglish itself.' }
+  };
+  function vOpt() {
+    var o = PREF.voice || {};
+    return { eng: VENG[o.eng] ? o.eng : 'gemini', perCol: +o.perCol || 5, gap: o.gap == null ? 4 : +o.gap, link: o.link || 'line', lower: o.lower !== false, raise: o.raise || 'say',
+      keep: o.keep !== false, buzz: o.buzz == null ? 5 : +o.buzz, idle: o.idle == null ? 3 : +o.idle, pocket: o.pocket !== false,
+      gm: o.gm || 'gemini-flash-latest', gq: o.gq || 'whisper-large-v3-turbo', lang: o.lang || 'hi-IN', rate: o.rate == null ? 30 : +o.rate };
+  }
+  function vKeys() { try { return JSON.parse(localStorage.getItem(VKEY)) || {}; } catch (e) { return {}; } }
+  function vDay() { var d = new Date(); return d.getFullYear() + '-' + ('0' + (d.getMonth() + 1)).slice(-2) + '-' + ('0' + d.getDate()).slice(-2); }
+  function vUse() { try { return JSON.parse(localStorage.getItem(VUSE)) || {}; } catch (e) { return {}; } }
+  function vUseAdd(eng, sec) {
+    var u = vUse(), day = vDay(), mon = day.slice(0, 7), x = u[eng] || {};
+    if (x.day !== day) { x.day = day; x.dayS = 0; }
+    if (x.mon !== mon) { x.mon = mon; x.monS = 0; }
+    x.dayS += sec; x.monS += sec; x.allS = (x.allS || 0) + sec; x.n = (x.n || 0) + 1; u[eng] = x;
+    try { localStorage.setItem(VUSE, JSON.stringify(u)); } catch (e) {}
+  }
+  function vHm(sec) { sec = Math.round(sec || 0); var h = Math.floor(sec / 3600), m = Math.floor((sec % 3600) / 60); return h ? h + ' h ' + m + ' min' : m ? m + ' min' : sec + ' s'; }
+  function vUseLine(eng) { // which engine is listening and what it has used: shown on the walking screen and in Settings
+    var u = vUse()[eng] || {}, day = vDay(), o = vOpt(), dS = u.day === day ? u.dayS : 0, mS = u.mon === day.slice(0, 7) ? u.monS : 0;
+    var t = VENG[eng].name + ': today ' + vHm(dS) + ', this month ' + vHm(mS);
+    if (eng === 'sarvam') t += ' · ₹' + (mS / 3600 * o.rate).toFixed(2) + ' this month, ₹' + ((u.allS || 0) / 3600 * o.rate).toFixed(2) + ' in all';
+    else if (eng === 'groq') t += ' · ' + vHm(Math.max(0, 28800 - dS)) + ' of free audio left today';
+    else t += ' · free';
+    return t;
+  }
+
+  // ---- Devanagari to Roman Hinglish (Phone speech gives Hindi in Devanagari; any engine's stray Devanagari too) ----
+  var DVC = { 'क': 'k', 'ख': 'kh', 'ग': 'g', 'घ': 'gh', 'ङ': 'n', 'च': 'ch', 'छ': 'chh', 'ज': 'j', 'झ': 'jh', 'ञ': 'n', 'ट': 't', 'ठ': 'th', 'ड': 'd', 'ढ': 'dh', 'ण': 'n',
+    'त': 't', 'थ': 'th', 'द': 'd', 'ध': 'dh', 'न': 'n', 'प': 'p', 'फ': 'ph', 'ब': 'b', 'भ': 'bh', 'म': 'm', 'य': 'y', 'र': 'r', 'ल': 'l', 'ळ': 'l', 'व': 'v', 'श': 'sh', 'ष': 'sh', 'स': 's', 'ह': 'h',
+    '\u0958': 'q', '\u0959': 'kh', '\u095A': 'gh', '\u095B': 'z', '\u095C': 'd', '\u095D': 'dh', '\u095E': 'f', '\u095F': 'y' };
+  var DVN = { 'क': 'q', 'ख': 'kh', 'ग': 'gh', 'ज': 'z', 'ड': 'd', 'ढ': 'dh', 'फ': 'f' }; // with the nukta dot
+  var DVV = { 'अ': 'a', 'आ': 'aa', 'इ': 'i', 'ई': 'ee', 'उ': 'u', 'ऊ': 'oo', 'ऋ': 'ri', 'ए': 'e', 'ऐ': 'ai', 'ओ': 'o', 'औ': 'au', 'ऑ': 'o', 'ऍ': 'e' };
+  var DVM = { 'ा': 'a', 'ि': 'i', 'ी': 'i', 'ु': 'u', 'ू': 'u', 'ृ': 'ri', 'े': 'e', 'ै': 'ai', 'ो': 'o', 'ौ': 'au', 'ॉ': 'o', 'ॅ': 'e' };
+  function romWord(w) {
+    w = w.replace(/ज\u094Dञ/g, '\u0001');
+    var u = [], i, ch;
+    for (i = 0; i < w.length; i++) {
+      ch = w[i];
+      if (ch === '\u0001') { u.push({ c: 'gy', v: null }); continue; }
+      if (DVC[ch]) { var c = DVC[ch]; if (w[i + 1] === '\u093C') { c = DVN[ch] || c; i++; } u.push({ c: c, v: null }); continue; }
+      if (DVM[ch] && u.length && u[u.length - 1].c) { u[u.length - 1].v = DVM[ch]; continue; }
+      if (ch === '\u094D' && u.length && u[u.length - 1].c) { u[u.length - 1].v = ''; continue; }
+      if (DVV[ch]) { u.push({ vow: DVV[ch] }); continue; }
+      if (ch === 'ं' || ch === 'ँ') { u.push({ sign: 'n' }); continue; }
+      if (ch === 'ः') { u.push({ sign: 'h' }); continue; }
+      if (ch === '।' || ch === '॥') { u.push({ raw: '.' }); continue; }
+      if (ch >= '०' && ch <= '९') { u.push({ raw: String(ch.charCodeAt(0) - 0x966) }); continue; }
+    }
+    function has(x) { return !!x && (x.vow || x.sign || (x.c && (x.v === null ? x.dec !== '' : x.v !== ''))); }
+    for (i = u.length - 1; i >= 0; i--) { // the hidden "a" after a consonant: dropped at the end and between vowels (lagta, karna, samajhna)
+      var x = u[i]; if (!x.c || x.v !== null) continue;
+      var nx = u[i + 1], pv = u[i - 1];
+      if (!nx || nx.raw) x.dec = i === 0 ? 'a' : '';
+      else if (nx.c && has(nx) && pv && (pv.vow || pv.sign || (pv.c && pv.v !== ''))) x.dec = '';
+      else x.dec = 'a';
+    }
+    return u.map(function (x, k) {
+      if (x.raw) return x.raw;
+      if (x.vow) return x.vow;
+      if (x.sign) return x.sign === 'n' && u[k + 1] && /^(p|b|bh|m)$/.test(u[k + 1].c || '') ? 'm' : x.sign;
+      return x.c + (x.v === null ? x.dec : x.v);
+    }).join('');
+  }
+  var DVW = { yah: 'yeh', vah: 'woh', vo: 'woh', men: 'mein', bat: 'baat', hamen: 'hamein', tumhen: 'tumhein', unhen: 'unhein' }; // a few words as they are usually typed
+  function vRoman(t) { return String(t || '').replace(/[\u0900-\u097F]+/g, function (w) { var r = romWord(w).replace(/chchh/g, 'cchh'); return DVW[r] || r; }).replace(/\s+/g, ' ').trim(); }
+
+  // ---- The engines: a short piece of speech (16 kHz WAV) in, Roman Hinglish out ----
+  var VPROMPT = 'Transcribe this audio exactly as spoken. The speaker mixes Hindi and English (Hinglish). Write everything in Roman letters: Hindi words the way Indians type them in chat (for example "mujhe lagta hai ki yeh achha idea hai"), English words in normal English spelling. Never use Devanagari and never translate. Add light punctuation. Output only the words spoken; if there is no speech, output nothing.';
+  function vB64(buf) { var b = new Uint8Array(buf), s = '', i; for (i = 0; i < b.length; i += 0x8000) s += String.fromCharCode.apply(null, b.subarray(i, i + 0x8000)); return btoa(s); }
+  function vErr(eng, r, body) {
+    var why = r.status === 401 || r.status === 403 ? 'the key was refused' : r.status === 429 ? 'the free limit was reached for now' : 'error ' + r.status;
+    var e = new Error(VENG[eng].name + ': ' + why + (body ? ' (' + String(body).slice(0, 120) + ')' : '')); e.status = r.status; return e;
+  }
+  async function vTranscribe(eng, wav) {
+    var k = vKeys()[eng], o = vOpt();
+    if (VENG[eng].key && !k) throw new Error('No ' + VENG[eng].name + ' key yet: add it in Settings › Voice notes.');
+    var r, j;
+    if (eng === 'gemini') {
+      r = await fetch('https://generativelanguage.googleapis.com/v1beta/models/' + encodeURIComponent(o.gm) + ':generateContent', { method: 'POST', headers: { 'content-type': 'application/json', 'x-goog-api-key': k },
+        body: JSON.stringify({ contents: [{ parts: [{ text: VPROMPT }, { inline_data: { mime_type: 'audio/wav', data: vB64(await wav.arrayBuffer()) } }] }], generationConfig: { temperature: 0 } }) });
+      if (!r.ok) throw vErr(eng, r, await r.text().catch(function () { return ''; }));
+      j = await r.json();
+      return ((j.candidates && j.candidates[0] && j.candidates[0].content && j.candidates[0].content.parts) || []).map(function (p) { return p.text || ''; }).join(' ');
+    }
+    var f = new FormData(); f.append('file', wav, 'speech.wav');
+    if (eng === 'groq') {
+      f.append('model', o.gq); f.append('temperature', '0'); f.append('response_format', 'json');
+      f.append('prompt', 'Hinglish in Roman letters: Haan, mujhe lagta hai ki yeh design wala idea achha hai. Agla point.');
+      r = await fetch('https://api.groq.com/openai/v1/audio/transcriptions', { method: 'POST', headers: { authorization: 'Bearer ' + k }, body: f });
+      if (!r.ok) throw vErr(eng, r, await r.text().catch(function () { return ''; }));
+      return (await r.json()).text || '';
+    }
+    if (eng === 'sarvam') {
+      f.append('model', 'saaras:v3'); f.append('mode', 'translit'); f.append('language_code', 'unknown');
+      r = await fetch('https://api.sarvam.ai/speech-to-text', { method: 'POST', headers: { 'api-subscription-key': k }, body: f });
+      if (!r.ok) throw vErr(eng, r, await r.text().catch(function () { return ''; }));
+      return (await r.json()).transcript || '';
+    }
+    throw new Error('Unknown engine');
+  }
+  function vWav(f32, rate) { // 16-bit mono WAV
+    var n = f32.length, buf = new ArrayBuffer(44 + n * 2), d = new DataView(buf), i;
+    function str(o, s) { for (var q = 0; q < s.length; q++) d.setUint8(o + q, s.charCodeAt(q)); }
+    str(0, 'RIFF'); d.setUint32(4, 36 + n * 2, true); str(8, 'WAVE'); str(12, 'fmt '); d.setUint32(16, 16, true); d.setUint16(20, 1, true); d.setUint16(22, 1, true);
+    d.setUint32(24, rate, true); d.setUint32(28, rate * 2, true); d.setUint16(32, 2, true); d.setUint16(34, 16, true); str(36, 'data'); d.setUint32(40, n * 2, true);
+    for (i = 0; i < n; i++) { var s = Math.max(-1, Math.min(1, f32[i])); d.setInt16(44 + i * 2, s < 0 ? s * 0x8000 : s * 0x7fff, true); }
+    return new Blob([buf], { type: 'audio/wav' });
+  }
+
+  // ---- What was said: commands and words ----
+  var VCMD = {
+    rec: /\b(?:naya|nayi|new)\s+recording\b/i,
+    col: /\b(?:naya|nayi|new|agla|agli|next)\s+(?:column|row|kolam)\b/i,
+    card: /\b(?:agla|agle|agli|next|naya|nayi|new)\s+(?:point|card)\b/i, // (not "naya note", "new idea": those are things said)
+    stop: /\b(?:recording\s+(?:band|stop|khatam|khatm)(?:\s+(?:karo|kar\s*do|ho))?|stop\s+(?:the\s+)?recording)\b/i,
+    cont: /\b(?:continue|resume|chalo|chaliye|shuru|aage\s+badho)\b/i,
+    link: /\b(?:connect|connects|link|jod|jodo|jodna|jodiye|jod\s*do|related)\b/i
+  };
+  var VSTOP = ('isko ise isse is iss ye yeh yah wo woh vo wala wale wali waala waale waali point card note idea baat se ko ka ki ke to the this that with connect connects link karo kar do ' +
+    'jodo jod jodna jodiye it ek and aur hai hain pe par mein me main earlier pehle pehla pichhle pichla upar about a an of ne bhi kya h one previous related wale jo tha thi the was is are please plz').split(' ');
+  function vNorm(w) { return w.toLowerCase().replace(/[^a-z0-9]/g, '').replace(/aa/g, 'a').replace(/ee/g, 'i').replace(/oo/g, 'u').replace(/(.)\1/g, '$1'); }
+  function vWords(t) { return String(t || '').split(/\s+/).map(vNorm).filter(function (w) { return w.length > 1; }); }
+  function vFindCard(words) { // the earlier card these words point to: most words shared (a long word may match its start), the newest on a tie
+    var keys = words.filter(function (w) { return VSTOP.indexOf(w) < 0; }); if (!keys.length || !S.canvas) return null;
+    var best = null, bs = 0;
+    S.canvas.voiceBoxes().forEach(function (b) {
+      if (b.id === V.cardId || !b.md.trim()) return;
+      var cw = vWords(b.md), sc = 0;
+      keys.forEach(function (k) { if (cw.some(function (w) { return w === k || (k.length >= 4 && w.length >= 4 && (w.indexOf(k) === 0 || k.indexOf(w) === 0)); })) sc++; });
+      if (sc > bs || (sc === bs && sc > 0)) { best = b; bs = sc; }
+    });
+    return bs ? best : null;
+  }
+
+  // ---- The walk ----
+  var V = { on: false };
+  function vEl() {
+    var w = $('voice'); if (w) return w;
+    w = document.createElement('div'); w.id = 'voice'; w.className = 'hidden';
+    w.innerHTML = '<div class="v-top"><span class="v-eng"></span><button type="button" data-v="hide" class="v-small">See the page</button></div>' +
+      '<div class="v-mid"><div class="v-ring"><b class="v-time">0:00</b><span class="v-state">Starting…</span></div>' +
+      '<div class="v-live" aria-live="polite"></div><p class="v-msg"></p></div>' +
+      '<div class="v-btns"><button type="button" data-v="pause" class="v-big">Pause</button>' +
+      '<button type="button" data-v="card">New card</button><button type="button" data-v="col">New column</button><button type="button" data-v="rec">New recording</button>' +
+      '<button type="button" data-v="pocket">Pocket</button><button type="button" data-v="stop" class="v-stop">Finish</button></div>';
+    document.body.appendChild(w);
+    var pill = document.createElement('button'); pill.type = 'button'; pill.id = 'voicePill'; pill.className = 'hidden'; document.body.appendChild(pill);
+    pill.onclick = function () { vShowScreen(true); };
+    var pk = document.createElement('div'); pk.id = 'vPocket'; pk.className = 'hidden'; pk.innerHTML = '<p>Pocket mode: touches are ignored.<br>Hold here for a second to unlock.</p>'; document.body.appendChild(pk);
+    var hold = 0;
+    pk.addEventListener('pointerdown', function (e) { e.preventDefault(); clearTimeout(hold); hold = setTimeout(function () { pk.classList.add('hidden'); V.touch = Date.now(); if (navigator.vibrate) navigator.vibrate(20); }, 900); });
+    ['pointerup', 'pointercancel', 'pointerleave'].forEach(function (t) { pk.addEventListener(t, function () { clearTimeout(hold); }); });
+    w.addEventListener('pointerdown', function () { V.touch = Date.now(); }, true);
+    w.addEventListener('click', function (e) {
+      var b = e.target.closest('[data-v]'); if (!b || !V.on) return;
+      var a = b.dataset.v;
+      if (a === 'hide') vShowScreen(false);
+      else if (a === 'pause') { if (V.paused) vResume(); else vPause('you'); }
+      else if (a === 'card') { V.forceCard = true; vSay('The next words start a new card.'); }
+      else if (a === 'col') { vNewCol(); vSay('The next words start a new column.'); }
+      else if (a === 'rec') vNewRecording();
+      else if (a === 'pocket') $('vPocket').classList.remove('hidden');
+      else if (a === 'stop') vFinish();
+    });
+    return w;
+  }
+  function vShowScreen(on) { if (V.closing) on = false; vEl().classList.toggle('hidden', !on); vTick(); }
+  function vSay(t) { var m = vEl().querySelector('.v-msg'); m.textContent = t || ''; clearTimeout(vSay.t); if (t) vSay.t = setTimeout(function () { m.textContent = ''; }, 6000); }
+  function vRecSec() { return V.recAcc + (V.paused || !V.recAt ? 0 : (Date.now() - V.recAt) / 1000); }
+  function vClock(s) { s = Math.floor(s); return Math.floor(s / 60) + ':' + ('0' + s % 60).slice(-2); }
+  function vTick() {
+    if (!V.on) return;
+    var w = vEl(), st = V.paused ? (V.listenUntil > Date.now() ? 'Say “continue”' : V.pauseWhy === 'lowered' ? 'Paused (phone lowered)' : V.pauseWhy === 'idle' ? 'Paused: no speech for a while' : V.pauseWhy === 'away' ? 'Paused: the screen went off' : 'Paused') : V.speaking ? 'Hearing you' : 'Listening';
+    w.querySelector('.v-time').textContent = vClock(vRecSec());
+    w.querySelector('.v-state').textContent = st;
+    w.querySelector('.v-eng').textContent = vUseLine(V.eng) + (V.pending ? ' · writing ' + V.pending + '…' : '');
+    w.querySelector('[data-v=pause]').textContent = V.paused ? 'Continue' : 'Pause';
+    w.classList.toggle('paused', !!V.paused);
+    var pill = $('voicePill'); pill.classList.toggle('hidden', !w.classList.contains('hidden'));
+    pill.classList.toggle('paused', !!V.paused);
+    pill.textContent = V.closing ? '✓ Finishing the voice note: writing the last words…' : (V.paused ? '❚❚ ' : '● ') + vClock(vRecSec()) + (V.paused ? ' Voice note paused' : ' Recording') + ' · tap to open';
+    pill.classList.toggle('closing', !!V.closing);
+    var live = w.querySelector('.v-live'), lines = V.lines.slice(-3).map(function (t) { return '<p>' + esc(t) + '</p>'; }).join('');
+    if (V.cardText) lines += '<p class="v-cur">' + esc(V.cardText) + '</p>';
+    if (V.interim) lines += '<p class="v-int">' + esc(V.interim) + '</p>';
+    if (live.dataset.h !== lines) { live.innerHTML = lines; live.dataset.h = lines; live.scrollTop = live.scrollHeight; }
+  }
+  function vLive() { try { if (V.on) localStorage.setItem(VLIVE, JSON.stringify({ t: Date.now(), note: V.noteId, cards: V.count })); else localStorage.removeItem(VLIVE); } catch (e) {} }
+
+  // Where the cards go: an empty part of the page (right of everything), a spot tapped, an artboard, or a new note in Main.
+  function voiceSheet() {
+    if (V.on) return vShowScreen(true);
+    if (!S.canvas) return voiceStart('new');
+    var abs = S.canvas.artboardList(), o = vOpt();
+    openSheet('<h2>Voice note</h2><p style="margin:0 0 8px">' + esc(vUseLine(o.eng)) + '</p>' +
+      (VENG[o.eng].key && !vKeys()[o.eng] ? '<p class="err">No ' + esc(VENG[o.eng].name) + ' key yet. Add one in Settings › Voice notes, or choose Phone speech there (no key).</p>' : '') +
+      '<p style="margin:0 0 6px">Where should the cards go?</p><div class="pick" style="margin:0">' +
+      '<button type="button" data-act="vgo" data-v="empty" class="primary"><b>Start</b>: an empty part of this page</button>' +
+      '<button type="button" data-act="vgo" data-v="tap"><b>Tap a spot</b> on the page first</button>' +
+      abs.map(function (a) { return '<button type="button" data-act="vgo" data-v="ab:' + esc(a.id) + '"><b>In the artboard</b> ' + esc(a.n || 'Artboard') + '</button>'; }).join('') +
+      '<button type="button" data-act="vgo" data-v="new"><b>A new note</b> in the main folder</button></div>' +
+      '<p style="margin-top:8px">While talking: a pause or “agla point” starts a new card, “naya column” a new column, “new recording” a new recording, “connect to …” joins this card to an earlier one. Lowering the phone pauses; raise it and say “continue”.</p>' +
+      '<div class="row"><button type="button" data-act="vset">Settings</button><button type="button" data-act="close">Cancel</button></div>',
+    function (act, b) {
+      if (act === 'vset') { closeSheet(); vSettings(); return; }
+      if (act !== 'vgo') return;
+      closeSheet();
+      var v = b.dataset.v;
+      if (v === 'tap') return vTapSpot();
+      voiceStart(v);
+    });
+  }
+  function vTapSpot() {
+    var ov = document.createElement('div'); ov.id = 'vTap'; ov.innerHTML = '<p>Tap where the first card should go</p>'; document.body.appendChild(ov);
+    ov.addEventListener('pointerdown', function (e) {
+      e.preventDefault(); e.stopPropagation();
+      var p = S.canvas ? S.canvas.pagePoint(e.clientX, e.clientY) : [40, 80]; ov.remove();
+      voiceStart('spot', { x: p[0], y: p[1] });
+    });
+  }
+  function vOrigin(where, spot) {
+    if (where === 'spot' && spot) return { x: Math.max(0, spot.x), y: Math.max(0, spot.y) };
+    if (/^ab:/.test(where)) { var a = S.canvas.artboardList().filter(function (x) { return 'ab:' + x.id === where; })[0]; if (a) return { x: a.x + 24, y: a.y + 40 }; }
+    var sp = S.canvas.voiceSpace();
+    return sp ? { x: Math.round(sp.r + 120), y: Math.max(0, Math.round(sp.y)) } : { x: 40, y: 90 };
+  }
+  async function voiceStart(where, spot) {
+    var o = vOpt();
+    if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) { toast('This browser can’t record sound.'); return; }
+    if (o.eng === 'chrome' && !(window.SpeechRecognition || window.webkitSpeechRecognition)) { toast('Phone speech isn’t available in this browser: choose another engine in Settings › Voice notes.'); return; }
+    var stream;
+    try { stream = await navigator.mediaDevices.getUserMedia({ audio: { echoCancellation: true, noiseSuppression: true, autoGainControl: true, channelCount: 1 } }); }
+    catch (e) { toast('The microphone wasn’t allowed. Allow it for this app in the browser’s site settings.', null, null, 6000); return; }
+    var ctx = null; try { ctx = new (window.AudioContext || window.webkitAudioContext)(); ctx.resume(); } catch (e) {}
+    V = { on: true, eng: o.eng, stream: stream, ctx: ctx, paused: false, recAcc: 0, recAt: Date.now(), lines: [], cardText: '', count: 0, recIds: [], q: Promise.resolve(), pending: 0,
+      lastSpeech: Date.now(), lastSeg: 0, touch: Date.now(), startedAt: Date.now(), buzzAt: Date.now() };
+    if (where === 'new' || !S.canvas) {
+      var d = new Date(), d0 = newDraft('Walk · ' + d.toLocaleDateString(undefined, { day: 'numeric', month: 'short' }) + ', ' + d.toLocaleTimeString(undefined, { hour: 'numeric', minute: '2-digit' }), '');
+      d0.folderId = rootId(); d0.labels = [];
+      PREF.voiceNew = (PREF.voiceNew || []).filter(function (x) { return x !== d0.id; }).concat(d0.id); savePref();
+      V.noteId = d0.id; openNote(d0, true);
+      await new Promise(function (res) { setTimeout(res, 450); });
+      where = 'empty';
+    }
+    if (!S.canvas || !S.cur) { vStopAll(); toast('Couldn’t open a page for the voice note.'); return; }
+    V.noteId = S.cur.id;
+    V.origin = vOrigin(where, spot); V.col = 0; V.colStart = V.origin.y + 110; V.slot = { x: V.origin.x, y: V.origin.y }; V.colIds = [];
+    vShowScreen(true); vWake(true); vMotion(true); vLive();
+    vRecorder();
+    if (V.eng === 'chrome') vSpeech(); else vListen();
+    V.timer = setInterval(vEvery, 500);
+    vSay(V.eng === 'chrome' ? 'Talk: words show as you speak.' : 'Talk: each pause writes what you said.');
+  }
+  function vRecorder() { // the whole recording, light: Opus at about 16 kbps
+    V.chunks = []; V.recIds = []; V.recAcc = 0; V.recAt = Date.now(); V.recStarted = new Date();
+    if (!vOpt().keep || V.noAudio || !window.MediaRecorder) { V.mr = null; return; }
+    var types = ['audio/webm;codecs=opus', 'audio/ogg;codecs=opus', 'audio/webm', 'audio/mp4'], t = types.filter(function (x) { return MediaRecorder.isTypeSupported && MediaRecorder.isTypeSupported(x); })[0];
+    try {
+      V.mr = new MediaRecorder(V.stream, t ? { mimeType: t, audioBitsPerSecond: 16000 } : { audioBitsPerSecond: 16000 });
+      V.mr.ondataavailable = function (e) { if (e.data && e.data.size) V.chunks.push(e.data); };
+      V.mr.start(10000);
+    } catch (e) { V.mr = null; }
+  }
+  function vEndRecording() { // the recording so far goes to Drive; its cards learn the file name; a player sits above its first column
+    var mr = V.mr, ids = V.recIds.slice(), slot = V.slot, started = V.recStarted, secs = vRecSec(), noteId = V.noteId;
+    V.mr = null;
+    if (!mr) return Promise.resolve();
+    return new Promise(function (res) {
+      var chunks = V.chunks;
+      mr.onstop = async function () {
+        try {
+          var type = (mr.mimeType || 'audio/webm').split(';')[0], blob = new Blob(chunks, { type: type });
+          if (blob.size < 2000 || !ids.length) return res();
+          var name = await saveMedia(blob, /mp4/.test(type) ? 'm4a' : /ogg/.test(type) ? 'ogg' : 'webm'), src = 'Attachments/' + encodeURIComponent(name);
+          if (S.canvas && S.cur && S.cur.id === noteId) {
+            S.canvas.voiceAudio(ids, src);
+            S.canvas.voiceMedia({ src: src, mk: 'audio', ttl: 'Voice note · ' + started.toLocaleTimeString(undefined, { hour: 'numeric', minute: '2-digit' }) + ' · ' + vClock(secs) }, slot.x, slot.y, 300, 84);
+          }
+        } catch (e) { toast('The recording couldn’t be saved; the cards are kept.'); }
+        res();
+      };
+      try { if (mr.state === 'paused') mr.resume(); mr.stop(); } catch (e) { res(); }
+    });
+  }
+  function vNewRecording() {
+    var done = vEndRecording();
+    vNewCol(); V.slot = { x: vColX(), y: V.colStart - 110 };
+    done.then(function () { if (V.on) { vRecorder(); if (V.paused) { V.recAt = 0; try { V.mr && V.mr.pause(); } catch (e) {} } } });
+    vSay('A new recording: it starts a new column.');
+  }
+
+  // Splitting the talk at pauses (every engine except Phone speech): the microphone's level decides when speech starts
+  // and ends; a piece ends after about a second of quiet, or at 25 seconds.
+  function vListen() {
+    if (!V.ctx) { vSay('This browser can’t listen for pauses.'); return; }
+    var src = V.ctx.createMediaStreamSource(V.stream), proc = V.ctx.createScriptProcessor(4096, 1, 1), sr = V.ctx.sampleRate, step = sr / 16000;
+    var nf = 0.006, loud = 0, quiet = 0, pre = [], seg = null, segAt = 0;
+    V.proc = proc; V.src = src;
+    proc.onaudioprocess = function (e) {
+      var x = e.inputBuffer.getChannelData(0), n = x.length, i, sum = 0;
+      for (i = 0; i < n; i++) sum += x[i] * x[i];
+      var rms = Math.sqrt(sum / n), dt = n / sr;
+      var out = new Float32Array(Math.floor(n / step)); for (i = 0; i < out.length; i++) out[i] = x[Math.floor(i * step)];
+      var listening = !V.paused || V.listenUntil > Date.now();
+      if (!listening) { seg = null; pre = []; V.speaking = false; return; }
+      var thr = Math.max(0.012, nf * 3);
+      if (rms > thr) { loud++; quiet = 0; } else { quiet++; loud = 0; if (!seg) nf = nf * 0.98 + rms * 0.02; }
+      if (!seg) {
+        pre.push(out); if (pre.length > 4) pre.shift();
+        if (loud >= 2) { seg = pre.slice(); pre = []; segAt = Math.max(0, vRecSec() - (seg.length * dt)); V.speaking = true; V.lastSpeech = Date.now(); }
+        return;
+      }
+      seg.push(out); if (rms > thr) V.lastSpeech = Date.now();
+      var len = seg.length * dt;
+      if (quiet * dt >= 0.9 || len >= 25) {
+        var spoke = len - quiet * dt, parts = seg; seg = null; V.speaking = false;
+        if (spoke < 0.4) return;
+        var total = 0; parts.forEach(function (p) { total += p.length; });
+        var f32 = new Float32Array(total), off = 0; parts.forEach(function (p) { f32.set(p, off); off += p.length; });
+        vPiece({ wav: vWav(f32, 16000), secs: total / 16000, s: segAt, e: vRecSec(), at: Date.now(), listen: V.paused });
+      }
+    };
+    src.connect(proc); proc.connect(V.ctx.destination);
+  }
+  // Phone speech (Chrome's own): words as you speak; restarted whenever it stops by itself.
+  function vSpeech() {
+    var R = window.SpeechRecognition || window.webkitSpeechRecognition, r = new R();
+    r.lang = vOpt().lang; r.continuous = true; r.interimResults = true; r.maxAlternatives = 1;
+    var t0 = 0;
+    r.onresult = function (e) {
+      var fin = '', intr = '';
+      for (var i = e.resultIndex; i < e.results.length; i++) { if (e.results[i].isFinal) fin += e.results[i][0].transcript + ' '; else intr += e.results[i][0].transcript; }
+      if (!t0) t0 = vRecSec();
+      V.interim = vRoman(intr); V.lastSpeech = Date.now(); V.speaking = !!intr;
+      if (fin.trim()) { var s = t0, en = vRecSec(); t0 = 0; V.interim = ''; vUseAdd('chrome', Math.max(1, en - s)); vApply(vRoman(fin), { s: s, e: en, at: Date.now(), listen: V.paused && V.listenUntil > Date.now() }); }
+      vTick();
+    };
+    r.onerror = function (e) {
+      if (e.error === 'audio-capture' && V.mr) { // it couldn't share the microphone with the recording: the text matters more
+        try { V.mr.stop(); } catch (x) {} V.mr = null; V.noAudio = true;
+        vSay('Phone speech couldn’t share the microphone, so this walk’s audio isn’t kept (the text is).');
+      } else if (e.error === 'not-allowed') vSay('Phone speech wasn’t allowed.');
+    };
+    r.onend = function () { V.rec = null; if (V.on && (!V.paused || V.listenUntil > Date.now())) setTimeout(function () { if (V.on && !V.rec && (!V.paused || V.listenUntil > Date.now())) vSpeech(); }, 250); };
+    try { r.start(); V.rec = r; } catch (e) { V.rec = null; }
+  }
+  function vPiece(p) { // one piece of speech to the engine; pieces are written in the order they were said
+    V.pending++; vTick();
+    var eng = V.eng;
+    V.q = V.q.then(async function () {
+      var text = '', tries = 0;
+      while (tries < 2) {
+        try { text = await vTranscribe(eng, p.wav); vUseAdd(eng, p.secs); break; }
+        catch (e) { tries++; if (e.status === 401 || e.status === 403 || /No .* key/.test(e.message) || tries >= 2) { vSay(e.message); text = null; break; } await new Promise(function (r) { setTimeout(r, 1200); }); }
+      }
+      V.pending--;
+      if (!V.on) return;
+      if (text === null) { if (!p.listen) vApply('(not written: ▶ to listen)', p, true); return; }
+      text = vRoman(text).replace(/^["'“]+|["'”]+$/g, '').trim();
+      if (/^(?:\(|\[)?(?:no speech|silence|music|inaudible)(?:\)|\])?\.?$/i.test(text)) text = '';
+      if (text) vApply(text, p);
+      vTick();
+    });
+  }
+  function vApply(text, p, failed) { // words in: commands done, the rest written on the card
+    if (!V.on || !S.canvas || !S.cur || S.cur.id !== V.noteId) return;
+    if (p.listen) { // paused after lowering the phone: only "continue" counts
+      if (VCMD.cont.test(text)) { vResume(); vSay('Continuing.'); } return;
+    }
+    if (V.lastSeg && p.at - V.lastSeg > vOpt().gap * 1000 + 900 && V.cardId) V.forceCard = true; // a long pause: a new card
+    V.lastSeg = p.at;
+    if (!failed && VCMD.stop.test(text)) { var before = text.split(VCMD.stop)[0]; if (before.trim()) vWrite(before, p); vFinish(); return; }
+    var sentences = failed ? [text] : text.split(/(?<=[.?!।])\s+/);
+    sentences.forEach(function (snt) {
+      if (!failed && VCMD.link.test(snt)) { vLinkBy(snt); return; }
+      var rest = snt;
+      while (rest) {
+        var m = null, kind = null;
+        ['rec', 'col', 'card'].forEach(function (k) { if (failed) return; var mm = VCMD[k].exec(rest); if (mm && (!m || mm.index < m.index)) { m = mm; kind = k; } });
+        if (!m) { vWrite(rest, p); break; }
+        vWrite(rest.slice(0, m.index), p);
+        if (kind === 'rec') vNewRecording(); else if (kind === 'col') vNewCol(); else V.forceCard = true;
+        rest = rest.slice(m.index + m[0].length).replace(/^[\s,.;:!?-]+/, '');
+      }
+    });
+    vTick();
+  }
+  function vColX() { return V.origin.x + V.col * 360; }
+  function vNewCol() { if (!V.on) return; V.col++; V.colIds = []; V.forceCard = true; }
+  function vWrite(t, p) {
+    t = String(t || '').replace(/^[\s,.;:-]+/, '').replace(/\s+$/, ''); if (!t) return;
+    if (t.length > 1) t = t[0].toUpperCase() + t.slice(1);
+    var o = vOpt(), au = V.mr && o.keep && !V.noAudio ? { f: '', s: p.s, e: p.e } : null;
+    if (!V.cardId || V.forceCard) {
+      V.forceCard = false;
+      if (V.colIds.length >= o.perCol) { V.col++; V.colIds = []; }
+      var y = V.colStart;
+      if (V.colIds.length) { var last = S.canvas.voiceBoxes().filter(function (b) { return b.id === V.colIds[V.colIds.length - 1]; })[0]; if (last) y = last.y + last.h + 24; }
+      if (V.cardText) V.lines.push(V.cardText);
+      var c = S.canvas.voiceCard(vColX(), y, t, { au: au });
+      V.cardId = c.id; V.cardText = t; V.colIds.push(c.id); if (au) V.recIds.push(c.id); V.count++; vLive();
+      if (V.count === 1 || vEl().classList.contains('hidden')) S.canvas.voiceShow(c.id);
+    } else {
+      V.cardText = (V.cardText + ' ' + t).trim();
+      var cur = S.canvas.voiceBoxes().filter(function (b) { return b.id === V.cardId; })[0];
+      var au2 = cur && cur.au ? { f: cur.au.f, s: cur.au.s, e: p.e } : au;
+      if (!S.canvas.voiceSet(V.cardId, V.cardText, au2)) { V.cardId = null; vWrite(t, p); return; }
+      if (au2 && V.recIds.indexOf(V.cardId) < 0) V.recIds.push(V.cardId);
+    }
+  }
+  function vLinkBy(snt) {
+    if (!V.cardId) { vSay('Say the point first, then what it connects to.'); return; }
+    var target = vFindCard(vWords(snt));
+    if (!target) { vSay('Couldn’t find the earlier point for: “' + snt.slice(0, 80) + '”'); return; }
+    var how = vOpt().link;
+    if (how === 'line' || how === 'both') S.canvas.voiceLink(V.cardId, target.id);
+    if (how === 'near' || how === 'both') {
+      var taken = S.canvas.voiceBoxes(), x = target.x + target.w + 40, y = target.y;
+      while (taken.some(function (b) { return b.id !== V.cardId && x < b.x + b.w && x + 300 > b.x && y < b.y + b.h && y + 120 > b.y; })) y += 140;
+      S.canvas.voiceMove(V.cardId, x, y);
+    }
+    vSay('Connected to: “' + target.md.slice(0, 60) + (target.md.length > 60 ? '…' : '') + '”');
+  }
+  function vPause(why) {
+    if (!V.on || V.paused) return;
+    V.recAcc = vRecSec(); V.paused = true; V.pauseWhy = why; V.pausedAt = Date.now(); V.recAt = 0; V.listenUntil = 0; V.speaking = false; V.interim = '';
+    try { if (V.mr && V.mr.state === 'recording') V.mr.pause(); } catch (e) {}
+    if (V.rec) { try { V.rec.stop(); } catch (e) {} }
+    if (navigator.vibrate) navigator.vibrate(60);
+    vTick();
+  }
+  function vResume() {
+    if (!V.on || !V.paused || V.closing) return;
+    V.paused = false; V.pauseWhy = ''; V.listenUntil = 0; V.recAt = Date.now(); V.forceCard = true; V.lastSpeech = Date.now(); V.buzzAt = Date.now();
+    try { if (V.mr && V.mr.state === 'paused') V.mr.resume(); } catch (e) {}
+    if (V.eng === 'chrome' && !V.rec) vSpeech();
+    if (navigator.vibrate) navigator.vibrate([30, 60, 30]);
+    vTick();
+  }
+  function vEvery() { // reminders, so a recording left on is noticed: a buzz every few minutes, a pause after silence, an end after a long pause
+    if (!V.on) return;
+    if (V.closing) { vTick(); return; }
+    var o = vOpt(), now = Date.now();
+    if (!V.paused && o.buzz > 0 && now - V.buzzAt > o.buzz * 60000) { V.buzzAt = now; if (navigator.vibrate) navigator.vibrate([80, 120, 80]); }
+    if (!V.paused && o.idle > 0 && now - V.lastSpeech > o.idle * 60000 && !V.pending) vPause('idle');
+    if (V.paused && now - V.pausedAt > 20 * 60000) { vFinish(); toast('The voice note ended after 20 minutes paused.', null, null, 8000); return; }
+    if (V.paused && V.listenUntil && now > V.listenUntil) { V.listenUntil = 0; if (V.rec) { try { V.rec.stop(); } catch (e) {} } }
+    if (o.pocket && !V.paused && now - V.touch > 15000 && !vEl().classList.contains('hidden')) $('vPocket').classList.remove('hidden');
+    vTick();
+  }
+  // Lowering the phone pauses; raising it listens for "continue" for a few seconds (or goes on at once, in Settings).
+  var vGz = 9, vLowAt = 0;
+  function vOnMotion(e) {
+    var g = e.accelerationIncludingGravity; if (!g || g.z == null || !V.on) return;
+    vGz = vGz * 0.85 + g.z * 0.15;
+    var o = vOpt(), now = Date.now();
+    if (vGz < 2) { if (!vLowAt) vLowAt = now; if (o.lower && !V.paused && now - vLowAt > 1500) vPause('lowered'); }
+    else if (vGz > 4.5) {
+      vLowAt = 0;
+      if (V.paused && V.pauseWhy === 'lowered' && !V.listenUntil) {
+        if (o.raise === 'now') vResume();
+        else { V.listenUntil = now + 8000; if (navigator.vibrate) navigator.vibrate(25); if (V.eng === 'chrome' && !V.rec) vSpeech(); vTick(); }
+      }
+    }
+  }
+  function vMotion(on) { if (on) window.addEventListener('devicemotion', vOnMotion); else window.removeEventListener('devicemotion', vOnMotion); }
+  async function vWake(on) {
+    try {
+      if (on && navigator.wakeLock && V.on) { V.lock = await navigator.wakeLock.request('screen'); }
+      else if (!on && V.lock) { V.lock.release(); V.lock = null; }
+    } catch (e) {}
+  }
+  document.addEventListener('visibilitychange', function () {
+    if (!V.on || V.closing) return;
+    if (document.visibilityState === 'hidden') { vPause('away'); }
+    else { vWake(true); vShowScreen(true); vSay('The screen went off or the app was left, so the voice note paused. Tap Continue.'); }
+  });
+  function vStopAll() {
+    clearInterval(V.timer);
+    try { if (V.proc) { V.proc.disconnect(); V.src.disconnect(); } } catch (e) {}
+    try { if (V.rec) { V.rec.onend = null; V.rec.stop(); } } catch (e) {}
+    try { if (V.ctx) V.ctx.close(); } catch (e) {}
+    try { V.stream.getTracks().forEach(function (t) { t.stop(); }); } catch (e) {}
+    vMotion(false); vWake(false);
+    V.on = false; vLive();
+    if ($('voice')) { $('voice').classList.add('hidden'); $('voicePill').classList.add('hidden'); $('vPocket').classList.add('hidden'); }
+  }
+  function vFinish() {
+    if (!V.on || V.closing) return;
+    if (V.rec) { try { V.rec.stop(); } catch (e) {} }
+    var count = V.count, ending = vEndRecording(), q = V.q, me = V;
+    me.closing = true;
+    try { if (me.proc) { me.proc.disconnect(); me.src.disconnect(); } } catch (e) {}
+    toast(count ? 'Voice note: ' + count + (count === 1 ? ' card' : ' cards') + '. Writing the last words…' : 'Voice note ended.', null, null, 4000);
+    Promise.all([ending, q]).then(function () { if (V === me) vStopAll(); if (count) toast('Voice note done: ' + me.count + (me.count === 1 ? ' card' : ' cards') + (vOpt().keep && !me.noAudio ? '; the recording is going to Drive.' : '.'), null, null, 5000); });
+    me.paused = true; me.recAt = 0; vTick();
+    vMotion(false);
+    if ($('voice')) { $('voice').classList.add('hidden'); $('vPocket').classList.add('hidden'); }
+    setTimeout(function () { if (V === me && V.on) vStopAll(); }, 60000);
+  }
+  // A card's part of the recording (▶ on the card)
+  var vPlayer = null;
+  function voicePlay(au, btn) {
+    if (!au || !au.f) { toast('The recording is still on its way to Drive.'); return; }
+    if (vPlayer && vPlayer.btn === btn && !vPlayer.paused) { vPlayer.pause(); btn.textContent = '▶'; return; }
+    if (vPlayer) { vPlayer.pause(); if (vPlayer.btn) vPlayer.btn.textContent = '▶'; }
+    attachmentUrl(refName(au.f)).then(function (u) {
+      if (!u) { toast('Couldn’t find the recording in Drive.'); return; }
+      var a = vPlayer = new Audio(u); a.btn = btn;
+      function go() { try { a.currentTime = Math.max(0, au.s - 0.3); } catch (e) {} a.play().catch(function () {}); btn.textContent = '■'; }
+      a.addEventListener('timeupdate', function () { if (au.e && a.currentTime >= au.e + 0.5) { a.pause(); btn.textContent = '▶'; } });
+      a.addEventListener('ended', function () { btn.textContent = '▶'; });
+      a.addEventListener('loadedmetadata', function () { // a recording made in the browser may not know its length: find it, then jump
+        if (a.duration === Infinity) { a.currentTime = 1e7; a.addEventListener('durationchange', function once() { a.removeEventListener('durationchange', once); go(); }); } else go();
+      }, { once: true });
+    }).catch(function () { toast('Couldn’t load the recording.'); });
+  }
+  canvasHooks.voicePlay = voicePlay;
+  setTimeout(function () { // a voice note left on when the app was closed: say so (what was written is on its page)
+    try { var l = JSON.parse(localStorage.getItem(VLIVE) || 'null'); if (!l || V.on) return; localStorage.removeItem(VLIVE);
+      var n = l.note && noteById(l.note); toast('A voice note was still on when the app closed; it stopped' + (l.cards ? ' after ' + l.cards + (l.cards === 1 ? ' card.' : ' cards.') : '.'), n ? 'Open' : null, n ? function () { openNote(n); } : null, 9000);
+    } catch (e) {}
+  }, 2500);
+
+  // Settings › Voice notes
+  function vSettings() {
+    var o = vOpt(), k = vKeys(), u = vUse();
+    function sel(name, cur, opts) { return '<select name="' + name + '">' + opts.map(function (x) { return '<option value="' + esc(String(x[0])) + '"' + (String(x[0]) === String(cur) ? ' selected' : '') + '>' + esc(x[1]) + '</option>'; }).join('') + '</select>'; }
+    function lab(t, inner) { return '<label class="vrow"><span>' + t + '</span>' + inner + '</label>'; }
+    openSheet('<form class="vset"><h2>Voice notes</h2>' +
+      '<p><b>Listening with</b></p><div class="pick" style="margin:0">' + Object.keys(VENG).map(function (e) {
+        return '<label class="vpick"><input type="radio" name="eng" value="' + e + '"' + (o.eng === e ? ' checked' : '') + '> <b>' + esc(VENG[e].long) + '</b><small>' + esc(VENG[e].note) + '</small><small class="vuse">' + esc(vUseLine(e)) + '</small></label>';
+      }).join('') + '</div>' +
+      '<p style="margin-top:12px"><b>Keys</b> (kept on this device only, never in Drive)</p>' +
+      lab('Gemini key', '<input name="k_gemini" type="password" autocomplete="off" value="' + esc(k.gemini || '') + '" placeholder="from aistudio.google.com">') +
+      lab('Groq key', '<input name="k_groq" type="password" autocomplete="off" value="' + esc(k.groq || '') + '" placeholder="from console.groq.com">') +
+      lab('Sarvam key', '<input name="k_sarvam" type="password" autocomplete="off" value="' + esc(k.sarvam || '') + '" placeholder="from dashboard.sarvam.ai">') +
+      lab('Gemini model', '<input name="gm" type="text" autocomplete="off" value="' + esc(o.gm) + '">') +
+      lab('Groq model', sel('gq', o.gq, [['whisper-large-v3-turbo', 'Whisper large v3 turbo (faster)'], ['whisper-large-v3', 'Whisper large v3 (more accurate)']])) +
+      lab('Phone speech language', sel('lang', o.lang, [['hi-IN', 'Hindi (India)'], ['en-IN', 'English (India)']])) +
+      lab('Sarvam price, ₹ an hour', '<input name="rate" type="number" min="0" step="0.5" value="' + o.rate + '">') +
+      '<p style="margin-top:12px"><b>Cards</b></p>' +
+      lab('Cards in a column', '<input name="perCol" type="number" min="1" max="50" value="' + o.perCol + '">') +
+      lab('A pause this long starts a new card (seconds)', '<input name="gap" type="number" min="1" max="60" value="' + o.gap + '">') +
+      lab('“Connect to …” does', sel('link', o.link, [['line', 'Draws a connector'], ['near', 'Moves the card beside the earlier one'], ['both', 'Both']])) +
+      '<p style="margin-top:12px"><b>While walking</b></p>' +
+      lab('Lowering the phone', sel('lower', o.lower, [[true, 'Pauses'], [false, 'Does nothing']])) +
+      lab('Raising it again', sel('raise', o.raise, [['say', 'Listens for “continue”'], ['now', 'Goes on at once']])) +
+      lab('Buzz while recording, every (minutes, 0 = never)', '<input name="buzz" type="number" min="0" max="60" value="' + o.buzz + '">') +
+      lab('Pause after no speech for (minutes, 0 = never)', '<input name="idle" type="number" min="0" max="60" value="' + o.idle + '">') +
+      lab('Pocket mode after 15 s untouched', sel('pocket', o.pocket, [[true, 'Yes'], [false, 'No']])) +
+      lab('Keep the recording in Drive', sel('keep', o.keep, [[true, 'Yes (about 7 MB an hour; ▶ on each card)'], [false, 'No, only the text']])) +
+      '<p style="margin-top:8px">The phone’s screen stays on during a voice note: a browser stops the microphone when the screen locks.</p>' +
+      '<div class="row"><button type="button" data-act="vreset">Reset usage counts</button><button type="button" data-act="close">Cancel</button><button type="submit" class="primary">Save</button></div></form>',
+    function (act) {
+      if (act === 'vreset') { try { localStorage.removeItem(VUSE); } catch (e) {} closeSheet(); vSettings(); toast('Usage counts reset.'); }
+    },
+    function (e) {
+      var f = e.target, n = function (x, d) { var v = parseFloat(f[x].value); return isFinite(v) ? v : d; };
+      PREF.voice = { eng: (f.querySelector('input[name=eng]:checked') || {}).value || 'gemini', gm: f.gm.value.trim() || 'gemini-flash-latest', gq: f.gq.value, lang: f.lang.value,
+        rate: n('rate', 30), perCol: Math.max(1, Math.round(n('perCol', 5))), gap: Math.max(1, n('gap', 4)), link: f.link.value, lower: f.lower.value === 'true', raise: f.raise.value,
+        buzz: Math.max(0, n('buzz', 5)), idle: Math.max(0, n('idle', 3)), pocket: f.pocket.value === 'true', keep: f.keep.value === 'true' };
+      savePref();
+      var keys = { gemini: f.k_gemini.value.trim(), groq: f.k_groq.value.trim(), sarvam: f.k_sarvam.value.trim() };
+      try { localStorage.setItem(VKEY, JSON.stringify(keys)); } catch (x) {}
+      closeSheet(); toast('Voice note settings saved.');
+    });
+  }
+
   // ---------- The note menu (bottom-left) ----------
   function markPage() { // which pattern and paper are on
     var t = String((S.cur && S.cur.page) || '').split(/\s+/), st = t.filter(function (x) { return /^(grid|dots|lines)$/.test(x); })[0] || '', pp = t.filter(function (x) { return !/^(grid|dots|lines)$/.test(x); })[0] || '';
@@ -4177,6 +4764,7 @@
         [['all', 'All notes'], ['default', 'The default folder'], ['last', 'The folder I was last in'], ['lastnote', 'The folder of the note I last edited']].map(function (o) {
           return '<button type="button" data-act="start" data-v="' + o[0] + '" aria-pressed="' + ((PREF.start || 'all') === o[0]) + '">' + (((PREF.start || 'all') === o[0]) ? '◉ ' : '○ ') + o[1] + '</button>';
         }).join('') + '</div><p style="margin-top:8px !important">Rename, move or delete a folder from its ••• in the side menu.</p></div>' +
+      '<div class="set"><b>Voice notes</b><p>' + esc(vUseLine(vOpt().eng)) + '</p><button type="button" data-act="voiceset">Engine, keys, usage and how cards are made</button></div>' +
       lookHtml() + toolOrderHtml() + fontsHtml() +
       penSet() +
       '<div class="set"><b>Smoothness</b><p>A small meter at the top of the screen: how many pictures a second the screen gets (60 is smooth) and the longest wait in the last few seconds. Its numbers also go with feedback, so slowness can be fixed from real figures.</p>' +
@@ -4197,6 +4785,7 @@
     function (act, b) {
       if (act === 'tup' || act === 'tdown') { moveTool(b.dataset.v, act === 'tup' ? -1 : 1); var sc = $('sheet'); var y = sc ? sc.scrollTop : 0; settingsSheet(); sc = $('sheet'); if (sc) sc.scrollTop = y; return; }
       if (act === 'addfont') { fontInput.click(); return; }
+      if (act === 'voiceset') { closeSheet(); vSettings(); return; }
       if (act === 'penset') { PREF[b.dataset.key] = b.dataset.v; savePref(); var sc2 = $('sheet'), y2 = sc2 ? sc2.scrollTop : 0; settingsSheet(); sc2 = $('sheet'); if (sc2) sc2.scrollTop = y2; return; }
       if (act === 'smoothfirst') { PREF.smoothFirst = b.dataset.v === 'true'; savePref(); var sc1 = $('sheet'), y1 = sc1 ? sc1.scrollTop : 0; settingsSheet(); sc1 = $('sheet'); if (sc1) sc1.scrollTop = y1; return; }
       if (act === 'pic') { PREF.pic = b.dataset.v; savePref(); applyPicture(); var sc0 = $('sheet'), y0 = sc0 ? sc0.scrollTop : 0; settingsSheet(); sc0 = $('sheet'); if (sc0) sc0.scrollTop = y0; return; }
@@ -4242,6 +4831,8 @@
   var A = 'var(--accent)', Y = '#f2c94c', INKC = 'var(--ink)', MUT = 'var(--muted)', SOFT = 'var(--accent-soft)', SURF = 'var(--surface)', RULE = 'var(--rule)';
   function art(inner) { return '<svg viewBox="0 0 240 140" class="wn-art" aria-hidden="true">' + inner + '</svg>'; }
   var SLIDES = [
+    { t: 'Voice notes: talk while you walk', d: 'Tap the microphone (on the notes screen for a new note in the main folder, or Voice among the tools, also in the new Talk workspace) and talk in Hinglish: each pause writes what you said in Roman letters, on cards stacked in columns. A longer pause or “agla point” starts a new card, “naya column” a new column, “new recording” a new recording, “connect to …” joins this card to the earlier one those words match, and “recording band karo” ends it. Lowering the phone pauses; raise it and say “continue”. A red ring, a pill at the top, a buzz every few minutes and a pause after silence make sure a recording is never left on unnoticed. The recording goes to Drive (light, about 7 MB an hour) and ▶ on each card plays its part. Choose the engine (Gemini, Groq, Phone speech or Sarvam), add keys and see what each has used in Settings › Voice notes.',
+      a: art('<rect x="20" y="14" width="200" height="112" rx="14" fill="' + SURF + '" stroke="' + RULE + '"/><rect x="40" y="38" width="22" height="40" rx="11" fill="none" stroke="' + A + '" stroke-width="3"/><path d="M32 66a19 19 0 0038 0M51 86v14" fill="none" stroke="' + A + '" stroke-width="3" stroke-linecap="round"/><rect x="92" y="30" width="56" height="30" rx="4" fill="' + SOFT + '" stroke="' + MUT + '"/><rect x="92" y="68" width="56" height="30" rx="4" fill="' + SOFT + '" stroke="' + MUT + '"/><rect x="158" y="30" width="48" height="30" rx="4" fill="' + SOFT + '" stroke="' + MUT + '"/><path d="M100 41h38M100 49h26M100 79h38M100 87h20M165 41h32M165 49h20" stroke="' + INKC + '" stroke-width="2.5" stroke-linecap="round"/><path d="M148 83c14 0 20-10 20-22" fill="none" stroke="' + A + '" stroke-width="2" marker-end="none"/><circle cx="51" cy="112" r="5" fill="' + Y + '"/>') },
     { t: 'Artboards', d: 'A new Artboard tool (in every tool layout, and in the Draw, Board and All tools workspaces): drag to draw an artboard, or drag inside one for an artboard in it. Whatever is on an artboard belongs to it: draw over it, or draw it over things, and they move with it. Drag its outline, or hold its name and drag (with any tool), to move it with everything on it; tap one to pick it, then drag a corner or side to resize, and use its bar to name it, export it as a picture cut to its edge, or delete it (with or without what is on it). Artboards show in the Map too, with a list to jump to each. In the Artboard card choose whether a thing belongs when its middle is inside or only when all of it is.',
       a: art('<rect x="20" y="14" width="200" height="112" rx="14" fill="' + SURF + '" stroke="' + RULE + '"/><rect x="44" y="40" width="96" height="70" fill="none" stroke="' + A + '" stroke-width="2"/><rect x="44" y="27" width="46" height="11" rx="3" fill="' + SOFT + '" stroke="' + A + '"/><rect x="152" y="52" width="48" height="58" fill="none" stroke="' + MUT + '" stroke-width="1.5"/><path d="M58 88c12-24 24-24 34-6s20 12 30-6" fill="none" stroke="' + INKC + '" stroke-width="4" stroke-linecap="round"/><circle cx="112" cy="58" r="8" fill="' + Y + '"/><path d="M150 80h-12m6-6l6 6-6 6" fill="none" stroke="' + A + '" stroke-width="2"/>') },
     { t: 'Move your tool bars, and a History of every step', d: 'Every tool bar and card has a short line on its top (on its left for a bar lying across): drag it to put the bar anywhere. Drag the mark at the bottom to resize: a tool bar flows into two or more columns (or into a row), a card gets wider or taller. Each layout keeps its own places, upright and sideways; Settings › Tool layout › Reset positions puts them back. The clock beside Redo opens History: every step with a name (Pen line, Erase, Fill, Move, Layer added…); tap one to go straight to it. Draw after going back and the later steps stay as a side branch you can open and go back to. ☆ saves a step by name. History lasts while the note is open.',
