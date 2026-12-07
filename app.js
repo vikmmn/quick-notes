@@ -3871,10 +3871,23 @@
   // card remembers its part (▶ on the card). Keys and the usage counts stay on this device.
   var VKEY = 'qn-voice-keys', VUSE = 'qn-voice-use', VLIVE = 'qn-voice-live';
   var VENG = {
-    gemini: { name: 'Gemini', long: 'Gemini (key from Google AI Studio)', key: true, note: 'Free tier. Google may use what you send on the free tier to improve its products, and people may review it.' },
-    groq: { name: 'Groq Whisper', long: 'Groq (Whisper)', key: true, note: 'Free tier, no card: up to 8 hours of audio and 2,000 requests a day.' },
-    chrome: { name: 'Phone speech', long: 'Phone speech (Chrome, no key)', key: false, note: 'Free, no key; Google’s servers listen. Words show as you speak. Hindi comes in Devanagari and is turned into Roman letters here, so spellings can look stiff.' },
-    sarvam: { name: 'Sarvam', long: 'Sarvam (Saaras v3)', key: true, note: 'Paid: ₹30 an hour of audio, by the second (new accounts get free credit). Writes Roman Hinglish itself.' }
+    // What to keep in mind with each (checked Dec 2026): where the audio goes and what is done with it, limits, cost, quirks.
+    gemini: { name: 'Gemini', long: 'Gemini (key from Google AI Studio)', key: true, mind: {
+      data: 'Audio goes to Google. On the free tier Google uses it and the text to improve its products, and people may read it (not if billing is turned on for the key).',
+      limits: 'Free-tier limits are set by Google per project and can change; the free tier can be slow at busy times.',
+      cost: 'Free (turning on billing for the key makes it paid).', spell: 'Asked to write Roman Hinglish.' } },
+    groq: { name: 'Groq Whisper', long: 'Groq (Whisper)', key: true, mind: {
+      data: 'Audio goes to Groq in the US. Not used for training; not kept by default, but it may be logged up to 30 days for troubleshooting unless Zero Data Retention is on (console.groq.com › Data Controls).',
+      limits: 'Free: 8 hours of audio and 2,000 requests a day, 20 a minute.',
+      cost: 'Free tier, no card.', spell: 'Whisper may write Hindi in Devanagari; it is turned into Roman letters here.' } },
+    chrome: { name: 'Phone speech', long: 'Phone speech (Chrome, no key)', key: false, mind: {
+      data: 'Audio goes to Google’s speech servers (Google’s privacy policy applies).',
+      limits: 'No published limit; it stops by itself now and then and is restarted. It may not share the microphone with the recording, then only the text is kept.',
+      cost: 'Free, no key.', spell: 'Words show as you speak. Hindi comes in Devanagari and is turned into Roman letters here, so spellings can look stiff.' } },
+    sarvam: { name: 'Sarvam', long: 'Sarvam (Saaras v3)', key: true, mind: {
+      data: 'Audio goes to Sarvam, processed and stored in India. Not used for training; deleted after processing unless you ask Sarvam to keep it.',
+      limits: 'Paid usage; no daily cap for this use.',
+      cost: '₹30 an hour of audio, by the second (new accounts get free credit).', spell: 'Writes Roman Hinglish itself.' } }
   };
   function vOpt() {
     var o = PREF.voice || {};
@@ -3893,6 +3906,11 @@
     try { localStorage.setItem(VUSE, JSON.stringify(u)); } catch (e) {}
   }
   function vHm(sec) { sec = Math.round(sec || 0); var h = Math.floor(sec / 3600), m = Math.floor((sec % 3600) / 60); return h ? h + ' h ' + m + ' min' : m ? m + ' min' : sec + ' s'; }
+  function vMind(eng, full) { // the short version for the walking screen; the full one for Settings
+    var m = VENG[eng].mind;
+    return full ? '<small><b>Data:</b> ' + esc(m.data) + '</small><small><b>Limits:</b> ' + esc(m.limits) + '</small><small><b>Cost:</b> ' + esc(m.cost) + '</small><small><b>Writing:</b> ' + esc(m.spell) + '</small>'
+      : 'Data: ' + m.data + ' Limits: ' + m.limits;
+  }
   function vUseLine(eng) { // which engine is listening and what it has used: shown on the walking screen and in Settings
     var u = vUse()[eng] || {}, day = vDay(), o = vOpt(), dS = u.day === day ? u.dayS : 0, mS = u.mon === day.slice(0, 7) ? u.monS : 0;
     var t = VENG[eng].name + ': today ' + vHm(dS) + ', this month ' + vHm(mS);
@@ -4015,7 +4033,7 @@
   function vEl() {
     var w = $('voice'); if (w) return w;
     w = document.createElement('div'); w.id = 'voice'; w.className = 'hidden';
-    w.innerHTML = '<div class="v-top"><span class="v-eng"></span><button type="button" data-v="hide" class="v-small">See the page</button></div>' +
+    w.innerHTML = '<div class="v-top"><div class="v-info"><span class="v-eng"></span><small class="v-mind"></small></div><button type="button" data-v="hide" class="v-small">See the page</button></div>' +
       '<div class="v-mid"><div class="v-ring"><b class="v-time">0:00</b><span class="v-state">Starting…</span></div>' +
       '<div class="v-live" aria-live="polite"></div><p class="v-msg"></p></div>' +
       '<div class="v-btns"><button type="button" data-v="pause" class="v-big">Pause</button>' +
@@ -4052,6 +4070,7 @@
     w.querySelector('.v-time').textContent = vClock(vRecSec());
     w.querySelector('.v-state').textContent = st;
     w.querySelector('.v-eng').textContent = vUseLine(V.eng) + (V.pending ? ' · writing ' + V.pending + '…' : '');
+    var mi = w.querySelector('.v-mind'), mt = vMind(V.eng) + (V.noAudio ? ' This walk keeps only the text.' : vOpt().keep ? ' The recording goes to your Drive.' : ' The recording is not kept.'); if (mi.textContent !== mt) mi.textContent = mt;
     w.querySelector('[data-v=pause]').textContent = V.paused ? 'Continue' : 'Pause';
     w.classList.toggle('paused', !!V.paused);
     var pill = $('voicePill'); pill.classList.toggle('hidden', !w.classList.contains('hidden'));
@@ -4070,7 +4089,7 @@
     if (V.on) return vShowScreen(true);
     if (!S.canvas) return voiceStart('new');
     var abs = S.canvas.artboardList(), o = vOpt();
-    openSheet('<h2>Voice note</h2><p style="margin:0 0 8px">' + esc(vUseLine(o.eng)) + '</p>' +
+    openSheet('<h2>Voice note</h2><p style="margin:0 0 4px">' + esc(vUseLine(o.eng)) + '</p><p class="vmind" style="margin:0 0 8px">' + esc(vMind(o.eng)) + '</p>' +
       (VENG[o.eng].key && !vKeys()[o.eng] ? '<p class="err">No ' + esc(VENG[o.eng].name) + ' key yet. Add one in Settings › Voice notes, or choose Phone speech there (no key).</p>' : '') +
       '<p style="margin:0 0 6px">Where should the cards go?</p><div class="pick" style="margin:0">' +
       '<button type="button" data-act="vgo" data-v="empty" class="primary"><b>Start</b>: an empty part of this page</button>' +
@@ -4407,7 +4426,7 @@
     function lab(t, inner) { return '<label class="vrow"><span>' + t + '</span>' + inner + '</label>'; }
     openSheet('<form class="vset"><h2>Voice notes</h2>' +
       '<p><b>Listening with</b></p><div class="pick" style="margin:0">' + Object.keys(VENG).map(function (e) {
-        return '<label class="vpick"><input type="radio" name="eng" value="' + e + '"' + (o.eng === e ? ' checked' : '') + '> <b>' + esc(VENG[e].long) + '</b><small>' + esc(VENG[e].note) + '</small><small class="vuse">' + esc(vUseLine(e)) + '</small></label>';
+        return '<label class="vpick"><input type="radio" name="eng" value="' + e + '"' + (o.eng === e ? ' checked' : '') + '> <b>' + esc(VENG[e].long) + '</b><small class="vuse">' + esc(vUseLine(e)) + '</small>' + vMind(e, true) + '</label>';
       }).join('') + '</div>' +
       '<p style="margin-top:12px"><b>Keys</b> (kept on this device only, never in Drive)</p>' +
       lab('Gemini key', '<input name="k_gemini" type="password" autocomplete="off" value="' + esc(k.gemini || '') + '" placeholder="from aistudio.google.com">') +

@@ -18,7 +18,9 @@ It asks Google only for the files it makes (`drive.file`), never the rest of Dri
   was said since the last one to the engine chosen in Settings › Voice notes: Gemini (key from Google AI Studio; free tier,
   Google may use the audio), Groq Whisper (free tier), Phone speech (Chrome's own, no key; Devanagari turned into Roman letters
   here) or Sarvam (paid, ₹30 an hour). Keys and usage counts (time today and this month per engine, money for Sarvam, free
-  audio left for Groq) stay on the device. Cards stack in columns (so many per column, then the next); a longer pause or
+  audio left for Groq) stay on the device. Next to the counts, each engine says what to keep in mind: where the audio goes and
+  whether it is used for training or kept (Data), its limits, its cost and how it writes Hinglish; the short version is on the
+  walking screen and the start sheet, the full one in Settings › Voice notes. Cards stack in columns (so many per column, then the next); a longer pause or
   "agla point" starts a new card, "naya column" a new column, "new recording" a new recording, "connect to <words>" joins the
   card to the earlier card those words match (a connector, the card moved beside it, or both), "recording band karo" ends it.
   The walking screen keeps the screen on (a browser stops the microphone when the screen locks), ignores touches in pocket mode,

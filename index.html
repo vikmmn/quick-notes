@@ -378,7 +378,10 @@ try { (function () { var p = JSON.parse(localStorage.getItem('qn-pen') || '{}'),
   #voice { position: fixed; inset: 0; z-index: 90; background: #0c0c0e; color: #f2f2f2; display: flex; flex-direction: column; padding: calc(12px + env(safe-area-inset-top)) 14px calc(14px + env(safe-area-inset-bottom)); gap: 10px; }
   #voice.hidden, #voicePill.hidden, #vPocket.hidden { display: none; }
   #voice .v-top { display: flex; align-items: center; gap: 8px; font-size: 13px; color: #b9b9c0; }
-  #voice .v-top .v-eng { flex: 1; }
+  #voice .v-top { align-items: flex-start; }
+  #voice .v-info { flex: 1; display: flex; flex-direction: column; gap: 3px; min-width: 0; }
+  #voice .v-mind { font-size: 11.5px; line-height: 1.35; color: #8d8d96; }
+  .vmind { font-size: 13px; color: var(--muted); }
   #voice button { background: #1d1d22; color: #f2f2f2; border: 1px solid #34343c; border-radius: 14px; min-height: 52px; font-size: 16px; padding: 8px 12px; }
   #voice .v-small { min-height: 40px; font-size: 14px; }
   #voice .v-mid { flex: 1; display: flex; flex-direction: column; align-items: center; gap: 12px; min-height: 0; }
