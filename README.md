@@ -12,6 +12,23 @@ It asks Google only for the files it makes (`drive.file`), never the rest of Dri
 - Tools: the Hand only moves the page (double tap a thing to pick it with Select; triple tap to type there), Text
   types (tap text to type in it, double-tap empty space for new text). Two fingers move, zoom and turn with every tool.
   Typing carries on after coming back from another app.
+- Voice notes (3.53): talk while walking, in Hinglish; each spurt of thought becomes a card in Roman letters. Start from the
+  microphone on the notes screen (a new note in the main folder, highlighted on the grid until opened) or Voice among the tools
+  (also in the Talk workspace): an empty part of the page, a spot tapped, an artboard, or a new note. Each short pause sends what
+  was said since the last one to the engine chosen in Settings › Voice notes: Gemini (key from Google AI Studio; free tier,
+  Google may use the audio), Groq Whisper (free tier), Phone speech (Chrome's own, no key; Devanagari turned into Roman letters
+  here) or Sarvam (paid, ₹30 an hour). Keys and usage counts (time today and this month per engine, money for Sarvam, free
+  audio left for Groq) stay on the device. Next to the counts, each engine says what to keep in mind: where the audio goes and
+  whether it is used for training or kept (Data), its limits, its cost and how it writes Hinglish; the short version is on the
+  walking screen and the start sheet, the full one in Settings › Voice notes. Cards stack in columns (so many per column, then the next); a longer pause or
+  "agla point" starts a new card, "naya column" a new column, "new recording" a new recording, "connect to <words>" joins the
+  card to the earlier card those words match (a connector, the card moved beside it, or both), "recording band karo" ends it.
+  The walking screen keeps the screen on (a browser stops the microphone when the screen locks), ignores touches in pocket mode,
+  pauses when the phone is lowered and listens for "continue" when it is raised; a red ring, a pill at the top, a buzz every
+  few minutes, a pause after silence and an end after 20 minutes paused keep a recording from being left on. One recording per
+  walk goes to Drive › Attachments (Opus, about 16 kbps, about 7 MB an hour; not kept on the phone once copied), with a player
+  above its first column; each card keeps its part (`au` in the box marker: file, start, end) and ▶ plays it. Versions before
+  3.53 drop `au` when they re-save a note (the cards and text stay).
 - Scroll mode (3.45, in place of Linear mode): the free canvas with zoom, turning and everything else, but one finger
   (and the mouse wheel) moves the page only straight up and down or straight across the screen, whichever way the move
   starts, even on a turned page. Two fingers still zoom, turn and move freely. The Scroll / Free button next to Map
