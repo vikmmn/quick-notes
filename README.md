@@ -14,20 +14,24 @@ It asks Google only for the files it makes (`drive.file`), never the rest of Dri
   Typing carries on after coming back from another app.
 - Voice notes (3.53, reworked in 3.54): talk while walking, in Hinglish; each spurt of thought becomes a card in Roman letters.
   Start from + › Voice note on the notes screen (3.54.1: + opens Voice note and Text note, like Keep; a new note in the main folder, highlighted on the grid until opened) or Voice
-  among the tools (in the Talk workspace and All tools): an empty part of the page, a spot tapped, an artboard, or a new note.
+  among the tools (in the Talk workspace and All tools). 3.56: the Voice tool's choices are sub-tools beside it, like every
+  other tool: Empty part (right of everything on the page), Tap a spot (on a card: the words are added to it, and typing into
+  it still works) and ? (how it works); no sheet.
   The note is kept from the first moment: a "Listening…" card is filled by the first words (if nothing is heard, a new note
   says so and an existing note gets the card taken away again). Each pause sends what was said since the last one to the
   engine chosen in Settings › Voice notes: Gemini (key from Google AI Studio; free tier, Google may use the audio; asked to
   answer without thinking first: `thinkingLevel` minimal for Gemini 3 and later, `thinkingBudget` for 2.5; Flash or
   Flash-Lite or a model you name), Groq Whisper (free tier; `language=hi`, Whisper large v3 by default or turbo), Phone speech
-  (Chrome's own, no key, text only: it never opens the microphone itself, so Android's recogniser can hear; started again
-  after each phrase on Android, stopped with a plain-words reason and an offer of another engine when it can't listen) or
+  (Chrome's own, no key; 3.56: the app opens the microphone once and hands the same stream to the recogniser with
+  `start(track)` (Chrome 135 and later) and to the recording, so ▶ works with Phone speech too; if the phone refuses the
+  track or hears nothing through it, it goes back to text only (3.54's way) and says so; started again after each phrase on Android, stopped with a plain-words reason and an offer of another engine when it can't listen) or
   Sarvam (paid, ₹30 an hour). Gemini pieces end after about 0.9 s of quiet, Groq and Sarvam after about 1.4 s (more context
   each), all at 25 s at most; up to three are sent at once and written in the order they were said, each try with a 45 s time
   limit. Any Devanagari is turned into Roman letters on the device. Keys and usage counts (time today and this month per
   engine, money for Sarvam, free audio left for Groq) stay on the device. Settings › Voice notes is in sections like the main
   Settings (Engine and keys · Usage and what to keep in mind · Cards · While walking · Recording), ◉/○ choices, saved as you
-  choose. Cards stack in columns (so many per column, then the next); a longer pause or "agla point" starts a new card,
+  choose. Cards stack in columns (so many per column, then the next); 3.56: one recording writes into one card, and "agla point"
+  or New card starts the next (a pause starts one only if chosen in Settings › Voice notes › Cards; never by default),
   "naya column" a new column, "new recording" a new recording, "connect to <words>" joins the card to the earlier card those
   words match (a connector, the card moved beside it, or both), "recording band karo" ends it. While recording, a bar sits at
   the bottom of the page in the app's own look (timer, state, the engine with its usage and what to keep in mind, Pause,
@@ -39,7 +43,8 @@ It asks Google only for the files it makes (`drive.file`), never the rest of Dri
   piece being spoken and waits for every piece and for the recording to reach Drive. One recording per voice note goes to
   Drive › Attachments (Opus, about 16 kbps, about 7 MB an hour; not kept on the phone once copied); each card keeps its part
   (`au` in the box marker: file, start, end) and ▶ on the card plays it (the one player; 3.53 also put a player above the
-  column). Versions before 3.53 drop `au` when they re-save a note (the cards and text stay).
+  column). 3.56: ▶ opens a small player under the card: pause/play, a slider over just that card's part, the time, ×.
+  A card picked with Tap a spot that already plays an earlier recording keeps that one (one `au` per card). Versions before 3.53 drop `au` when they re-save a note (the cards and text stay).
 - Scroll mode (3.45, in place of Linear mode): the free canvas with zoom, turning and everything else, but one finger
   (and the mouse wheel) moves the page only straight up and down or straight across the screen, whichever way the move
   starts, even on a turned page. Two fingers still zoom, turn and move freely. The Scroll / Free button next to Map

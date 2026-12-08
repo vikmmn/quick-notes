@@ -1755,6 +1755,7 @@
   var SIZE_MAX = function () { return PREF.bigSize || INKOPT.pen.s > 24 ? 120 : 24; };
   function cvTool(t) { return t === 'paper' ? 'type' : t; } // (3.54) the Paper tool works on the page like Text: tap paper to pick and move it, double tap to write on it
   function setTool(t) {
+    S.vq = false; // (3.56, #219) another tool closes the Voice sub-tools
     if (t === 'highlighter') { INKOPT.pen.b = 'highlighter'; t = 'pen'; }
     PREF.tool = t; savePref();
     if (S.canvas) { applyInk(); S.canvas.setTool(cvTool(t)); }
@@ -1907,8 +1908,11 @@
     var on = S.view === 'note' && !!S.cur && !!PREF.showTools, t = PREF.tool;
     var q = $('penQuick'), sized = on && (t === 'pen' || t === 'text');
     q.classList.toggle('hidden', !sized);
-    var tq = $('toolQuick'), Q = on && QUICK[t];
-    tq.classList.toggle('hidden', !Q);
+    var tq = $('toolQuick'), VQ = on && S.vq && !V.on, Q = !VQ && on && QUICK[t];
+    if (!on || V.on) S.vq = false;
+    document.querySelectorAll('[data-act=voice]').forEach(function (b) { b.setAttribute('aria-pressed', String(!!(VQ || V.on))); });
+    tq.classList.toggle('hidden', !Q && !VQ);
+    if (VQ) { tq.innerHTML = voiceQuickHtml(); tq.classList.remove('grid2'); }
     if (Q) {
       var cur = INKOPT[Q[0]][Q[1]];
       tq.innerHTML = Q[2].map(function (v) { return '<button type="button" data-q="' + v[0] + '"' + (v[2] ? ' aria-label="' + v[2] + '" title="' + v[2] + '"' : '') + ' aria-pressed="' + (cur === v[0]) + '">' + v[1] + '</button>'; }).join('');
@@ -1985,6 +1989,8 @@
   });
   $('toolQuick').addEventListener('pointerdown', function (e) { e.stopPropagation(); if (e.target.closest('button')) e.preventDefault(); });
   $('toolQuick').addEventListener('click', function (e) {
+    var bv = e.target.closest('[data-vq]'); // (3.56, #219) the Voice tool's sub-tools
+    if (bv) { var w = bv.dataset.vq; if (w === 'info') return voiceInfo(); S.vq = false; updatePenQuick(); if (w === 'tap') vTapSpot(); else voiceStart('empty'); return; }
     var b2 = e.target.closest('[data-q2]'), Q2 = QUICK2[PREF.tool];
     if (b2 && Q2) { INKOPT[Q2[0]][Q2[1]] = b2.dataset.q2; applyInk(); savePref(); updatePenQuick(); return; }
     var bc = e.target.closest('[data-qc]'); if (bc && S.canvas) { S.canvas.ink().curveAct(bc.dataset.qc); return; }
@@ -2638,7 +2644,7 @@
       return setTool(PREF.tool);
     }
     if (b.dataset.act === 'layers') return toggleLayers();
-    if (b.dataset.act === 'voice') return voiceSheet(); // (3.53) voice notes
+    if (b.dataset.act === 'voice') return voiceTool(); // (3.53) voice notes; (3.56, #219) its choices are sub-tools
     if (b.dataset.act === 'image') { if (addHeld) { addHeld = false; return; } addToPage(); return; } // any files onto the page
     if (b.dataset.guide) { if (S.canvas) S.canvas.ink().guideToggle(b.dataset.guide); return setTool('guide'); }
     if (b.dataset.gsnap != null) { INKOPT.guide.snap = INKOPT.guide.snap === false; applyInk(); savePref(); return setTool('guide'); }
@@ -3861,9 +3867,9 @@
       data: 'Audio goes to Groq in the US. Not used for training; not kept by default, but it may be logged up to 30 days for troubleshooting unless Zero Data Retention is on (console.groq.com › Data Controls).',
       limits: 'Free: 8 hours of audio and 2,000 requests a day, 20 a minute.',
       cost: 'Free tier, no card.', spell: 'Whisper may write Hindi in Devanagari; it is turned into Roman letters here.' } },
-    chrome: { name: 'Phone speech', long: 'Phone speech (Chrome, no key)', pick: 'no key; text only, no recording', key: false, mind: {
+    chrome: { name: 'Phone speech', long: 'Phone speech (Chrome, no key)', pick: 'no key; recording kept where the phone allows', key: false, mind: {
       data: 'Audio goes to Google’s speech servers (Google’s privacy policy applies).',
-      limits: 'No published limit. On Android it stops after each phrase and is started again. Text only: the microphone is left to the phone’s recogniser, so no recording is kept and ▶ doesn’t show.',
+      limits: 'No published limit. On Android it stops after each phrase and is started again. The recording is kept when the phone lets the recogniser share the app’s microphone (Chrome 135 and later); if not, only the words are kept and ▶ doesn’t show.',
       cost: 'Free, no key.', spell: 'Words show as you speak. Hindi comes in Devanagari and is turned into Roman letters here, so spellings can look stiff.' } },
     sarvam: { name: 'Sarvam', long: 'Sarvam (Saaras v3)', pick: 'key from Sarvam; ₹30 an hour', key: true, mind: {
       data: 'Audio goes to Sarvam, processed and stored in India. Not used for training; deleted after processing unless you ask Sarvam to keep it.',
@@ -3872,7 +3878,7 @@
   };
   function vOpt() {
     var o = PREF.voice || {};
-    return { eng: VENG[o.eng] ? o.eng : 'gemini', perCol: +o.perCol || 5, gap: o.gap == null ? 4 : +o.gap, link: o.link || 'line', lower: o.lower !== false, raise: o.raise || 'say',
+    return { eng: VENG[o.eng] ? o.eng : 'gemini', perCol: +o.perCol || 5, gap: +o.pgap || 0, // (3.56, #218) a pause no longer starts a new card unless chosen in Settings (`pgap`; the old `gap` is left unused) link: o.link || 'line', lower: o.lower !== false, raise: o.raise || 'say',
       keep: o.keep !== false, buzz: o.buzz == null ? 5 : +o.buzz, idle: o.idle == null ? 3 : +o.idle, pocket: o.pocket !== false,
       gm: o.gm || 'gemini-flash-latest', gq: o.gq || 'whisper-large-v3', bar: o.bar || 'auto', lang: o.lang || 'hi-IN', rate: o.rate == null ? 30 : +o.rate };
   }
@@ -4103,35 +4109,36 @@
   }
   function vLive() { try { if (V.on) localStorage.setItem(VLIVE, JSON.stringify({ t: Date.now(), note: V.noteId, cards: V.count })); else localStorage.removeItem(VLIVE); } catch (e) {} }
 
-  // Where the cards go: an empty part of the page (right of everything), a spot tapped, an artboard, or a new note in Main.
-  function voiceSheet() {
+  // (3.56, #219) The Voice tool's choices are sub-tools in the quick panel beside it, like every other tool (no sheet):
+  // Empty part (right of everything on the page), Tap a spot (on a card: the words are added to it), and ? (how it works).
+  // A new note in the main folder is + › Voice note on the notes screen; Settings › Voice notes has the rest.
+  function voiceTool() {
     if (V.on) return vShowScreen(true);
     if (!S.canvas) return voiceStart('new');
-    var abs = S.canvas.artboardList(), o = vOpt();
-    openSheet('<h2>Voice note</h2><p style="margin:0 0 4px">' + esc(vUseLine(o.eng)) + '</p><p class="vmind" style="margin:0 0 8px">' + esc(vMind(o.eng)) + '</p>' +
+    S.vq = !S.vq; updatePenQuick();
+  }
+  function voiceQuickHtml() {
+    return '<button type="button" data-vq="empty" title="Start on an empty part of this page" aria-label="Start on an empty part of this page">Empty part</button>' +
+      '<button type="button" data-vq="tap" title="Tap a spot on the page first (tap a card to add to it)" aria-label="Tap a spot on the page first">Tap a spot</button>' +
+      '<hr><button type="button" data-vq="info" title="How voice notes work" aria-label="How voice notes work">?</button>';
+  }
+  function voiceInfo() {
+    var o = vOpt(), ph = o.eng === 'chrome';
+    openSheet('<h2>Voice notes</h2><p style="margin:0 0 4px">' + esc(vUseLine(o.eng)) + '</p><p class="vmind" style="margin:0 0 8px">' + esc(vMind(o.eng)) + '</p>' +
       (VENG[o.eng].key && !vKeys()[o.eng] ? '<p class="err">No ' + esc(VENG[o.eng].name) + ' key yet. Add one in Settings › Voice notes, or choose Phone speech there (no key).</p>' : '') +
-      '<p style="margin:0 0 6px">Where should the cards go?</p><div class="pick" style="margin:0">' +
-      '<button type="button" data-act="vgo" data-v="empty" class="primary"><b>Start</b>: an empty part of this page</button>' +
-      '<button type="button" data-act="vgo" data-v="tap"><b>Tap a spot</b> on the page first</button>' +
-      abs.map(function (a) { return '<button type="button" data-act="vgo" data-v="ab:' + esc(a.id) + '"><b>In the artboard</b> ' + esc(a.n || 'Artboard') + '</button>'; }).join('') +
-      '<button type="button" data-act="vgo" data-v="new"><b>A new note</b> in the main folder</button></div>' +
-      '<p style="margin-top:8px">While talking: a pause or “agla point” starts a new card, “naya column” a new column, “new recording” a new recording, “connect to …” joins this card to an earlier one. Lowering the phone pauses; raise it and say “continue”.</p>' +
-      '<div class="row"><button type="button" data-act="vset">Settings</button><button type="button" data-act="close">Cancel</button></div>',
-    function (act, b) {
-      if (act === 'vset') { closeSheet(); vSettings(); return; }
-      if (act !== 'vgo') return;
-      closeSheet();
-      var v = b.dataset.v;
-      if (v === 'tap') return vTapSpot();
-      voiceStart(v);
-    });
+      '<p><b>Empty part</b> starts the cards right of everything on this page. <b>Tap a spot</b> starts them where you tap; tap a card to add to it (typing into it still works).</p>' +
+      '<p>One recording writes into one card. While talking: “agla point” or New card starts the next card, “naya column” a new column, “new recording” a new recording, “connect to …” joins this card to an earlier one, “recording band karo” finishes. Lowering the phone pauses; raise it and say “continue”.</p>' +
+      '<p>▶ on a card plays its part of the recording, with pause and a slider to go back and forth' + (ph ? '; with Phone speech the recording is kept where the phone lets it share the microphone.' : '.') + '</p>' +
+      '<p class="vmind">The engine and the rest are in Settings › Voice notes.</p>' +
+      '<div class="row"><button type="button" data-act="close">Close</button></div>', function () {});
   }
   function vTapSpot() {
-    var ov = document.createElement('div'); ov.id = 'vTap'; ov.innerHTML = '<p>Tap where the first card should go</p>'; document.body.appendChild(ov);
+    var ov = document.createElement('div'); ov.id = 'vTap'; ov.innerHTML = '<p>Tap where the card should go, or a card to add to it</p>'; document.body.appendChild(ov);
     ov.addEventListener('pointerdown', function (e) {
       e.preventDefault(); e.stopPropagation();
       var p = S.canvas ? S.canvas.pagePoint(e.clientX, e.clientY) : [40, 80]; ov.remove();
-      voiceStart('spot', { x: p[0], y: p[1] });
+      var c = S.canvas && S.canvas.voiceAt(p[0], p[1]); // (3.56, #218) on a card: the words are added to it
+      if (c) voiceStart('card', { id: c.id }); else voiceStart('spot', { x: p[0], y: p[1] });
     });
   }
   function vOrigin(where, spot) {
@@ -4143,13 +4150,21 @@
   async function voiceStart(where, spot) {
     var o = vOpt(), phone = o.eng === 'chrome', stream = null, ctx = null;
     if (phone && !(window.SpeechRecognition || window.webkitSpeechRecognition)) { toast('Phone speech isn’t available in this browser: choose another engine in Settings › Voice notes.', null, null, 6000); return; }
-    if (!phone) { // (3.54, #7) Phone speech never opens the microphone here: Android's recogniser would hear nothing
+    // (3.56, #220) Phone speech and the recording share one microphone stream: Chrome (135 and later) lets the recogniser
+    // listen to the app's own stream (start(track)), so the two no longer fight over the mic as they did on Android
+    // before 3.54. If this phone can't (start(track) refused, or the recogniser can't hear), it goes back to text only.
+    var share = false;
+    if (phone && o.keep && window.MediaRecorder && navigator.mediaDevices && navigator.mediaDevices.getUserMedia) {
+      try { stream = await navigator.mediaDevices.getUserMedia({ audio: { echoCancellation: true, noiseSuppression: true, autoGainControl: true, channelCount: 1 } }); share = true; }
+      catch (e) { stream = null; } // not allowed here: Phone speech asks for the microphone itself, as before
+    }
+    if (!phone) { // (3.54, #7) the other engines open the microphone and split the talk at pauses
       if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) { toast('This browser can’t record sound.'); return; }
       try { stream = await navigator.mediaDevices.getUserMedia({ audio: { echoCancellation: true, noiseSuppression: true, autoGainControl: true, channelCount: 1 } }); }
       catch (e) { toast('The microphone wasn’t allowed. Allow it for this app in the browser’s site settings.', null, null, 6000); return; }
       try { ctx = new (window.AudioContext || window.webkitAudioContext)(); ctx.resume(); } catch (e) {}
     }
-    V = { on: true, eng: o.eng, stream: stream, ctx: ctx, noAudio: phone, paused: false, recAcc: 0, recAt: Date.now(), lines: [], cardText: '', count: 0, recIds: [], q: Promise.resolve(), pending: 0, inFlight: 0, waiting: [],
+    V = { on: true, eng: o.eng, stream: stream, ctx: ctx, noAudio: phone && !share, share: share, paused: false, recAcc: 0, recAt: Date.now(), lines: [], cardText: '', count: 0, recIds: [], q: Promise.resolve(), pending: 0, inFlight: 0, waiting: [],
       lastSpeech: Date.now(), lastSeg: 0, touch: Date.now(), pageTouch: 0, startedAt: Date.now(), buzzAt: Date.now(), later: [], msg: '', hidden: false };
     if (where === 'new' || !S.canvas) {
       var d = new Date(), d0 = newDraft('Walk · ' + d.toLocaleDateString(undefined, { day: 'numeric', month: 'short' }) + ', ' + d.toLocaleTimeString(undefined, { hour: 'numeric', minute: '2-digit' }), '');
@@ -4162,16 +4177,22 @@
     }
     if (!S.canvas || !S.cur) { vStopAll(); toast('Couldn’t open a page for the voice note.'); return; }
     V.noteId = S.cur.id;
-    V.origin = vOrigin(where, spot); V.col = 0; V.colStart = V.origin.y; V.colIds = []; // (3.54, #2) no player above the column any more
-    // (3.54, #8) The note is kept from the first moment: a "Listening…" card, filled by the first words (or taken away at the end).
-    var hold = S.canvas.voiceCard(vColX(), V.colStart, 'Listening…', {});
-    V.hold = hold.id; V.colIds.push(hold.id); saveNow();
-    vEl(); vTick(); vWake(true); vMotion(true); vLive();
+    var pick = where === 'card' && spot && S.canvas.voiceBoxes().filter(function (b) { return b.id === spot.id; })[0];
+    if (pick) { // (3.56, #218) a card tapped with Voice: the words are added to it; New card starts the next one below it
+      V.origin = { x: pick.x, y: pick.y }; V.col = 0; V.colStart = pick.y; V.colIds = [pick.id];
+      V.cardId = pick.id; V.cardText = pick.md; V.keepAu = pick.au && pick.au.f ? pick.id : null;
+    } else {
+      V.origin = vOrigin(where, spot); V.col = 0; V.colStart = V.origin.y; V.colIds = []; // (3.54, #2) no player above the column any more
+      // (3.54, #8) The note is kept from the first moment: a "Listening…" card, filled by the first words (or taken away at the end).
+      var hold = S.canvas.voiceCard(vColX(), V.colStart, 'Listening…', {});
+      V.hold = hold.id; V.colIds.push(hold.id); saveNow();
+    }
+    vEl(); vTick(); vWake(true); vMotion(true); vLive(); updatePenQuick();
     vRecorder();
     if (phone) vSpeech(); else vListen();
     V.timer = setInterval(vEvery, 500);
-    S.canvas.voiceShow(hold.id, vBig() ? V.barH / 2 : 0);
-    vSay(phone ? 'Talk: words show as you speak (text only, no recording).' : 'Talk: each pause writes what you said.');
+    S.canvas.voiceShow(V.hold || V.cardId, vBig() ? V.barH / 2 : 0);
+    vSay(phone ? 'Talk: words show as you speak' + (share ? '; the recording is kept for ▶.' : ' (text only, no recording).') : 'Talk: each pause writes what you said.');
   }
   // A finger on the page: the page stays where you put it for a while (otherwise each new card is brought into view)
   document.addEventListener('pointerdown', function (e) { if (V.on && e.target.closest && e.target.closest('#canvasWrap')) V.pageTouch = Date.now(); }, true);
@@ -4278,16 +4299,34 @@
     };
     r.onerror = function (e) {
       r.err = e.error;
+      if (V.share && (e.error === 'audio-capture' || e.error === 'not-allowed' && V.stream)) { r.unshare = e.error; return; } // tried again without the shared stream (onend)
       if (VSPEECH_WHY[e.error]) { V.sStop = true; vSay(VSPEECH_WHY[e.error], true); } // it won't work by trying again
     };
     r.onend = function () {
       V.rec = null; V.interim = ''; if (V.closing) { if (V.sDone) V.sDone(); return; }
+      if (r.unshare) { vUnshare(r.unshare); return; }
+      if (V.share && !got && !V.heard && r.err !== 'aborted' && Date.now() - began < 1500 && (V.sFails || 0) >= 2) { vUnshare('it heard nothing'); return; } // a phone that takes the track but hears nothing through it
+      if (got) V.heard = true;
       if (!got && r.err !== 'no-speech' && r.err !== 'aborted' && Date.now() - began < 1500) V.sFails = (V.sFails || 0) + 1; // it stopped at once, without hearing anything
       if (V.sFails >= 6 && !V.sStop) { V.sStop = true; vSay('Phone speech keeps stopping by itself, so it has been stopped. Try again later, or use another engine.', true); }
       if (V.sStop || !V.on) { vTick(); return; }
       if (!V.paused || V.listenUntil > Date.now()) setTimeout(function () { if (V.on && !V.rec && !V.closing && (!V.paused || V.listenUntil > Date.now())) vSpeech(); }, android ? 120 : 250);
     };
-    try { r.start(); V.rec = r; } catch (e) { V.rec = null; V.sFails = (V.sFails || 0) + 1; }
+    r.onspeechstart = function () { if (!t0) t0 = Math.max(0, vRecSec() - 0.4); };
+    var tr = V.share && V.stream && V.stream.getAudioTracks()[0];
+    if (tr && tr.readyState !== 'live') { vUnshare('ended'); return; }
+    try { if (tr) r.start(tr); else r.start(); V.rec = r; }
+    catch (e) { V.rec = null; if (tr) { vUnshare('refused'); return; } V.sFails = (V.sFails || 0) + 1; }
+  }
+  // (3.56, #220) This phone can't let Phone speech share the microphone: keep the words, drop the recording (as in 3.54).
+  // What was recorded so far is still saved for the cards made from it.
+  function vUnshare(why) {
+    if (!V.share) return;
+    V.share = false; V.noAudio = true; V.sFails = 0; V.sStop = false;
+    var st = V.stream, done = vEndRecording();
+    done.then(function () { try { if (st) st.getTracks().forEach(function (t) { t.stop(); }); } catch (e) {} if (V.stream === st) V.stream = null; });
+    vSay('Phone speech can’t share the microphone with the recording on this phone' + (why ? ' (' + why + ')' : '') + ', so only the words are kept (no ▶).', true);
+    setTimeout(function () { if (V.on && !V.rec && !V.closing && (!V.paused || V.listenUntil > Date.now())) vSpeech(); }, 400);
   }
   // (3.54, #5) Pieces go to the engine at once, up to three at a time, and are written in the order they were said.
   // Each try has its own time limit (45 s), so a slow answer is waited for but never forever.
@@ -4326,7 +4365,7 @@
     if (p.listen) { // paused after lowering the phone: only "continue" counts
       if (VCMD.cont.test(text)) { vResume(); vSay('Continuing.'); } return;
     }
-    if (V.lastSeg && p.at - V.lastSeg > vOpt().gap * 1000 + 900 && V.cardId) V.forceCard = true; // a long pause: a new card
+    if (vOpt().gap && V.lastSeg && p.at - V.lastSeg > vOpt().gap * 1000 + 900 && V.cardId) V.forceCard = true; // a long pause: a new card (only if chosen, #218)
     V.lastSeg = p.at;
     if (!failed && VCMD.stop.test(text)) { var before = text.split(VCMD.stop)[0]; if (before.trim()) vWrite(before, p); vFinish(); return; }
     var sentences = failed ? [text] : text.split(/(?<=[.?!।])\s+/);
@@ -4349,7 +4388,9 @@
   function vShowCard(id) { if (Date.now() - V.pageTouch > 5000) S.canvas.voiceShow(id, vBig() && !V.hidden ? V.barH / 2 : 0); } // kept clear of the bar
   function vWrite(t, p) {
     t = String(t || '').replace(/^[\s,.;:-]+/, '').replace(/\s+$/, ''); if (!t) return;
-    if (t.length > 1) t = t[0].toUpperCase() + t.slice(1);
+    var cap = t.length > 1 ? t[0].toUpperCase() + t.slice(1) : t; // a card starts with a capital; words added to it don't get one (#218)
+    var adding = !V.hold && V.cardId && !V.forceCard;
+    if (!adding) t = cap;
     var o = vOpt(), au = V.mr && o.keep && !V.noAudio ? { f: '', s: p.s, e: p.e } : null;
     if (V.hold) { // the first words fill the "Listening…" card (moved on if a new column was asked for first)
       var hid = V.hold; V.hold = null;
@@ -4368,10 +4409,13 @@
       V.cardId = c.id; V.cardText = t; V.colIds.push(c.id); if (au) V.recIds.push(c.id); V.count++; vLive();
       vShowCard(c.id);
     } else {
-      V.cardText = (V.cardText + ' ' + t).trim();
+      // (3.56, #218) added to the end of the card as it is now, so words typed into it meanwhile are kept
       var cur = S.canvas.voiceBoxes().filter(function (b) { return b.id === V.cardId; })[0];
-      var au2 = cur && cur.au ? { f: cur.au.f, s: cur.au.s, e: p.e } : au;
-      if (!S.canvas.voiceSet(V.cardId, V.cardText, au2)) { V.cardId = null; vWrite(t, p); return; }
+      var old = V.keepAu === V.cardId; // a card picked to add to that already plays an earlier recording: it keeps that one
+      var au2 = old ? null : cur && cur.au ? { f: cur.au.f, s: cur.au.s, e: p.e } : au;
+      var got = S.canvas.voiceAppend(V.cardId, t, au2);
+      if (!got) { V.cardId = null; vWrite(t, p); return; }
+      V.cardText = got.md; if (!V.count) { V.count = 1; vLive(); }
       if (au2 && V.recIds.indexOf(V.cardId) < 0) V.recIds.push(V.cardId);
     }
   }
@@ -4399,7 +4443,7 @@
   }
   function vResume() {
     if (!V.on || !V.paused || V.closing) return;
-    V.paused = false; V.pauseWhy = ''; V.listenUntil = 0; V.recAt = Date.now(); V.forceCard = true; V.lastSpeech = Date.now(); V.buzzAt = Date.now();
+    V.paused = false; V.pauseWhy = ''; V.listenUntil = 0; V.recAt = Date.now(); if (vOpt().gap) V.forceCard = true; V.lastSpeech = Date.now(); V.buzzAt = Date.now();
     try { if (V.mr && V.mr.state === 'paused') V.mr.resume(); } catch (e) {}
     if (V.eng === 'chrome' && !V.rec) { V.sStop = false; V.sFails = 0; vSpeech(); }
     if (navigator.vibrate) navigator.vibrate([30, 60, 30]);
@@ -4450,7 +4494,7 @@
     try { if (V.ctx) V.ctx.close(); } catch (e) {}
     try { if (V.stream) V.stream.getTracks().forEach(function (t) { t.stop(); }); } catch (e) {}
     vMotion(false); vWake(false);
-    V.on = false; vLive();
+    V.on = false; vLive(); updatePenQuick();
     if ($('vbar')) { $('vbar').classList.add('hidden'); $('voicePill').classList.add('hidden'); $('vPocket').classList.add('hidden'); }
     var root = document.documentElement; root.classList.remove('vbar-on', 'vbar-lift'); root.style.removeProperty('--vbar-h'); if ((PREF.tl || 'rail') === 'ws') wsFitSoon();
   }
@@ -4477,22 +4521,52 @@
     if (S.cur && S.cur.id === me.noteId) saveNow();
     toast(me.count ? 'Voice note done: ' + me.count + (me.count === 1 ? ' card' : ' cards') + (me.lastRec && me.lastRec.src ? '; the recording is in Drive › Attachments.' : '.') : 'Nothing was heard, so no cards were made.' + (me.noAudio ? '' : ' Check the microphone, or try another engine in Settings › Voice notes.'), null, null, 6000);
   }
-  // A card's part of the recording (▶ on the card)
+  // A card's part of the recording (▶ on the card). (3.56, #220) ▶ opens a small player on the card: pause/play,
+  // a slider over just this card's part to go back and forth, the time, and × to close.
   var vPlayer = null;
+  function vPlayClose() {
+    var p = vPlayer; vPlayer = null; if (!p) return;
+    try { p.pause(); } catch (e) {}
+    if (p.bar) p.bar.remove(); if (p.btn) p.btn.classList.remove('hidden');
+  }
   function voicePlay(au, btn) {
     if (!au || !au.f) { toast('The recording is still on its way to Drive.'); return; }
-    if (vPlayer && vPlayer.btn === btn && !vPlayer.paused) { vPlayer.pause(); btn.textContent = '▶'; return; }
-    if (vPlayer) { vPlayer.pause(); if (vPlayer.btn) vPlayer.btn.textContent = '▶'; }
+    if (vPlayer && vPlayer.btn === btn) { vPlayClose(); return; }
+    vPlayClose();
+    var card = btn.parentElement, s0 = Math.max(0, (au.s || 0) - 0.3), e0 = au.e ? au.e + 0.5 : 0;
+    var bar = document.createElement('div'); bar.className = 'au-bar';
+    bar.innerHTML = '<button type="button" class="au-pp" aria-label="Pause">❚❚</button><input type="range" min="0" step="0.1" value="0" aria-label="Go back and forth in this part"><span class="au-t">0:00</span><button type="button" class="au-x" aria-label="Close the player">×</button>';
+    card.appendChild(bar); btn.classList.add('hidden');
+    var pp = bar.querySelector('.au-pp'), rg = bar.querySelector('input'), tt = bar.querySelector('.au-t'), drag = false;
+    ['pointerdown', 'mousedown', 'touchstart', 'dblclick'].forEach(function (t) { bar.addEventListener(t, function (ev) { ev.stopPropagation(); }, { passive: true }); });
+    var me = { btn: btn, bar: bar, pause: function () { if (me.a) me.a.pause(); } }; vPlayer = me;
+    function len() { var d = me.a && isFinite(me.a.duration) ? me.a.duration : 0, e = e0 || d; return Math.max(0.1, (d ? Math.min(e, d) : e) - s0); }
+    var cid = card.dataset.id;
+    function show() {
+      if (!bar.isConnected) { // the card was drawn again (e.g. after the recording reached Drive): the player moves to it; the note closed: it stops
+        var nc = cid && document.querySelector('#canvasWrap .box[data-id="' + cid + '"]');
+        if (!nc) return vPlayClose();
+        nc.appendChild(bar); var nb = nc.querySelector('.au-play'); if (nb) { nb.classList.add('hidden'); me.btn = nb; }
+      }
+      if (!me.a) return; var at = Math.max(0, me.a.currentTime - s0); rg.max = len().toFixed(1); if (!drag) rg.value = at.toFixed(1); tt.textContent = vClock(at) + ' / ' + vClock(len()); pp.textContent = me.a.paused ? '▶' : '❚❚'; pp.setAttribute('aria-label', me.a.paused ? 'Play' : 'Pause'); }
+    bar.addEventListener('click', function (ev) {
+      ev.stopPropagation(); ev.preventDefault();
+      if (ev.target.closest('.au-x')) return vPlayClose();
+      if (ev.target.closest('.au-pp') && me.a) { if (me.a.paused) { if (me.a.currentTime >= s0 + len() - 0.05) me.a.currentTime = s0; me.a.play().catch(function () {}); } else me.a.pause(); show(); }
+    });
+    rg.addEventListener('input', function () { drag = true; if (me.a) { me.a.currentTime = s0 + (+rg.value); show(); } });
+    rg.addEventListener('change', function () { drag = false; });
     attachmentUrl(refName(au.f)).then(function (u) {
-      if (!u) { toast('Couldn’t find the recording in Drive.'); return; }
-      var a = vPlayer = new Audio(u); a.btn = btn;
-      function go() { try { a.currentTime = Math.max(0, au.s - 0.3); } catch (e) {} a.play().catch(function () {}); btn.textContent = '■'; }
-      a.addEventListener('timeupdate', function () { if (au.e && a.currentTime >= au.e + 0.5) { a.pause(); btn.textContent = '▶'; } });
-      a.addEventListener('ended', function () { btn.textContent = '▶'; });
+      if (vPlayer !== me) return;
+      if (!u) { vPlayClose(); toast('Couldn’t find the recording in Drive.'); return; }
+      var a = me.a = new Audio(u);
+      function go() { try { a.currentTime = s0; } catch (e) {} a.play().catch(function () {}); show(); }
+      a.addEventListener('timeupdate', function () { if (e0 && a.currentTime >= e0 && !a.paused) a.pause(); show(); });
+      ['play', 'pause', 'ended'].forEach(function (t) { a.addEventListener(t, show); });
       a.addEventListener('loadedmetadata', function () { // a recording made in the browser may not know its length: find it, then jump
         if (a.duration === Infinity) { a.currentTime = 1e7; a.addEventListener('durationchange', function once() { a.removeEventListener('durationchange', once); go(); }); } else go();
       }, { once: true });
-    }).catch(function () { toast('Couldn’t load the recording.'); });
+    }).catch(function () { vPlayClose(); toast('Couldn’t load the recording.'); });
   }
   canvasHooks.voicePlay = voicePlay;
   setTimeout(function () { // a voice note left on when the app was closed: say so (what was written is on its page)
@@ -4523,7 +4597,8 @@
         field('rate', 'Sarvam price, ₹ an hour', 'number', o.rate) + '<button type="button" data-act="vreset">Reset usage counts</button></div>' +
       '<div class="set"><b>Cards</b><p>How what you say is laid out on the page.</p>' +
         sub('Cards in a column') + pick([3, 5, 8, 12].map(function (n) { return opt('perCol', n, String(n)); }).join(''), 1) +
-        sub('A pause this long starts a new card') + pick([2, 3, 4, 6, 10].map(function (n) { return opt('gap', n, n + ' s'); }).join(''), 1) +
+        sub('A pause starts a new card') + pick([[0, 'Never'], [2, '2 s'], [3, '3 s'], [4, '4 s'], [6, '6 s'], [10, '10 s']].map(function (x) { return opt('pgap', x[0], x[1]); }).join(''), 1) +
+        '<p style="margin-top:6px !important">One recording writes into one card. New card, “agla point”, a new column or a new recording start the next one.</p>' +
         sub('“Connect to …” does') + pick(opt('link', 'line', 'Draws a connector') + opt('link', 'near', 'Moves the card beside the earlier one') + opt('link', 'both', 'Both')) + '</div>' +
       '<div class="set"><b>While walking</b><p>The recording bar sits at the bottom of the page; Big buttons makes it large and easy to hit while walking.</p>' +
         sub('The bar starts as') + pick(opt('bar', 'auto', 'Automatic', 'big on a phone') + opt('bar', 'small', 'Small bar') + opt('bar', 'big', 'Big buttons')) +
@@ -4533,7 +4608,7 @@
         sub('Buzz while recording') + pick([[0, 'Never'], [2, 'Every 2 min'], [5, 'Every 5 min'], [10, 'Every 10 min']].map(function (x) { return opt('buzz', x[0], x[1]); }).join(''), 1) +
         sub('Pause when there is no speech for') + pick([[0, 'Never'], [2, '2 min'], [3, '3 min'], [5, '5 min'], [10, '10 min']].map(function (x) { return opt('idle', x[0], x[1]); }).join(''), 1) +
         '<p style="margin-top:10px !important">After 20 minutes paused the voice note ends by itself.</p></div>' +
-      '<div class="set"><b>Recording</b><p>One light recording per voice note (about 7 MB an hour), saved to Drive › Attachments and not kept on the phone; ▶ on each card plays its part. Phone speech keeps only the text.</p>' +
+      '<div class="set"><b>Recording</b><p>One light recording per voice note (about 7 MB an hour), saved to Drive › Attachments and not kept on the phone; ▶ on each card plays its part, with pause and a slider. Phone speech keeps it too where the phone lets it share the microphone; otherwise only the text.</p>' +
         pick(opt('keep', true, 'Keep the recording in Drive') + opt('keep', false, 'Only the text')) +
         '<p style="margin-top:10px !important">The screen stays on during a voice note: a browser stops the microphone when the screen locks.</p></div>' +
       '<div class="row"><button type="button" data-act="close">Done</button></div></div>',
@@ -4541,7 +4616,7 @@
       if (act === 'vreset') { try { localStorage.removeItem(VUSE); } catch (e) {} vSettings(); toast('Usage counts reset.'); return; }
       if (act !== 'vopt') return;
       var key = b.dataset.k, v = b.dataset.v;
-      vSetOpt(key, v === 'true' ? true : v === 'false' ? false : /^(perCol|gap|buzz|idle)$/.test(key) ? +v : v);
+      vSetOpt(key, v === 'true' ? true : v === 'false' ? false : /^(perCol|gap|pgap|buzz|idle)$/.test(key) ? +v : v);
       if (key === 'bar' && V.on) V.big = null;
       vSettings(); if (V.on) vTick();
     });
@@ -4940,6 +5015,11 @@
   var A = 'var(--accent)', Y = '#f2c94c', INKC = 'var(--ink)', MUT = 'var(--muted)', SOFT = 'var(--accent-soft)', SURF = 'var(--surface)', RULE = 'var(--rule)';
   function art(inner) { return '<svg viewBox="0 0 240 140" class="wn-art" aria-hidden="true">' + inner + '</svg>'; }
   var SLIDES = [
+    { t: 'Voice notes: one card per recording, and ▶ with Phone speech', d: 'A recording now writes into one card: pauses no longer cut it up. Say “agla point” or tap New card for the next one (Settings › Voice notes › Cards can bring back a new card after a pause). The Voice tool’s choices sit beside it like every other tool: Empty part, Tap a spot (tap a card to add to it; you can type into it too) and ? for how it works. Phone speech now keeps the recording as well, where the phone lets it share the microphone, so ▶ works with it; ▶ opens a small player under the card with pause and a slider over just that card’s part.',
+      a: art('<rect x="0" y="0" width="240" height="140" fill="' + SOFT + '" opacity=".35"/><rect x="8" y="30" width="26" height="80" rx="13" fill="#26272b"/><rect x="12" y="78" width="18" height="18" rx="9" fill="' + A + '"/>' +
+        '<rect x="40" y="70" width="44" height="54" rx="12" fill="' + SURF + '" stroke="' + RULE + '"/><path d="M48 82h28M48 94h28" stroke="' + MUT + '" stroke-width="3" stroke-linecap="round"/><text x="58" y="116" font-size="11" fill="' + MUT + '">?</text>' +
+        '<rect x="100" y="18" width="124" height="70" rx="2" fill="#fffefa" stroke="' + RULE + '"/><path d="M100 19h124" stroke="#e08074" stroke-width="3"/><path d="M110 36h100M110 50h100M110 64h64" stroke="#2b2723" stroke-width="3" stroke-linecap="round"/>' +
+        '<rect x="104" y="96" width="116" height="24" rx="12" fill="#fffefa" stroke="' + RULE + '"/><circle cx="117" cy="108" r="8" fill="' + SOFT + '"/><path d="M114 104v8M120 104v8" stroke="' + A + '" stroke-width="2.5"/><path d="M130 108h52" stroke="' + RULE + '" stroke-width="4" stroke-linecap="round"/><path d="M130 108h28" stroke="' + A + '" stroke-width="4" stroke-linecap="round"/><circle cx="158" cy="108" r="5" fill="' + A + '"/><text x="188" y="112" font-size="9" fill="#6b645b">0:04</text>') },
     { t: 'Workspaces at the top, just tools on the side', d: 'In the Workspaces layout the Write, Draw, Board, Talk and All buttons now sit in a row at the top, under the tabs, and the rail on the left holds only the tools of the workspace you are in (Hand and Select are in every one). Talk is now just Voice. Board is Paper, Artboard, Connect and Image, without Text, Pen, Erase or the Colours button; those are in Write, Draw and All tools, so nothing is lost.',
       a: art('<rect x="0" y="0" width="240" height="140" fill="' + SOFT + '" opacity=".35"/><rect x="10" y="10" width="128" height="28" rx="14" fill="#26272b"/>' +
         ['#2b6cb0', '#d9822b', '#2f855a', '#b83280', '#7e57c2'].map(function (c, i) { return '<rect x="' + (18 + i * 23) + '" y="16" width="18" height="16" rx="5" fill="' + c + '" opacity="' + (i === 2 ? 1 : .55) + '"/>'; }).join('') +

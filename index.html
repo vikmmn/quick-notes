@@ -450,6 +450,15 @@ try { (function () { var p = JSON.parse(localStorage.getItem('qn-pen') || '{}'),
   #vTap p { margin: calc(70px + env(safe-area-inset-top)) 0 0; background: var(--ink); color: var(--surface); padding: 8px 14px; border-radius: 999px; font-size: 15px; }
   .box .au-play { position: absolute; right: 6px; bottom: 6px; width: 30px; height: 30px; min-height: 0; padding: 0; border-radius: 50%; font-size: 12px; line-height: 1; opacity: .75; z-index: 2; }
   .box .au-play:hover { opacity: 1; }
+  .box .au-play.hidden { display: none; }
+  /* (3.56, #220) the player on a card: pause/play, a slider over the card's part, the time, close */
+  .box .au-bar { position: absolute; left: 6px; right: 6px; top: calc(100% + 6px); z-index: 3; display: flex; align-items: center; gap: 6px; height: 32px; padding: 0 4px 0 2px; box-sizing: border-box;
+    background: var(--surface); color: var(--muted); border: 1px solid var(--rule); border-radius: 999px; box-shadow: var(--shadow); font: 500 12px/1 var(--font); touch-action: none; }
+  .box .au-bar button { width: 28px; height: 28px; min-height: 0; min-width: 0; padding: 0; border-radius: 50%; font-size: 11px; line-height: 1; flex: none; }
+  .box .au-bar .au-x { background: none; border: 0; box-shadow: none; font-size: 16px; color: var(--muted); }
+  .box .au-bar input { flex: 1; min-width: 40px; margin: 0; accent-color: var(--accent); }
+  .box .au-bar .au-t { flex: none; font-variant-numeric: tabular-nums; white-space: nowrap; }
+  .box[data-st] .au-bar { background: #fffefa; border-color: rgba(0,0,0,.14); } /* on paper (always light, dark ink), as the paper */
   .card.voice-new { box-shadow: 0 0 0 3px #e5484d, var(--shadow); }
   .card.voice-new::after { content: 'New from a voice note'; display: block; margin-top: 6px; font-size: 12px; color: #e5484d; font-weight: 500; }
   .sheet .vset .pick.vrow { flex-direction: row; flex-wrap: wrap; gap: 2px 4px; }
