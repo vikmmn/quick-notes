@@ -12,23 +12,34 @@ It asks Google only for the files it makes (`drive.file`), never the rest of Dri
 - Tools: the Hand only moves the page (double tap a thing to pick it with Select; triple tap to type there), Text
   types (tap text to type in it, double-tap empty space for new text). Two fingers move, zoom and turn with every tool.
   Typing carries on after coming back from another app.
-- Voice notes (3.53): talk while walking, in Hinglish; each spurt of thought becomes a card in Roman letters. Start from the
-  microphone on the notes screen (a new note in the main folder, highlighted on the grid until opened) or Voice among the tools
-  (also in the Talk workspace): an empty part of the page, a spot tapped, an artboard, or a new note. Each short pause sends what
-  was said since the last one to the engine chosen in Settings › Voice notes: Gemini (key from Google AI Studio; free tier,
-  Google may use the audio), Groq Whisper (free tier), Phone speech (Chrome's own, no key; Devanagari turned into Roman letters
-  here) or Sarvam (paid, ₹30 an hour). Keys and usage counts (time today and this month per engine, money for Sarvam, free
-  audio left for Groq) stay on the device. Next to the counts, each engine says what to keep in mind: where the audio goes and
-  whether it is used for training or kept (Data), its limits, its cost and how it writes Hinglish; the short version is on the
-  walking screen and the start sheet, the full one in Settings › Voice notes. Cards stack in columns (so many per column, then the next); a longer pause or
-  "agla point" starts a new card, "naya column" a new column, "new recording" a new recording, "connect to <words>" joins the
-  card to the earlier card those words match (a connector, the card moved beside it, or both), "recording band karo" ends it.
-  The walking screen keeps the screen on (a browser stops the microphone when the screen locks), ignores touches in pocket mode,
-  pauses when the phone is lowered and listens for "continue" when it is raised; a red ring, a pill at the top, a buzz every
-  few minutes, a pause after silence and an end after 20 minutes paused keep a recording from being left on. One recording per
-  walk goes to Drive › Attachments (Opus, about 16 kbps, about 7 MB an hour; not kept on the phone once copied), with a player
-  above its first column; each card keeps its part (`au` in the box marker: file, start, end) and ▶ plays it. Versions before
-  3.53 drop `au` when they re-save a note (the cards and text stay).
+- Voice notes (3.53, reworked in 3.54): talk while walking, in Hinglish; each spurt of thought becomes a card in Roman letters.
+  Start from the microphone on the notes screen (a new note in the main folder, highlighted on the grid until opened) or Voice
+  among the tools (in the Talk workspace and All tools): an empty part of the page, a spot tapped, an artboard, or a new note.
+  The note is kept from the first moment: a "Listening…" card is filled by the first words (if nothing is heard, a new note
+  says so and an existing note gets the card taken away again). Each pause sends what was said since the last one to the
+  engine chosen in Settings › Voice notes: Gemini (key from Google AI Studio; free tier, Google may use the audio; asked to
+  answer without thinking first: `thinkingLevel` minimal for Gemini 3 and later, `thinkingBudget` for 2.5; Flash or
+  Flash-Lite or a model you name), Groq Whisper (free tier; `language=hi`, Whisper large v3 by default or turbo), Phone speech
+  (Chrome's own, no key, text only: it never opens the microphone itself, so Android's recogniser can hear; started again
+  after each phrase on Android, stopped with a plain-words reason and an offer of another engine when it can't listen) or
+  Sarvam (paid, ₹30 an hour). Gemini pieces end after about 0.9 s of quiet, Groq and Sarvam after about 1.4 s (more context
+  each), all at 25 s at most; up to three are sent at once and written in the order they were said, each try with a 45 s time
+  limit. Any Devanagari is turned into Roman letters on the device. Keys and usage counts (time today and this month per
+  engine, money for Sarvam, free audio left for Groq) stay on the device. Settings › Voice notes is in sections like the main
+  Settings (Engine and keys · Usage and what to keep in mind · Cards · While walking · Recording), ◉/○ choices, saved as you
+  choose. Cards stack in columns (so many per column, then the next); a longer pause or "agla point" starts a new card,
+  "naya column" a new column, "new recording" a new recording, "connect to <words>" joins the card to the earlier card those
+  words match (a connector, the card moved beside it, or both), "recording band karo" ends it. While recording, a bar sits at
+  the bottom of the page in the app's own look (timer, state, the engine with its usage and what to keep in mind, Pause,
+  New card, New column, New recording, Pocket lock, Finish) and the cards appear on the page as you speak; Big buttons makes
+  it large for walking (Pause/Continue, New card, Finish, Pocket lock; by default on a phone). Hide it, or leave the note,
+  and a pill at the top shows the time (tap it to come back). The screen stays on (a browser stops the microphone when the
+  screen locks); lowering the phone pauses and raising it listens for "continue"; a buzz every few minutes, a pause after
+  silence, an end after 20 minutes paused and a notice on the next open keep a recording from being left on. Finish sends the
+  piece being spoken and waits for every piece and for the recording to reach Drive. One recording per voice note goes to
+  Drive › Attachments (Opus, about 16 kbps, about 7 MB an hour; not kept on the phone once copied); each card keeps its part
+  (`au` in the box marker: file, start, end) and ▶ on the card plays it (the one player; 3.53 also put a player above the
+  column). Versions before 3.53 drop `au` when they re-save a note (the cards and text stay).
 - Scroll mode (3.45, in place of Linear mode): the free canvas with zoom, turning and everything else, but one finger
   (and the mouse wheel) moves the page only straight up and down or straight across the screen, whichever way the move
   starts, even on a turned page. Two fingers still zoom, turn and move freely. The Scroll / Free button next to Map
@@ -57,8 +68,10 @@ It asks Google only for the files it makes (`drive.file`), never the rest of Dri
   when Replace is pressed (one undo step; Cancel keeps everything). Select › Tap and lasso: a tap picks, holding adds or takes
   out, a drag draws a loop (with New / Adds / Takes out). Nudge / Smooth › Works on: all under the circle, the first thing
   touched in each stroke, or only what was picked with Select before. Fill › Smoothing: a drawn shape's outline is averaged
-  along itself (up to 40 screen px). The Connect card also has the Paper choices. Workspaces: a tap goes round Write, Draw,
-  Board; All tools is chosen from the list (hold), and in All a tap opens the list.
+  along itself (up to 40 screen px). The Connect card also has the Paper choices. Workspaces (3.54): one button for each of
+  Write, Draw, Board, Talk and All tools (each with its picture and colour; Talk's is rose); one tap switches. Voice is in
+  Talk (and All), Artboard in Board (and All); Paper (sticky notes, cards, sheets, cardboard) is its own tool in Board (and
+  All, and in the other layouts) with its own card, and stays on the Text and Connect cards.
   Movable bars (3.51): every tool bar and card has a grip (the short line on its top, or on its left for a bar lying across) to
   move it, and a resize mark at its bottom where it makes sense: a tool bar flows into more columns or rows (every tool stays
   visible), a card (a tool's settings, Layers, History) gets wider or taller. Kept on the device for each layout and each screen

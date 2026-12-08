@@ -1861,8 +1861,9 @@
       ids.forEach(function (id) { var b = vBox(id); if (b && b.au) { b.au.f = f; if (editors[id]) auBtn(editors[id].el, b); } });
       changed('layout');
     };
-    self.voiceMedia = function (spec, x, y, w, h) { eng.addMedia(spec, x, y, w, h, 0); if (eng.clearSelection) eng.clearSelection(); }; // placed quietly, not picked
-    self.voiceShow = function (id) { var i = vBox(id) && vInfo(vBox(id)); if (i) centerOn(i.x + M + i.w / 2, i.y + M + i.h / 2); };
+    // (3.54) no whole-recording player on the page any more (▶ on each card is the one player)
+    self.voiceRemove = function (id) { if (!vBox(id)) return; removeBox(id); layout(); record(); }; // the "Listening…" card when nothing was heard
+    self.voiceShow = function (id, dy) { var i = vBox(id) && vInfo(vBox(id)); if (i) centerOn(i.x + M + i.w / 2, i.y + M + i.h / 2 + (dy || 0) / view.z); }; // dy: screen px kept clear below (the recording bar)
     self.insertImage = function (src, where) {
       var a = self.active() ? active : null;
       if (where === 'caret' && a) { a.ed.chain().focus().setImage({ src: src }).run(); flushText(a.box.id); changed('text'); return; }

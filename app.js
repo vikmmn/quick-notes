@@ -57,7 +57,7 @@
       if (onClick) onClick(b.dataset.act, b, e);
     };
     $('sheet').onsubmit = function (e) { e.preventDefault(); if (onSubmit) onSubmit(e); };
-    $('sheet').oninput = null;
+    $('sheet').oninput = null; $('sheet').onchange = null;
     var f = $('sheet').querySelector('input[autofocus]');
     if (f) setTimeout(function () { f.focus(); f.select(); }, 60);
   }
@@ -1148,7 +1148,7 @@
     $('undoBtn').disabled = true; $('redoBtn').disabled = true;
     if (isNew) setTimeout(function () { S.canvas.focusStart(); }, 50);
   }
-  function reopen() { var n = S.cur, top = $('canvasWrap').scrollTop, oh = S.canvas.history && S.canvas.history(); S.canvas.destroy(); S.canvas = new window.QNCanvas.NoteCanvas($('canvasHost'), $('canvasWrap'), n, canvasHooks); if (S.canvas.adoptHistory) S.canvas.adoptHistory(oh); applyViewPrefs(); applyInk(); S.canvas.setTool(PREF.tool); renderLayers(); $('noteTitle').value = n.title || ''; setPin(n.pinned); renderLabelsRow(); renderConflict(); renderMeta(); $('canvasWrap').scrollTop = top; }
+  function reopen() { var n = S.cur, top = $('canvasWrap').scrollTop, oh = S.canvas.history && S.canvas.history(); S.canvas.destroy(); S.canvas = new window.QNCanvas.NoteCanvas($('canvasHost'), $('canvasWrap'), n, canvasHooks); if (S.canvas.adoptHistory) S.canvas.adoptHistory(oh); applyViewPrefs(); applyInk(); S.canvas.setTool(cvTool(PREF.tool)); renderLayers(); $('noteTitle').value = n.title || ''; setPin(n.pinned); renderLabelsRow(); renderConflict(); renderMeta(); $('canvasWrap').scrollTop = top; }
   var openNote0 = openNote, showList0 = null;
   openNote = function () { var r = openNote0.apply(this, arguments); renderImportBar(); return r; };
   // ---------- Tabs (3.29, #53): several notes open at once ----------
@@ -1620,7 +1620,7 @@
     var h = '<div class="olabel">Paper</div>' + G('<span class="olab2">Add</span>' + PAPERS.map(function (p) { return '<button type="button" class="ochip" data-pnew="' + p[0] + '">' + p[1] + '</button>'; }).join(''));
     if (cur) h += G('<span class="olab2">This one</span><button type="button" class="ochip" data-pset="" aria-pressed="' + !cur.st + '">Plain</button>' + PAPERS.map(function (p) { return '<button type="button" class="ochip" data-pset="' + p[0] + '" aria-pressed="' + (cur.st === p[0]) + '">' + p[1] + '</button>'; }).join(''));
     var col = cur && cur.st === 'sticky' ? (cur.sc || STICKY_C[0]) : (PREF.stickyC || STICKY_C[0]);
-    h += G('<span class="olab2">Sticky</span>' + STICKY_C.map(function (c) { return '<button type="button" class="ochip sw-paper" data-pcol="' + c + '" aria-pressed="' + (col === c) + '" aria-label="Sticky colour" style="background:' + c + ';width:30px;min-width:30px;padding:0"></button>'; }).join(''));
+    h += G('<span class="olab2">Sticky</span>' + STICKY_C.map(function (c) { return '<button type="button" class="ochip sw-paper" data-pcol="' + c + '" aria-pressed="' + (col === c) + '" aria-label="Sticky colour" style="--pc:' + c + ';background:' + c + ';width:30px;min-width:30px;padding:0"></button>'; }).join(''));
     return h;
   }
   function textCard() {
@@ -1739,10 +1739,11 @@
     applyInk(); savePref();
   }
   var SIZE_MAX = function () { return PREF.bigSize || INKOPT.pen.s > 24 ? 120 : 24; };
+  function cvTool(t) { return t === 'paper' ? 'type' : t; } // (3.54) the Paper tool works on the page like Text: tap paper to pick and move it, double tap to write on it
   function setTool(t) {
     if (t === 'highlighter') { INKOPT.pen.b = 'highlighter'; t = 'pen'; }
     PREF.tool = t; savePref();
-    if (S.canvas) { applyInk(); S.canvas.setTool(t); }
+    if (S.canvas) { applyInk(); S.canvas.setTool(cvTool(t)); }
     Array.prototype.forEach.call($('tools').querySelectorAll('[data-tool]'), function (b) { b.setAttribute('aria-pressed', b.dataset.tool === t ? 'true' : 'false'); });
     var o = INKOPT, html = '', G = function (x, half) { return '<div class="grp' + (half ? ' half' : '') + '">' + x + '</div>'; };
     if (t === 'pen') {
@@ -1829,7 +1830,9 @@
       html = G(TF.map(function (f) { return chip('<span style="font-family:' + esc(f[0]) + '">' + f[1] + '</span>', 'data-tfont="' + esc(f[0]) + '"', o.text.font === f[0]); }).join('')) +
         G(swatches(o.text.c, 'text')) + G(slider('Size', 'text', 'fs', 10, 200, o.text.fs) + slider('Opacity', 'text', 'o', 5, 100, o.text.o, 100)) +
         G(HINT('Tap the page to write; tap text to change it. It is part of the drawing: Lasso it to move, turn or recolour it.'));
-    } else if (t === 'type') html = paperCard() + textCard() +
+    } else if (t === 'paper') html = paperCard() + // (3.54) Paper is its own tool (Board, All); it stays on the Text and Connect cards too
+        G(HINT('Add one, then drag it where you want it; stretch it from its corner. One tap picks a paper; double tap to write on it. One finger moves the page.'));
+    else if (t === 'type') html = paperCard() + textCard() +
         G(HINT('One tap picks a text box or paper (drag it to move it); double tap to type in it; double tap empty space for new text. One finger moves the page.'));
     else if (t === 'link') {
       var le = PREF.linkE == null ? '>' : PREF.linkE, lk = PREF.linkK || 'curve';
@@ -1861,7 +1864,7 @@
         G(HINT('Move it: drag its outline, or hold its name and drag (with any tool). Tap one to pick it: drag a corner or side to resize; its bar has Name, Export (a picture cut to its edge), Delete artboard and Delete with contents.')) +
         (abs.length ? '<div class="olabel">On this page</div>' + G(abs.map(function (a) { return chip(esc(a.n || 'Artboard'), 'data-abgo="' + esc(a.id) + '" title="Go there"', false); }).join('')) : '');
     }
-    var NAMES = { hand: 'Hand', type: 'Text', text: 'Text art', pen: 'Pen', curve: 'Curve', erase: 'Erase', lasso: 'Select', nudge: 'Nudge / Smooth', fill: 'Fill', guide: 'Guides', select: 'Move', artboard: 'Artboard' };
+    var NAMES = { hand: 'Hand', type: 'Text', text: 'Text art', pen: 'Pen', curve: 'Curve', erase: 'Erase', lasso: 'Select', nudge: 'Nudge / Smooth', fill: 'Fill', guide: 'Guides', select: 'Move', artboard: 'Artboard', paper: 'Paper', link: 'Connect' }; // (3.54) Paper's card, and Connect's (its title read "undefined")
     if (html) html = '<div class="ohead"><b>' + NAMES[t] + '</b><button type="button" data-act="side" title="Move the tools to the other side" aria-label="Move the tools to the other side">⇄</button>' +
       '<button type="button" data-act="closeopts" aria-label="Close">×</button></div>' + html;
     $('penOpts').innerHTML = html;
@@ -2108,7 +2111,7 @@
     card.style.top = on ? Math.max(0, on.offsetTop - $('tools').querySelector('.tool-row').scrollTop - 8) + 'px' : '0px';
   }
   function showOpts(on) {
-    if (on && PREF.tool === 'type' && !$('tools').classList.contains('opts')) setTool('type'); // the Text card: for the box in use now (3.28)
+    if (on && (PREF.tool === 'type' || PREF.tool === 'paper') && !$('tools').classList.contains('opts')) setTool(PREF.tool); // the Text card: for the box in use now (3.28)
     $('tools').classList.toggle('opts', !!on);
     if (on) { placeOpts(); if (!$('layersPanel').classList.contains('hidden')) { $('layersPanel').classList.add('hidden'); layersBtn(); } }
   }
@@ -2125,7 +2128,7 @@
   // ---- Workspaces (3.40, #117): Write, Draw, Links, Board on the same page. Hand, Select and Layers are in every
   // workspace (and Colours in every tool's card); each workspace adds its own tools. "All tools" shows everything,
   // so no tool is ever out of reach. Only which tools show changes: the page, and what is on it, stays the same.
-  var WS = { write: ['type', 'text'], draw: ['pen', 'curve', 'erase', 'nudge', 'fill', 'guide', 'artboard'], board: ['type', 'link', 'pen', 'erase', 'image', 'artboard', 'voice'], talk: ['voice', 'type', 'link', 'image'], all: null }; // (3.53) Talk: voice notes // (3.52, #145) Artboard in Draw and Board // (3.41.1, #121/#123/#126/#127) tidied; Links folded into Board
+  var WS = { write: ['type', 'text'], draw: ['pen', 'curve', 'erase', 'nudge', 'fill', 'guide'], board: ['type', 'paper', 'link', 'pen', 'erase', 'image', 'artboard'], talk: ['voice', 'type', 'link', 'image'], all: null }; // (3.54) Voice only in Talk, Artboard only in Board, Paper its own tool in Board // (3.53) Talk: voice notes // (3.52, #145) Artboard in Draw and Board // (3.41.1, #121/#123/#126/#127) tidied; Links folded into Board
   var WS_ORDER = ['write', 'draw', 'board', 'talk', 'all'], WS_ABOVE = { write: 3 }; // how many tools sit above the workspace button (the rest, and Colours, below); others: half
   var WS_SHARED = ['hand', 'lasso', 'layers'], WS_NAMES = { all: 'All tools', write: 'Write', draw: 'Draw', links: 'Links', board: 'Board', talk: 'Talk' }, WS_SHORT = { all: 'All', write: 'W', draw: 'D', links: 'L', board: 'B', talk: 'T' };
   // (3.41.3, #129) Each workspace has its own little picture and colour on its button (and in its list)
@@ -2219,14 +2222,16 @@
     }
     c.style.left = Math.round(left) + 'px'; c.style.top = Math.round(top) + 'px'; c.style.maxHeight = Math.max(160, H - top - 10) + 'px';
   }
-  // --- Workspaces (3.41, #117): the workspace button on the left edge with its tools above and below it, always
-  // there; Layers alone on the right edge. Tap the workspace button: the next workspace. Hold it: the list opens;
-  // slide onto one and lift (or tap one). Tap a tool again: its sub-tools in a small panel that scrolls. ---
+  // --- Workspaces (3.41, #117): the workspace buttons on the left edge with the workspace's tools above and below them,
+  // always there; Layers alone on the right edge. (3.54) One button per workspace: tap one and it is on. Tap a tool
+  // again: its sub-tools in a small panel that scrolls. ---
   function buildWs() {
     var items = tlItems().filter(function (x) { return x.act !== 'layers'; }), w = wsCur(), half = WS_ABOVE.hasOwnProperty(w) ? Math.min(WS_ABOVE[w], items.length) : Math.ceil(items.length / 2); // (3.41.3, #133) Write: three tools above its button, two below
     var btn = function (it) { return tlBtn(it); };
     var h = items.slice(0, half).map(btn).join('') +
-      '<button type="button" class="tlb wsb" data-ws="' + w + '" data-wscycle aria-label="Workspace: ' + WS_NAMES[w] + ' (tap: next; hold: choose)" title="Workspace: ' + WS_NAMES[w] + ' (tap: next; hold: choose)">' + wsIcon(w, 20) + '<small>' + esc(WS_NAMES[w].split(' ')[0]) + '</small></button>' +
+      '<div class="wsset" role="group" aria-label="Workspaces">' + WS_ORDER.map(function (k) { // (3.54) one button per workspace: one tap and it is on
+        return '<button type="button" class="tlb wsb" data-ws="' + k + '" data-wsv="' + k + '" aria-pressed="' + (k === w) + '" aria-label="Workspace: ' + WS_NAMES[k] + '" title="Workspace: ' + WS_NAMES[k] + '">' + wsIcon(k, k === w ? 20 : 18) + '<small>' + esc(WS_NAMES[k].split(' ')[0]) + '</small></button>';
+      }).join('') + '</div>' +
       items.slice(half).map(btn).join('') +
       '<button type="button" class="tlb" data-colpop aria-label="Colours" title="Colours"><i class="tl-colour"></i></button>';
     tlAdd(h, 'tl-wscol anchor');
@@ -2249,7 +2254,7 @@
     var fr = wsShown($('menuFab')); if (fr) fabTop = fr.top;
     if (mvFree(col)) { col.style.maxHeight = ''; root.classList.remove('ws-beside'); root.style.setProperty('--ws-rr', Math.round(col.getBoundingClientRect().right) + 'px'); return; } // moved by hand: it stays there
     var need = col.scrollHeight, stackBot = Math.min(innerHeight - 8, panelTop - 8, fabTop - 8);
-    var beside = panelTop < Infinity && stackBot - top < need;       // it would have to scroll: put the panels beside it instead
+    var beside = root.classList.contains('vbar-on') || (panelTop < Infinity && stackBot - top < need); // it would have to scroll: put the panels beside it instead (always while the voice bar shows: 3.54)
     var bot = beside ? Math.min(innerHeight - 8, fabTop - 8) : stackBot;
     var room = Math.max(120, bot - top), h = Math.min(need, room);
     col.style.transform = 'none'; col.style.maxHeight = room + 'px';
@@ -2263,45 +2268,7 @@
     var mo = new MutationObserver(function () { if ((PREF.tl || 'rail') === 'ws') wsFitSoon(); });
     ['toolQuick', 'penQuick', 'menuFab', 'tabBar'].forEach(function (id) { var e = $(id); if (e) mo.observe(e, { attributes: true, attributeFilter: ['class', 'style'], childList: id === 'toolQuick' || id === 'tabBar' }); });
   }, 0);
-  function wsList(btn) {
-    wsListClose();
-    var p = tlAdd(WS_ORDER.map(function (k) { return '<button type="button" data-ws="' + k + '" data-wsv="' + k + '" aria-pressed="' + (wsCur() === k) + '"><b>' + wsIcon(k, 18) + '</b> ' + WS_NAMES[k] + '</button>'; }).join(''), 'tl-wspop');
-    var r = btn.getBoundingClientRect(), ph = p.offsetHeight;
-    p.style.left = Math.round(r.right + 10) + 'px'; p.style.top = Math.round(Math.max(8, Math.min(innerHeight - ph - 8, r.top + r.height / 2 - ph / 2))) + 'px';
-    return p;
-  }
-  function wsListClose() { var p = $('tools').querySelector('.tl-wspop'); if (p) { p.remove(); TL.els = TL.els.filter(function (e) { return e !== p; }); } }
-  (function () { // tap = next workspace; hold = the list, slide onto one and lift
-    var g = null;
-    $('tools').addEventListener('pointerdown', function (e) {
-      var b = e.target.closest && e.target.closest('[data-wscycle]'); if (!b) return;
-      e.preventDefault(); e.stopPropagation();
-      g = { id: e.pointerId, b: b, open: false, t: setTimeout(function () { if (!g) return; g.open = true; wsList(b); if (navigator.vibrate) try { navigator.vibrate(12); } catch (x) {} }, 380) };
-      try { b.releasePointerCapture(e.pointerId); } catch (x) {}
-    }, true);
-    document.addEventListener('pointermove', function (e) {
-      if (!g || e.pointerId !== g.id || !g.open) return;
-      var on = document.elementFromPoint(e.clientX, e.clientY), hb = on && on.closest && on.closest('.tl-wspop button');
-      [].forEach.call($('tools').querySelectorAll('.tl-wspop button'), function (x) { x.classList.toggle('hot', x === hb); });
-      e.preventDefault();
-    }, true);
-    function end(e) {
-      if (!g || e.pointerId !== g.id) return;
-      var d = g; g = null; clearTimeout(d.t);
-      if (e.type === 'pointercancel') return;
-      // (3.50.0, #163) A tap goes round the workspaces without "All tools"; All is chosen from the list (hold). In All, a tap
-      // opens the list instead of moving on, and picking a workspace there starts the round again.
-      if (!d.open) {
-        if (wsCur() === 'all') { wsList(d.b); return; }
-        var ring = WS_ORDER.filter(function (w) { return w !== 'all'; }), i = ring.indexOf(wsCur()); wsSet(ring[(i + 1) % ring.length]); return;
-      }
-      var hot = $('tools').querySelector('.tl-wspop button.hot');
-      if (hot) { wsListClose(); wsSet(hot.dataset.wsv); } // otherwise the list stays open: tap one
-    }
-    document.addEventListener('pointerup', end, true); document.addEventListener('pointercancel', end, true);
-    $('tools').addEventListener('click', function (e) { if (e.target.closest && e.target.closest('[data-wscycle]')) { e.stopPropagation(); e.preventDefault(); } }, true);
-    document.addEventListener('pointerdown', function (e) { if (!g && !(e.target.closest && e.target.closest('.tl-wspop, [data-wscycle]'))) wsListClose(); }, true);
-  })();
+  // (3.54) The tap-to-cycle / hold-to-choose button and its list are gone: each workspace has its own button (buildWs).
   function tlAnchor() { var a = $('tools').querySelector('.tlx.anchor'); return a && a.getBoundingClientRect(); }
 
   // --- Wheel (like Concepts): tools round a ring, colours on the rim, size and opacity on two arcs ---
@@ -2561,7 +2528,7 @@
     if ((PREF.tl || 'rail') !== 'pen1' || S.view !== 'note' || !e.target.closest || !e.target.closest('#canvasWrap')) return;
     if (TL.radial && !e.target.closest('.tl-radial')) { closeRadial(); return; }
     if (PREF.ringHold !== true) return; // (3.40, #116) holding a finger on the page no longer brings the tools; the button does
-    if (e.pointerType !== 'touch' || PREF.tool === 'lasso' || PREF.tool === 'type' || e.target.closest('.box, .ProseMirror')) return;
+    if (e.pointerType !== 'touch' || PREF.tool === 'lasso' || PREF.tool === 'type' || PREF.tool === 'paper' || e.target.closest('.box, .ProseMirror')) return;
     // (3.40, #111) Only on the page itself: a finger resting on a slider, button or bar is not a hold.
     if (!e.target.closest('#canvasHost') || e.target.closest('button, input, label, select, textarea, a, .inkbar, .linkbar, .qn-side, .qn-nav, .qn-scrollbtn, .qn-modebtn, .tool-opts, #penOpts')) return;
     if (TL.hold) { clearTimeout(TL.hold.t); TL.hold = null; return; } // a second finger: a gesture, not a hold
@@ -2676,9 +2643,9 @@
     if (b.dataset.cact) { if (S.canvas) S.canvas.ink().curveAct(b.dataset.cact); return; }
     if (b.dataset.eyek) { var ek = b.dataset.eyek; eyedrop(function (c) { INKOPT[ek].c = c; noteColour(c); applyInk(); savePref(); setTool(PREF.tool); }); return; }
     if (b.dataset.sw) { INKOPT[b.dataset.sw].c = b.dataset.c; noteColour(b.dataset.c); applyInk(); savePref(); return setTool(PREF.tool); }
-    if (b.dataset.pnew) { S.canvas.addPaper(b.dataset.pnew, b.dataset.pnew === 'sticky' ? (PREF.stickyC || STICKY_C[0]) : null); return setTool('type'); }
-    if (b.dataset.pset != null) { if (!S.canvas.paper(b.dataset.pset, b.dataset.pset === 'sticky' ? (PREF.stickyC || STICKY_C[0]) : null)) toast('Pick or type in a text box first.'); return setTool('type'); }
-    if (b.dataset.pcol) { PREF.stickyC = b.dataset.pcol; savePref(); var pc = S.canvas.paperOf && S.canvas.paperOf(); if (pc && pc.st === 'sticky') S.canvas.paper('sticky', b.dataset.pcol); return setTool('type'); }
+    if (b.dataset.pnew) { S.canvas.addPaper(b.dataset.pnew, b.dataset.pnew === 'sticky' ? (PREF.stickyC || STICKY_C[0]) : null); return setTool(PREF.tool === 'paper' ? 'paper' : 'type'); }
+    if (b.dataset.pset != null) { if (!S.canvas.paper(b.dataset.pset, b.dataset.pset === 'sticky' ? (PREF.stickyC || STICKY_C[0]) : null)) toast('Pick or type in a text box first.'); return setTool(PREF.tool === 'paper' ? 'paper' : 'type'); }
+    if (b.dataset.pcol) { PREF.stickyC = b.dataset.pcol; savePref(); var pc = S.canvas.paperOf && S.canvas.paperOf(); if (pc && pc.st === 'sticky') S.canvas.paper('sticky', b.dataset.pcol); return setTool(PREF.tool === 'paper' ? 'paper' : 'type'); }
     if (b.dataset.lnke != null) { PREF.linkE = b.dataset.lnke; savePref(); return setTool('link'); }
     if (b.dataset.lnkk) { PREF.linkK = b.dataset.lnkk; savePref(); return setTool('link'); }
     if (b.dataset.tf || b.dataset.tls || b.dataset.tps || b.dataset.ttk) {
@@ -3872,19 +3839,19 @@
   var VKEY = 'qn-voice-keys', VUSE = 'qn-voice-use', VLIVE = 'qn-voice-live';
   var VENG = {
     // What to keep in mind with each (checked Dec 2026): where the audio goes and what is done with it, limits, cost, quirks.
-    gemini: { name: 'Gemini', long: 'Gemini (key from Google AI Studio)', key: true, mind: {
+    gemini: { name: 'Gemini', long: 'Gemini (key from Google AI Studio)', pick: 'key from Google AI Studio; free', key: true, mind: {
       data: 'Audio goes to Google. On the free tier Google uses it and the text to improve its products, and people may read it (not if billing is turned on for the key).',
       limits: 'Free-tier limits are set by Google per project and can change; the free tier can be slow at busy times.',
       cost: 'Free (turning on billing for the key makes it paid).', spell: 'Asked to write Roman Hinglish.' } },
-    groq: { name: 'Groq Whisper', long: 'Groq (Whisper)', key: true, mind: {
+    groq: { name: 'Groq Whisper', long: 'Groq (Whisper)', pick: 'key from Groq; free', key: true, mind: {
       data: 'Audio goes to Groq in the US. Not used for training; not kept by default, but it may be logged up to 30 days for troubleshooting unless Zero Data Retention is on (console.groq.com › Data Controls).',
       limits: 'Free: 8 hours of audio and 2,000 requests a day, 20 a minute.',
       cost: 'Free tier, no card.', spell: 'Whisper may write Hindi in Devanagari; it is turned into Roman letters here.' } },
-    chrome: { name: 'Phone speech', long: 'Phone speech (Chrome, no key)', key: false, mind: {
+    chrome: { name: 'Phone speech', long: 'Phone speech (Chrome, no key)', pick: 'no key; text only, no recording', key: false, mind: {
       data: 'Audio goes to Google’s speech servers (Google’s privacy policy applies).',
-      limits: 'No published limit; it stops by itself now and then and is restarted. It may not share the microphone with the recording, then only the text is kept.',
+      limits: 'No published limit. On Android it stops after each phrase and is started again. Text only: the microphone is left to the phone’s recogniser, so no recording is kept and ▶ doesn’t show.',
       cost: 'Free, no key.', spell: 'Words show as you speak. Hindi comes in Devanagari and is turned into Roman letters here, so spellings can look stiff.' } },
-    sarvam: { name: 'Sarvam', long: 'Sarvam (Saaras v3)', key: true, mind: {
+    sarvam: { name: 'Sarvam', long: 'Sarvam (Saaras v3)', pick: 'key from Sarvam; ₹30 an hour', key: true, mind: {
       data: 'Audio goes to Sarvam, processed and stored in India. Not used for training; deleted after processing unless you ask Sarvam to keep it.',
       limits: 'Paid usage; no daily cap for this use.',
       cost: '₹30 an hour of audio, by the second (new accounts get free credit).', spell: 'Writes Roman Hinglish itself.' } }
@@ -3893,7 +3860,7 @@
     var o = PREF.voice || {};
     return { eng: VENG[o.eng] ? o.eng : 'gemini', perCol: +o.perCol || 5, gap: o.gap == null ? 4 : +o.gap, link: o.link || 'line', lower: o.lower !== false, raise: o.raise || 'say',
       keep: o.keep !== false, buzz: o.buzz == null ? 5 : +o.buzz, idle: o.idle == null ? 3 : +o.idle, pocket: o.pocket !== false,
-      gm: o.gm || 'gemini-flash-latest', gq: o.gq || 'whisper-large-v3-turbo', lang: o.lang || 'hi-IN', rate: o.rate == null ? 30 : +o.rate };
+      gm: o.gm || 'gemini-flash-latest', gq: o.gq || 'whisper-large-v3', bar: o.bar || 'auto', lang: o.lang || 'hi-IN', rate: o.rate == null ? 30 : +o.rate };
   }
   function vKeys() { try { return JSON.parse(localStorage.getItem(VKEY)) || {}; } catch (e) { return {}; } }
   function vDay() { var d = new Date(); return d.getFullYear() + '-' + ('0' + (d.getMonth() + 1)).slice(-2) + '-' + ('0' + d.getDate()).slice(-2); }
@@ -3967,13 +3934,23 @@
     var why = r.status === 401 || r.status === 403 ? 'the key was refused' : r.status === 429 ? 'the free limit was reached for now' : 'error ' + r.status;
     var e = new Error(VENG[eng].name + ': ' + why + (body ? ' (' + String(body).slice(0, 120) + ')' : '')); e.status = r.status; return e;
   }
-  async function vTranscribe(eng, wav) {
+  // (3.54) Gemini answers at once instead of thinking first: Gemini 3 and later (gemini-flash-latest is 3.5 Flash, Dec 2026)
+  // take thinkingLevel "minimal"; 2.5 models take thinkingBudget (0 for Flash and Flash-Lite, 128 is the least for Pro).
+  // Sending both is an error. A model that refuses the setting is asked again without it.
+  function vThink(m) { return /2\.5/.test(m) ? { thinkingBudget: /pro/.test(m) ? 128 : 0 } : /(^|-)(1\.5|2\.0)(-|$)/.test(m) ? null : { thinkingLevel: 'minimal' }; }
+  async function vTranscribe(eng, wav, signal) {
     var k = vKeys()[eng], o = vOpt();
     if (VENG[eng].key && !k) throw new Error('No ' + VENG[eng].name + ' key yet: add it in Settings › Voice notes.');
     var r, j;
     if (eng === 'gemini') {
-      r = await fetch('https://generativelanguage.googleapis.com/v1beta/models/' + encodeURIComponent(o.gm) + ':generateContent', { method: 'POST', headers: { 'content-type': 'application/json', 'x-goog-api-key': k },
-        body: JSON.stringify({ contents: [{ parts: [{ text: VPROMPT }, { inline_data: { mime_type: 'audio/wav', data: vB64(await wav.arrayBuffer()) } }] }], generationConfig: { temperature: 0 } }) });
+      var data = vB64(await wav.arrayBuffer()), think = vThink(o.gm);
+      var ask = function (tc) {
+        var gc = { temperature: 0 }; if (tc) gc.thinkingConfig = tc;
+        return fetch('https://generativelanguage.googleapis.com/v1beta/models/' + encodeURIComponent(o.gm) + ':generateContent', { method: 'POST', signal: signal, headers: { 'content-type': 'application/json', 'x-goog-api-key': k },
+          body: JSON.stringify({ contents: [{ parts: [{ text: VPROMPT }, { inline_data: { mime_type: 'audio/wav', data: data } }] }], generationConfig: gc }) });
+      };
+      r = await ask(think);
+      if (!r.ok && think && r.status === 400) { var t0 = await r.text().catch(function () { return ''; }); if (/think/i.test(t0)) r = await ask(null); else throw vErr(eng, r, t0); }
       if (!r.ok) throw vErr(eng, r, await r.text().catch(function () { return ''; }));
       j = await r.json();
       return ((j.candidates && j.candidates[0] && j.candidates[0].content && j.candidates[0].content.parts) || []).map(function (p) { return p.text || ''; }).join(' ');
@@ -3981,14 +3958,15 @@
     var f = new FormData(); f.append('file', wav, 'speech.wav');
     if (eng === 'groq') {
       f.append('model', o.gq); f.append('temperature', '0'); f.append('response_format', 'json');
+      f.append('language', 'hi'); // (3.54) Hindi only: no stray other languages; any Devanagari becomes Roman letters here (vRoman)
       f.append('prompt', 'Hinglish in Roman letters: Haan, mujhe lagta hai ki yeh design wala idea achha hai. Agla point.');
-      r = await fetch('https://api.groq.com/openai/v1/audio/transcriptions', { method: 'POST', headers: { authorization: 'Bearer ' + k }, body: f });
+      r = await fetch('https://api.groq.com/openai/v1/audio/transcriptions', { method: 'POST', signal: signal, headers: { authorization: 'Bearer ' + k }, body: f });
       if (!r.ok) throw vErr(eng, r, await r.text().catch(function () { return ''; }));
       return (await r.json()).text || '';
     }
     if (eng === 'sarvam') {
       f.append('model', 'saaras:v3'); f.append('mode', 'translit'); f.append('language_code', 'unknown');
-      r = await fetch('https://api.sarvam.ai/speech-to-text', { method: 'POST', headers: { 'api-subscription-key': k }, body: f });
+      r = await fetch('https://api.sarvam.ai/speech-to-text', { method: 'POST', signal: signal, headers: { 'api-subscription-key': k }, body: f });
       if (!r.ok) throw vErr(eng, r, await r.text().catch(function () { return ''; }));
       return (await r.json()).transcript || '';
     }
@@ -4029,58 +4007,85 @@
   }
 
   // ---- The walk ----
+  // (3.54) No separate screen: a recording bar on the page in the app's own look (Paper or Studio, light or grey, like
+  // its other floating bars), the cards appearing on the page as you speak. "Big buttons" is the same bar made large for
+  // walking (Pause/Continue, New card, Finish, Pocket lock). Hidden, or away from the note, it becomes a pill at the top.
+  // Phone speech is text only: it never opens the microphone itself, so the phone's own recogniser can hear.
   var V = { on: false };
+  function vOnNote() { return V.on && S.view === 'note' && !!S.cur && S.cur.id === V.noteId && !!S.canvas; }
+  function vBig() { if (V.big == null) { var b = vOpt().bar; V.big = b === 'big' || (b === 'auto' && /^phone/.test(devClass())); } return V.big; }
   function vEl() {
-    var w = $('voice'); if (w) return w;
-    w = document.createElement('div'); w.id = 'voice'; w.className = 'hidden';
-    w.innerHTML = '<div class="v-top"><div class="v-info"><span class="v-eng"></span><small class="v-mind"></small></div><button type="button" data-v="hide" class="v-small">See the page</button></div>' +
-      '<div class="v-mid"><div class="v-ring"><b class="v-time">0:00</b><span class="v-state">Starting…</span></div>' +
-      '<div class="v-live" aria-live="polite"></div><p class="v-msg"></p></div>' +
-      '<div class="v-btns"><button type="button" data-v="pause" class="v-big">Pause</button>' +
-      '<button type="button" data-v="card">New card</button><button type="button" data-v="col">New column</button><button type="button" data-v="rec">New recording</button>' +
-      '<button type="button" data-v="pocket">Pocket</button><button type="button" data-v="stop" class="v-stop">Finish</button></div>';
+    var w = $('vbar'); if (w) return w;
+    w = document.createElement('div'); w.id = 'vbar'; w.className = 'hidden'; w.setAttribute('role', 'region'); w.setAttribute('aria-label', 'Voice note');
+    w.innerHTML = '<div class="vb-top"><i class="vb-dot" aria-hidden="true"></i><b class="vb-time">0:00</b><span class="vb-state">Starting…</span>' +
+      '<button type="button" data-v="size" class="vb-x"></button><button type="button" data-v="hide" class="vb-x" title="Hide the bar (a pill stays at the top)">Hide</button></div>' +
+      '<p class="vb-msg" aria-live="polite"></p>' +
+      '<div class="vb-btns"><button type="button" data-v="pause" class="vb-main">Pause</button><button type="button" data-v="card">New card</button>' +
+      '<button type="button" data-v="col" class="vb-more">New column</button><button type="button" data-v="rec" class="vb-more">New recording</button>' +
+      '<button type="button" data-v="pocket">Pocket lock</button><button type="button" data-v="stop" class="vb-stop">Finish</button></div>' +
+      '<p class="vb-eng"></p><p class="vb-mind" title="Tap to read all of it"></p>';
     document.body.appendChild(w);
     var pill = document.createElement('button'); pill.type = 'button'; pill.id = 'voicePill'; pill.className = 'hidden'; document.body.appendChild(pill);
-    pill.onclick = function () { vShowScreen(true); };
-    var pk = document.createElement('div'); pk.id = 'vPocket'; pk.className = 'hidden'; pk.innerHTML = '<p>Pocket mode: touches are ignored.<br>Hold here for a second to unlock.</p>'; document.body.appendChild(pk);
+    pill.onclick = function () { if (V.on && !V.closing) vShowScreen(true); };
+    var pk = document.createElement('div'); pk.id = 'vPocket'; pk.className = 'hidden';
+    pk.innerHTML = '<p><b>Pocket lock</b>Touches are ignored. Hold here for a second to unlock.</p>'; document.body.appendChild(pk);
     var hold = 0;
     pk.addEventListener('pointerdown', function (e) { e.preventDefault(); clearTimeout(hold); hold = setTimeout(function () { pk.classList.add('hidden'); V.touch = Date.now(); if (navigator.vibrate) navigator.vibrate(20); }, 900); });
     ['pointerup', 'pointercancel', 'pointerleave'].forEach(function (t) { pk.addEventListener(t, function () { clearTimeout(hold); }); });
     w.addEventListener('pointerdown', function () { V.touch = Date.now(); }, true);
     w.addEventListener('click', function (e) {
+      if (e.target.closest('.vb-mind')) { w.classList.toggle('mind-open'); vTick(); return; }
       var b = e.target.closest('[data-v]'); if (!b || !V.on) return;
       var a = b.dataset.v;
-      if (a === 'hide') vShowScreen(false);
+      if (a === 'hide') { V.hidden = true; vTick(); }
+      else if (a === 'size') { V.big = !vBig(); vTick(); }
       else if (a === 'pause') { if (V.paused) vResume(); else vPause('you'); }
       else if (a === 'card') { V.forceCard = true; vSay('The next words start a new card.'); }
       else if (a === 'col') { vNewCol(); vSay('The next words start a new column.'); }
       else if (a === 'rec') vNewRecording();
       else if (a === 'pocket') $('vPocket').classList.remove('hidden');
       else if (a === 'stop') vFinish();
+      else if (a === 'other') vSettings();
     });
     return w;
   }
-  function vShowScreen(on) { if (V.closing) on = false; vEl().classList.toggle('hidden', !on); vTick(); }
-  function vSay(t) { var m = vEl().querySelector('.v-msg'); m.textContent = t || ''; clearTimeout(vSay.t); if (t) vSay.t = setTimeout(function () { m.textContent = ''; }, 6000); }
+  function vShowScreen(on) { // the pill, the notes-screen button and the Voice tool bring the bar back (opening the note if needed)
+    if (!V.on) return; V.hidden = !on;
+    if (on && !vOnNote()) { var n = noteById(V.noteId); if (n) openNote(n); }
+    vTick();
+  }
+  function vSay(t, other) {
+    V.msg = t || ''; V.msgOther = !!other; clearTimeout(vSay.t);
+    if (t && !other) vSay.t = setTimeout(function () { V.msg = ''; vTick(); }, 6000);
+    vTick();
+  }
   function vRecSec() { return V.recAcc + (V.paused || !V.recAt ? 0 : (Date.now() - V.recAt) / 1000); }
   function vClock(s) { s = Math.floor(s); return Math.floor(s / 60) + ':' + ('0' + s % 60).slice(-2); }
   function vTick() {
-    if (!V.on) return;
-    var w = vEl(), st = V.paused ? (V.listenUntil > Date.now() ? 'Say “continue”' : V.pauseWhy === 'lowered' ? 'Paused (phone lowered)' : V.pauseWhy === 'idle' ? 'Paused: no speech for a while' : V.pauseWhy === 'away' ? 'Paused: the screen went off' : 'Paused') : V.speaking ? 'Hearing you' : 'Listening';
-    w.querySelector('.v-time').textContent = vClock(vRecSec());
-    w.querySelector('.v-state').textContent = st;
-    w.querySelector('.v-eng').textContent = vUseLine(V.eng) + (V.pending ? ' · writing ' + V.pending + '…' : '');
-    var mi = w.querySelector('.v-mind'), mt = vMind(V.eng) + (V.noAudio ? ' This walk keeps only the text.' : vOpt().keep ? ' The recording goes to your Drive.' : ' The recording is not kept.'); if (mi.textContent !== mt) mi.textContent = mt;
-    w.querySelector('[data-v=pause]').textContent = V.paused ? 'Continue' : 'Pause';
-    w.classList.toggle('paused', !!V.paused);
-    var pill = $('voicePill'); pill.classList.toggle('hidden', !w.classList.contains('hidden'));
-    pill.classList.toggle('paused', !!V.paused);
-    pill.textContent = V.closing ? '✓ Finishing the voice note: writing the last words…' : (V.paused ? '❚❚ ' : '● ') + vClock(vRecSec()) + (V.paused ? ' Voice note paused' : ' Recording') + ' · tap to open';
-    pill.classList.toggle('closing', !!V.closing);
-    var live = w.querySelector('.v-live'), lines = V.lines.slice(-3).map(function (t) { return '<p>' + esc(t) + '</p>'; }).join('');
-    if (V.cardText) lines += '<p class="v-cur">' + esc(V.cardText) + '</p>';
-    if (V.interim) lines += '<p class="v-int">' + esc(V.interim) + '</p>';
-    if (live.dataset.h !== lines) { live.innerHTML = lines; live.dataset.h = lines; live.scrollTop = live.scrollHeight; }
+    if (!V.on || !$('vbar')) return;
+    var w = vEl(), pill = $('voicePill'), here = vOnNote(), show = here && !V.hidden && !V.closing, q = function (s) { return w.querySelector(s); };
+    var st = V.paused ? (V.listenUntil > Date.now() ? 'Say “continue”' : V.pauseWhy === 'lowered' ? 'Paused (phone lowered)' : V.pauseWhy === 'idle' ? 'Paused: no speech for a while' : V.pauseWhy === 'away' ? 'Paused: the screen went off' : 'Paused') : V.speaking ? 'Hearing you' : 'Listening';
+    w.classList.toggle('hidden', !show); w.classList.toggle('big', vBig()); w.classList.toggle('paused', !!V.paused);
+    q('.vb-time').textContent = vClock(vRecSec());
+    q('.vb-state').textContent = st;
+    q('[data-v=pause]').textContent = V.paused ? 'Continue' : 'Pause';
+    q('[data-v=size]').textContent = vBig() ? 'Small bar' : 'Big buttons';
+    q('.vb-eng').textContent = vUseLine(V.eng) + (V.pending ? ' · writing ' + V.pending + '…' : '');
+    var mt = vMind(V.eng) + (V.noAudio ? ' This voice note keeps only the text.' : vOpt().keep ? ' The recording goes to your Drive.' : ' The recording is not kept.'), mi = q('.vb-mind'); if (mi.textContent !== mt) mi.textContent = mt;
+    var msg = q('.vb-msg'), mh = V.interim ? '<i>“' + esc(V.interim) + '”</i>' : V.msg ? esc(V.msg) + (V.msgOther ? ' <button type="button" data-v="other" class="vb-x">Choose another engine</button>' : '') : ''; // words being heard first
+    if (msg.dataset.h !== mh) { msg.innerHTML = mh; msg.dataset.h = mh; }
+    msg.classList.toggle('hidden', !mh); msg.classList.toggle('int', !!V.interim);
+    pill.classList.toggle('hidden', show);
+    pill.classList.toggle('paused', !!V.paused); pill.classList.toggle('closing', !!V.closing);
+    pill.innerHTML = '<i class="vb-dot" aria-hidden="true"></i>' + esc(V.closing ? 'Finishing the voice note: writing the last words…' : vClock(vRecSec()) + (V.paused ? ' Voice note paused' : ' Recording') + ' · tap to open');
+    if (!show) $('vPocket').classList.add('hidden');
+    var root = document.documentElement, h = show ? w.offsetHeight + 12 : 0;
+    if (root.classList.contains('vbar-on') !== show || V.barH !== h) { V.barH = h; root.classList.toggle('vbar-on', show); root.style.setProperty('--vbar-h', h + 'px'); if ((PREF.tl || 'rail') === 'ws') wsFitSoon(); }
+    // The quick choices, slider, menu button (bottom left) and zoom, Scroll/Free, Map (bottom right) stand above the bar
+    // only when it reaches them (a phone, an upright tablet); on a wide screen they stay where they are.
+    var br = show ? w.getBoundingClientRect() : null, lift = !!br && (br.left < 190 || innerWidth - br.right < 350);
+    if (root.classList.contains('vbar-lift') !== lift) root.classList.toggle('vbar-lift', lift);
+    if (here && V.later.length) { var l = V.later; V.later = []; l.forEach(function (x) { vApply(x[0], x[1], x[2]); }); } // words that came while the note wasn't open
   }
   function vLive() { try { if (V.on) localStorage.setItem(VLIVE, JSON.stringify({ t: Date.now(), note: V.noteId, cards: V.count })); else localStorage.removeItem(VLIVE); } catch (e) {} }
 
@@ -4122,35 +4127,43 @@
     return sp ? { x: Math.round(sp.r + 120), y: Math.max(0, Math.round(sp.y)) } : { x: 40, y: 90 };
   }
   async function voiceStart(where, spot) {
-    var o = vOpt();
-    if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) { toast('This browser can’t record sound.'); return; }
-    if (o.eng === 'chrome' && !(window.SpeechRecognition || window.webkitSpeechRecognition)) { toast('Phone speech isn’t available in this browser: choose another engine in Settings › Voice notes.'); return; }
-    var stream;
-    try { stream = await navigator.mediaDevices.getUserMedia({ audio: { echoCancellation: true, noiseSuppression: true, autoGainControl: true, channelCount: 1 } }); }
-    catch (e) { toast('The microphone wasn’t allowed. Allow it for this app in the browser’s site settings.', null, null, 6000); return; }
-    var ctx = null; try { ctx = new (window.AudioContext || window.webkitAudioContext)(); ctx.resume(); } catch (e) {}
-    V = { on: true, eng: o.eng, stream: stream, ctx: ctx, paused: false, recAcc: 0, recAt: Date.now(), lines: [], cardText: '', count: 0, recIds: [], q: Promise.resolve(), pending: 0,
-      lastSpeech: Date.now(), lastSeg: 0, touch: Date.now(), startedAt: Date.now(), buzzAt: Date.now() };
+    var o = vOpt(), phone = o.eng === 'chrome', stream = null, ctx = null;
+    if (phone && !(window.SpeechRecognition || window.webkitSpeechRecognition)) { toast('Phone speech isn’t available in this browser: choose another engine in Settings › Voice notes.', null, null, 6000); return; }
+    if (!phone) { // (3.54, #7) Phone speech never opens the microphone here: Android's recogniser would hear nothing
+      if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) { toast('This browser can’t record sound.'); return; }
+      try { stream = await navigator.mediaDevices.getUserMedia({ audio: { echoCancellation: true, noiseSuppression: true, autoGainControl: true, channelCount: 1 } }); }
+      catch (e) { toast('The microphone wasn’t allowed. Allow it for this app in the browser’s site settings.', null, null, 6000); return; }
+      try { ctx = new (window.AudioContext || window.webkitAudioContext)(); ctx.resume(); } catch (e) {}
+    }
+    V = { on: true, eng: o.eng, stream: stream, ctx: ctx, noAudio: phone, paused: false, recAcc: 0, recAt: Date.now(), lines: [], cardText: '', count: 0, recIds: [], q: Promise.resolve(), pending: 0, inFlight: 0, waiting: [],
+      lastSpeech: Date.now(), lastSeg: 0, touch: Date.now(), pageTouch: 0, startedAt: Date.now(), buzzAt: Date.now(), later: [], msg: '', hidden: false };
     if (where === 'new' || !S.canvas) {
       var d = new Date(), d0 = newDraft('Walk · ' + d.toLocaleDateString(undefined, { day: 'numeric', month: 'short' }) + ', ' + d.toLocaleTimeString(undefined, { hour: 'numeric', minute: '2-digit' }), '');
       d0.folderId = rootId(); d0.labels = [];
       PREF.voiceNew = (PREF.voiceNew || []).filter(function (x) { return x !== d0.id; }).concat(d0.id); savePref();
-      V.noteId = d0.id; openNote(d0, true);
+      V.noteId = d0.id; V.newNote = true; openNote(d0, true);
       await new Promise(function (res) { setTimeout(res, 450); });
+      var ae = document.activeElement; if (ae && ae.blur && ae !== document.body) ae.blur(); showFmt(false); // no keyboard popping up on a walk
       where = 'empty';
     }
     if (!S.canvas || !S.cur) { vStopAll(); toast('Couldn’t open a page for the voice note.'); return; }
     V.noteId = S.cur.id;
-    V.origin = vOrigin(where, spot); V.col = 0; V.colStart = V.origin.y + 110; V.slot = { x: V.origin.x, y: V.origin.y }; V.colIds = [];
-    vShowScreen(true); vWake(true); vMotion(true); vLive();
+    V.origin = vOrigin(where, spot); V.col = 0; V.colStart = V.origin.y; V.colIds = []; // (3.54, #2) no player above the column any more
+    // (3.54, #8) The note is kept from the first moment: a "Listening…" card, filled by the first words (or taken away at the end).
+    var hold = S.canvas.voiceCard(vColX(), V.colStart, 'Listening…', {});
+    V.hold = hold.id; V.colIds.push(hold.id); saveNow();
+    vEl(); vTick(); vWake(true); vMotion(true); vLive();
     vRecorder();
-    if (V.eng === 'chrome') vSpeech(); else vListen();
+    if (phone) vSpeech(); else vListen();
     V.timer = setInterval(vEvery, 500);
-    vSay(V.eng === 'chrome' ? 'Talk: words show as you speak.' : 'Talk: each pause writes what you said.');
+    S.canvas.voiceShow(hold.id, vBig() ? V.barH / 2 : 0);
+    vSay(phone ? 'Talk: words show as you speak (text only, no recording).' : 'Talk: each pause writes what you said.');
   }
+  // A finger on the page: the page stays where you put it for a while (otherwise each new card is brought into view)
+  document.addEventListener('pointerdown', function (e) { if (V.on && e.target.closest && e.target.closest('#canvasWrap')) V.pageTouch = Date.now(); }, true);
   function vRecorder() { // the whole recording, light: Opus at about 16 kbps
     V.chunks = []; V.recIds = []; V.recAcc = 0; V.recAt = Date.now(); V.recStarted = new Date();
-    if (!vOpt().keep || V.noAudio || !window.MediaRecorder) { V.mr = null; return; }
+    if (!vOpt().keep || V.noAudio || !V.stream || !window.MediaRecorder) { V.mr = null; return; }
     var types = ['audio/webm;codecs=opus', 'audio/ogg;codecs=opus', 'audio/webm', 'audio/mp4'], t = types.filter(function (x) { return MediaRecorder.isTypeSupported && MediaRecorder.isTypeSupported(x); })[0];
     try {
       V.mr = new MediaRecorder(V.stream, t ? { mimeType: t, audioBitsPerSecond: 16000 } : { audioBitsPerSecond: 16000 });
@@ -4158,8 +4171,8 @@
       V.mr.start(10000);
     } catch (e) { V.mr = null; }
   }
-  function vEndRecording() { // the recording so far goes to Drive; its cards learn the file name; a player sits above its first column
-    var mr = V.mr, ids = V.recIds.slice(), slot = V.slot, started = V.recStarted, secs = vRecSec(), noteId = V.noteId;
+  function vEndRecording() { // the recording so far goes to Drive and its cards learn the file name (▶ on each card plays its part)
+    var mr = V.mr, ids = V.recIds.slice(), secs = vRecSec(), noteId = V.noteId, me = V;
     V.mr = null;
     if (!mr) return Promise.resolve();
     return new Promise(function (res) {
@@ -4167,33 +4180,46 @@
       mr.onstop = async function () {
         try {
           var type = (mr.mimeType || 'audio/webm').split(';')[0], blob = new Blob(chunks, { type: type });
+          me.lastRec = { size: blob.size, secs: secs, type: type }; // (3.54, #6) what was saved, to check its length
           if (blob.size < 2000 || !ids.length) return res();
           var name = await saveMedia(blob, /mp4/.test(type) ? 'm4a' : /ogg/.test(type) ? 'ogg' : 'webm'), src = 'Attachments/' + encodeURIComponent(name);
-          if (S.canvas && S.cur && S.cur.id === noteId) {
-            S.canvas.voiceAudio(ids, src);
-            S.canvas.voiceMedia({ src: src, mk: 'audio', ttl: 'Voice note · ' + started.toLocaleTimeString(undefined, { hour: 'numeric', minute: '2-digit' }) + ' · ' + vClock(secs) }, slot.x, slot.y, 300, 84);
+          me.lastRec.src = src;
+          if (S.canvas && S.cur && S.cur.id === noteId) S.canvas.voiceAudio(ids, src);
+          else { // the note was closed meanwhile: its cards learn the name in the saved note
+            var n = noteById(noteId);
+            if (n) { (n.boxes || []).forEach(function (b) { if (ids.indexOf(b.id) > -1 && b.au) b.au.f = src; }); touchNote(n); }
           }
         } catch (e) { toast('The recording couldn’t be saved; the cards are kept.'); }
         res();
       };
-      try { if (mr.state === 'paused') mr.resume(); mr.stop(); } catch (e) { res(); }
+      try { if (mr.state === 'paused') mr.resume(); if (mr.state === 'recording') mr.requestData(); mr.stop(); } catch (e) { res(); }
     });
   }
   function vNewRecording() {
     var done = vEndRecording();
-    vNewCol(); V.slot = { x: vColX(), y: V.colStart - 110 };
-    done.then(function () { if (V.on) { vRecorder(); if (V.paused) { V.recAt = 0; try { V.mr && V.mr.pause(); } catch (e) {} } } });
+    vNewCol();
+    done.then(function () { if (V.on && !V.closing) { vRecorder(); if (V.paused) { V.recAt = 0; try { V.mr && V.mr.pause(); } catch (e) {} } } });
     vSay('A new recording: it starts a new column.');
   }
 
   // Splitting the talk at pauses (every engine except Phone speech): the microphone's level decides when speech starts
-  // and ends; a piece ends after about a second of quiet, or at 25 seconds.
+  // and ends. (3.54, #4) Gemini: a piece ends after about 0.9 s of quiet; Groq and Sarvam (Whisper-like): after about
+  // 1.4 s, so each piece is a longer stretch with more context; all at 25 s at most.
   function vListen() {
     if (!V.ctx) { vSay('This browser can’t listen for pauses.'); return; }
     var src = V.ctx.createMediaStreamSource(V.stream), proc = V.ctx.createScriptProcessor(4096, 1, 1), sr = V.ctx.sampleRate, step = sr / 16000;
-    var nf = 0.006, loud = 0, quiet = 0, pre = [], seg = null, segAt = 0;
+    var nf = 0.006, loud = 0, quiet = 0, pre = [], seg = null, segAt = 0, gapS = V.eng === 'gemini' ? 0.9 : 1.4, dt0 = 4096 / sr;
     V.proc = proc; V.src = src;
+    function send(parts, quietS, listen) { // a finished piece of speech to the engine
+      var len = parts.length * dt0, spoke = len - quietS;
+      if (spoke < 0.4) return;
+      var total = 0; parts.forEach(function (p) { total += p.length; });
+      var f32 = new Float32Array(total), off = 0; parts.forEach(function (p) { f32.set(p, off); off += p.length; });
+      vPiece({ wav: vWav(f32, 16000), secs: total / 16000, s: segAt, e: vRecSec(), at: Date.now(), listen: listen });
+    }
+    V.cut = function () { if (seg) { var parts = seg; seg = null; V.speaking = false; send(parts, quiet * dt0, false); } }; // (3.54, #6) Finish: the piece being spoken is sent too
     proc.onaudioprocess = function (e) {
+      if (V.closing) return;
       var x = e.inputBuffer.getChannelData(0), n = x.length, i, sum = 0;
       for (i = 0; i < n; i++) sum += x[i] * x[i];
       var rms = Math.sqrt(sum / n), dt = n / sr;
@@ -4208,59 +4234,81 @@
         return;
       }
       seg.push(out); if (rms > thr) V.lastSpeech = Date.now();
-      var len = seg.length * dt;
-      if (quiet * dt >= 0.9 || len >= 25) {
-        var spoke = len - quiet * dt, parts = seg; seg = null; V.speaking = false;
-        if (spoke < 0.4) return;
-        var total = 0; parts.forEach(function (p) { total += p.length; });
-        var f32 = new Float32Array(total), off = 0; parts.forEach(function (p) { f32.set(p, off); off += p.length; });
-        vPiece({ wav: vWav(f32, 16000), secs: total / 16000, s: segAt, e: vRecSec(), at: Date.now(), listen: V.paused });
-      }
+      if (quiet * dt >= gapS || seg.length * dt >= 25) { var parts = seg; seg = null; V.speaking = false; send(parts, quiet * dt, V.paused); }
     };
     src.connect(proc); proc.connect(V.ctx.destination);
   }
-  // Phone speech (Chrome's own): words as you speak; restarted whenever it stops by itself.
+  // Phone speech (Chrome's own; on Android it is Google's servers): words as you speak. (3.54, #7) Text only; Android
+  // has no continuous mode, so it is started again after each phrase, up to a limit when it keeps failing; when it
+  // can't listen it says why in plain words and offers another engine.
+  var VSPEECH_WHY = {
+    'audio-capture': 'Phone speech can’t use the microphone: another app (or a call) may be using it.',
+    'network': 'Phone speech needs the internet: Google’s servers do the listening, and they couldn’t be reached.',
+    'not-allowed': 'Phone speech wasn’t allowed: allow the microphone for this app in the browser’s site settings.',
+    'service-not-allowed': 'Phone speech is turned off on this phone (Google’s speech service isn’t allowed or isn’t installed).',
+    'language-not-supported': 'Phone speech doesn’t offer this language on this phone: try the other one in Settings › Voice notes.'
+  };
   function vSpeech() {
-    var R = window.SpeechRecognition || window.webkitSpeechRecognition, r = new R();
-    r.lang = vOpt().lang; r.continuous = true; r.interimResults = true; r.maxAlternatives = 1;
-    var t0 = 0;
+    if (V.closing) return;
+    var R = window.SpeechRecognition || window.webkitSpeechRecognition, r = new R(), android = /Android/i.test(navigator.userAgent);
+    r.lang = vOpt().lang; r.continuous = !android; r.interimResults = true; r.maxAlternatives = 1;
+    var t0 = 0, got = false, began = Date.now();
     r.onresult = function (e) {
       var fin = '', intr = '';
       for (var i = e.resultIndex; i < e.results.length; i++) { if (e.results[i].isFinal) fin += e.results[i][0].transcript + ' '; else intr += e.results[i][0].transcript; }
       if (!t0) t0 = vRecSec();
+      got = true; V.sFails = 0;
       V.interim = vRoman(intr); V.lastSpeech = Date.now(); V.speaking = !!intr;
       if (fin.trim()) { var s = t0, en = vRecSec(); t0 = 0; V.interim = ''; vUseAdd('chrome', Math.max(1, en - s)); vApply(vRoman(fin), { s: s, e: en, at: Date.now(), listen: V.paused && V.listenUntil > Date.now() }); }
       vTick();
     };
     r.onerror = function (e) {
-      if (e.error === 'audio-capture' && V.mr) { // it couldn't share the microphone with the recording: the text matters more
-        try { V.mr.stop(); } catch (x) {} V.mr = null; V.noAudio = true;
-        vSay('Phone speech couldn’t share the microphone, so this walk’s audio isn’t kept (the text is).');
-      } else if (e.error === 'not-allowed') vSay('Phone speech wasn’t allowed.');
+      r.err = e.error;
+      if (VSPEECH_WHY[e.error]) { V.sStop = true; vSay(VSPEECH_WHY[e.error], true); } // it won't work by trying again
     };
-    r.onend = function () { V.rec = null; if (V.on && (!V.paused || V.listenUntil > Date.now())) setTimeout(function () { if (V.on && !V.rec && (!V.paused || V.listenUntil > Date.now())) vSpeech(); }, 250); };
-    try { r.start(); V.rec = r; } catch (e) { V.rec = null; }
+    r.onend = function () {
+      V.rec = null; V.interim = ''; if (V.closing) { if (V.sDone) V.sDone(); return; }
+      if (!got && r.err !== 'no-speech' && r.err !== 'aborted' && Date.now() - began < 1500) V.sFails = (V.sFails || 0) + 1; // it stopped at once, without hearing anything
+      if (V.sFails >= 6 && !V.sStop) { V.sStop = true; vSay('Phone speech keeps stopping by itself, so it has been stopped. Try again later, or use another engine.', true); }
+      if (V.sStop || !V.on) { vTick(); return; }
+      if (!V.paused || V.listenUntil > Date.now()) setTimeout(function () { if (V.on && !V.rec && !V.closing && (!V.paused || V.listenUntil > Date.now())) vSpeech(); }, android ? 120 : 250);
+    };
+    try { r.start(); V.rec = r; } catch (e) { V.rec = null; V.sFails = (V.sFails || 0) + 1; }
   }
-  function vPiece(p) { // one piece of speech to the engine; pieces are written in the order they were said
+  // (3.54, #5) Pieces go to the engine at once, up to three at a time, and are written in the order they were said.
+  // Each try has its own time limit (45 s), so a slow answer is waited for but never forever.
+  function vPiece(p) {
     V.pending++; vTick();
-    var eng = V.eng;
-    V.q = V.q.then(async function () {
+    var eng = V.eng, me = V;
+    var job = new Promise(function (res) { me.waiting.push(res); vPump(me); }).then(async function () {
       var text = '', tries = 0;
       while (tries < 2) {
-        try { text = await vTranscribe(eng, p.wav); vUseAdd(eng, p.secs); break; }
-        catch (e) { tries++; if (e.status === 401 || e.status === 403 || /No .* key/.test(e.message) || tries >= 2) { vSay(e.message); text = null; break; } await new Promise(function (r) { setTimeout(r, 1200); }); }
+        var ac = window.AbortController ? new AbortController() : null, tm = ac && setTimeout(function () { ac.abort(); }, 45000);
+        try { text = await vTranscribe(eng, p.wav, ac && ac.signal); clearTimeout(tm); vUseAdd(eng, p.secs); break; }
+        catch (e) {
+          clearTimeout(tm); tries++;
+          var msg = e.name === 'AbortError' ? VENG[eng].name + ' didn’t answer in time.' : e.message;
+          if (e.status === 401 || e.status === 403 || /No .* key/.test(e.message) || tries >= 2) { vSay(msg); text = null; break; }
+          await new Promise(function (r) { setTimeout(r, 1200); });
+        }
       }
-      V.pending--;
-      if (!V.on) return;
-      if (text === null) { if (!p.listen) vApply('(not written: ▶ to listen)', p, true); return; }
+      me.inFlight--; vPump(me);
+      return text;
+    });
+    me.q = me.q.then(function () { return job; }).then(function (text) {
+      me.pending--;
+      if (!me.on) return;
+      if (text === null) { if (!p.listen) vApply('(not written: ▶ to listen)', p, true); vTick(); return; }
       text = vRoman(text).replace(/^["'“]+|["'”]+$/g, '').trim();
       if (/^(?:\(|\[)?(?:no speech|silence|music|inaudible)(?:\)|\])?\.?$/i.test(text)) text = '';
       if (text) vApply(text, p);
       vTick();
     });
   }
+  function vPump(me) { while (me.inFlight < 3 && me.waiting.length) { me.inFlight++; me.waiting.shift()(); } }
   function vApply(text, p, failed) { // words in: commands done, the rest written on the card
-    if (!V.on || !S.canvas || !S.cur || S.cur.id !== V.noteId) return;
+    if (!V.on) return;
+    if (!vOnNote()) { V.later.push([text, p, failed]); return; } // the note isn't open: written when it is
     if (p.listen) { // paused after lowering the phone: only "continue" counts
       if (VCMD.cont.test(text)) { vResume(); vSay('Continuing.'); } return;
     }
@@ -4276,7 +4324,7 @@
         ['rec', 'col', 'card'].forEach(function (k) { if (failed) return; var mm = VCMD[k].exec(rest); if (mm && (!m || mm.index < m.index)) { m = mm; kind = k; } });
         if (!m) { vWrite(rest, p); break; }
         vWrite(rest.slice(0, m.index), p);
-        if (kind === 'rec') vNewRecording(); else if (kind === 'col') vNewCol(); else V.forceCard = true;
+        if (kind === 'rec') { if (!V.closing) vNewRecording(); } else if (kind === 'col') vNewCol(); else V.forceCard = true;
         rest = rest.slice(m.index + m[0].length).replace(/^[\s,.;:!?-]+/, '');
       }
     });
@@ -4284,10 +4332,18 @@
   }
   function vColX() { return V.origin.x + V.col * 360; }
   function vNewCol() { if (!V.on) return; V.col++; V.colIds = []; V.forceCard = true; }
+  function vShowCard(id) { if (Date.now() - V.pageTouch > 5000) S.canvas.voiceShow(id, vBig() && !V.hidden ? V.barH / 2 : 0); } // kept clear of the bar
   function vWrite(t, p) {
     t = String(t || '').replace(/^[\s,.;:-]+/, '').replace(/\s+$/, ''); if (!t) return;
     if (t.length > 1) t = t[0].toUpperCase() + t.slice(1);
     var o = vOpt(), au = V.mr && o.keep && !V.noAudio ? { f: '', s: p.s, e: p.e } : null;
+    if (V.hold) { // the first words fill the "Listening…" card (moved on if a new column was asked for first)
+      var hid = V.hold; V.hold = null;
+      if (V.col) S.canvas.voiceRemove(hid);
+      else if (S.canvas.voiceSet(hid, t, au)) {
+        V.cardId = hid; V.cardText = t; V.forceCard = false; if (au) V.recIds.push(hid); V.count++; vLive(); vShowCard(hid); return;
+      }
+    }
     if (!V.cardId || V.forceCard) {
       V.forceCard = false;
       if (V.colIds.length >= o.perCol) { V.col++; V.colIds = []; }
@@ -4296,7 +4352,7 @@
       if (V.cardText) V.lines.push(V.cardText);
       var c = S.canvas.voiceCard(vColX(), y, t, { au: au });
       V.cardId = c.id; V.cardText = t; V.colIds.push(c.id); if (au) V.recIds.push(c.id); V.count++; vLive();
-      if (V.count === 1 || vEl().classList.contains('hidden')) S.canvas.voiceShow(c.id);
+      vShowCard(c.id);
     } else {
       V.cardText = (V.cardText + ' ' + t).trim();
       var cur = S.canvas.voiceBoxes().filter(function (b) { return b.id === V.cardId; })[0];
@@ -4319,7 +4375,8 @@
     vSay('Connected to: “' + target.md.slice(0, 60) + (target.md.length > 60 ? '…' : '') + '”');
   }
   function vPause(why) {
-    if (!V.on || V.paused) return;
+    if (!V.on || V.paused || V.closing) return;
+    if (V.cut) V.cut(); // what was being said before the pause still gets written
     V.recAcc = vRecSec(); V.paused = true; V.pauseWhy = why; V.pausedAt = Date.now(); V.recAt = 0; V.listenUntil = 0; V.speaking = false; V.interim = '';
     try { if (V.mr && V.mr.state === 'recording') V.mr.pause(); } catch (e) {}
     if (V.rec) { try { V.rec.stop(); } catch (e) {} }
@@ -4330,7 +4387,7 @@
     if (!V.on || !V.paused || V.closing) return;
     V.paused = false; V.pauseWhy = ''; V.listenUntil = 0; V.recAt = Date.now(); V.forceCard = true; V.lastSpeech = Date.now(); V.buzzAt = Date.now();
     try { if (V.mr && V.mr.state === 'paused') V.mr.resume(); } catch (e) {}
-    if (V.eng === 'chrome' && !V.rec) vSpeech();
+    if (V.eng === 'chrome' && !V.rec) { V.sStop = false; V.sFails = 0; vSpeech(); }
     if (navigator.vibrate) navigator.vibrate([30, 60, 30]);
     vTick();
   }
@@ -4342,7 +4399,7 @@
     if (!V.paused && o.idle > 0 && now - V.lastSpeech > o.idle * 60000 && !V.pending) vPause('idle');
     if (V.paused && now - V.pausedAt > 20 * 60000) { vFinish(); toast('The voice note ended after 20 minutes paused.', null, null, 8000); return; }
     if (V.paused && V.listenUntil && now > V.listenUntil) { V.listenUntil = 0; if (V.rec) { try { V.rec.stop(); } catch (e) {} } }
-    if (o.pocket && !V.paused && now - V.touch > 15000 && !vEl().classList.contains('hidden')) $('vPocket').classList.remove('hidden');
+    if (o.pocket && vBig() && !V.paused && now - V.touch > 15000 && vOnNote() && !V.hidden) $('vPocket').classList.remove('hidden');
     vTick();
   }
   // Lowering the phone pauses; raising it listens for "continue" for a few seconds (or goes on at once, in Settings).
@@ -4370,30 +4427,41 @@
   document.addEventListener('visibilitychange', function () {
     if (!V.on || V.closing) return;
     if (document.visibilityState === 'hidden') { vPause('away'); }
-    else { vWake(true); vShowScreen(true); vSay('The screen went off or the app was left, so the voice note paused. Tap Continue.'); }
+    else { vWake(true); V.hidden = false; vSay('The screen went off or the app was left, so the voice note paused. Tap Continue.'); }
   });
   function vStopAll() {
     clearInterval(V.timer);
     try { if (V.proc) { V.proc.disconnect(); V.src.disconnect(); } } catch (e) {}
     try { if (V.rec) { V.rec.onend = null; V.rec.stop(); } } catch (e) {}
     try { if (V.ctx) V.ctx.close(); } catch (e) {}
-    try { V.stream.getTracks().forEach(function (t) { t.stop(); }); } catch (e) {}
+    try { if (V.stream) V.stream.getTracks().forEach(function (t) { t.stop(); }); } catch (e) {}
     vMotion(false); vWake(false);
     V.on = false; vLive();
-    if ($('voice')) { $('voice').classList.add('hidden'); $('voicePill').classList.add('hidden'); $('vPocket').classList.add('hidden'); }
+    if ($('vbar')) { $('vbar').classList.add('hidden'); $('voicePill').classList.add('hidden'); $('vPocket').classList.add('hidden'); }
+    var root = document.documentElement; root.classList.remove('vbar-on', 'vbar-lift'); root.style.removeProperty('--vbar-h'); if ((PREF.tl || 'rail') === 'ws') wsFitSoon();
   }
-  function vFinish() {
+  // (3.54, #6) Finish ends the piece being spoken and sends it, waits for every piece to be written (each has its own
+  // time limit) and for the recording to reach Drive; the pill says "writing the last words" until then.
+  async function vFinish() {
     if (!V.on || V.closing) return;
-    if (V.rec) { try { V.rec.stop(); } catch (e) {} }
-    var count = V.count, ending = vEndRecording(), q = V.q, me = V;
-    me.closing = true;
+    var me = V;
+    if (me.cut) me.cut();
+    me.closing = true; vTick();
+    if (me.rec) await new Promise(function (res) { me.sDone = res; try { me.rec.stop(); } catch (e) { res(); } setTimeout(res, 4000); }); // Phone speech: its last words arrive as it stops
+    me.recAcc = vRecSec(); me.recAt = 0; me.paused = true;
+    var ending = vEndRecording();
     try { if (me.proc) { me.proc.disconnect(); me.src.disconnect(); } } catch (e) {}
-    toast(count ? 'Voice note: ' + count + (count === 1 ? ' card' : ' cards') + '. Writing the last words…' : 'Voice note ended.', null, null, 4000);
-    Promise.all([ending, q]).then(function () { if (V === me) vStopAll(); if (count) toast('Voice note done: ' + me.count + (me.count === 1 ? ' card' : ' cards') + (vOpt().keep && !me.noAudio ? '; the recording is going to Drive.' : '.'), null, null, 5000); });
-    me.paused = true; me.recAt = 0; vTick();
-    vMotion(false);
-    if ($('voice')) { $('voice').classList.add('hidden'); $('vPocket').classList.add('hidden'); }
-    setTimeout(function () { if (V === me && V.on) vStopAll(); }, 60000);
+    vMotion(false); $('vPocket').classList.add('hidden');
+    await me.q; while (me.pending) { await me.q; await new Promise(function (r) { setTimeout(r, 50); }); } // every piece, in order (none can be added now)
+    await ending;
+    if (me.later.length && !vOnNote()) { var n = noteById(me.noteId); if (n) { openNote(n); await new Promise(function (r) { setTimeout(r, 450); }); } vTick(); }
+    if (me.hold && S.canvas && S.cur && S.cur.id === me.noteId) { // nothing was heard
+      if (me.newNote) S.canvas.voiceSet(me.hold, 'Nothing was heard in this voice note.');
+      else S.canvas.voiceRemove(me.hold);
+    }
+    if (V === me) vStopAll();
+    if (S.cur && S.cur.id === me.noteId) saveNow();
+    toast(me.count ? 'Voice note done: ' + me.count + (me.count === 1 ? ' card' : ' cards') + (me.lastRec && me.lastRec.src ? '; the recording is in Drive › Attachments.' : '.') : 'Nothing was heard, so no cards were made.' + (me.noAudio ? '' : ' Check the microphone, or try another engine in Settings › Voice notes.'), null, null, 6000);
   }
   // A card's part of the recording (▶ on the card)
   var vPlayer = null;
@@ -4419,49 +4487,57 @@
     } catch (e) {}
   }, 2500);
 
-  // Settings › Voice notes
+  // Settings › Voice notes (3.54, #3): in sections like the main Settings sheet, ◉/○ choices, saved as you choose.
+  function vSetOpt(k, v) { var o = {}; Object.keys(PREF.voice || {}).forEach(function (x) { o[x] = PREF.voice[x]; }); o[k] = v; PREF.voice = o; savePref(); }
   function vSettings() {
-    var o = vOpt(), k = vKeys(), u = vUse();
-    function sel(name, cur, opts) { return '<select name="' + name + '">' + opts.map(function (x) { return '<option value="' + esc(String(x[0])) + '"' + (String(x[0]) === String(cur) ? ' selected' : '') + '>' + esc(x[1]) + '</option>'; }).join('') + '</select>'; }
-    function lab(t, inner) { return '<label class="vrow"><span>' + t + '</span>' + inner + '</label>'; }
-    openSheet('<form class="vset"><h2>Voice notes</h2>' +
-      '<p><b>Listening with</b></p><div class="pick" style="margin:0">' + Object.keys(VENG).map(function (e) {
-        return '<label class="vpick"><input type="radio" name="eng" value="' + e + '"' + (o.eng === e ? ' checked' : '') + '> <b>' + esc(VENG[e].long) + '</b><small class="vuse">' + esc(vUseLine(e)) + '</small>' + vMind(e, true) + '</label>';
-      }).join('') + '</div>' +
-      '<p style="margin-top:12px"><b>Keys</b> (kept on this device only, never in Drive)</p>' +
-      lab('Gemini key', '<input name="k_gemini" type="password" autocomplete="off" value="' + esc(k.gemini || '') + '" placeholder="from aistudio.google.com">') +
-      lab('Groq key', '<input name="k_groq" type="password" autocomplete="off" value="' + esc(k.groq || '') + '" placeholder="from console.groq.com">') +
-      lab('Sarvam key', '<input name="k_sarvam" type="password" autocomplete="off" value="' + esc(k.sarvam || '') + '" placeholder="from dashboard.sarvam.ai">') +
-      lab('Gemini model', '<input name="gm" type="text" autocomplete="off" value="' + esc(o.gm) + '">') +
-      lab('Groq model', sel('gq', o.gq, [['whisper-large-v3-turbo', 'Whisper large v3 turbo (faster)'], ['whisper-large-v3', 'Whisper large v3 (more accurate)']])) +
-      lab('Phone speech language', sel('lang', o.lang, [['hi-IN', 'Hindi (India)'], ['en-IN', 'English (India)']])) +
-      lab('Sarvam price, ₹ an hour', '<input name="rate" type="number" min="0" step="0.5" value="' + o.rate + '">') +
-      '<p style="margin-top:12px"><b>Cards</b></p>' +
-      lab('Cards in a column', '<input name="perCol" type="number" min="1" max="50" value="' + o.perCol + '">') +
-      lab('A pause this long starts a new card (seconds)', '<input name="gap" type="number" min="1" max="60" value="' + o.gap + '">') +
-      lab('“Connect to …” does', sel('link', o.link, [['line', 'Draws a connector'], ['near', 'Moves the card beside the earlier one'], ['both', 'Both']])) +
-      '<p style="margin-top:12px"><b>While walking</b></p>' +
-      lab('Lowering the phone', sel('lower', o.lower, [[true, 'Pauses'], [false, 'Does nothing']])) +
-      lab('Raising it again', sel('raise', o.raise, [['say', 'Listens for “continue”'], ['now', 'Goes on at once']])) +
-      lab('Buzz while recording, every (minutes, 0 = never)', '<input name="buzz" type="number" min="0" max="60" value="' + o.buzz + '">') +
-      lab('Pause after no speech for (minutes, 0 = never)', '<input name="idle" type="number" min="0" max="60" value="' + o.idle + '">') +
-      lab('Pocket mode after 15 s untouched', sel('pocket', o.pocket, [[true, 'Yes'], [false, 'No']])) +
-      lab('Keep the recording in Drive', sel('keep', o.keep, [[true, 'Yes (about 7 MB an hour; ▶ on each card)'], [false, 'No, only the text']])) +
-      '<p style="margin-top:8px">The phone’s screen stays on during a voice note: a browser stops the microphone when the screen locks.</p>' +
-      '<div class="row"><button type="button" data-act="vreset">Reset usage counts</button><button type="button" data-act="close">Cancel</button><button type="submit" class="primary">Save</button></div></form>',
-    function (act) {
-      if (act === 'vreset') { try { localStorage.removeItem(VUSE); } catch (e) {} closeSheet(); vSettings(); toast('Usage counts reset.'); }
-    },
-    function (e) {
-      var f = e.target, n = function (x, d) { var v = parseFloat(f[x].value); return isFinite(v) ? v : d; };
-      PREF.voice = { eng: (f.querySelector('input[name=eng]:checked') || {}).value || 'gemini', gm: f.gm.value.trim() || 'gemini-flash-latest', gq: f.gq.value, lang: f.lang.value,
-        rate: n('rate', 30), perCol: Math.max(1, Math.round(n('perCol', 5))), gap: Math.max(1, n('gap', 4)), link: f.link.value, lower: f.lower.value === 'true', raise: f.raise.value,
-        buzz: Math.max(0, n('buzz', 5)), idle: Math.max(0, n('idle', 3)), pocket: f.pocket.value === 'true', keep: f.keep.value === 'true' };
-      savePref();
-      var keys = { gemini: f.k_gemini.value.trim(), groq: f.k_groq.value.trim(), sarvam: f.k_sarvam.value.trim() };
-      try { localStorage.setItem(VKEY, JSON.stringify(keys)); } catch (x) {}
-      closeSheet(); toast('Voice note settings saved.');
+    var o = vOpt(), k = vKeys(), keepY = $('sheet') && !$('sheetBack').classList.contains('hidden') && $('sheet').querySelector('.vset') ? $('sheet').scrollTop : 0;
+    function opt(key, v, label, note) { var on = String(o[key]) === String(v); return '<button type="button" data-act="vopt" data-k="' + key + '" data-v="' + esc(String(v)) + '" aria-pressed="' + on + '">' + (on ? '◉ ' : '○ ') + esc(label) + (note ? ' <span style="color:var(--muted);font-weight:400">· ' + esc(note) + '</span>' : '') + '</button>'; }
+    function pick(h, row) { return '<div class="pick' + (row ? ' vrow' : '') + '" style="margin:0">' + h + '</div>'; } // row: short choices side by side
+    function sub(t) { return '<p style="margin-top:10px !important">' + t + '</p>'; }
+    function field(name, label, type, val, ph) { return '<label class="vfield"><span>' + label + '</span><input name="' + name + '" type="' + type + '" autocomplete="off" spellcheck="false" value="' + esc(String(val == null ? '' : val)) + '"' + (ph ? ' placeholder="' + ph + '"' : '') + (type === 'number' ? ' min="0" step="0.5" inputmode="decimal"' : '') + '></label>'; }
+    var GM = [['gemini-flash-latest', 'Flash', 'quick, no thinking first'], ['gemini-flash-lite-latest', 'Flash-Lite', 'quickest']];
+    openSheet('<div class="vset"><h2>Voice notes</h2>' +
+      '<div class="set"><b>Engine and keys</b><p>Which service writes down what you say. Keys stay on this device, never in Drive.</p>' +
+        pick(Object.keys(VENG).map(function (e) { return opt('eng', e, VENG[e].name, VENG[e].pick); }).join('')) +
+        sub('Keys') + field('k_gemini', 'Gemini', 'password', k.gemini, 'from aistudio.google.com') + field('k_groq', 'Groq', 'password', k.groq, 'from console.groq.com') + field('k_sarvam', 'Sarvam', 'password', k.sarvam, 'from dashboard.sarvam.ai') +
+        sub('Gemini model') + pick(GM.map(function (m) { return opt('gm', m[0], m[1], m[2]); }).join('') + (GM.some(function (m) { return m[0] === o.gm; }) ? '' : opt('gm', o.gm, o.gm, 'your own'))) +
+        field('gmx', 'Another model', 'text', '', 'its name, e.g. gemini-3.5-flash') +
+        sub('Groq model') + pick(opt('gq', 'whisper-large-v3', 'Whisper large v3', 'more accurate') + opt('gq', 'whisper-large-v3-turbo', 'Whisper large v3 turbo', 'faster')) +
+        sub('Phone speech listens for') + pick(opt('lang', 'hi-IN', 'Hindi (India)') + opt('lang', 'en-IN', 'English (India)')) + '</div>' +
+      '<div class="set"><b>Usage and what to keep in mind</b><p>Counted on this device, for each engine.</p>' +
+        Object.keys(VENG).map(function (e) { return '<div class="vuse"><b>' + esc(VENG[e].long) + '</b><small class="vu">' + esc(vUseLine(e)) + '</small>' + vMind(e, true) + '</div>'; }).join('') +
+        field('rate', 'Sarvam price, ₹ an hour', 'number', o.rate) + '<button type="button" data-act="vreset">Reset usage counts</button></div>' +
+      '<div class="set"><b>Cards</b><p>How what you say is laid out on the page.</p>' +
+        sub('Cards in a column') + pick([3, 5, 8, 12].map(function (n) { return opt('perCol', n, String(n)); }).join(''), 1) +
+        sub('A pause this long starts a new card') + pick([2, 3, 4, 6, 10].map(function (n) { return opt('gap', n, n + ' s'); }).join(''), 1) +
+        sub('“Connect to …” does') + pick(opt('link', 'line', 'Draws a connector') + opt('link', 'near', 'Moves the card beside the earlier one') + opt('link', 'both', 'Both')) + '</div>' +
+      '<div class="set"><b>While walking</b><p>The recording bar sits at the bottom of the page; Big buttons makes it large and easy to hit while walking.</p>' +
+        sub('The bar starts as') + pick(opt('bar', 'auto', 'Automatic', 'big on a phone') + opt('bar', 'small', 'Small bar') + opt('bar', 'big', 'Big buttons')) +
+        sub('Lowering the phone') + pick(opt('lower', true, 'Pauses') + opt('lower', false, 'Does nothing')) +
+        sub('Raising it again') + pick(opt('raise', 'say', 'Listens for “continue”') + opt('raise', 'now', 'Goes on at once')) +
+        sub('Pocket lock after 15 seconds untouched (Big buttons)') + pick(opt('pocket', true, 'Yes') + opt('pocket', false, 'No')) +
+        sub('Buzz while recording') + pick([[0, 'Never'], [2, 'Every 2 min'], [5, 'Every 5 min'], [10, 'Every 10 min']].map(function (x) { return opt('buzz', x[0], x[1]); }).join(''), 1) +
+        sub('Pause when there is no speech for') + pick([[0, 'Never'], [2, '2 min'], [3, '3 min'], [5, '5 min'], [10, '10 min']].map(function (x) { return opt('idle', x[0], x[1]); }).join(''), 1) +
+        '<p style="margin-top:10px !important">After 20 minutes paused the voice note ends by itself.</p></div>' +
+      '<div class="set"><b>Recording</b><p>One light recording per voice note (about 7 MB an hour), saved to Drive › Attachments and not kept on the phone; ▶ on each card plays its part. Phone speech keeps only the text.</p>' +
+        pick(opt('keep', true, 'Keep the recording in Drive') + opt('keep', false, 'Only the text')) +
+        '<p style="margin-top:10px !important">The screen stays on during a voice note: a browser stops the microphone when the screen locks.</p></div>' +
+      '<div class="row"><button type="button" data-act="close">Done</button></div></div>',
+    function (act, b) {
+      if (act === 'vreset') { try { localStorage.removeItem(VUSE); } catch (e) {} vSettings(); toast('Usage counts reset.'); return; }
+      if (act !== 'vopt') return;
+      var key = b.dataset.k, v = b.dataset.v;
+      vSetOpt(key, v === 'true' ? true : v === 'false' ? false : /^(perCol|gap|buzz|idle)$/.test(key) ? +v : v);
+      if (key === 'bar' && V.on) V.big = null;
+      vSettings(); if (V.on) vTick();
     });
+    var sh = $('sheet'); sh.scrollTop = keepY;
+    sh.oninput = function (e) { // keys and the price save as they are typed
+      var f = e.target;
+      if (/^k_/.test(f.name)) { var ks = vKeys(); ks[f.name.slice(2)] = f.value.trim(); try { localStorage.setItem(VKEY, JSON.stringify(ks)); } catch (x) {} }
+      else if (f.name === 'rate') { var r = parseFloat(f.value); if (isFinite(r) && r >= 0) vSetOpt('rate', r); }
+    };
+    sh.onchange = function (e) { if (e.target.name === 'gmx' && e.target.value.trim()) { vSetOpt('gm', e.target.value.trim()); vSettings(); } };
   }
 
   // ---------- The note menu (bottom-left) ----------
@@ -4755,7 +4831,7 @@
       '<p style="margin-top:10px !important">Tool layout (fits itself to phone, tablet and computer, upright or sideways)</p><div class="pick" style="margin:0">' +
       [['rail', 'Rail', 'a column of tools at the side; tap a tool again for its card'], ['wheel', 'Wheel', 'like Concepts: tools, colours, size and opacity on one wheel; drag it anywhere; it shrinks while you draw'],
        ['pucks', 'Pucks', 'like Sketchbook: a tool bar, a size puck (drag ↕ size, ↔ opacity), a colour puck and a corner menu'], ['pen1', 'Pen first', 'almost nothing on screen: one button opens all the tools in two rings (everyday ones inside, the rest outside), then Colours and Layers'],
-       ['ws', 'Workspaces', 'Write, Draw, Board or All: the workspace button on the left edge with its tools above and below; tap it for the next workspace, hold and slide to choose; Layers alone on the right; tap a tool again for its sub-tools in a small panel that scrolls']]
+       ['ws', 'Workspaces', 'Write, Draw, Board, Talk or All: a button for each on the left edge, the workspace\'s tools above and below them; one tap switches; Layers alone on the right; tap a tool again for its sub-tools in a small panel that scrolls']]
         .map(function (o) { return opt('tl', o[0], o[1], (PREF.tl || 'rail') === o[0], o[2]); }).join('') + '</div>' +
       '<p style="margin-top:10px !important">Move a bar or card by the short line on its top (on its left for a bar lying across); drag the mark at its bottom corner to resize it. Kept for each layout, upright and sideways, on this device.</p><button type="button" data-act="mvreset">Reset positions</button>' +
       ((PREF.tl || 'rail') === 'pen1' ? '<p style="margin-top:10px !important">Rings (Pen first; try each and send feedback)</p><div class="pick" style="margin:0">' +
@@ -4818,7 +4894,7 @@
       if (act === 'start') { PREF.start = b.dataset.v; savePref(); settingsSheet(); return; }
       if (act === 'skin' || act === 'shade' || act === 'motion') { PREF[act] = b.dataset.v; savePref(); applyLook(); settingsSheet(); return; }
       if (act === 'rings') { PREF.rings = b.dataset.v; savePref(); settingsSheet(); return; }
-      if (act === 'tl') { PREF.tl = b.dataset.v; savePref(); applyLayout(); settingsSheet(); toast({ rail: 'Rail: tap a tool again for its settings.', wheel: 'Wheel: tap the middle for settings; drag the ring to move it; it shrinks to a dot while you draw.', pucks: 'Pucks: drag the left puck up/down for size, sideways for opacity; the right one is colour.', pen1: 'Pen first: tap the tool button for all the tools. Settings › Tool layout › Rings has three kinds to try.', ws: 'Workspaces: tap the button on the left edge for the next workspace, or hold it and slide to one. Tap a tool again for its sub-tools.' }[PREF.tl], null, null, 5000); return; }
+      if (act === 'tl') { PREF.tl = b.dataset.v; savePref(); applyLayout(); settingsSheet(); toast({ rail: 'Rail: tap a tool again for its settings.', wheel: 'Wheel: tap the middle for settings; drag the ring to move it; it shrinks to a dot while you draw.', pucks: 'Pucks: drag the left puck up/down for size, sideways for opacity; the right one is colour.', pen1: 'Pen first: tap the tool button for all the tools. Settings › Tool layout › Rings has three kinds to try.', ws: 'Workspaces: tap Write, Draw, Board, Talk or All on the left edge. Tap a tool again for its sub-tools.' }[PREF.tl], null, null, 5000); return; }
       if (act === 'pickdefault') return pickFolder('Default folder', defaultFolder() || sync.inbox(), function (id) {
         PREF.defaultFolder = id === sync.inbox() ? '' : id; savePref(); settingsSheet();
       });
@@ -4850,6 +4926,13 @@
   var A = 'var(--accent)', Y = '#f2c94c', INKC = 'var(--ink)', MUT = 'var(--muted)', SOFT = 'var(--accent-soft)', SURF = 'var(--surface)', RULE = 'var(--rule)';
   function art(inner) { return '<svg viewBox="0 0 240 140" class="wn-art" aria-hidden="true">' + inner + '</svg>'; }
   var SLIDES = [
+    { t: 'Voice notes on the page, and a button for each workspace', d: 'Recording a voice note no longer covers the screen: a bar at the bottom of the page (in your look, light or grey) shows the time, the engine and what it has used, with Pause, New card, New column, New recording, Pocket lock and Finish, and the cards appear on the page as you speak. On a phone it starts with Big buttons for walking; Small bar and Hide are on it (a pill at the top brings it back). ▶ on each card is the one player. Finish now keeps the last words. Gemini answers quicker (no thinking first, pieces sent side by side), Groq listens for Hindi with Whisper large v3, and Phone speech keeps only the text and says why when it can’t listen. The note is kept from the first moment. Settings › Voice notes is in sections, saved as you choose. Workspaces: tap Write, Draw, Board, Talk or All; Talk has its own colour, Voice is in Talk, Artboard in Board, and Paper (sticky notes, cards, sheets, cardboard) is its own tool in Board.',
+      a: art('<rect x="0" y="0" width="240" height="140" fill="' + SOFT + '" opacity=".35"/><rect x="8" y="14" width="26" height="112" rx="13" fill="#26272b"/>' +
+        ['#2b6cb0', '#d9822b', '#2f855a', '#b83280', '#7e57c2'].map(function (c, i) { return '<rect x="12" y="' + (26 + i * 19) + '" width="18" height="15" rx="5" fill="' + c + '" opacity="' + (i === 3 ? 1 : .55) + '"/>'; }).join('') +
+        '<rect x="70" y="18" width="70" height="36" rx="3" fill="' + SURF + '" stroke="' + RULE + '"/><path d="M78 30h52M78 40h36" stroke="' + INKC + '" stroke-width="3" stroke-linecap="round"/>' +
+        '<rect x="150" y="18" width="70" height="30" rx="3" fill="' + SURF + '" stroke="' + RULE + '"/><path d="M158 31h44" stroke="' + INKC + '" stroke-width="3" stroke-linecap="round"/>' +
+        '<rect x="46" y="84" width="184" height="46" rx="14" fill="' + SURF + '" stroke="' + RULE + '"/><circle cx="60" cy="98" r="4" fill="#e5484d"/><text x="70" y="102" font-size="11" font-weight="600" fill="' + INKC + '">1:24</text>' +
+        '<rect x="56" y="108" width="44" height="15" rx="7.5" fill="' + A + '"/><rect x="104" y="108" width="44" height="15" rx="7.5" fill="' + RULE + '"/><rect x="176" y="108" width="44" height="15" rx="7.5" fill="' + SOFT + '"/>') },
     { t: 'Voice notes: talk while you walk', d: 'Tap the microphone (on the notes screen for a new note in the main folder, or Voice among the tools, also in the new Talk workspace) and talk in Hinglish: each pause writes what you said in Roman letters, on cards stacked in columns. A longer pause or “agla point” starts a new card, “naya column” a new column, “new recording” a new recording, “connect to …” joins this card to the earlier one those words match, and “recording band karo” ends it. Lowering the phone pauses; raise it and say “continue”. A red ring, a pill at the top, a buzz every few minutes and a pause after silence make sure a recording is never left on unnoticed. The recording goes to Drive (light, about 7 MB an hour) and ▶ on each card plays its part. Choose the engine (Gemini, Groq, Phone speech or Sarvam), add keys and see what each has used in Settings › Voice notes.',
       a: art('<rect x="20" y="14" width="200" height="112" rx="14" fill="' + SURF + '" stroke="' + RULE + '"/><rect x="40" y="38" width="22" height="40" rx="11" fill="none" stroke="' + A + '" stroke-width="3"/><path d="M32 66a19 19 0 0038 0M51 86v14" fill="none" stroke="' + A + '" stroke-width="3" stroke-linecap="round"/><rect x="92" y="30" width="56" height="30" rx="4" fill="' + SOFT + '" stroke="' + MUT + '"/><rect x="92" y="68" width="56" height="30" rx="4" fill="' + SOFT + '" stroke="' + MUT + '"/><rect x="158" y="30" width="48" height="30" rx="4" fill="' + SOFT + '" stroke="' + MUT + '"/><path d="M100 41h38M100 49h26M100 79h38M100 87h20M165 41h32M165 49h20" stroke="' + INKC + '" stroke-width="2.5" stroke-linecap="round"/><path d="M148 83c14 0 20-10 20-22" fill="none" stroke="' + A + '" stroke-width="2" marker-end="none"/><circle cx="51" cy="112" r="5" fill="' + Y + '"/>') },
     { t: 'Artboards', d: 'A new Artboard tool (in every tool layout, and in the Draw, Board and All tools workspaces): drag to draw an artboard, or drag inside one for an artboard in it. Whatever is on an artboard belongs to it: draw over it, or draw it over things, and they move with it. Drag its outline, or hold its name and drag (with any tool), to move it with everything on it; tap one to pick it, then drag a corner or side to resize, and use its bar to name it, export it as a picture cut to its edge, or delete it (with or without what is on it). Artboards show in the Map too, with a list to jump to each. In the Artboard card choose whether a thing belongs when its middle is inside or only when all of it is.',
