@@ -78,6 +78,7 @@
         if (o.l) cur.l = String(o.l); // the drawing layer the text belongs to (hidden, locked and faded with it)
         if (o.z != null) cur.z = String(o.z); // the drawing item it sits just in front of ('' = the back of its layer)
         if (o.au && typeof o.au === 'object') cur.au = { f: String(o.au.f || ''), s: +o.au.s || 0, e: +o.au.e || 0 }; // (3.53) a card from a voice note: its part of the recording (file in Attachments, start, end in seconds)
+        if (cur.au && Array.isArray(o.au2)) { var a2 = o.au2.filter(function (q) { return q && typeof q === 'object'; }).map(function (q) { return { f: String(q.f || ''), s: +q.s || 0, e: +q.e || 0 }; }); if (a2.length) cur.au2 = a2; } // (3.58, Founder OK 8 Dec) more parts, played after the first (au stays the first, so 3.53–3.57 keep it)
         boxes.push(cur);
       } else if (cur) cur.lines.push(line);
       else before.push(line);
@@ -113,6 +114,7 @@
       if (b.st) { meta.st = b.st; if (b.sc) meta.sc = b.sc; if (b.h) meta.h = Math.round(b.h); }
       if (b.z != null) meta.z = b.z;
       if (b.au) meta.au = { f: b.au.f || '', s: Math.round((+b.au.s || 0) * 10) / 10, e: Math.round((+b.au.e || 0) * 10) / 10 };
+      if (b.au && b.au2 && b.au2.length) meta.au2 = b.au2.map(function (q) { return { f: q.f || '', s: Math.round((+q.s || 0) * 10) / 10, e: Math.round((+q.e || 0) * 10) / 10 }; });
       return '<!-- qn:box ' + JSON.stringify(meta) + ' -->\n' +
         String(b.md || '').replace(/\s+$/, '');
     });

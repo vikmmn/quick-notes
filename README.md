@@ -48,7 +48,14 @@ It asks Google only for the files it makes (`drive.file`), never the rest of Dri
   Drive › Attachments (Opus, about 16 kbps, about 7 MB an hour; not kept on the phone once copied); each card keeps its part
   (`au` in the box marker: file, start, end) and ▶ on the card plays it (the one player; 3.53 also put a player above the
   column). 3.56: ▶ opens a small player under the card: pause/play, a slider over just that card's part, the time, ×.
-  A card added to that already plays an earlier recording keeps that one (one `au` per card).
+  3.58: a card keeps every recording it is given (added to by voice, a clip transcribed into it, or cards combined): `au`
+  is still its first part, so older versions keep that one, and any more parts go in `au2` (a list of { f, s, e }; versions
+  before 3.58 drop it when they re-save the note, keeping the first part and the text). ▶ plays the parts one after another,
+  with one slider over all of them and "1/2" beside the time. Several cards picked with Select: Copy text (their words as
+  one piece, in reading order: columns left to right, each top to bottom) and Combine (one card with all their text and
+  recording parts in that order, beside them keeping them, or in their place removing them; their connectors move to it;
+  one undo step). Undo keeps a card's recording parts; Finish sends the recording to Drive only after the last words are
+  written, so their card plays its part too.
   Transcribe (3.57, Talk and All tools): a sound clip already on the page (Add › Files) is written as cards, beside the
   clip or into a card you tap, with Gemini, Groq or Sarvam: the clip is cut at its pauses and sent piece by piece, the
   words go through the same spoken commands, and each card gets `au` pointing at the clip, so ▶ plays its part (no new
