@@ -1853,6 +1853,25 @@
       mountBox(b); applyBoxLayers(); vFit(b); layout(); changed('layout'); record();
       return vInfo(b);
     };
+    // (3.56, #218) Words added to the end of a card: what was typed into it is kept (read from its editor first); a card
+    // being typed in gets the words at its end without losing the caret.
+    self.voiceAppend = function (id, t, au) {
+      var b = vBox(id), e = editors[id]; if (!b) return null;
+      if (e && active && active.box && active.box.id === id) {
+        if (au) b.au = au;
+        var doc = e.ed.state.doc, last = doc.lastChild, at = last && last.type.name === 'paragraph' ? doc.content.size - 1 : doc.content.size;
+        e.ed.commands.insertContentAt(at, (last && last.textContent.trim() && at < doc.content.size ? ' ' : '') + t);
+        flushText(id); auBtn(e.el, b); vFit(b); layout(); changed('text'); record();
+        return vInfo(b);
+      }
+      if (e) flushText(id);
+      var md = String(b.md || '').replace(/\s+$/, '');
+      return self.voiceSet(id, md ? md + ' ' + t : t, au);
+    };
+    self.voiceAt = function (x, y) { // the card (any text box) under a point on the page, for "Tap a spot" on a card
+      var hit = self.voiceBoxes().filter(function (b) { return (b.md.trim() || b.id !== boxes[0].id) && x >= b.x && x <= b.x + b.w && y >= b.y && y <= b.y + b.h; });
+      return hit.length ? hit[hit.length - 1] : null;
+    };
     self.voiceMove = function (id, x, y) { var b = vBox(id); if (!b) return; b.x = Math.max(0, Math.round(x)); b.y = Math.max(0, Math.round(y)); layout(); changed('layout'); record(); };
     self.voiceLink = function (a, bId) {
       if (a === bId || !vBox(a) || !vBox(bId) || links.some(function (l) { return l.a === a && l.b === bId || l.a === bId && l.b === a; })) return false;
