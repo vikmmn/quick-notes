@@ -4,16 +4,16 @@ A quick-capture notes app (a Google Keep replacement) that saves every note as a
 Google Drive › Serendipity (made on first sign-in). Installable on phone, tablet and laptop; works offline.
 It asks Google only for the files it makes (`drive.file`), never the rest of Drive.
 
-- Opens on the notes grid. Folders (nested, real Drive folders inside Notes) and labels. Opening a folder shows the folders inside it above its notes (3.46); tap one to open it.
+- Opens on the notes grid. Folders (nested, real Drive folders inside Notes) and labels. Opening a folder shows the folders inside it above its notes (3.46); tap one to open it. A New folder tile is always in that row, even in a folder with none yet (3.54.1).
 - Each note is an endless page: pinch to zoom, two fingers to move, twist to turn (snaps straight; the compass
   straightens it), two-finger tap to undo, three-finger tap to redo (a quick tap with all fingers down together; not after a pinch or move, nor next to a pen stroke); Fit everything, Zoom into an area, zoom to a
   lasso selection, and a Navigator map (the Map button, bottom right; double tap to jump, arrows at its edges
   show where there is more). Mouse wheel moves, Ctrl + wheel zooms.
 - Tools: the Hand only moves the page (double tap a thing to pick it with Select; triple tap to type there), Text
-  types (tap text to type in it, double-tap empty space for new text). Two fingers move, zoom and turn with every tool.
+  types (tap text to type in it, double-tap empty space for new text). Two fingers move, zoom and turn with every tool. On a phone, a one-finger swipe that starts at the very left or right edge is left to Android's back gesture and doesn't move the page (3.54.1).
   Typing carries on after coming back from another app.
 - Voice notes (3.53, reworked in 3.54): talk while walking, in Hinglish; each spurt of thought becomes a card in Roman letters.
-  Start from the microphone on the notes screen (a new note in the main folder, highlighted on the grid until opened) or Voice
+  Start from + › Voice note on the notes screen (3.54.1: + opens Voice note and Text note, like Keep; a new note in the main folder, highlighted on the grid until opened) or Voice
   among the tools (in the Talk workspace and All tools): an empty part of the page, a spot tapped, an artboard, or a new note.
   The note is kept from the first moment: a "Listening…" card is filled by the first words (if nothing is heard, a new note
   says so and an existing note gets the card taken away again). Each pause sends what was said since the last one to the

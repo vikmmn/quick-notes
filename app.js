@@ -532,8 +532,10 @@
     // (The strip was built before but never shown.) Not at "All notes" (the drawer lists those), not in a label view,
     // and not the folders where the app keeps pictures and fonts.
     var subs = rootId() && S.folder && !S.label ? childrenOf(S.folder).filter(function (f) { return !(S.folder === rootId() && (f.name === 'Attachments' || f.name === 'Fonts')); }) : [];
-    $('subfolders').classList.toggle('hidden', !subs.length);
-    $('subfolders').innerHTML = subs.length ? subs.map(function (f) {
+    // (3.54.1, #213) The strip shows in any folder, so "New folder" is there even before it has folders inside.
+    var subOn = !!(rootId() && S.folder && !S.label);
+    $('subfolders').classList.toggle('hidden', !subOn);
+    $('subfolders').innerHTML = subOn ? subs.map(function (f) {
       return '<div class="folder" data-folder="' + esc(f.id) + '">' + icon('folder') + '<span>' + esc(f.name) + '</span><small>' + countIn(f.id) + '</small></div>';
     }).join('') + '<div class="folder" data-newfolder="1" style="color:var(--muted)">' + icon('plus') + '<span>New folder</span></div>' : '';
     var plimit = S.plimit || 100;
@@ -667,7 +669,7 @@
   function showPickBar() {
     var n = S.pick ? S.pick.order.length : 0;
     if (S.pick && !n) S.pick = null;
-    $('pickBar').classList.toggle('hidden', !S.pick); $('newFab').classList.toggle('hidden', !!S.pick);
+    $('pickBar').classList.toggle('hidden', !S.pick); $('newFab').classList.toggle('hidden', !!S.pick); if (S.pick) newMenu(false);
     $('listView').classList.toggle('picking', !!S.pick);
     if (!S.pick) { Array.prototype.forEach.call(document.querySelectorAll('.card.picked'), function (c) { c.classList.remove('picked'); }); return; }
     $('pickCount').textContent = n + (n === 1 ? ' note' : ' notes');
@@ -1324,8 +1326,20 @@
     if (history.state && history.state.v === 'note') history.back();
     else { closeNote(); showList(); }
   };
-  $('newFab').onclick = function () { openNote(newDraft(), true); };
-  $('voiceFab').onclick = function () { if (V.on) vShowScreen(true); else voiceStart('new'); }; // (3.53) a voice note into a new note in the main folder
+  // (3.54.1) Like Keep: + opens a short menu (Voice note, Text note) instead of a separate microphone button.
+  function newMenu(open) {
+    $('newMenu').classList.toggle('hidden', !open); $('newBack').classList.toggle('hidden', !open);
+    $('newFab').setAttribute('aria-expanded', String(!!open));
+  }
+  $('newFab').onclick = function () { newMenu($('newMenu').classList.contains('hidden')); };
+  $('newBack').onclick = function () { newMenu(false); };
+  document.addEventListener('keydown', function (e) { if (e.key === 'Escape' && !$('newMenu').classList.contains('hidden')) newMenu(false); });
+  $('newMenu').onclick = function (e) {
+    var b = e.target.closest('[data-new]'); if (!b) return;
+    newMenu(false);
+    if (b.dataset.new === 'text') openNote(newDraft(), true);
+    else if (V.on) vShowScreen(true); else voiceStart('new'); // (3.53) a voice note into a new note in the main folder
+  };
 
   function setPin(on) {
     $('pinBtn').setAttribute('aria-pressed', on ? 'true' : 'false');
@@ -4926,6 +4940,11 @@
   var A = 'var(--accent)', Y = '#f2c94c', INKC = 'var(--ink)', MUT = 'var(--muted)', SOFT = 'var(--accent-soft)', SURF = 'var(--surface)', RULE = 'var(--rule)';
   function art(inner) { return '<svg viewBox="0 0 240 140" class="wn-art" aria-hidden="true">' + inner + '</svg>'; }
   var SLIDES = [
+    { t: '+ makes a text note or a voice note', d: 'Like Keep, the + on the notes screen now opens a short menu: Voice note starts talking into a new note, Text note opens a new note as before. The separate microphone button is gone; tap outside the menu to close it. Also: on a phone, a swipe in from the very edge of the screen is left to Android’s back gesture and no longer moves the page; and a folder always shows a New folder tile, even before it has folders inside.',
+      a: art('<rect x="0" y="0" width="240" height="140" fill="' + SOFT + '" opacity=".35"/>' +
+        '<rect x="92" y="18" width="128" height="30" rx="10" fill="' + SURF + '" stroke="' + RULE + '"/><circle cx="110" cy="33" r="6" fill="none" stroke="' + INKC + '" stroke-width="2.5"/><path d="M124 33h76" stroke="' + INKC + '" stroke-width="3" stroke-linecap="round"/>' +
+        '<rect x="112" y="56" width="108" height="30" rx="10" fill="' + SURF + '" stroke="' + RULE + '"/><path d="M124 64h12M130 64v14" stroke="' + INKC + '" stroke-width="2.5" stroke-linecap="round"/><path d="M146 71h56" stroke="' + INKC + '" stroke-width="3" stroke-linecap="round"/>' +
+        '<rect x="180" y="94" width="40" height="40" rx="12" fill="' + Y + '"/><path d="M193 107l14 14M207 107l-14 14" stroke="#1b1b1f" stroke-width="3.5" stroke-linecap="round"/>') },
     { t: 'Voice notes on the page, and a button for each workspace', d: 'Recording a voice note no longer covers the screen: a bar at the bottom of the page (in your look, light or grey) shows the time, the engine and what it has used, with Pause, New card, New column, New recording, Pocket lock and Finish, and the cards appear on the page as you speak. On a phone it starts with Big buttons for walking; Small bar and Hide are on it (a pill at the top brings it back). ▶ on each card is the one player. Finish now keeps the last words. Gemini answers quicker (no thinking first, pieces sent side by side), Groq listens for Hindi with Whisper large v3, and Phone speech keeps only the text and says why when it can’t listen. The note is kept from the first moment. Settings › Voice notes is in sections, saved as you choose. Workspaces: tap Write, Draw, Board, Talk or All; Talk has its own colour, Voice is in Talk, Artboard in Board, and Paper (sticky notes, cards, sheets, cardboard) is its own tool in Board.',
       a: art('<rect x="0" y="0" width="240" height="140" fill="' + SOFT + '" opacity=".35"/><rect x="8" y="14" width="26" height="112" rx="13" fill="#26272b"/>' +
         ['#2b6cb0', '#d9822b', '#2f855a', '#b83280', '#7e57c2'].map(function (c, i) { return '<rect x="12" y="' + (26 + i * 19) + '" width="18" height="15" rx="5" fill="' + c + '" opacity="' + (i === 3 ? 1 : .55) + '"/>'; }).join('') +
@@ -4933,7 +4952,7 @@
         '<rect x="150" y="18" width="70" height="30" rx="3" fill="' + SURF + '" stroke="' + RULE + '"/><path d="M158 31h44" stroke="' + INKC + '" stroke-width="3" stroke-linecap="round"/>' +
         '<rect x="46" y="84" width="184" height="46" rx="14" fill="' + SURF + '" stroke="' + RULE + '"/><circle cx="60" cy="98" r="4" fill="#e5484d"/><text x="70" y="102" font-size="11" font-weight="600" fill="' + INKC + '">1:24</text>' +
         '<rect x="56" y="108" width="44" height="15" rx="7.5" fill="' + A + '"/><rect x="104" y="108" width="44" height="15" rx="7.5" fill="' + RULE + '"/><rect x="176" y="108" width="44" height="15" rx="7.5" fill="' + SOFT + '"/>') },
-    { t: 'Voice notes: talk while you walk', d: 'Tap the microphone (on the notes screen for a new note in the main folder, or Voice among the tools, also in the new Talk workspace) and talk in Hinglish: each pause writes what you said in Roman letters, on cards stacked in columns. A longer pause or “agla point” starts a new card, “naya column” a new column, “new recording” a new recording, “connect to …” joins this card to the earlier one those words match, and “recording band karo” ends it. Lowering the phone pauses; raise it and say “continue”. A red ring, a pill at the top, a buzz every few minutes and a pause after silence make sure a recording is never left on unnoticed. The recording goes to Drive (light, about 7 MB an hour) and ▶ on each card plays its part. Choose the engine (Gemini, Groq, Phone speech or Sarvam), add keys and see what each has used in Settings › Voice notes.',
+    { t: 'Voice notes: talk while you walk', d: 'Tap + › Voice note on the notes screen (for a new note in the main folder; or Voice among the tools, also in the new Talk workspace) and talk in Hinglish: each pause writes what you said in Roman letters, on cards stacked in columns. A longer pause or “agla point” starts a new card, “naya column” a new column, “new recording” a new recording, “connect to …” joins this card to the earlier one those words match, and “recording band karo” ends it. Lowering the phone pauses; raise it and say “continue”. A red ring, a pill at the top, a buzz every few minutes and a pause after silence make sure a recording is never left on unnoticed. The recording goes to Drive (light, about 7 MB an hour) and ▶ on each card plays its part. Choose the engine (Gemini, Groq, Phone speech or Sarvam), add keys and see what each has used in Settings › Voice notes.',
       a: art('<rect x="20" y="14" width="200" height="112" rx="14" fill="' + SURF + '" stroke="' + RULE + '"/><rect x="40" y="38" width="22" height="40" rx="11" fill="none" stroke="' + A + '" stroke-width="3"/><path d="M32 66a19 19 0 0038 0M51 86v14" fill="none" stroke="' + A + '" stroke-width="3" stroke-linecap="round"/><rect x="92" y="30" width="56" height="30" rx="4" fill="' + SOFT + '" stroke="' + MUT + '"/><rect x="92" y="68" width="56" height="30" rx="4" fill="' + SOFT + '" stroke="' + MUT + '"/><rect x="158" y="30" width="48" height="30" rx="4" fill="' + SOFT + '" stroke="' + MUT + '"/><path d="M100 41h38M100 49h26M100 79h38M100 87h20M165 41h32M165 49h20" stroke="' + INKC + '" stroke-width="2.5" stroke-linecap="round"/><path d="M148 83c14 0 20-10 20-22" fill="none" stroke="' + A + '" stroke-width="2" marker-end="none"/><circle cx="51" cy="112" r="5" fill="' + Y + '"/>') },
     { t: 'Artboards', d: 'A new Artboard tool (in every tool layout, and in the Draw, Board and All tools workspaces): drag to draw an artboard, or drag inside one for an artboard in it. Whatever is on an artboard belongs to it: draw over it, or draw it over things, and they move with it. Drag its outline, or hold its name and drag (with any tool), to move it with everything on it; tap one to pick it, then drag a corner or side to resize, and use its bar to name it, export it as a picture cut to its edge, or delete it (with or without what is on it). Artboards show in the Map too, with a list to jump to each. In the Artboard card choose whether a thing belongs when its middle is inside or only when all of it is.',
       a: art('<rect x="20" y="14" width="200" height="112" rx="14" fill="' + SURF + '" stroke="' + RULE + '"/><rect x="44" y="40" width="96" height="70" fill="none" stroke="' + A + '" stroke-width="2"/><rect x="44" y="27" width="46" height="11" rx="3" fill="' + SOFT + '" stroke="' + A + '"/><rect x="152" y="52" width="48" height="58" fill="none" stroke="' + MUT + '" stroke-width="1.5"/><path d="M58 88c12-24 24-24 34-6s20 12 30-6" fill="none" stroke="' + INKC + '" stroke-width="4" stroke-linecap="round"/><circle cx="112" cy="58" r="8" fill="' + Y + '"/><path d="M150 80h-12m6-6l6 6-6 6" fill="none" stroke="' + A + '" stroke-width="2"/>') },
