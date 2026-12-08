@@ -54,7 +54,12 @@ It asks Google only for the files it makes (`drive.file`), never the rest of Dri
   with one slider over all of them and "1/2" beside the time. Several cards picked with Select: Copy text (their words as
   one piece, in reading order: columns left to right, each top to bottom) and Combine (one card with all their text and
   recording parts in that order, beside them keeping them, or in their place removing them; their connectors move to it;
-  one undo step). Undo keeps a card's recording parts; Finish sends the recording to Drive only after the last words are
+  one undo step). Collect (3.59): while typing in a card, pick words and tap ＋ Collect (formatting bar, or the Text card);
+  repeat in other cards, even other notes; a bar at the bottom counts them (↶ takes the last out, × clears) and Make card
+  puts them in collecting order into one new card beside their cards, each followed by a link back to its card
+  (`qn://note/<id>#x,y,w,h&c=<card id>`, an ordinary link in the text: nothing new is saved; tapping it brings the card
+  to the middle of the screen with a flash, or opens the other note there; versions before 3.59 go to where the card was).
+  Undo keeps a card's recording parts; Finish sends the recording to Drive only after the last words are
   written, so their card plays its part too.
   Transcribe (3.57, Talk and All tools): a sound clip already on the page (Add › Files) is written as cards, beside the
   clip or into a card you tap, with Gemini, Groq or Sarvam: the clip is cut at its pauses and sent piece by piece, the

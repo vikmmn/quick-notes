@@ -305,7 +305,8 @@
   function noteLinkOf(src) {
     var m = /^qn:\/\/note\/([^#\s]+)(?:#(-?[\d.]+),(-?[\d.]+),([\d.]+),([\d.]+))?/.exec(src || '');
     if (!m) return null;
-    return { id: decodeURIComponent(m[1]), r: m[2] != null ? { x: +m[2], y: +m[3], w: +m[4], h: +m[5] } : null };
+    var c = /[#&]c=([\w-]+)/.exec(src || ''); // (3.59) a link back to a card: its id (the box before it is where it was, for older versions)
+    return { id: decodeURIComponent(m[1]), r: m[2] != null ? { x: +m[2], y: +m[3], w: +m[4], h: +m[5] } : null, c: c ? c[1] : null };
   }
   function noteById(id) { return live().filter(function (x) { return x.id === id; })[0] || null; }
   function copyNoteLink(n, b) {
@@ -365,8 +366,10 @@
     var n = noteById(L.id);
     if (!n) { toast('That note isn\'t here (deleted, or not synced yet).'); return; }
     if (S.cur && S.canvas) S.canvas.flush();
+    var there = function () { if (!S.canvas || S.cur !== n) return; if (!(L.c && S.canvas.showBox(L.c)) && L.r) S.canvas.showRect(L.r); };
+    if (S.cur === n && S.canvas) { if (document.activeElement && document.activeElement.blur) document.activeElement.blur(); there(); return; } // (3.59) a link back to a card on this page: go to it
     openNote(n, false, 'tab');
-    if (L.r) setTimeout(function () { if (S.canvas && S.cur === n) S.canvas.showRect(L.r); }, 350);
+    setTimeout(there, 350);
   }, true);
   // Notes that link to this one (3.26): in their text, or as a linked note on their page.
   function linkedFrom(n) {
@@ -1128,6 +1131,7 @@
     }
   }
   function openNote(n, isNew) {
+    setTimeout(function () { if (typeof collectBar === 'function') collectBar(); }, 0); // (3.59) the Collect bar follows you between notes
     if (typeof hideOverview === 'function') hideOverview();
     if (!isNew && Date.now() - (sync.status().lastSynced || 0) > 5000) setTimeout(function () { sync.run({ pull: true }); }, 0); // (3.39) the newest from other devices
     if (S.cur) closeNote();
@@ -1293,7 +1297,7 @@
   }
   function showList() {
     setTimeout(function () { if (typeof renderTabs === 'function') renderTabs(); }, 0);
-    S.view = 'list'; dockFeedback(); if (S.pick) endPick(); setTimeout(renderImportBar, 0);
+    S.view = 'list'; dockFeedback(); if (S.pick) endPick(); setTimeout(renderImportBar, 0); $('collectBar').classList.add('hidden'); // (3.59) back when a note opens
     if (HP && !$('histPanel').classList.contains('hidden')) toggleHist(false); // (3.51, #141) History belongs to the open note
     $('editorView').classList.add('hidden'); $('listView').classList.remove('hidden');
     renderList();
@@ -1659,7 +1663,7 @@
       G(tc('bold', '<b>B</b>', 'Bold', on('bold')) + tc('italic', '<i style="font-family:Georgia,serif">I</i>', 'Italic', on('italic')) + tc('underline', '<u>U</u>', 'Underline', on('underline')) + tc('strike', '<s>S</s>', 'Strikethrough', on('strike')) +
         tc('color', '<span style="font-weight:700;border-bottom:3px solid #c0392b">A</span>', 'Text colour') + tc('highlight', '<span style="display:inline-block;width:14px;height:14px;border-radius:50%;background:#fde68a;vertical-align:middle"></span>', 'Highlight', on('highlight'))) +
       G('<span class="olab2">Letter spacing</span>' + [[-0.02, 'Tight'], [0, 'Normal'], [0.05, 'Wide'], [0.12, 'Wider']].map(function (o) { return ch('data-ttk', o[0], o[1], Math.abs(tk - o[0]) < 0.001); }).join('')) +
-      G(tc('clear', 'Clear formatting', 'Clear formatting')) +
+      G(tc('clear', 'Clear formatting', 'Clear formatting') + tc('collect', '＋ Collect the words picked', 'Collect the words picked (passages from several cards, made into one card)')) +
       '<div class="olabel">Paragraph</div>' +
       G(tc('para', 'Body', 'Body text', para) + tc('h1', 'H1', 'Heading', on('h1')) + tc('h2', 'H2', 'Subheading', on('h2')) + tc('h3', 'H3', 'Small heading', h3) + tc('quote', '❝', 'Quote', on('quote')) + tc('code', '{ }', 'Code', cb)) +
       G(tc('left', '⇤', 'Align left', !!ed && !on('center') && !on('right') && !just) + tc('center', '↔', 'Centre', on('center')) + tc('right', '⇥', 'Align right', on('right')) + tc('justify', '☰', 'Justify', just)) +
@@ -2796,6 +2800,7 @@
     if (b.dataset.lnke != null) { PREF.linkE = b.dataset.lnke; savePref(); return setTool('link'); }
     if (b.dataset.lnkk) { PREF.linkK = b.dataset.lnkk; savePref(); return setTool('link'); }
     if (b.dataset.tf || b.dataset.tls || b.dataset.tps || b.dataset.ttk) {
+      if (b.dataset.tf === 'collect') return collectAdd(); // (3.59)
       var tt = S.canvas && S.canvas.textTarget && S.canvas.textTarget(); if (!tt) { toast('Double tap a text box first (or empty space for new text).'); return; }
       if (b.dataset.tls) { S.canvas.boxSpacing('ls', +b.dataset.tls === 1.55 ? null : b.dataset.tls); return setTool('type'); }
       if (b.dataset.ttk) { S.canvas.boxSpacing('tk', +b.dataset.ttk === 0 ? null : b.dataset.ttk); return setTool('type'); }
@@ -3466,6 +3471,7 @@
     $('fmtBar').style.bottom = off + 'px';
     var fb = $('fmtBar'), x = 0; if (!fb.classList.contains('hidden')) { var cs = getComputedStyle(fb); x = Math.max(0, Math.round(fb.offsetHeight - parseFloat(cs.paddingTop) - parseFloat(cs.paddingBottom) - 38)); }
     document.documentElement.style.setProperty('--fmt-x', x + 'px'); // a wrapped (two-row) bar lifts the buttons above it by the extra height
+    document.documentElement.style.setProperty('--kb', off + 'px'); document.documentElement.style.setProperty('--fmt-h', fb.classList.contains('hidden') ? '0px' : fb.offsetHeight + 'px'); // (3.59) the Collect bar sits above them
   }
   // On a phone, the formatting bar belongs to the keyboard: when the keyboard is put away (the back button or the
   // keyboard's own button), the bar goes too instead of staying as a strip at the bottom of the screen.
@@ -3521,6 +3527,7 @@
   $('fmtBar').addEventListener('click', function (e) {
     var b = e.target.closest('[data-f]');
     if (b && b.dataset.f === 'image') { pickImage(); return; }
+    if (b && b.dataset.f === 'collect') { collectAdd(); return; } // (3.59)
     var ed = S.canvas && S.canvas.active();
     if (!b || !ed) return;
     fmtDo(b.dataset.f, b, ed, false);
@@ -3617,6 +3624,57 @@
     }
     if (!quiet) updateFmt(ed);
     if (PREF.tool === 'type' && $('tools').classList.contains('opts')) setTool('type'); // the Text card shows what changed
+  }
+
+  // ---------- (3.59) Collect: passages from several cards, made into one card ----------
+  // Pick words in a card (while typing in it) and tap ＋ Collect (on the formatting bar, or the Text card); do the same in
+  // other cards, even in other notes. The bar at the bottom counts them: Make card puts them, in the order collected,
+  // in one new card, each followed by a small link back to the card it came from (qn://note/<id>#x,y,w,h&c=<card>: an
+  // ordinary link in the text, so nothing new is saved; older versions go to where the card was).
+  var COL = [];
+  function collectAdd() {
+    var pk = S.canvas && S.canvas.pickedText && S.canvas.pickedText();
+    if (!pk || !S.cur) { toast('Pick some words in a card first (hold on a word, then drag the handles), then ＋ Collect.', null, null, 5000); return; }
+    var r = S.canvas.boxRect(pk.id) || { x: 0, y: 0, w: 0, h: 0 };
+    if (COL.some(function (c) { return c.note === S.cur.id && c.id === pk.id && c.text === pk.text; })) { toast('Already collected.'); return; }
+    var src = S.canvas.voiceBoxes().filter(function (x) { return x.id === pk.id; })[0], cw = src ? String(src.md).replace(/[#*_`>\[\]()]/g, '').replace(/\s+/g, ' ').trim().split(' ').slice(0, 4).join(' ') : '';
+    COL.push({ note: S.cur.id, title: S.cur.title || 'Untitled', id: pk.id, text: pk.text, r: r, cw: cw });
+    collectBar(); hideToast();
+    var bar = $('collectBar'); bar.classList.remove('qn-pulse'); void bar.offsetWidth; bar.classList.add('qn-pulse'); // the count changes on the bar itself (a toast would cover it)
+  }
+  function collectBar() {
+    var bar = $('collectBar');
+    if (!COL.length || S.view !== 'note') { bar.classList.add('hidden'); return; }
+    bar.innerHTML = '<span>' + COL.length + (COL.length === 1 ? ' passage' : ' passages') + '</span>' +
+      '<button type="button" class="primary" data-col="make">Make card</button><button type="button" data-col="undo" aria-label="Take the last one out" title="Take the last one out">↶</button><button type="button" data-col="clear" aria-label="Clear the collection" title="Clear">×</button>';
+    bar.classList.remove('hidden');
+  }
+  $('collectBar').addEventListener('pointerdown', function (e) { if (e.target.closest('button')) e.preventDefault(); }); // keep the words picked
+  $('collectBar').addEventListener('click', function (e) {
+    var b = e.target.closest('[data-col]'); if (!b) return;
+    var a = b.dataset.col;
+    if (a === 'undo') { COL.pop(); collectBar(); return; }
+    if (a === 'clear') { COL = []; collectBar(); return; }
+    if (a === 'make') collectMake();
+  });
+  function collectMake() {
+    if (!COL.length || !S.canvas || !S.cur) return;
+    var here = COL.filter(function (c) { return c.note === S.cur.id; }), x, y;
+    if (here.length) { // right of the cards they came from, level with the first
+      var rs = here.map(function (c) { return S.canvas.boxRect(c.id) || c.r; });
+      x = Math.max.apply(null, rs.map(function (r) { return r.x + r.w; })) + 40; y = Math.min.apply(null, rs.map(function (r) { return r.y; }));
+    } else { var cv = S.canvas.voiceSpace && S.canvas.voiceSpace(); x = cv ? cv.r + 80 : 40; y = cv ? cv.y : 90; }
+    var md = COL.map(function (c) {
+      var r = (c.note === S.cur.id && S.canvas.boxRect(c.id)) || c.r, words = c.cw || 'the card';
+      var href = 'qn://note/' + encodeURIComponent(c.note) + '#' + [r.x, r.y, r.w, r.h].map(function (v) { return Math.round(v); }).join(',') + '&c=' + c.id;
+      var from = c.note === S.cur.id ? '↩ from the card “' + words + '…”' : '↩ from ' + c.title + ' (“' + words + '…”)';
+      return c.text + '\n\n[' + from.replace(/[\[\]]/g, '') + '](' + href + ')';
+    }).join('\n\n');
+    if (document.activeElement && document.activeElement.blur) document.activeElement.blur();
+    var card = S.canvas.voiceCard(x, y, md, {});
+    var n = COL.length; COL = []; collectBar();
+    S.canvas.voiceShow(card.id, 0); saveNow();
+    toast('Made one card from ' + n + (n === 1 ? ' passage' : ' passages') + '; each has a link back to its card.', null, null, 5000);
   }
 
   // ---------- Images: saved to Notes › Attachments in Drive, shown in the note ----------
@@ -5360,6 +5418,12 @@
   var A = 'var(--accent)', Y = '#f2c94c', INKC = 'var(--ink)', MUT = 'var(--muted)', SOFT = 'var(--accent-soft)', SURF = 'var(--surface)', RULE = 'var(--rule)';
   function art(inner) { return '<svg viewBox="0 0 240 140" class="wn-art" aria-hidden="true">' + inner + '</svg>'; }
   var SLIDES = [
+    { t: 'Collect: passages from several cards into one', d: 'While typing in a card, pick some words and tap ＋ Collect (on the formatting bar, or in the Text card). Do the same in other cards, even in other notes: the bar at the bottom counts them (↶ takes the last one out, × clears). Make card puts them, in the order you collected them, into one new card beside the cards they came from, and under each passage is a small link back to its card: tap it to bring that card into the middle of the screen.',
+      a: art('<rect x="0" y="0" width="240" height="140" fill="' + SOFT + '" opacity=".35"/>' +
+        '<rect x="14" y="16" width="86" height="44" rx="6" fill="' + SURF + '" stroke="' + RULE + '"/><path d="M24 32h22" stroke="' + INKC + '" stroke-width="3" stroke-linecap="round"/><rect x="48" y="27" width="40" height="10" rx="2" fill="' + Y + '"/><path d="M24 46h46" stroke="' + INKC + '" stroke-width="3" stroke-linecap="round"/>' +
+        '<rect x="14" y="78" width="86" height="44" rx="6" fill="' + SURF + '" stroke="' + RULE + '"/><rect x="22" y="89" width="34" height="10" rx="2" fill="' + Y + '"/><path d="M60 94h28M24 108h40" stroke="' + INKC + '" stroke-width="3" stroke-linecap="round"/>' +
+        '<path d="M106 70h18m-7-7l7 7-7 7" stroke="' + A + '" stroke-width="3" fill="none" stroke-linecap="round"/>' +
+        '<rect x="132" y="22" width="94" height="96" rx="6" fill="' + SURF + '" stroke="' + RULE + '"/><rect x="142" y="34" width="40" height="10" rx="2" fill="' + Y + '"/><path d="M142 54h52" stroke="' + A + '" stroke-width="2" stroke-dasharray="3 2"/><rect x="142" y="70" width="34" height="10" rx="2" fill="' + Y + '"/><path d="M142 90h52" stroke="' + A + '" stroke-width="2" stroke-dasharray="3 2"/>') },
     { t: 'Cards keep every recording; copy and combine cards', d: 'A card you add to by voice (or transcribe a clip into) now keeps every recording it has: ▶ plays them one after another, and the slider runs over all of them. Pick several cards with Select and the bar has two new buttons: Copy text copies their words as one piece, in reading order (each column top to bottom, then the next), and Combine makes them one card, beside them or in their place, with all their recordings and their connectors. Also: a card written just after Finish now plays its part too, and Undo no longer takes ▶ away from cards.',
       a: art('<rect x="0" y="0" width="240" height="140" fill="' + SOFT + '" opacity=".35"/>' +
         '<rect x="16" y="20" width="80" height="40" rx="6" fill="' + SURF + '" stroke="' + RULE + '"/><path d="M26 34h50M26 46h34" stroke="' + INKC + '" stroke-width="3" stroke-linecap="round"/>' +
