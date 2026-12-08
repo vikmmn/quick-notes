@@ -1612,6 +1612,8 @@
     if (PREF.toolOrder && PREF.toolOrder.indexOf('curve') < 0) { var pi0 = PREF.toolOrder.indexOf('pen'); PREF.toolOrder.splice(pi0 < 0 ? PREF.toolOrder.length : pi0 + 1, 0, 'curve'); }
     // 3.52 (#145): the Artboard tool goes after Guides in an order the user has set.
     if (PREF.toolOrder && PREF.toolOrder.indexOf('artboard') < 0) { var gi0 = PREF.toolOrder.indexOf('guide'); PREF.toolOrder.splice(gi0 < 0 ? PREF.toolOrder.length : gi0 + 1, 0, 'artboard'); }
+    // 3.57: Transcribe goes after Voice in an order the user has set.
+    if (PREF.toolOrder && PREF.toolOrder.indexOf('transcribe') < 0) { var vi0 = PREF.toolOrder.indexOf('voice'); PREF.toolOrder.splice(vi0 < 0 ? PREF.toolOrder.length : vi0 + 1, 0, 'transcribe'); }
     PREF.ink = INKOPT;
   })();
   // (3.38) Sliders: the new value reaches the pen once per frame and is stored when the slider is let go.
@@ -1637,26 +1639,34 @@
     h += G('<span class="olab2">Sticky</span>' + STICKY_C.map(function (c) { return '<button type="button" class="ochip sw-paper" data-pcol="' + c + '" aria-pressed="' + (col === c) + '" aria-label="Sticky colour" style="--pc:' + c + ';background:' + c + ';width:30px;min-width:30px;padding:0"></button>'; }).join(''));
     return h;
   }
+  // (3.57, #221) The Text card holds only text tools, in two parts like Affinity's panels: Character (letters) and
+  // Paragraph. Paper (sticky notes, cards, sheets, cardboard) lives in the Paper tool (and the Connect card). With no
+  // text box in use the tools still show, dimmed, with a hint.
   function textCard() {
     var G = function (x) { return '<div class="grp">' + x + '</div>'; };
-    var tt = S.canvas && S.canvas.textTarget && S.canvas.textTarget();
-    if (!tt) return G(HINT('Double tap a text box (or empty space for new text). These text tools then change it: letters, paragraphs and spacing.'));
-    var ed = tt.ed;
-    function on(f) { try { return FMT_STATE[f] ? FMT_STATE[f](ed) : false; } catch (e) { return false; } }
-    function tc(f, label, name, pressed) { return '<button type="button" class="ochip" data-tf="' + f + '" aria-label="' + name + '" title="' + name + '" aria-pressed="' + !!pressed + '">' + label + '</button>'; }
-    var ff = ed.getAttributes('textStyle').fontFamily || '', fn = (allFonts().filter(function (x) { return x[0] === ff; })[0] || ['', 'Sans'])[1].replace(' (standard)', '');
-    var fs = parseInt(ed.getAttributes('textStyle').fontSize, 10) || 17, ls = tt.ls || 1.55, ps = tt.ps == null ? 0.35 : tt.ps, tk = tt.tk || 0;
-    var para = !on('h1') && !on('h2') && !ed.isActive('heading', { level: 3 }) && !on('quote') && !ed.isActive('codeBlock');
-    return '<div class="olabel">Letters</div>' + G(tc('bold', '<b>B</b>', 'Bold', on('bold')) + tc('italic', '<i style="font-family:Georgia,serif">I</i>', 'Italic', on('italic')) + tc('underline', '<u>U</u>', 'Underline', on('underline')) + tc('strike', '<s>S</s>', 'Strikethrough', on('strike'))) +
-      G(tc('font', '<span style="font-family:' + esc(ff || 'var(--font)') + '">' + esc(fn) + '</span> ▾', 'Font') + tc('size', fs + ' ▾', 'Size') + tc('color', '<span style="font-weight:700;border-bottom:3px solid #c0392b">A</span>', 'Text colour') + tc('highlight', '<span style="display:inline-block;width:14px;height:14px;border-radius:50%;background:#fde68a;vertical-align:middle"></span>', 'Highlight', on('highlight'))) +
-      '<div class="olabel">Paragraph</div>' + G(tc('para', 'Body', 'Body text', para) + tc('h1', 'H1', 'Heading', on('h1')) + tc('h2', 'H2', 'Subheading', on('h2')) + tc('h3', 'H3', 'Small heading', ed.isActive('heading', { level: 3 })) + tc('quote', '❝', 'Quote', on('quote')) + tc('code', '{ }', 'Code', ed.isActive('codeBlock'))) +
+    var tt = S.canvas && S.canvas.textTarget && S.canvas.textTarget(), ed = tt && tt.ed, dim = !tt;
+    function on(f) { if (!ed) return false; try { return FMT_STATE[f] ? FMT_STATE[f](ed) : false; } catch (e) { return false; } }
+    function act(o) { try { return !!ed && ed.isActive(o.n || o, o.a); } catch (e) { return false; } }
+    function tc(f, label, name, pressed) { return '<button type="button" class="ochip' + (dim ? ' dim' : '') + '" data-tf="' + f + '" aria-label="' + name + '" title="' + name + '" aria-pressed="' + !!pressed + '"' + (dim ? ' aria-disabled="true"' : '') + '>' + label + '</button>'; }
+    function ch(attr, v, label, pressed) { return '<button type="button" class="ochip' + (dim ? ' dim' : '') + '" ' + attr + '="' + v + '" aria-pressed="' + !!pressed + '"' + (dim ? ' aria-disabled="true"' : '') + '>' + label + '</button>'; }
+    var ts = ed ? ed.getAttributes('textStyle') : {}, ff = ts.fontFamily || '', fn = (allFonts().filter(function (x) { return x[0] === ff; })[0] || ['', 'Sans'])[1].replace(' (standard)', '');
+    var fs = parseInt(ts.fontSize, 10) || 17, ls = (tt && tt.ls) || 1.55, ps = !tt || tt.ps == null ? 0.35 : tt.ps, tk = (tt && tt.tk) || 0;
+    var h3 = act({ n: 'heading', a: { level: 3 } }), cb = act('codeBlock'), just = act({ n: { textAlign: 'justify' } });
+    var para = !on('h1') && !on('h2') && !h3 && !on('quote') && !cb;
+    return (dim ? G(HINT('Double tap a text box (or empty space for new text): these tools then change it.')) : '') +
+      '<div class="olabel">Character</div>' +
+      G(tc('font', '<span style="font-family:' + esc(ff || 'var(--font)') + '">' + esc(fn) + '</span> ▾', 'Font') + tc('size', fs + ' ▾', 'Size')) +
+      G(tc('bold', '<b>B</b>', 'Bold', on('bold')) + tc('italic', '<i style="font-family:Georgia,serif">I</i>', 'Italic', on('italic')) + tc('underline', '<u>U</u>', 'Underline', on('underline')) + tc('strike', '<s>S</s>', 'Strikethrough', on('strike')) +
+        tc('color', '<span style="font-weight:700;border-bottom:3px solid #c0392b">A</span>', 'Text colour') + tc('highlight', '<span style="display:inline-block;width:14px;height:14px;border-radius:50%;background:#fde68a;vertical-align:middle"></span>', 'Highlight', on('highlight'))) +
+      G('<span class="olab2">Letter spacing</span>' + [[-0.02, 'Tight'], [0, 'Normal'], [0.05, 'Wide'], [0.12, 'Wider']].map(function (o) { return ch('data-ttk', o[0], o[1], Math.abs(tk - o[0]) < 0.001); }).join('')) +
+      G(tc('clear', 'Clear formatting', 'Clear formatting')) +
+      '<div class="olabel">Paragraph</div>' +
+      G(tc('para', 'Body', 'Body text', para) + tc('h1', 'H1', 'Heading', on('h1')) + tc('h2', 'H2', 'Subheading', on('h2')) + tc('h3', 'H3', 'Small heading', h3) + tc('quote', '❝', 'Quote', on('quote')) + tc('code', '{ }', 'Code', cb)) +
+      G(tc('left', '⇤', 'Align left', !!ed && !on('center') && !on('right') && !just) + tc('center', '↔', 'Centre', on('center')) + tc('right', '⇥', 'Align right', on('right')) + tc('justify', '☰', 'Justify', just)) +
       G(tc('bullet', '•≡', 'Bulleted list', on('bullet')) + tc('ordered', '1.', 'Numbered list', on('ordered')) + tc('task', '☑', 'Checklist', on('task')) + tc('outdent', '⇠', 'Less indent') + tc('indent', '⇢', 'More indent')) +
-      G(tc('left', '⇤', 'Align left', !on('center') && !on('right') && !ed.isActive({ textAlign: 'justify' })) + tc('center', '↔', 'Centre', on('center')) + tc('right', '⇥', 'Align right', on('right')) + tc('justify', '☰', 'Justify', ed.isActive({ textAlign: 'justify' }))) +
-      '<div class="olabel">Spacing (this box)</div>' + G('<span class="olab2">Lines</span>' + [[1.2, 'Tight'], [1.55, 'Normal'], [1.9, 'Airy'], [2.3, 'Double']].map(function (o) { return '<button type="button" class="ochip" data-tls="' + o[0] + '" aria-pressed="' + (Math.abs(ls - o[0]) < 0.01) + '">' + o[1] + '</button>'; }).join('')) +
-      G('<span class="olab2">Gaps</span>' + [[0, 'None'], [0.35, 'Small'], [0.8, 'Medium'], [1.4, 'Big']].map(function (o) { return '<button type="button" class="ochip" data-tps="' + o[0] + '" aria-pressed="' + (Math.abs(ps - o[0]) < 0.01) + '">' + o[1] + '</button>'; }).join('')) +
-      G('<span class="olab2">Letters</span>' + [[-0.02, 'Tight'], [0, 'Normal'], [0.05, 'Wide'], [0.12, 'Wider']].map(function (o) { return '<button type="button" class="ochip" data-ttk="' + o[0] + '" aria-pressed="' + (Math.abs(tk - o[0]) < 0.001) + '">' + o[1] + '</button>'; }).join('')) +
-      G(tc('clear', 'Clear', 'Clear formatting') ) +
-      G(HINT(tt.typing ? 'Changes the words picked, or the line you are on.' : 'Not typing now: letter changes go on the whole box; paragraph changes on the line typed in last.'));
+      G('<span class="olab2">Line spacing</span>' + [[1.2, 'Tight'], [1.55, 'Normal'], [1.9, 'Airy'], [2.3, 'Double']].map(function (o) { return ch('data-tls', o[0], o[1], Math.abs(ls - o[0]) < 0.01); }).join('')) +
+      G('<span class="olab2">Space between paragraphs</span>' + [[0, 'None'], [0.35, 'Small'], [0.8, 'Medium'], [1.4, 'Big']].map(function (o) { return ch('data-tps', o[0], o[1], Math.abs(ps - o[0]) < 0.01); }).join('')) +
+      (dim ? '' : G(HINT(tt.typing ? 'Changes the words picked, or the line you are on. Spacing: this whole box.' : 'Not typing now: character changes go on the whole box; paragraph changes on the line typed in last.')));
   }
   function chip(label, attr, on) { return '<button type="button" class="ochip" ' + attr + ' aria-pressed="' + !!on + '">' + label + '</button>'; }
   function swatches(cur, key) {
@@ -1755,7 +1765,7 @@
   var SIZE_MAX = function () { return PREF.bigSize || INKOPT.pen.s > 24 ? 120 : 24; };
   function cvTool(t) { return t === 'paper' ? 'type' : t; } // (3.54) the Paper tool works on the page like Text: tap paper to pick and move it, double tap to write on it
   function setTool(t) {
-    S.vq = false; // (3.56, #219) another tool closes the Voice sub-tools
+    S.cardAct = null; // (3.57) another tool's card replaces the Voice or Transcribe card
     if (t === 'highlighter') { INKOPT.pen.b = 'highlighter'; t = 'pen'; }
     PREF.tool = t; savePref();
     if (S.canvas) { applyInk(); S.canvas.setTool(cvTool(t)); }
@@ -1845,10 +1855,10 @@
       html = G(TF.map(function (f) { return chip('<span style="font-family:' + esc(f[0]) + '">' + f[1] + '</span>', 'data-tfont="' + esc(f[0]) + '"', o.text.font === f[0]); }).join('')) +
         G(swatches(o.text.c, 'text')) + G(slider('Size', 'text', 'fs', 10, 200, o.text.fs) + slider('Opacity', 'text', 'o', 5, 100, o.text.o, 100)) +
         G(HINT('Tap the page to write; tap text to change it. It is part of the drawing: Lasso it to move, turn or recolour it.'));
-    } else if (t === 'paper') html = paperCard() + // (3.54) Paper is its own tool (Board, All); it stays on the Text and Connect cards too
+    } else if (t === 'paper') html = paperCard() + // (3.54) Paper is its own tool (Board, All); also on the Connect card (3.57, #221: no longer on the Text card)
         G(HINT('Add one, then drag it where you want it; stretch it from its corner. One tap picks a paper; double tap to write on it. One finger moves the page.'));
-    else if (t === 'type') html = paperCard() + textCard() +
-        G(HINT('One tap picks a text box or paper (drag it to move it); double tap to type in it; double tap empty space for new text. One finger moves the page.'));
+    else if (t === 'type') html = textCard() + // (3.57, #221) text tools only; Paper is in the Paper tool and on the Connect card
+        G(HINT('One tap picks a text box (drag it to move it); double tap to type in it; double tap empty space for new text. One finger moves the page.'));
     else if (t === 'link') {
       var le = PREF.linkE == null ? '>' : PREF.linkE, lk = PREF.linkK || 'curve';
       html = G(HINT('Drag from one note or paper to another to join them. Drag out to empty space: a new one there, already joined. Tap a line to change or delete it.')) +
@@ -1908,11 +1918,9 @@
     var on = S.view === 'note' && !!S.cur && !!PREF.showTools, t = PREF.tool;
     var q = $('penQuick'), sized = on && (t === 'pen' || t === 'text');
     q.classList.toggle('hidden', !sized);
-    var tq = $('toolQuick'), VQ = on && S.vq && !V.on, Q = !VQ && on && QUICK[t];
-    if (!on || V.on) S.vq = false;
-    document.querySelectorAll('[data-act=voice]').forEach(function (b) { b.setAttribute('aria-pressed', String(!!(VQ || V.on))); });
-    tq.classList.toggle('hidden', !Q && !VQ);
-    if (VQ) { tq.innerHTML = voiceQuickHtml(); tq.classList.remove('grid2'); }
+    var tq = $('toolQuick'), Q = on && QUICK[t];
+    actLit(); // (3.57) Voice and Transcribe are lit while their card is open (Voice: or a recording is on)
+    tq.classList.toggle('hidden', !Q);
     if (Q) {
       var cur = INKOPT[Q[0]][Q[1]];
       tq.innerHTML = Q[2].map(function (v) { return '<button type="button" data-q="' + v[0] + '"' + (v[2] ? ' aria-label="' + v[2] + '" title="' + v[2] + '"' : '') + ' aria-pressed="' + (cur === v[0]) + '">' + v[1] + '</button>'; }).join('');
@@ -1989,8 +1997,6 @@
   });
   $('toolQuick').addEventListener('pointerdown', function (e) { e.stopPropagation(); if (e.target.closest('button')) e.preventDefault(); });
   $('toolQuick').addEventListener('click', function (e) {
-    var bv = e.target.closest('[data-vq]'); // (3.56, #219) the Voice tool's sub-tools
-    if (bv) { var w = bv.dataset.vq; if (w === 'info') return voiceInfo(); S.vq = false; updatePenQuick(); if (w === 'tap') vTapSpot(); else voiceStart('empty'); return; }
     var b2 = e.target.closest('[data-q2]'), Q2 = QUICK2[PREF.tool];
     if (b2 && Q2) { INKOPT[Q2[0]][Q2[1]] = b2.dataset.q2; applyInk(); savePref(); updatePenQuick(); return; }
     var bc = e.target.closest('[data-qc]'); if (bc && S.canvas) { S.canvas.ink().curveAct(bc.dataset.qc); return; }
@@ -2114,7 +2120,7 @@
   function placeOpts0() {
     var card0 = $('penOpts');
     if ((PREF.tl || 'rail') === 'ws') { // (3.41) a fixed-size panel beside the tool; scroll inside it for every sub-tool
-      var col = $('tools').querySelector('.tl-wscol'), tb = col && col.querySelector('.tlb[aria-pressed="true"]'), cr = col ? col.getBoundingClientRect() : { right: 60 }, br = tb ? tb.getBoundingClientRect() : cr;
+      var col = $('tools').querySelector('.tl-wscol'), tb = col && ((S.cardAct && col.querySelector('.tlb[data-act="' + S.cardAct + '"]')) || col.querySelector('.tlb[aria-pressed="true"]')), cr = col ? col.getBoundingClientRect() : { right: 60 }, br = tb ? tb.getBoundingClientRect() : cr;
       var pw = Math.min(TL.dev.indexOf('phone') === 0 ? 240 : 280, innerWidth - cr.right - 24), ph2 = Math.min(TL.dev.indexOf('phone') === 0 ? 320 : 380, innerHeight - 40);
       card0.style.position = 'fixed'; card0.style.right = 'auto'; card0.style.bottom = 'auto'; card0.style.width = pw + 'px'; card0.style.height = ph2 + 'px'; card0.style.maxHeight = ph2 + 'px';
       card0.style.left = Math.round(cr.right + 10) + 'px';
@@ -2127,13 +2133,34 @@
       return placeFloat(an);
     }
     ['position', 'width', 'left', 'right', 'bottom', 'maxHeight'].forEach(function (k) { card0.style[k] = ''; });
-    var on = $('tools').querySelector('.tool[aria-pressed="true"]'), card = $('penOpts');
+    var on = (S.cardAct && $('tools').querySelector('.tool-row [data-act="' + S.cardAct + '"]')) || $('tools').querySelector('.tool[aria-pressed="true"]'), card = $('penOpts');
     card.style.top = on ? Math.max(0, on.offsetTop - $('tools').querySelector('.tool-row').scrollTop - 8) + 'px' : '0px';
   }
   function showOpts(on) {
-    if (on && (PREF.tool === 'type' || PREF.tool === 'paper') && !$('tools').classList.contains('opts')) setTool(PREF.tool); // the Text card: for the box in use now (3.28)
+    if (on && S.cardAct) setTool(PREF.tool); // (3.57) the Voice or Transcribe card was open: the tool's own card replaces it
+    else if (on && (PREF.tool === 'type' || PREF.tool === 'paper') && !$('tools').classList.contains('opts')) setTool(PREF.tool); // the Text card: for the box in use now (3.28)
+    if (!on && S.cardAct) { S.cardAct = null; actLit(); }
     $('tools').classList.toggle('opts', !!on);
-    if (on) { placeOpts(); if (!$('layersPanel').classList.contains('hidden')) { $('layersPanel').classList.add('hidden'); layersBtn(); } }
+    if (on) { oneCard('opts'); placeOpts(); }
+  }
+  // (3.57, #223) One card or panel at a time: opening a tool card, the Colours card, Layers or History closes the one open.
+  function oneCard(keep) {
+    if (keep !== 'opts' && $('tools').classList.contains('opts')) showOpts(false);
+    if (keep !== 'col') { var cp = $('tools').querySelector('.tl-colpop'); if (cp) cp.remove(); }
+    if (keep !== 'layers' && !$('layersPanel').classList.contains('hidden')) { $('layersPanel').classList.add('hidden'); layersBtn(); }
+    if (keep !== 'hist' && !$('histPanel').classList.contains('hidden')) toggleHist(false);
+    if (!$('pop').classList.contains('hidden') && $('pop').dataset.from === 'tools') $('pop').classList.add('hidden');
+  }
+  // (3.57) A card for a button that is not a tool (Voice, Transcribe): it opens in the tool card's place, beside the button.
+  function actCard(act, html) {
+    S.cardAct = act;
+    $('penOpts').innerHTML = '<div class="ohead"><b>' + html[0] + '</b><button type="button" data-act="side" title="Move the tools to the other side" aria-label="Move the tools to the other side">⇄</button>' +
+      '<button type="button" data-act="closeopts" aria-label="Close">×</button></div>' + html[1];
+    $('tools').classList.add('opts'); oneCard('opts'); actLit(); placeOpts();
+  }
+  function actLit() {
+    document.querySelectorAll('[data-act=voice]').forEach(function (b) { b.setAttribute('aria-pressed', String(S.cardAct === 'voice' || !!V.on)); });
+    document.querySelectorAll('[data-act=transcribe]').forEach(function (b) { b.setAttribute('aria-pressed', String(S.cardAct === 'transcribe' || !!T.on)); });
   }
   // ---------- Tool layouts (3.31): Rail, Wheel, Pucks, Pen first ----------
   // The same tools and settings cards, laid out four ways (Settings › Look › Tool layout), and each fitted to the
@@ -2148,7 +2175,7 @@
   // ---- Workspaces (3.40, #117): Write, Draw, Links, Board on the same page. Hand, Select and Layers are in every
   // workspace (and Colours in every tool's card); each workspace adds its own tools. "All tools" shows everything,
   // so no tool is ever out of reach. Only which tools show changes: the page, and what is on it, stays the same.
-  var WS = { write: ['type', 'text'], draw: ['pen', 'curve', 'erase', 'nudge', 'fill', 'guide'], board: ['paper', 'artboard', 'link', 'image'], talk: ['voice'], all: null }; // (3.55, #216/#217) Talk: Voice only; Board: Paper, Artboard, Connect, Image (Text, Pen, Erase in Write/Draw and All) // (3.54) Voice only in Talk, Artboard only in Board, Paper its own tool in Board // (3.53) Talk: voice notes // (3.52, #145) Artboard in Draw and Board // (3.41.1, #121/#123/#126/#127) tidied; Links folded into Board
+  var WS = { write: ['type', 'text'], draw: ['pen', 'curve', 'erase', 'nudge', 'fill', 'guide'], board: ['paper', 'artboard', 'link', 'image'], talk: ['voice', 'transcribe'], all: null }; // (3.57) Transcribe in Talk // (3.55, #216/#217) Talk: Voice only; Board: Paper, Artboard, Connect, Image (Text, Pen, Erase in Write/Draw and All) // (3.54) Voice only in Talk, Artboard only in Board, Paper its own tool in Board // (3.53) Talk: voice notes // (3.52, #145) Artboard in Draw and Board // (3.41.1, #121/#123/#126/#127) tidied; Links folded into Board
   var WS_ORDER = ['write', 'draw', 'board', 'talk', 'all'], WS_NOCOL = { board: 1, talk: 1 }; // (3.55, #216/#217) no Colours button in Board and Talk (the Paper and Connect cards keep their colours)
   var WS_SHARED = ['hand', 'lasso', 'layers'], WS_NAMES = { all: 'All tools', write: 'Write', draw: 'Draw', links: 'Links', board: 'Board', talk: 'Talk' }, WS_SHORT = { all: 'All', write: 'W', draw: 'D', links: 'L', board: 'B', talk: 'T' };
   // (3.41.3, #129) Each workspace has its own little picture and colour on its button (and in its list)
@@ -2411,17 +2438,113 @@
     var opts = PALETTES.map(function (x) { return '<option value="' + x[0] + '"' + (x[0] === P.sel ? ' selected' : '') + '>' + esc(x[1]) + '</option>'; }).join('') +
       (P.mine.length ? '<optgroup label="My palettes">' + P.mine.map(function (m) { return '<option value="' + esc(m.id) + '"' + (m.id === P.sel ? ' selected' : '') + '>' + esc(m.name) + '</option>'; }).join('') + '</optgroup>' : '') +
       '<option value="__new">New palette…</option>' + (mp ? '<option value="__edit">Rename or delete this palette…</option>' : '');
-    var h = '<div class="tl-palrow"><select class="tl-palsel" data-palsel aria-label="Palette">' + opts + '</select>' +
-      (window.EyeDropper ? '<button type="button" class="tl-eye" data-eye aria-label="Pick a colour from the screen" title="Pick a colour from the screen">' + icon('pipette') + '</button>' : '') + '</div>';
+    // (3.57, #222) The ways of choosing any colour sit in the card itself (no More…): a colour wheel, a square with a
+    // hue bar, or sliders, as small tabs; the colour and its hex code under them; the palette and Recent below.
+    var view = CPV[P.view] ? P.view : 'wheel', hx = cpHex(cur);
+    var h = '<div class="tl-cptabs" role="tablist">' + Object.keys(CPV).map(function (k) { return '<button type="button" role="tab" data-cpv="' + k + '" aria-selected="' + (k === view) + '">' + CPV[k] + '</button>'; }).join('') +
+      (window.EyeDropper ? '<button type="button" class="tl-eye" data-eye aria-label="Pick a colour from the screen (eyedropper)" title="Pick a colour from the screen">' + icon('pipette') + '</button>' : '') + '</div>' +
+      '<div class="tl-cp" data-cp="' + view + '">' + (view === 'sliders' ? cpSliders() : '<canvas class="tl-cpc" width="' + (view === 'wheel' ? 156 : 188) + '" height="' + (view === 'wheel' ? 156 : 128) + '"></canvas>' + (view === 'box' ? '<canvas class="tl-cph" width="188" height="16"></canvas>' : '')) + '</div>' +
+      '<div class="tl-cprow"><span class="tl-cpnow" style="background:' + hx + '"></span><input class="tl-cphex" data-cphex value="' + hx + '" maxlength="7" spellcheck="false" autocomplete="off" aria-label="Colour code"></div>' +
+      '<div class="tl-palrow"><select class="tl-palsel" data-palsel aria-label="Palette">' + opts + '</select></div>';
     h += list.map(function (c) { return edit ? sw(c, 'data-pdel', ' del') : sw(c, 'data-qc'); }).join('');
     if (mp) {
-      if (!list.length) h += '<div class="tl-palhint">Choose a colour (the eyedropper or “More…” find any), then add it here.</div>';
+      if (!list.length) h += '<div class="tl-palhint">Choose a colour above (or with the eyedropper), then add it here.</div>';
       h += '<button type="button" class="tl-more" data-padd' + (hexOk(cur) && list.indexOf(String(cur).toLowerCase()) < 0 && list.length < 40 ? '' : ' disabled') + '>+ Add this colour</button>' +
         (list.length ? '<button type="button" class="tl-more" data-pedit>' + (edit ? 'Done' : 'Remove…') + '</button>' : '');
     }
     if (P.rec.length) h += '<div class="tl-reclabel">Recent</div>' + P.rec.map(function (c) { return sw(c, 'data-qc'); }).join('');
-    h += '<button type="button" class="tl-more" data-wc>More…</button>';
     p.innerHTML = h;
+    cpDraw(p);
+  }
+  // ---- (3.57, #222) The colour pickers: hue, saturation and brightness (HSV), drawn on small canvases ----
+  var CPV = { wheel: 'Wheel', box: 'Square', sliders: 'Sliders' };
+  function cpHex(c) { return hexOk(c) ? c.toLowerCase() : c === 'ink' ? (document.documentElement.dataset.shade === 'grey' ? '#eeeeee' : '#222222') : '#222222'; }
+  function hex2hsv(hx) {
+    var r = parseInt(hx.slice(1, 3), 16) / 255, g = parseInt(hx.slice(3, 5), 16) / 255, b = parseInt(hx.slice(5, 7), 16) / 255;
+    var mx = Math.max(r, g, b), mn = Math.min(r, g, b), d = mx - mn, h = 0;
+    if (d) h = mx === r ? ((g - b) / d + 6) % 6 : mx === g ? (b - r) / d + 2 : (r - g) / d + 4;
+    return [h * 60, mx ? d / mx : 0, mx];
+  }
+  function hsv2hex(h, s, v) {
+    var f = function (n) { var k = (n + h / 60) % 6; return v - v * s * Math.max(0, Math.min(k, 4 - k, 1)); };
+    return '#' + [f(5), f(3), f(1)].map(function (x) { return ('0' + Math.round(x * 255).toString(16)).slice(-2); }).join('');
+  }
+  function cpHsv() { // the colour being chosen (kept while dragging, so the hue doesn't jump on greys)
+    var hx = cpHex(INKOPT[colourPopKey()].c);
+    if (!S.cp || S.cp.hx !== hx) S.cp = { hx: hx, hsv: hex2hsv(hx) };
+    return S.cp.hsv;
+  }
+  function cpSliders() {
+    var v = cpHsv(), row = function (k, label, max, val, bg) { return '<label class="tl-cpsl"><span>' + label + '</span><input type="range" data-cps="' + k + '" min="0" max="' + max + '" value="' + Math.round(val) + '" style="background:' + bg + '"><b>' + Math.round(val) + '</b></label>'; };
+    return row(0, 'Hue', 360, v[0], 'linear-gradient(90deg,#f00,#ff0,#0f0,#0ff,#00f,#f0f,#f00)') +
+      row(1, 'Strength', 100, v[1] * 100, 'linear-gradient(90deg,' + hsv2hex(v[0], 0, v[2]) + ',' + hsv2hex(v[0], 1, v[2]) + ')') +
+      row(2, 'Brightness', 100, v[2] * 100, 'linear-gradient(90deg,#000,' + hsv2hex(v[0], v[1], 1) + ')');
+  }
+  function cpDraw(p) {
+    var cv = p.querySelector('.tl-cpc'); if (!cv) return;
+    var v = cpHsv(), x = cv.getContext('2d'), W = cv.width, H = cv.height, wheel = p.querySelector('[data-cp=wheel]');
+    x.clearRect(0, 0, W, H);
+    var sq = wheel ? cpSq(W) : [0, 0, W, H];
+    var g1 = x.createLinearGradient(sq[0], 0, sq[0] + sq[2], 0); g1.addColorStop(0, '#fff'); g1.addColorStop(1, hsv2hex(v[0], 1, 1));
+    x.fillStyle = g1; x.fillRect(sq[0], sq[1], sq[2], sq[3]);
+    var g2 = x.createLinearGradient(0, sq[1], 0, sq[1] + sq[3]); g2.addColorStop(0, 'rgba(0,0,0,0)'); g2.addColorStop(1, '#000');
+    x.fillStyle = g2; x.fillRect(sq[0], sq[1], sq[2], sq[3]);
+    function ring(cx, cy) { x.lineWidth = 2; x.strokeStyle = '#fff'; x.beginPath(); x.arc(cx, cy, 6, 0, 7); x.stroke(); x.lineWidth = 1; x.strokeStyle = 'rgba(0,0,0,.6)'; x.beginPath(); x.arc(cx, cy, 7.5, 0, 7); x.stroke(); }
+    if (wheel) {
+      var c = W / 2, ro = c - 2, ri = ro - 16;
+      if (x.createConicGradient) { var cg = x.createConicGradient(-Math.PI / 2, c, c); for (var i = 0; i <= 6; i++) cg.addColorStop(i / 6, hsv2hex(i * 60, 1, 1)); x.fillStyle = cg; }
+      else x.fillStyle = '#888';
+      x.beginPath(); x.arc(c, c, ro, 0, 7); x.arc(c, c, ri, 7, 0, true); x.fill('evenodd');
+      var a = v[0] / 180 * Math.PI - Math.PI / 2; ring(c + Math.cos(a) * (ro + ri) / 2, c + Math.sin(a) * (ro + ri) / 2);
+    }
+    ring(sq[0] + v[1] * sq[2], sq[1] + (1 - v[2]) * sq[3]);
+    var hb = p.querySelector('.tl-cph');
+    if (hb) { var y = hb.getContext('2d'), gh = y.createLinearGradient(0, 0, hb.width, 0); for (var j = 0; j <= 6; j++) gh.addColorStop(j / 6, hsv2hex(j * 60, 1, 1)); y.fillStyle = gh; y.fillRect(0, 0, hb.width, hb.height);
+      var hx0 = v[0] / 360 * hb.width; y.strokeStyle = '#fff'; y.lineWidth = 3; y.strokeRect(hx0 - 3, 1, 6, hb.height - 2); y.strokeStyle = 'rgba(0,0,0,.6)'; y.lineWidth = 1; y.strokeRect(hx0 - 4.5, 0.5, 9, hb.height - 1); }
+  }
+  function cpSq(W) { var ri = W / 2 - 18, s0 = Math.floor(ri * Math.SQRT2) - 6; return [Math.round(W / 2 - s0 / 2), Math.round(W / 2 - s0 / 2), s0, s0]; }
+  function cpSet(p, hsv, done) { // a colour chosen in a picker: the tool follows at once (one frame at a time); kept when the finger lifts
+    var k = colourPopKey(), hx = hsv2hex(hsv[0], hsv[1], hsv[2]);
+    S.cp = { hx: hx, hsv: hsv }; INKOPT[k].c = hx;
+    var now = p.querySelector('.tl-cpnow'); if (now) now.style.background = hx;
+    var hi = p.querySelector('[data-cphex]'); if (hi && document.activeElement !== hi) hi.value = hx;
+    cpDraw(p);
+    if (!S.cpRaf) S.cpRaf = requestAnimationFrame(function () { S.cpRaf = 0; applyInk(); if (typeof tlRefresh === 'function') tlRefresh(); });
+    if (done) { noteColour(hx); savePref(); var keep = p.querySelector('[data-cp]').dataset.cp; fillColourPop(p); if (keep === 'sliders') { /* rebuilt with the new gradients */ } }
+  }
+  function cpWire(p) {
+    var drag = null;
+    p.addEventListener('pointerdown', function (e) {
+      var cv = e.target.closest('.tl-cpc, .tl-cph'); if (!cv) return;
+      e.preventDefault(); e.stopPropagation();
+      var wheel = !!p.querySelector('[data-cp=wheel]'), r = cv.getBoundingClientRect(), k = cv.width / r.width, px = (e.clientX - r.left) * k, py = (e.clientY - r.top) * k;
+      var what = cv.classList.contains('tl-cph') ? 'hue' : 'sv';
+      if (wheel) { var c = cv.width / 2, d = Math.hypot(px - c, py - c), sq = cpSq(cv.width); if (d > c - 20 && d <= c + 2) what = 'ring'; else if (px < sq[0] - 4 || px > sq[0] + sq[2] + 4 || py < sq[1] - 4 || py > sq[1] + sq[3] + 4) return; }
+      drag = { cv: cv, what: what, id: e.pointerId, wheel: wheel };
+      try { cv.setPointerCapture(e.pointerId); } catch (x) {}
+      move(e);
+    });
+    function move(e) {
+      if (!drag || e.pointerId !== drag.id) return;
+      var cv = drag.cv, r = cv.getBoundingClientRect(), k = cv.width / r.width, px = (e.clientX - r.left) * k, py = (e.clientY - r.top) * k, v = cpHsv().slice();
+      if (drag.what === 'hue') v[0] = Math.max(0, Math.min(359.9, px / cv.width * 360));
+      else if (drag.what === 'ring') { var c = cv.width / 2; v[0] = (Math.atan2(py - c, px - c) * 180 / Math.PI + 90 + 360) % 360; }
+      else { var sq = drag.wheel ? cpSq(cv.width) : [0, 0, cv.width, cv.height]; v[1] = Math.max(0, Math.min(1, (px - sq[0]) / sq[2])); v[2] = Math.max(0, Math.min(1, 1 - (py - sq[1]) / sq[3])); }
+      cpSet(p, v, false);
+    }
+    p.addEventListener('pointermove', move);
+    function up(e) { if (!drag || e.pointerId !== drag.id) return; drag = null; cpSet(p, cpHsv(), true); }
+    p.addEventListener('pointerup', up); p.addEventListener('pointercancel', up);
+    p.addEventListener('input', function (e) {
+      var sl = e.target.closest('[data-cps]'); if (!sl) return;
+      var v = cpHsv().slice(), i = +sl.dataset.cps; v[i] = i ? +sl.value / 100 : Math.min(359.9, +sl.value);
+      var b = sl.parentNode.querySelector('b'); if (b) b.textContent = sl.value;
+      cpSet(p, v, false);
+    });
+    p.addEventListener('change', function (e) {
+      if (e.target.closest('[data-cps]')) { cpSet(p, cpHsv(), true); return; }
+      if (e.target.hasAttribute('data-cphex')) { var t = e.target.value.trim().toLowerCase(); if (!/^#/.test(t)) t = '#' + t; if (/^#[0-9a-f]{3}$/.test(t)) t = '#' + t[1] + t[1] + t[2] + t[2] + t[3] + t[3]; if (hexOk(t)) { S.cp = null; cpSet(p, hex2hsv(t), true); } else e.target.value = cpHex(INKOPT[colourPopKey()].c); }
+    });
   }
   function paletteSheet(mp) {
     var P = palState();
@@ -2439,8 +2562,8 @@
   }
   function colourPop(anchor) {
     var old = $('tools').querySelector('.tl-colpop'); if (old) { old.remove(); return; }
-    S.palEdit = false;
-    var p = tlAdd('', 'tl-colpop'); fillColourPop(p);
+    oneCard('col'); S.palEdit = false;
+    var p = tlAdd('', 'tl-colpop'); S.cp = null; fillColourPop(p); cpWire(p);
     p.addEventListener('change', function (e) {
       if (!e.target.hasAttribute('data-palsel')) return;
       var v = e.target.value, P = palState(), mp = myPalette();
@@ -2451,15 +2574,16 @@
       var b = e.target.closest('button'); if (!b || b.hasAttribute('data-qc') || b.hasAttribute('data-wc')) return; // those two go on to the tools' own handler
       e.stopPropagation();
       var mp = myPalette();
+      if (b.dataset.cpv) { palState().view = b.dataset.cpv; savePref(); fillColourPop(p); return; }
       if (b.hasAttribute('data-eye')) { eyedrop(function (c) { setQuickColour(c); var a = $('tools').querySelector('[data-colpop]'); if (a && !$('tools').querySelector('.tl-colpop')) colourPop(a); }); return; }
       if (b.hasAttribute('data-padd') && mp) { var cc = String(INKOPT[colourPopKey()].c).toLowerCase(); if (hexOk(cc) && mp.c.indexOf(cc) < 0 && mp.c.length < 40) { mp.c.push(cc); savePref(); } fillColourPop(p); return; }
       if (b.hasAttribute('data-pedit')) { S.palEdit = !S.palEdit; fillColourPop(p); return; }
       if (b.hasAttribute('data-pdel') && mp) { mp.c = mp.c.filter(function (x) { return x !== b.dataset.pdel; }); if (!mp.c.length) S.palEdit = false; savePref(); fillColourPop(p); }
     });
-    var a = anchor.getBoundingClientRect(), W = innerWidth, pw = Math.min(232, W - 16);
+    var a = anchor.getBoundingClientRect(), W = innerWidth, pw = Math.min(216, W - 16); // (3.57, #222) smaller
     p.style.width = pw + 'px';
     p.style.left = Math.round(a.left + a.width / 2 > W / 2 ? Math.max(8, a.left - pw - 10) : Math.min(W - pw - 8, a.right + 10)) + 'px';
-    p.style.top = Math.round(Math.max(60, Math.min(innerHeight - 300, a.top - 40))) + 'px';
+    p.style.top = Math.round(Math.max(60, Math.min(innerHeight - p.offsetHeight - 12, a.top - 40))) + 'px';
   }
 
   // --- Pen first: a small palette of the last tools, and the tools come to your finger ---
@@ -2633,7 +2757,7 @@
     if (b.dataset.act === 'pencheck') return penCheck();
     if (b.dataset.act === 'side') return setSide(!PREF.toolsLeft);
     if (b.dataset.tool) {
-      if (b.dataset.tool === PREF.tool) return showOpts(!$('tools').classList.contains('opts'));
+      if (b.dataset.tool === PREF.tool) return showOpts(!!S.cardAct || !$('tools').classList.contains('opts'));
       PREF.picked = b.dataset.tool; setTool(b.dataset.tool); showOpts(false);
       if (!PREF.optsHint && $('penOpts').innerHTML) { PREF.optsHint = true; savePref(); toast('Tap the tool again for its settings.', null, null, 3000); }
       return;
@@ -2644,7 +2768,10 @@
       return setTool(PREF.tool);
     }
     if (b.dataset.act === 'layers') return toggleLayers();
-    if (b.dataset.act === 'voice') return voiceTool(); // (3.53) voice notes; (3.56, #219) its choices are sub-tools
+    if (b.dataset.act === 'voice') return voiceTool(); // (3.53) voice notes; (3.57) its choices are in its card
+    if (b.dataset.act === 'transcribe') return transcribeTool(); // (3.57) a sound clip on the page written as cards
+    if (b.dataset.vq) return voiceSub(b.dataset.vq);
+    if (b.dataset.tq) return transcribeSub(b);
     if (b.dataset.act === 'image') { if (addHeld) { addHeld = false; return; } addToPage(); return; } // any files onto the page
     if (b.dataset.guide) { if (S.canvas) S.canvas.ink().guideToggle(b.dataset.guide); return setTool('guide'); }
     if (b.dataset.gsnap != null) { INKOPT.guide.snap = INKOPT.guide.snap === false; applyInk(); savePref(); return setTool('guide'); }
@@ -2669,7 +2796,7 @@
     if (b.dataset.lnke != null) { PREF.linkE = b.dataset.lnke; savePref(); return setTool('link'); }
     if (b.dataset.lnkk) { PREF.linkK = b.dataset.lnkk; savePref(); return setTool('link'); }
     if (b.dataset.tf || b.dataset.tls || b.dataset.tps || b.dataset.ttk) {
-      var tt = S.canvas && S.canvas.textTarget && S.canvas.textTarget(); if (!tt) return;
+      var tt = S.canvas && S.canvas.textTarget && S.canvas.textTarget(); if (!tt) { toast('Double tap a text box first (or empty space for new text).'); return; }
       if (b.dataset.tls) { S.canvas.boxSpacing('ls', +b.dataset.tls === 1.55 ? null : b.dataset.tls); return setTool('type'); }
       if (b.dataset.ttk) { S.canvas.boxSpacing('tk', +b.dataset.ttk === 0 ? null : b.dataset.ttk); return setTool('type'); }
       if (b.dataset.tps) { S.canvas.boxSpacing('ps', +b.dataset.tps === 0.35 ? null : b.dataset.tps); return setTool('type'); }
@@ -2868,7 +2995,7 @@
 
   // ---------- Layers panel ----------
   function layersBtn() { var b = $('tools').querySelector('[data-act="layers"]'); if (b) b.setAttribute('aria-pressed', !$('layersPanel').classList.contains('hidden')); }
-  function toggleLayers() { var p = $('layersPanel'); p.classList.toggle('hidden'); delete p.dataset.pk; if (!p.classList.contains('hidden')) renderLayers(); layersBtn(); }
+  function toggleLayers() { var p = $('layersPanel'); if (p.classList.contains('hidden')) oneCard('layers'); p.classList.toggle('hidden'); delete p.dataset.pk; if (!p.classList.contains('hidden')) renderLayers(); layersBtn(); }
   var LIC = {
     eye: '<path d="M2 12s3.6-7 10-7 10 7 10 7-3.6 7-10 7S2 12 2 12z"/><circle cx="12" cy="12" r="3"/>',
     eyeOff: '<path d="M3 3l18 18M10.6 5.1A10.4 10.4 0 0112 5c6.4 0 10 7 10 7a17 17 0 01-3.2 4.1M6.6 6.6A17 17 0 002 12s3.6 7 10 7a9.8 9.8 0 005.4-1.6M9.9 9.9a3 3 0 004.2 4.2"/>',
@@ -3232,6 +3359,7 @@
   function histBtn() { $('histBtn').setAttribute('aria-pressed', !$('histPanel').classList.contains('hidden')); }
   function toggleHist(on) {
     var p = $('histPanel'); if (on == null) on = p.classList.contains('hidden');
+    if (on && p.classList.contains('hidden')) oneCard('hist');
     p.classList.toggle('hidden', !on); HP.shown = false; histBtn();
     if (on) renderHist();
   }
@@ -3377,7 +3505,7 @@
   $('fmtBar').addEventListener('pointerdown', function (e) { if (e.target.closest('button')) e.preventDefault(); }); // keep the caret where it is
   function popAt(btn, html, onClick) {
     var r = btn.getBoundingClientRect(), pop = $('pop');
-    pop.innerHTML = html;
+    pop.innerHTML = html; pop.dataset.from = btn.closest('#tools') ? 'tools' : '';
     pop.classList.remove('hidden');
     if (btn.closest('#tools')) { // from the tool rail: beside it, on the side with room, never over it (3.24.1)
       var onLeft = r.left < window.innerWidth / 2;
@@ -3869,7 +3997,7 @@
       cost: 'Free tier, no card.', spell: 'Whisper may write Hindi in Devanagari; it is turned into Roman letters here.' } },
     chrome: { name: 'Phone speech', long: 'Phone speech (Chrome, no key)', pick: 'no key; recording kept where the phone allows', key: false, mind: {
       data: 'Audio goes to Google’s speech servers (Google’s privacy policy applies).',
-      limits: 'No published limit. On Android it stops after each phrase and is started again. The recording is kept when the phone lets the recogniser share the app’s microphone (Chrome 135 and later); if not, only the words are kept and ▶ doesn’t show.',
+      limits: 'No published limit. On Android it stops after each phrase and is started again. The app tries three ways to keep the recording next to it (plain mic alongside, one shared stream, words only) and remembers the one that works on this phone; with words only, ▶ doesn’t show.',
       cost: 'Free, no key.', spell: 'Words show as you speak. Hindi comes in Devanagari and is turned into Roman letters here, so spellings can look stiff.' } },
     sarvam: { name: 'Sarvam', long: 'Sarvam (Saaras v3)', pick: 'key from Sarvam; ₹30 an hour', key: true, mind: {
       data: 'Audio goes to Sarvam, processed and stored in India. Not used for training; deleted after processing unless you ask Sarvam to keep it.',
@@ -3880,7 +4008,7 @@
     var o = PREF.voice || {};
     return { eng: VENG[o.eng] ? o.eng : 'gemini', perCol: +o.perCol || 5, gap: +o.pgap || 0, // (3.56, #218) a pause no longer starts a new card unless chosen in Settings (`pgap`; the old `gap` is left unused) link: o.link || 'line', lower: o.lower !== false, raise: o.raise || 'say',
       keep: o.keep !== false, buzz: o.buzz == null ? 5 : +o.buzz, idle: o.idle == null ? 3 : +o.idle, pocket: o.pocket !== false,
-      gm: o.gm || 'gemini-flash-latest', gq: o.gq || 'whisper-large-v3', bar: o.bar || 'auto', lang: o.lang || 'hi-IN', rate: o.rate == null ? 30 : +o.rate };
+      gm: o.gm || 'gemini-flash-latest', gq: o.gq || 'whisper-large-v3', bar: o.bar || 'auto', way: VWAYS[o.way] ? o.way : 'auto', lang: o.lang || 'hi-IN', rate: o.rate == null ? 30 : +o.rate };
   }
   function vKeys() { try { return JSON.parse(localStorage.getItem(VKEY)) || {}; } catch (e) { return {}; } }
   function vDay() { var d = new Date(); return d.getFullYear() + '-' + ('0' + (d.getMonth() + 1)).slice(-2) + '-' + ('0' + d.getDate()).slice(-2); }
@@ -4075,6 +4203,7 @@
     vTick();
   }
   function vSay(t, other) {
+    if (V.clip) { if (t) toast(t, null, null, 6000); return; } // (3.57) Transcribe has no recording bar
     V.msg = t || ''; V.msgOther = !!other; clearTimeout(vSay.t);
     if (t && !other) vSay.t = setTimeout(function () { V.msg = ''; vTick(); }, 6000);
     vTick();
@@ -4082,6 +4211,7 @@
   function vRecSec() { return V.recAcc + (V.paused || !V.recAt ? 0 : (Date.now() - V.recAt) / 1000); }
   function vClock(s) { s = Math.floor(s); return Math.floor(s / 60) + ':' + ('0' + s % 60).slice(-2); }
   function vTick() {
+    if (V.clip) return tTick();
     if (!V.on || !$('vbar')) return;
     var w = vEl(), pill = $('voicePill'), here = vOnNote(), show = here && !V.hidden && !V.closing, q = function (s) { return w.querySelector(s); };
     var st = V.paused ? (V.listenUntil > Date.now() ? 'Say “continue”' : V.pauseWhy === 'lowered' ? 'Paused (phone lowered)' : V.pauseWhy === 'idle' ? 'Paused: no speech for a while' : V.pauseWhy === 'away' ? 'Paused: the screen went off' : 'Paused') : V.speaking ? 'Hearing you' : 'Listening';
@@ -4107,38 +4237,168 @@
     if (root.classList.contains('vbar-lift') !== lift) root.classList.toggle('vbar-lift', lift);
     if (here && V.later.length) { var l = V.later; V.later = []; l.forEach(function (x) { vApply(x[0], x[1], x[2]); }); } // words that came while the note wasn't open
   }
-  function vLive() { try { if (V.on) localStorage.setItem(VLIVE, JSON.stringify({ t: Date.now(), note: V.noteId, cards: V.count })); else localStorage.removeItem(VLIVE); } catch (e) {} }
+  function vLive() { if (V.clip) return; try { if (V.on) localStorage.setItem(VLIVE, JSON.stringify({ t: Date.now(), note: V.noteId, cards: V.count })); else localStorage.removeItem(VLIVE); } catch (e) {} }
 
-  // (3.56, #219) The Voice tool's choices are sub-tools in the quick panel beside it, like every other tool (no sheet):
-  // Empty part (right of everything on the page), Tap a spot (on a card: the words are added to it), and ? (how it works).
-  // A new note in the main folder is + › Voice note on the notes screen; Settings › Voice notes has the rest.
+  // (3.57) The Voice tool's choices are in its own card beside it, like Text and Colours: Add to a card (tap a card; the
+  // recording goes on in it), Tap a spot (a new card where you tap) and ? (how it works). A card picked or being typed in
+  // when Voice is tapped gets the recording at once. A new note in the main folder is + › Voice note on the notes screen.
   function voiceTool() {
+    if (T.on) { toast('Transcribing a clip: wait for it to finish (or stop it with Transcribe).'); return; }
     if (V.on) return vShowScreen(true);
     if (!S.canvas) return voiceStart('new');
-    S.vq = !S.vq; updatePenQuick();
+    if (S.cardAct === 'voice') return showOpts(false);
+    var pk = S.vPick && Date.now() - S.vPick.t < 1500 ? S.vPick.b : S.canvas.voicePicked && S.canvas.voicePicked(); S.vPick = null;
+    if (pk) { showOpts(false); voiceStart('card', { id: pk.id }); return; }
+    actCard('voice', ['Voice', voiceCardHtml()]);
   }
-  function voiceQuickHtml() {
-    return '<button type="button" data-vq="empty" title="Start on an empty part of this page" aria-label="Start on an empty part of this page">Empty part</button>' +
-      '<button type="button" data-vq="tap" title="Tap a spot on the page first (tap a card to add to it)" aria-label="Tap a spot on the page first">Tap a spot</button>' +
-      '<hr><button type="button" data-vq="info" title="How voice notes work" aria-label="How voice notes work">?</button>';
+  // The card being typed in is read when the finger touches Voice (the tap itself may take the caret away).
+  document.addEventListener('pointerdown', function (e) { if (S.canvas && e.target.closest && e.target.closest('[data-act=voice]') && S.canvas.voicePicked) S.vPick = { t: Date.now(), b: S.canvas.voicePicked() }; }, true);
+  function voiceCardHtml() {
+    var o = vOpt(), G = function (x) { return '<div class="grp">' + x + '</div>'; };
+    return G(chip('Add to a card', 'data-vq="card" title="Tap a card: the recording goes on in it"', false) + chip('Tap a spot', 'data-vq="tap" title="A new card where you tap"', false) +
+        chip('?', 'data-vq="info" title="How voice notes work" aria-label="How voice notes work"', false)) +
+      G(HINT('Add to a card: tap the card, then talk.<br>Tap a spot: a new card where you tap.<br>A card picked first: Voice records into it at once.')) +
+      '<div class="olabel">Engine</div>' + G(HINT(esc(vUseLine(o.eng)) + (o.eng === 'chrome' ? '<br>Way: ' + esc(VWAYS[vWay()]) : ''))) +
+      G(chip('Settings › Voice notes', 'data-vq="set"', false));
+  }
+  function voiceSub(w) {
+    if (w === 'info') return voiceInfo();
+    if (w === 'set') { showOpts(false); return vSettings(); }
+    showOpts(false);
+    vTapSpot(w === 'card' ? 'card' : 'spot');
   }
   function voiceInfo() {
     var o = vOpt(), ph = o.eng === 'chrome';
     openSheet('<h2>Voice notes</h2><p style="margin:0 0 4px">' + esc(vUseLine(o.eng)) + '</p><p class="vmind" style="margin:0 0 8px">' + esc(vMind(o.eng)) + '</p>' +
       (VENG[o.eng].key && !vKeys()[o.eng] ? '<p class="err">No ' + esc(VENG[o.eng].name) + ' key yet. Add one in Settings › Voice notes, or choose Phone speech there (no key).</p>' : '') +
-      '<p><b>Empty part</b> starts the cards right of everything on this page. <b>Tap a spot</b> starts them where you tap; tap a card to add to it (typing into it still works).</p>' +
+      '<p><b>Add to a card</b>: tap a card and talk; the words go on at its end (typing into it still works). <b>Tap a spot</b> starts a new card where you tap. With a card picked (or being typed in), tapping Voice records into it straight away.</p>' +
       '<p>One recording writes into one card. While talking: “agla point” or New card starts the next card, “naya column” a new column, “new recording” a new recording, “connect to …” joins this card to an earlier one, “recording band karo” finishes. Lowering the phone pauses; raise it and say “continue”.</p>' +
-      '<p>▶ on a card plays its part of the recording, with pause and a slider to go back and forth' + (ph ? '; with Phone speech the recording is kept where the phone lets it share the microphone.' : '.') + '</p>' +
+      '<p>▶ on a card plays its part of the recording, with pause and a slider to go back and forth' + (ph ? '. With Phone speech the app tries three ways to keep the recording (Settings › Voice notes shows the one in use); if none works on this phone, only the words are kept.' : '.') + '</p>' +
+      '<p>A sound clip already on the page (added with Add › Files) can be written as cards with <b>Transcribe</b>, in Talk.</p>' +
       '<p class="vmind">The engine and the rest are in Settings › Voice notes.</p>' +
       '<div class="row"><button type="button" data-act="close">Close</button></div>', function () {});
   }
-  function vTapSpot() {
-    var ov = document.createElement('div'); ov.id = 'vTap'; ov.innerHTML = '<p>Tap where the card should go, or a card to add to it</p>'; document.body.appendChild(ov);
+  function vTapSpot(mode, done) { // mode 'card': tap a card to add to it; 'spot': a new card where you tap. done(where, spot) instead of starting a recording (Transcribe)
+    var old = $('vTap'); if (old) old.remove();
+    var ov = document.createElement('div'); ov.id = 'vTap';
+    ov.innerHTML = '<p>' + (mode === 'card' ? 'Tap the card to add to' : 'Tap where the new card should go') + ' <button type="button" data-vtx>Cancel</button></p>'; document.body.appendChild(ov);
+    var go = done || voiceStart;
     ov.addEventListener('pointerdown', function (e) {
       e.preventDefault(); e.stopPropagation();
-      var p = S.canvas ? S.canvas.pagePoint(e.clientX, e.clientY) : [40, 80]; ov.remove();
-      var c = S.canvas && S.canvas.voiceAt(p[0], p[1]); // (3.56, #218) on a card: the words are added to it
-      if (c) voiceStart('card', { id: c.id }); else voiceStart('spot', { x: p[0], y: p[1] });
+      if (e.target.closest('[data-vtx]')) { ov.remove(); return; }
+      var p = S.canvas ? S.canvas.pagePoint(e.clientX, e.clientY) : [40, 80];
+      if (mode === 'card') {
+        var c = S.canvas && S.canvas.voiceAt(p[0], p[1]);
+        if (!c) { var t = ov.querySelector('p'); t.firstChild.textContent = 'That isn’t a card: tap a card (or Cancel) '; return; }
+        ov.remove(); go('card', { id: c.id }); return;
+      }
+      ov.remove(); go('spot', { x: p[0], y: p[1] });
+    });
+  }
+  // ---- (3.57) Transcribe: a sound clip on the page (brought in with Add › Files) written as cards ----
+  // Gemini, Groq or Sarvam: the clip is cut at its pauses (like a walk) and each piece sent in order; the words go
+  // through the same steps as a walk ("agla point" starts a card, "naya column" a column, "connect to …" joins), and
+  // each card plays its part of the clip (▶; the existing `au` field, pointing at the clip). Phone speech listens only
+  // live: the clip is played into it at normal speed, if this phone lets it listen to something other than the mic.
+  var T = { on: false };
+  function tEng() { var o = PREF.voice || {}; return VENG[o.teng] ? o.teng : (vOpt().eng === 'chrome' ? 'gemini' : vOpt().eng); }
+  function transcribeTool() {
+    if (T.on) { toast('Transcribing “' + T.ttl + '”…', 'Stop', tStop, 8000); return; }
+    if (S.cardAct === 'transcribe') return showOpts(false);
+    if (!S.canvas) return;
+    actCard('transcribe', ['Transcribe', transcribeCardHtml()]);
+  }
+  function transcribeCardHtml() {
+    var G = function (x) { return '<div class="grp">' + x + '</div>'; }, clips = S.canvas ? S.canvas.ink().clips() : [], e = tEng(), into = (PREF.voice || {}).tinto || 'new';
+    var h = '<div class="olabel">Clip</div>';
+    h += clips.length ? G(clips.map(function (c) { return chip('♪ ' + esc(c.ttl), 'data-tq="clip" data-id="' + esc(c.id) + '" title="Write this clip as cards"', c.sel); }).join('')) + G(HINT('Tap a clip to start' + (clips.some(function (c) { return c.sel; }) ? ' (the one picked on the page is first).' : '.')))
+      : G(HINT('No sound clip on this page yet. Add one with Add › Files from the device (in Board), then come back.'));
+    h += '<div class="olabel">Write it into</div>' + G(chip('New cards beside the clip', 'data-tq="into" data-v="new"', into === 'new') + chip('A card I tap', 'data-tq="into" data-v="card" title="Add to a card: tap it after choosing the clip"', into === 'card'));
+    h += '<div class="olabel">With</div>' + G(['gemini', 'groq', 'sarvam', 'chrome'].map(function (k) { return chip(VENG[k].name, 'data-tq="eng" data-v="' + k + '"', e === k); }).join(''));
+    h += G(HINT(e === 'chrome' ? 'Phone speech only listens live: the clip is played into it at normal speed, so it takes as long as the clip. Some phones don’t allow it; then choose another.' : VENG[e].key && !vKeys()[e] ? 'No ' + esc(VENG[e].name) + ' key yet: add one in Settings › Voice notes.' : esc(vUseLine(e))));
+    return h;
+  }
+  function transcribeSub(b) {
+    var w = b.dataset.tq;
+    if (w === 'into' || w === 'eng') { vSetOpt(w === 'into' ? 'tinto' : 'teng', b.dataset.v); actCard('transcribe', ['Transcribe', transcribeCardHtml()]); return; }
+    if (w !== 'clip') return;
+    var c = S.canvas.ink().clips().filter(function (x) { return x.id === b.dataset.id; })[0]; if (!c) return;
+    if (V.on) { toast('Finish the voice note first.'); return; }
+    var e = tEng(); if (VENG[e].key && !vKeys()[e]) { toast('No ' + VENG[e].name + ' key yet: add one in Settings › Voice notes.', null, null, 6000); return; }
+    showOpts(false);
+    if (((PREF.voice || {}).tinto || 'new') === 'card') vTapSpot('card', function (w2, spot) { tStart(c, e, spot.id); });
+    else tStart(c, e, null);
+  }
+  function tTick() { if (T.on && T.total) { var d = T.done || 0; $('toastText').textContent = 'Transcribing “' + T.ttl + '”: ' + (T.live ? vClock(T.live) + ' / ' + vClock(T.secs) : d + ' of ' + T.total + ' pieces') + '…'; } }
+  function tStop() { if (!T.on) return; T.stop = true; if (T.audio) { try { T.audio.pause(); } catch (e) {} } if (V.rec) { try { V.rec.abort(); } catch (e) {} } toast('Stopping: the words written so far stay.'); }
+  async function tStart(c, eng, cardId) {
+    if (!S.canvas || !S.cur) return;
+    T = { on: true, ttl: c.ttl, total: 0, done: 0 }; actLit();
+    toast('Getting “' + c.ttl + '”…', 'Stop', tStop, 600000);
+    var url = await attachmentUrl(refName(c.src)).catch(function () { return null; });
+    if (!url) { T = { on: false }; actLit(); toast('Couldn’t find that clip in Drive (it may still be on its way: try again in a moment).', null, null, 6000); return; }
+    V = { on: true, clip: c.src, eng: eng, noteId: S.cur.id, noAudio: true, paused: false, recAcc: 0, recAt: 0, lines: [], cardText: '', count: 0, recIds: [], q: Promise.resolve(), pending: 0, inFlight: 0, waiting: [],
+      later: [], msg: '', hidden: true, big: false, barH: 0, pageTouch: Date.now(), col: 0, colIds: [] };
+    var pick = cardId && S.canvas.voiceBoxes().filter(function (b) { return b.id === cardId; })[0];
+    if (pick) { V.origin = { x: pick.x, y: pick.y }; V.colStart = pick.y; V.colIds = [pick.id]; V.cardId = pick.id; V.cardText = pick.md; V.keepAu = pick.au && pick.au.f ? pick.id : null; }
+    else { V.origin = { x: Math.max(0, Math.round(c.x + c.w + 40)), y: Math.max(0, Math.round(c.y)) }; V.colStart = V.origin.y; }
+    var me = V, ok = true;
+    try { if (eng === 'chrome') ok = await tLive(url, me); else await tPieces(url, me); }
+    catch (e) { ok = false; toast('The clip couldn’t be read: ' + (e.message || e), null, null, 8000); }
+    await me.q; while (me.pending) { await me.q; await new Promise(function (r) { setTimeout(r, 50); }); }
+    if (V === me) V = { on: false };
+    T = { on: false }; actLit();
+    if (S.cur && S.cur.id === me.noteId) saveNow();
+    if (ok !== false) toast(pick && me.count <= 1 ? 'Transcribed into the card' + (me.keepAu ? ' (it keeps playing its earlier recording).' : '; ▶ plays its part of the clip.') : me.count ? 'Transcribed: ' + me.count + (me.count === 1 ? ' card' : ' cards') + '; ▶ on each plays its part of the clip.' : 'No words were found in this clip.', null, null, 6000);
+  }
+  async function tPieces(url, me) { // the clip at 16 kHz, cut at pauses (1.4 s of quiet, 25 s at most), each piece sent in order
+    var buf = await (await fetch(url)).arrayBuffer(), ac = new OfflineAudioContext(1, 1, 16000), ab = await ac.decodeAudioData(buf);
+    var n = ab.length, x = new Float32Array(n), ch, i, k;
+    for (ch = 0; ch < ab.numberOfChannels; ch++) { var d = ab.getChannelData(ch); for (i = 0; i < n; i++) x[i] += d[i] / ab.numberOfChannels; }
+    T.secs = n / 16000;
+    var fr = 1600, nf = 0.006, segs = [], start = -1, quiet = 0, loud = 0;
+    for (k = 0; k + fr <= n; k += fr) {
+      var sum = 0; for (i = k; i < k + fr; i++) sum += x[i] * x[i];
+      var rms = Math.sqrt(sum / fr), thr = Math.max(0.012, nf * 3);
+      if (rms > thr) { loud++; quiet = 0; } else { quiet++; loud = 0; if (start < 0) nf = nf * 0.95 + rms * 0.05; }
+      if (start < 0) { if (loud >= 2) start = Math.max(0, k - 4 * fr); continue; }
+      if (quiet >= 14 || k + fr - start >= 25 * 16000) { segs.push([start, k + fr - (quiet >= 14 ? 10 * fr : 0)]); start = -1; quiet = 0; loud = 0; }
+    }
+    if (start >= 0) segs.push([start, n]);
+    T.total = segs.length; tTick();
+    segs.forEach(function (sg) {
+      var f32 = x.subarray(sg[0], sg[1]);
+      if (f32.length < 0.4 * 16000) { T.total--; return; }
+      var p = { wav: vWav(f32, 16000), secs: f32.length / 16000, s: sg[0] / 16000, e: sg[1] / 16000, at: Date.now() + sg[0] / 16 };
+      vPiece(p); me.q = me.q.then(function () { T.done++; tTick(); });
+    });
+  }
+  function tLive(url, me) { // Phone speech: the clip played into the recogniser at normal speed (only where the phone allows a track that isn't the mic)
+    return new Promise(function (res) {
+      var R = window.SpeechRecognition || window.webkitSpeechRecognition;
+      if (!R) { toast('Phone speech isn’t available in this browser: choose Gemini, Groq or Sarvam.', null, null, 8000); return res(false); }
+      var a = T.audio = new Audio(url), ctx, tr, heard = false, ended = false;
+      try { ctx = new (window.AudioContext || window.webkitAudioContext)(); var src = ctx.createMediaElementSource(a), dst = ctx.createMediaStreamDestination(); src.connect(dst); tr = dst.stream.getAudioTracks()[0]; } catch (e) { tr = null; }
+      function no(why) { try { a.pause(); } catch (e) {} try { ctx && ctx.close(); } catch (e) {} toast('Phone speech can’t listen to a clip on this phone (' + why + '). Choose Gemini, Groq or Sarvam in the Transcribe card.', null, null, 10000); res(false); }
+      if (!tr) return no('no sound track');
+      function done() { if (ended) return; ended = true; try { ctx.close(); } catch (e) {} res(true); }
+      function listen() {
+        if (ended || T.stop) return done();
+        var r = new R(); r.lang = vOpt().lang; r.continuous = true; r.interimResults = false; var t0 = a.currentTime;
+        r.onresult = function (e) {
+          for (var i = e.resultIndex; i < e.results.length; i++) if (e.results[i].isFinal) {
+            heard = true; var tx = vRoman(e.results[i][0].transcript), en = a.currentTime;
+            if (tx.trim()) { vUseAdd('chrome', Math.max(1, en - t0)); vApply(tx, { s: Math.max(0, t0 - 0.3), e: en, at: Date.now() }); me.count = V.count; }
+            t0 = en;
+          }
+        };
+        r.onerror = function (e) { r.err = e.error; };
+        r.onend = function () { V.rec = null; if (a.ended || T.stop) return done(); if (!heard && a.currentTime > 12) return no('it heard nothing from the clip'); setTimeout(listen, 100); };
+        try { r.start(tr); V.rec = r; } catch (e) { return no('it only listens to the microphone'); }
+      }
+      a.addEventListener('timeupdate', function () { T.live = a.currentTime; T.secs = a.duration || 0; T.total = 1; tTick(); });
+      a.addEventListener('ended', function () { setTimeout(function () { if (V.rec) { try { V.rec.stop(); } catch (e) {} } else done(); }, 1500); });
+      ctx.resume(); a.play().then(listen, function () { no('the clip wouldn’t play'); });
     });
   }
   function vOrigin(where, spot) {
@@ -4150,21 +4410,25 @@
   async function voiceStart(where, spot) {
     var o = vOpt(), phone = o.eng === 'chrome', stream = null, ctx = null;
     if (phone && !(window.SpeechRecognition || window.webkitSpeechRecognition)) { toast('Phone speech isn’t available in this browser: choose another engine in Settings › Voice notes.', null, null, 6000); return; }
-    // (3.56, #220) Phone speech and the recording share one microphone stream: Chrome (135 and later) lets the recogniser
-    // listen to the app's own stream (start(track)), so the two no longer fight over the mic as they did on Android
-    // before 3.54. If this phone can't (start(track) refused, or the recogniser can't hear), it goes back to text only.
-    var share = false;
-    if (phone && o.keep && window.MediaRecorder && navigator.mediaDevices && navigator.mediaDevices.getUserMedia) {
-      try { stream = await navigator.mediaDevices.getUserMedia({ audio: { echoCancellation: true, noiseSuppression: true, autoGainControl: true, channelCount: 1 } }); share = true; }
-      catch (e) { stream = null; } // not allowed here: Phone speech asks for the microphone itself, as before
+    // (3.57) Phone speech keeps the recording in one of three ways, tried in this order with a real check (vWayCheck):
+    // plain: the recogniser opens the microphone itself while the app records from its own stream with no echo
+    //   cancellation or noise suppression (Android lets the speech service share the mic only with an app that is not
+    //   using a call-type source, which echo cancellation may ask for); shared: one stream given to both (start(track));
+    //   words: no recording (always works). The way that worked is remembered on this device; Settings can fix one.
+    var way = phone ? (o.keep && window.MediaRecorder && navigator.mediaDevices && navigator.mediaDevices.getUserMedia ? vWay() : 'words') : '';
+    if (phone && way !== 'words') {
+      try { stream = await navigator.mediaDevices.getUserMedia({ audio: VRAW }); }
+      catch (e) { stream = null; way = 'words'; } // not allowed here: Phone speech asks for the microphone itself, words only
+      if (stream) { try { ctx = new (window.AudioContext || window.webkitAudioContext)(); ctx.resume(); } catch (e) { ctx = null; } }
     }
+    var share = way === 'plain' || way === 'shared';
     if (!phone) { // (3.54, #7) the other engines open the microphone and split the talk at pauses
       if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) { toast('This browser can’t record sound.'); return; }
       try { stream = await navigator.mediaDevices.getUserMedia({ audio: { echoCancellation: true, noiseSuppression: true, autoGainControl: true, channelCount: 1 } }); }
       catch (e) { toast('The microphone wasn’t allowed. Allow it for this app in the browser’s site settings.', null, null, 6000); return; }
       try { ctx = new (window.AudioContext || window.webkitAudioContext)(); ctx.resume(); } catch (e) {}
     }
-    V = { on: true, eng: o.eng, stream: stream, ctx: ctx, noAudio: phone && !share, share: share, paused: false, recAcc: 0, recAt: Date.now(), lines: [], cardText: '', count: 0, recIds: [], q: Promise.resolve(), pending: 0, inFlight: 0, waiting: [],
+    V = { on: true, eng: o.eng, stream: stream, ctx: ctx, noAudio: phone && !share, share: share, way: way, wayAt: Date.now(), paused: false, recAcc: 0, recAt: Date.now(), lines: [], cardText: '', count: 0, recIds: [], q: Promise.resolve(), pending: 0, inFlight: 0, waiting: [],
       lastSpeech: Date.now(), lastSeg: 0, touch: Date.now(), pageTouch: 0, startedAt: Date.now(), buzzAt: Date.now(), later: [], msg: '', hidden: false };
     if (where === 'new' || !S.canvas) {
       var d = new Date(), d0 = newDraft('Walk · ' + d.toLocaleDateString(undefined, { day: 'numeric', month: 'short' }) + ', ' + d.toLocaleTimeString(undefined, { hour: 'numeric', minute: '2-digit' }), '');
@@ -4189,10 +4453,10 @@
     }
     vEl(); vTick(); vWake(true); vMotion(true); vLive(); updatePenQuick();
     vRecorder();
-    if (phone) vSpeech(); else vListen();
+    if (phone) { if (share) vLevel(); vSpeech(); } else vListen();
     V.timer = setInterval(vEvery, 500);
     S.canvas.voiceShow(V.hold || V.cardId, vBig() ? V.barH / 2 : 0);
-    vSay(phone ? 'Talk: words show as you speak' + (share ? '; the recording is kept for ▶.' : ' (text only, no recording).') : 'Talk: each pause writes what you said.');
+    vSay(phone ? 'Talk: words show as you speak' + (share ? '; the recording is kept for ▶ (' + VWAYS[way].toLowerCase() + ').' : ' (words only, no recording).') : 'Talk: each pause writes what you said.');
   }
   // A finger on the page: the page stays where you put it for a while (otherwise each new card is brought into view)
   document.addEventListener('pointerdown', function (e) { if (V.on && e.target.closest && e.target.closest('#canvasWrap')) V.pageTouch = Date.now(); }, true);
@@ -4292,20 +4556,21 @@
       var fin = '', intr = '';
       for (var i = e.resultIndex; i < e.results.length; i++) { if (e.results[i].isFinal) fin += e.results[i][0].transcript + ' '; else intr += e.results[i][0].transcript; }
       if (!t0) t0 = vRecSec();
-      got = true; V.sFails = 0;
+      got = true; V.sFails = 0; V.wordsAt = Date.now(); V.talkMs = 0;
       V.interim = vRoman(intr); V.lastSpeech = Date.now(); V.speaking = !!intr;
-      if (fin.trim()) { var s = t0, en = vRecSec(); t0 = 0; V.interim = ''; vUseAdd('chrome', Math.max(1, en - s)); vApply(vRoman(fin), { s: s, e: en, at: Date.now(), listen: V.paused && V.listenUntil > Date.now() }); }
+      if (fin.trim()) { vWayOk(); V.finals = (V.finals || 0) + 1; var s = t0, en = vRecSec(); t0 = 0; V.interim = ''; vUseAdd('chrome', Math.max(1, en - s)); vApply(vRoman(fin), { s: s, e: en, at: Date.now(), listen: V.paused && V.listenUntil > Date.now() }); }
       vTick();
     };
     r.onerror = function (e) {
       r.err = e.error;
-      if (V.share && (e.error === 'audio-capture' || e.error === 'not-allowed' && V.stream)) { r.unshare = e.error; return; } // tried again without the shared stream (onend)
+      if (V.share && (e.error === 'audio-capture' || e.error === 'not-allowed' && V.stream)) { r.unshare = e.error; return; } // the next way is tried (onend)
+      if (e.error === 'no-speech') V.noSp = (V.noSp || 0) + 1; // (3.57) counted for the check: the app's mic heard speech, Phone speech heard none
       if (VSPEECH_WHY[e.error]) { V.sStop = true; vSay(VSPEECH_WHY[e.error], true); } // it won't work by trying again
     };
     r.onend = function () {
       V.rec = null; V.interim = ''; if (V.closing) { if (V.sDone) V.sDone(); return; }
-      if (r.unshare) { vUnshare(r.unshare); return; }
-      if (V.share && !got && !V.heard && r.err !== 'aborted' && Date.now() - began < 1500 && (V.sFails || 0) >= 2) { vUnshare('it heard nothing'); return; } // a phone that takes the track but hears nothing through it
+      if (r.unshare) { vNextWay(r.unshare === 'audio-capture' ? 'the microphone was busy' : r.unshare); return; }
+      if (V.share && !got && !V.heard && r.err !== 'aborted' && Date.now() - began < 1500 && (V.sFails || 0) >= 2) { vNextWay('it kept stopping'); return; } // a phone that takes the track but can't listen through it
       if (got) V.heard = true;
       if (!got && r.err !== 'no-speech' && r.err !== 'aborted' && Date.now() - began < 1500) V.sFails = (V.sFails || 0) + 1; // it stopped at once, without hearing anything
       if (V.sFails >= 6 && !V.sStop) { V.sStop = true; vSay('Phone speech keeps stopping by itself, so it has been stopped. Try again later, or use another engine.', true); }
@@ -4313,19 +4578,58 @@
       if (!V.paused || V.listenUntil > Date.now()) setTimeout(function () { if (V.on && !V.rec && !V.closing && (!V.paused || V.listenUntil > Date.now())) vSpeech(); }, android ? 120 : 250);
     };
     r.onspeechstart = function () { if (!t0) t0 = Math.max(0, vRecSec() - 0.4); };
-    var tr = V.share && V.stream && V.stream.getAudioTracks()[0];
-    if (tr && tr.readyState !== 'live') { vUnshare('ended'); return; }
+    var tr = V.way === 'shared' && V.stream && V.stream.getAudioTracks()[0];
+    if (V.share && V.stream && V.stream.getAudioTracks()[0] && V.stream.getAudioTracks()[0].readyState !== 'live') { vNextWay('the microphone stopped'); return; }
     try { if (tr) r.start(tr); else r.start(); V.rec = r; }
-    catch (e) { V.rec = null; if (tr) { vUnshare('refused'); return; } V.sFails = (V.sFails || 0) + 1; }
+    catch (e) { V.rec = null; if (tr) { vNextWay('this phone refused it'); return; } V.sFails = (V.sFails || 0) + 1; }
   }
-  // (3.56, #220) This phone can't let Phone speech share the microphone: keep the words, drop the recording (as in 3.54).
-  // What was recorded so far is still saved for the cards made from it.
-  function vUnshare(why) {
-    if (!V.share) return;
-    V.share = false; V.noAudio = true; V.sFails = 0; V.sStop = false;
-    var st = V.stream, done = vEndRecording();
-    done.then(function () { try { if (st) st.getTracks().forEach(function (t) { t.stop(); }); } catch (e) {} if (V.stream === st) V.stream = null; });
-    vSay('Phone speech can’t share the microphone with the recording on this phone' + (why ? ' (' + why + ')' : '') + ', so only the words are kept (no ▶).', true);
+  // (3.57) Phone speech's three ways (see voiceStart). The check: the app reads the level of its own microphone stream;
+  // when it hears speech for a while but Phone speech writes nothing for a few seconds ("no-speech" counted too), the
+  // next way is tried and the bar says so. Words arriving while the app's own stream stays silent (the recording would be
+  // empty) moves on too. The way that wrote words is remembered on this device (PREF.vWayOk) and tried first next time.
+  var VWAYS = { plain: 'Plain mic alongside', shared: 'One shared stream', words: 'Words only' }, VWAY_ORDER = ['plain', 'shared', 'words'];
+  var VRAW = { echoCancellation: false, noiseSuppression: false, autoGainControl: false, channelCount: 1 };
+  function vWay0() { return VWAYS[PREF.vWayOk] ? PREF.vWayOk : 'plain'; } // the one this phone starts with when trying each way
+  function vWay() { var w = vOpt().way; return VWAYS[w] ? w : vWay0(); }
+  function vWayOk() { // words came: this way works here (with a recording, only if the app's own stream heard sound too)
+    if (!V.on || V.eng !== 'chrome' || !V.way || PREF.vWayOk === V.way) return;
+    if (V.share && !V.lvHeard) return;
+    PREF.vWayOk = V.way; savePref();
+  }
+  function vLevel() { // the app's own stream, read ten times a second (an analyser: no work on the audio itself)
+    try {
+      var src = V.ctx.createMediaStreamSource(V.stream), an = V.ctx.createAnalyser(); an.fftSize = 1024; src.connect(an);
+      var buf = new Float32Array(an.fftSize), nf = 0.004;
+      V.lvSrc = src; V.talkMs = 0; V.lvHeard = false; V.wordsAt = 0;
+      V.lvT = setInterval(function () {
+        if (!V.on || V.closing || !V.share) return;
+        an.getFloatTimeDomainData(buf); var sum = 0; for (var i = 0; i < buf.length; i++) sum += buf[i] * buf[i];
+        var rms = Math.sqrt(sum / buf.length), loud = rms > Math.max(0.015, nf * 3);
+        if (!loud) nf = nf * 0.97 + rms * 0.03;
+        if (rms > 0.003) V.lvHeard = true;
+        if (V.paused) return;
+        if (loud) V.talkMs += 100;
+        vWayCheck();
+      }, 100);
+    } catch (e) {}
+  }
+  function vWayCheck() {
+    if (!V.share || V.closing || V.paused) return;
+    var now = Date.now(), quiet = now - Math.max(V.wordsAt || 0, V.wayAt || 0);
+    if (V.talkMs >= 2500 && quiet > 6000) { vNextWay('your voice reached the app but no words came' + (V.noSp ? ', ' + V.noSp + '× “no speech”' : '')); return; } // speech on the app's mic, no words from Phone speech
+    if (V.way === 'plain' && (V.finals || 0) >= 3 && !V.lvHeard && now - V.wayAt > 8000) vNextWay('the recording stayed silent'); // words, but the app's own stream got nothing
+  }
+  function vNextWay(why) {
+    if (!V.on || !V.share) return;
+    var next = VWAY_ORDER[VWAY_ORDER.indexOf(V.way) + 1] || 'words', from = V.way;
+    V.way = next; V.wayAt = Date.now(); V.talkMs = 0; V.noSp = 0; V.finals = 0; V.sFails = 0; V.sStop = false;
+    if (V.rec) { var r0 = V.rec; V.rec = null; r0.onend = null; r0.onerror = null; r0.onresult = null; try { r0.abort(); } catch (e) {} }
+    if (next === 'words') {
+      V.share = false; V.noAudio = true;
+      var st = V.stream, done = vEndRecording(); clearInterval(V.lvT);
+      done.then(function () { try { if (V.lvSrc) V.lvSrc.disconnect(); if (st) st.getTracks().forEach(function (t) { t.stop(); }); } catch (e) {} if (V.stream === st) V.stream = null; });
+    }
+    vSay('Phone speech: ' + VWAYS[from].toLowerCase() + ' didn’t work here (' + why + '), so trying ' + VWAYS[next].toLowerCase() + (next === 'words' ? ': only the words are kept, no ▶.' : '; the recording goes on.'), true);
     setTimeout(function () { if (V.on && !V.rec && !V.closing && (!V.paused || V.listenUntil > Date.now())) vSpeech(); }, 400);
   }
   // (3.54, #5) Pieces go to the engine at once, up to three at a time, and are written in the order they were said.
@@ -4350,7 +4654,7 @@
     });
     me.q = me.q.then(function () { return job; }).then(function (text) {
       me.pending--;
-      if (!me.on) return;
+      if (!me.on || (me.clip && T.stop)) return; // (3.57) Transcribe stopped: the rest is dropped
       if (text === null) { if (!p.listen) vApply('(not written: ▶ to listen)', p, true); vTick(); return; }
       text = vRoman(text).replace(/^["'“]+|["'”]+$/g, '').trim();
       if (/^(?:\(|\[)?(?:no speech|silence|music|inaudible)(?:\)|\])?\.?$/i.test(text)) text = '';
@@ -4367,7 +4671,7 @@
     }
     if (vOpt().gap && V.lastSeg && p.at - V.lastSeg > vOpt().gap * 1000 + 900 && V.cardId) V.forceCard = true; // a long pause: a new card (only if chosen, #218)
     V.lastSeg = p.at;
-    if (!failed && VCMD.stop.test(text)) { var before = text.split(VCMD.stop)[0]; if (before.trim()) vWrite(before, p); vFinish(); return; }
+    if (!failed && !V.clip && VCMD.stop.test(text)) { var before = text.split(VCMD.stop)[0]; if (before.trim()) vWrite(before, p); vFinish(); return; }
     var sentences = failed ? [text] : text.split(/(?<=[.?!।])\s+/);
     sentences.forEach(function (snt) {
       if (!failed && VCMD.link.test(snt)) { vLinkBy(snt); return; }
@@ -4377,7 +4681,7 @@
         ['rec', 'col', 'card'].forEach(function (k) { if (failed) return; var mm = VCMD[k].exec(rest); if (mm && (!m || mm.index < m.index)) { m = mm; kind = k; } });
         if (!m) { vWrite(rest, p); break; }
         vWrite(rest.slice(0, m.index), p);
-        if (kind === 'rec') { if (!V.closing) vNewRecording(); } else if (kind === 'col') vNewCol(); else V.forceCard = true;
+        if (kind === 'rec') { if (V.clip) vNewCol(); else if (!V.closing) vNewRecording(); } else if (kind === 'col') vNewCol(); else V.forceCard = true;
         rest = rest.slice(m.index + m[0].length).replace(/^[\s,.;:!?-]+/, '');
       }
     });
@@ -4385,13 +4689,13 @@
   }
   function vColX() { return V.origin.x + V.col * 360; }
   function vNewCol() { if (!V.on) return; V.col++; V.colIds = []; V.forceCard = true; }
-  function vShowCard(id) { if (Date.now() - V.pageTouch > 5000) S.canvas.voiceShow(id, vBig() && !V.hidden ? V.barH / 2 : 0); } // kept clear of the bar
+  function vShowCard(id) { if (V.clip) { if (V.count <= 1 && !V.shown) { V.shown = 1; S.canvas.voiceShow(id, 0); } return; } if (Date.now() - V.pageTouch > 5000) S.canvas.voiceShow(id, vBig() && !V.hidden ? V.barH / 2 : 0); } // kept clear of the bar
   function vWrite(t, p) {
     t = String(t || '').replace(/^[\s,.;:-]+/, '').replace(/\s+$/, ''); if (!t) return;
     var cap = t.length > 1 ? t[0].toUpperCase() + t.slice(1) : t; // a card starts with a capital; words added to it don't get one (#218)
     var adding = !V.hold && V.cardId && !V.forceCard;
     if (!adding) t = cap;
-    var o = vOpt(), au = V.mr && o.keep && !V.noAudio ? { f: '', s: p.s, e: p.e } : null;
+    var o = vOpt(), au = V.clip ? { f: V.clip, s: p.s, e: p.e } : V.mr && o.keep && !V.noAudio ? { f: '', s: p.s, e: p.e } : null; // (3.57) a transcribed clip: the card plays its part of the clip
     if (V.hold) { // the first words fill the "Listening…" card (moved on if a new column was asked for first)
       var hid = V.hold; V.hold = null;
       if (V.col) S.canvas.voiceRemove(hid);
@@ -4488,7 +4792,7 @@
     else { vWake(true); V.hidden = false; vSay('The screen went off or the app was left, so the voice note paused. Tap Continue.'); }
   });
   function vStopAll() {
-    clearInterval(V.timer);
+    clearInterval(V.timer); clearInterval(V.lvT);
     try { if (V.proc) { V.proc.disconnect(); V.src.disconnect(); } } catch (e) {}
     try { if (V.rec) { V.rec.onend = null; V.rec.stop(); } } catch (e) {}
     try { if (V.ctx) V.ctx.close(); } catch (e) {}
@@ -4591,7 +4895,9 @@
         sub('Gemini model') + pick(GM.map(function (m) { return opt('gm', m[0], m[1], m[2]); }).join('') + (GM.some(function (m) { return m[0] === o.gm; }) ? '' : opt('gm', o.gm, o.gm, 'your own'))) +
         field('gmx', 'Another model', 'text', '', 'its name, e.g. gemini-3.5-flash') +
         sub('Groq model') + pick(opt('gq', 'whisper-large-v3', 'Whisper large v3', 'more accurate') + opt('gq', 'whisper-large-v3-turbo', 'Whisper large v3 turbo', 'faster')) +
-        sub('Phone speech listens for') + pick(opt('lang', 'hi-IN', 'Hindi (India)') + opt('lang', 'en-IN', 'English (India)')) + '</div>' +
+        sub('Phone speech listens for') + pick(opt('lang', 'hi-IN', 'Hindi (India)') + opt('lang', 'en-IN', 'English (India)')) +
+        sub('Phone speech keeps the recording by') + pick(opt('way', 'auto', 'Trying each way', 'in use on this phone: ' + VWAYS[vWay0()].toLowerCase()) + VWAY_ORDER.map(function (w) { return opt('way', w, VWAYS[w]); }).join('')) +
+        '<p style="margin-top:6px !important">Plain mic alongside: Phone speech opens the microphone and the app records next to it. One shared stream: both use the app’s microphone. Words only: no recording, always works. With “Trying each way” the app moves to the next one when Phone speech hears nothing, and remembers what worked on this phone.</p></div>' +
       '<div class="set"><b>Usage and what to keep in mind</b><p>Counted on this device, for each engine.</p>' +
         Object.keys(VENG).map(function (e) { return '<div class="vuse"><b>' + esc(VENG[e].long) + '</b><small class="vu">' + esc(vUseLine(e)) + '</small>' + vMind(e, true) + '</div>'; }).join('') +
         field('rate', 'Sarvam price, ₹ an hour', 'number', o.rate) + '<button type="button" data-act="vreset">Reset usage counts</button></div>' +
@@ -5015,6 +5321,12 @@
   var A = 'var(--accent)', Y = '#f2c94c', INKC = 'var(--ink)', MUT = 'var(--muted)', SOFT = 'var(--accent-soft)', SURF = 'var(--surface)', RULE = 'var(--rule)';
   function art(inner) { return '<svg viewBox="0 0 240 140" class="wn-art" aria-hidden="true">' + inner + '</svg>'; }
   var SLIDES = [
+    { t: 'Voice and Transcribe cards, text tools, colour pickers', d: 'Voice opens its own card now, like Text and Colours: Add to a card (tap a card and talk into it), Tap a spot (a new card where you tap) and ?. With a card picked or being typed in, Voice records into it at once. Phone speech tries three ways to keep the recording and remembers the one that works on your phone (Settings › Voice notes shows it). New in Talk: Transcribe writes a sound clip already on the page as cards, beside it or into a card, and ▶ on each plays its part. The Text card is just text tools now, Character and Paragraph (Paper is in the Paper tool). The Colours card has a colour wheel, a square and sliders right in it, with the hex code, and a real eyedropper. Opening one card closes the other.',
+      a: art('<rect x="0" y="0" width="240" height="140" fill="' + SOFT + '" opacity=".35"/>' +
+        '<circle cx="54" cy="70" r="40" fill="none" stroke="url(#wnHue)" stroke-width="12"/><defs><linearGradient id="wnHue" x1="0" x2="1"><stop offset="0" stop-color="#e53935"/><stop offset=".33" stop-color="#43a047"/><stop offset=".66" stop-color="#1e88e5"/><stop offset="1" stop-color="#d81b60"/></linearGradient></defs>' +
+        '<rect x="38" y="54" width="32" height="32" rx="3" fill="' + A + '" opacity=".8"/>' +
+        '<rect x="112" y="18" width="112" height="50" rx="8" fill="' + SURF + '" stroke="' + RULE + '"/><path d="M122 34h70M122 46h54" stroke="' + INKC + '" stroke-width="3" stroke-linecap="round"/><circle cx="210" cy="56" r="7" fill="none" stroke="' + A + '" stroke-width="2"/><path d="M208 53v6l5-3z" fill="' + A + '"/>' +
+        '<rect x="112" y="80" width="112" height="40" rx="8" fill="' + SURF + '" stroke="' + RULE + '"/><path d="M122 100h4M130 92v16M136 88v24M142 95v10M148 90v20M154 96v8" stroke="' + MUT + '" stroke-width="3" stroke-linecap="round"/><text x="164" y="104" font-size="13" fill="' + INKC + '">♪ clip</text>') },
     { t: 'Voice notes: one card per recording, and ▶ with Phone speech', d: 'A recording now writes into one card: pauses no longer cut it up. Say “agla point” or tap New card for the next one (Settings › Voice notes › Cards can bring back a new card after a pause). The Voice tool’s choices sit beside it like every other tool: Empty part, Tap a spot (tap a card to add to it; you can type into it too) and ? for how it works. Phone speech now keeps the recording as well, where the phone lets it share the microphone, so ▶ works with it; ▶ opens a small player under the card with pause and a slider over just that card’s part.',
       a: art('<rect x="0" y="0" width="240" height="140" fill="' + SOFT + '" opacity=".35"/><rect x="8" y="30" width="26" height="80" rx="13" fill="#26272b"/><rect x="12" y="78" width="18" height="18" rx="9" fill="' + A + '"/>' +
         '<rect x="40" y="70" width="44" height="54" rx="12" fill="' + SURF + '" stroke="' + RULE + '"/><path d="M48 82h28M48 94h28" stroke="' + MUT + '" stroke-width="3" stroke-linecap="round"/><text x="58" y="116" font-size="11" fill="' + MUT + '">?</text>' +

@@ -14,17 +14,21 @@ It asks Google only for the files it makes (`drive.file`), never the rest of Dri
   Typing carries on after coming back from another app.
 - Voice notes (3.53, reworked in 3.54): talk while walking, in Hinglish; each spurt of thought becomes a card in Roman letters.
   Start from + › Voice note on the notes screen (3.54.1: + opens Voice note and Text note, like Keep; a new note in the main folder, highlighted on the grid until opened) or Voice
-  among the tools (in the Talk workspace and All tools). 3.56: the Voice tool's choices are sub-tools beside it, like every
-  other tool: Empty part (right of everything on the page), Tap a spot (on a card: the words are added to it, and typing into
-  it still works) and ? (how it works); no sheet.
+  among the tools (in the Talk workspace and All tools). 3.57: the Voice tool's choices are in its own card beside it, like
+  Text and Colours: Add to a card (tap a card; the recording goes on in it, and typing into it still works), Tap a spot (a
+  new card where you tap) and ? (how it works); with a card picked or being typed in, tapping Voice records into it at once.
+  (3.56's Empty part is gone; + › Voice note still makes a new note.)
   The note is kept from the first moment: a "Listening…" card is filled by the first words (if nothing is heard, a new note
   says so and an existing note gets the card taken away again). Each pause sends what was said since the last one to the
   engine chosen in Settings › Voice notes: Gemini (key from Google AI Studio; free tier, Google may use the audio; asked to
   answer without thinking first: `thinkingLevel` minimal for Gemini 3 and later, `thinkingBudget` for 2.5; Flash or
   Flash-Lite or a model you name), Groq Whisper (free tier; `language=hi`, Whisper large v3 by default or turbo), Phone speech
-  (Chrome's own, no key; 3.56: the app opens the microphone once and hands the same stream to the recogniser with
-  `start(track)` (Chrome 135 and later) and to the recording, so ▶ works with Phone speech too; if the phone refuses the
-  track or hears nothing through it, it goes back to text only (3.54's way) and says so; started again after each phrase on Android, stopped with a plain-words reason and an offer of another engine when it can't listen) or
+  (Chrome's own, no key; 3.57: the recording next to it is kept in one of three ways, tried in order: plain mic alongside
+  (the recogniser opens the microphone itself and the app records from its own stream with echo cancellation, noise
+  suppression and gain control off), one shared stream (`start(track)`, Chrome 135 and later), words only (no ▶). The app
+  reads the level of its own stream: if it hears speech for a while but no words come for about 6 s ("no speech" counted
+  too), or words come while its own stream stays silent, it moves to the next way and says so on the bar. The way that
+  wrote words is remembered on the device and tried first; Settings › Voice notes shows it and can fix one; started again after each phrase on Android, stopped with a plain-words reason and an offer of another engine when it can't listen) or
   Sarvam (paid, ₹30 an hour). Gemini pieces end after about 0.9 s of quiet, Groq and Sarvam after about 1.4 s (more context
   each), all at 25 s at most; up to three are sent at once and written in the order they were said, each try with a 45 s time
   limit. Any Devanagari is turned into Roman letters on the device. Keys and usage counts (time today and this month per
@@ -44,7 +48,12 @@ It asks Google only for the files it makes (`drive.file`), never the rest of Dri
   Drive › Attachments (Opus, about 16 kbps, about 7 MB an hour; not kept on the phone once copied); each card keeps its part
   (`au` in the box marker: file, start, end) and ▶ on the card plays it (the one player; 3.53 also put a player above the
   column). 3.56: ▶ opens a small player under the card: pause/play, a slider over just that card's part, the time, ×.
-  A card picked with Tap a spot that already plays an earlier recording keeps that one (one `au` per card). Versions before 3.53 drop `au` when they re-save a note (the cards and text stay).
+  A card added to that already plays an earlier recording keeps that one (one `au` per card).
+  Transcribe (3.57, Talk and All tools): a sound clip already on the page (Add › Files) is written as cards, beside the
+  clip or into a card you tap, with Gemini, Groq or Sarvam: the clip is cut at its pauses and sent piece by piece, the
+  words go through the same spoken commands, and each card gets `au` pointing at the clip, so ▶ plays its part (no new
+  saved field). Phone speech can only listen live: the clip is played into it at normal speed where the phone accepts a
+  track that isn't the microphone; otherwise the app says so. Versions before 3.53 drop `au` when they re-save a note (the cards and text stay).
 - Scroll mode (3.45, in place of Linear mode): the free canvas with zoom, turning and everything else, but one finger
   (and the mouse wheel) moves the page only straight up and down or straight across the screen, whichever way the move
   starts, even on a turned page. Two fingers still zoom, turn and move freely. The Scroll / Free button next to Map
@@ -63,7 +72,11 @@ It asks Google only for the files it makes (`drive.file`), never the rest of Dri
   hold a key (Space by default; or Alt, Ctrl, Shift) and drag with the pen or mouse to move the page; each pen button and the pen's eraser end
   can erase while held, move the page, or undo (the eraser end erases by default; the buttons do nothing until chosen).
   Colours (3.46): the Colours card has a palette to choose (Basic, Pastel, Earth, Vivid, Greys, and your own: New palette…, + Add this colour, Remove…),
-  a Recent row, and an eyedropper (the browser's EyeDropper: Chrome and Edge on a computer; the button is left out where there is none, e.g. Android).
+  a Recent row, and an eyedropper (the browser's EyeDropper; the button is left out where the browser has none).
+  3.57 (#222): no More… button; the card itself has three ways to choose any colour, as tabs: a colour wheel (hue ring with
+  a strength/brightness square inside), a square with a hue bar, and sliders (hue, strength, brightness), with the colour's
+  hex code to read or type; the card is smaller and the eyedropper has its own icon. (#223) Opening a tool card, the
+  Colours card, Layers or History closes the one already open.
   Palettes and recents stay on the device. Pen › Pressure › Curve: Soft, Normal, Firm, or Custom, a graph with two handles to drag (a cubic Bézier
   from no pressure to full pressure); it changes the width each new point is given, so nothing new is saved in a note. Pen › Averaging (3.46)
   follows the average of the last stretch of the line (up to 40 screen pixels), next to Smoothing (rounds the line off) and the Stabiliser (a rope).
@@ -76,9 +89,12 @@ It asks Google only for the files it makes (`drive.file`), never the rest of Dri
   along itself (up to 40 screen px). The Connect card also has the Paper choices. Workspaces (3.54): one button for each of
   Write, Draw, Board, Talk and All tools (each with its picture and colour; Talk's is rose); one tap switches. Voice is in
   Talk (and All), Artboard in Board (and All); Paper (sticky notes, cards, sheets, cardboard) is its own tool in Board (and
-  All, and in the other layouts) with its own card, and stays on the Text and Connect cards.
+  All, and in the other layouts) with its own card, and stays on the Connect card. 3.57 (#221): the Text card holds only text
+  tools, in two parts like Affinity's panels: Character (font, size, bold, italic, underline, strikethrough, colour,
+  highlight, letter spacing, clear formatting) and Paragraph (Body, H1–H3, quote, code, alignment, lists and indent, line
+  spacing, space between paragraphs); with no text box in use they show dimmed with a hint.
   (3.55) The workspace buttons sit in a row at the top, under the tabs; the rail on the left holds just that workspace's
-  tools (Hand and Select in every one). Talk: Voice only. Board: Paper, Artboard, Connect and Image (no Colours button in
+  tools (Hand and Select in every one). Talk: Voice and Transcribe (3.57). Board: Paper, Artboard, Connect and Image (no Colours button in
   Talk or Board). Text, Pen and Erase are in Write, Draw and All tools.
   Movable bars (3.51): every tool bar and card has a grip (the short line on its top, or on its left for a bar lying across) to
   move it, and a resize mark at its bottom where it makes sense: a tool bar flows into more columns or rows (every tool stays
