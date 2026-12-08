@@ -72,6 +72,9 @@ It asks Google only for the files it makes (`drive.file`), never the rest of Dri
   Write, Draw, Board, Talk and All tools (each with its picture and colour; Talk's is rose); one tap switches. Voice is in
   Talk (and All), Artboard in Board (and All); Paper (sticky notes, cards, sheets, cardboard) is its own tool in Board (and
   All, and in the other layouts) with its own card, and stays on the Text and Connect cards.
+  (3.55) The workspace buttons sit in a row at the top, under the tabs; the rail on the left holds just that workspace's
+  tools (Hand and Select in every one). Talk: Voice only. Board: Paper, Artboard, Connect and Image (no Colours button in
+  Talk or Board). Text, Pen and Erase are in Write, Draw and All tools.
   Movable bars (3.51): every tool bar and card has a grip (the short line on its top, or on its left for a bar lying across) to
   move it, and a resize mark at its bottom where it makes sense: a tool bar flows into more columns or rows (every tool stays
   visible), a card (a tool's settings, Layers, History) gets wider or taller. Kept on the device for each layout and each screen
@@ -81,7 +84,7 @@ It asks Google only for the files it makes (`drive.file`), never the rest of Dri
   oldest first; a tap goes straight to a step, and undo and redo work as before. Drawing after going back keeps the later steps
   as a side branch under the step they left from (tap it to open, tap a step in it to go there); ☆ saves a step by name and keeps
   it even past the 200 steps kept. Lasts while the note is open, on the device only: nothing of it is written in the note.
-  Artboards (3.52): the Artboard tool (in every tool layout; in the Draw, Board and All tools workspaces) draws named frames on
+  Artboards (3.52): the Artboard tool (in every tool layout; in the Board and All tools workspaces) draws named frames on
   the page; drag inside one for an artboard in it (any depth). What belongs to an artboard is worked out from where things are:
   a line, fill, picture, Text art, text box, paper or smaller artboard belongs when its middle is inside (or, chosen in the
   Artboard card, only when all of it is), to the smallest artboard holding it; a collective goes as one. So drawing over an
