@@ -1868,6 +1868,11 @@
       var md = String(b.md || '').replace(/\s+$/, '');
       return self.voiceSet(id, md ? md + ' ' + t : t, au);
     };
+    self.voicePicked = function () { // (3.57) the card picked or being typed in, if any: Voice records into it at once
+      var ab = active && active.box && vBox(active.box.id), typing = ab && editors[ab.id] && editors[ab.id].el.contains(document.activeElement);
+      var b = (typing && ab) || (selected && selected.kind === 'box' && vBox(selected.id)); // being typed in right now, or picked
+      return b && editors[b.id] ? vInfo(b) : null;
+    };
     self.voiceAt = function (x, y) { // the card (any text box) under a point on the page, for "Tap a spot" on a card
       var hit = self.voiceBoxes().filter(function (b) { return (b.md.trim() || b.id !== boxes[0].id) && x >= b.x && x <= b.x + b.w && y >= b.y && y <= b.y + b.h; });
       return hit.length ? hit[hit.length - 1] : null;

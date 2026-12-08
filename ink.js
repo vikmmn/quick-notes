@@ -3508,6 +3508,10 @@
     self.selectAt = function (p) { tapPick(p); };
     self.selBox = function () { return sel && sel.box ? { x: sel.box.x, y: sel.box.y, w: sel.box.w, h: sel.box.h } : null; };
     self.selection = function () { return sel ? { items: sel.items.length, boxes: sel.boxes.length } : null; };
+    self.clips = function () { // (3.57) the sound clips on the page (Transcribe), the picked one first
+      var out = []; layers.forEach(function (l) { l.items.forEach(function (it) { if (it.t === 'i' && it.mk === 'audio' && it.src) out.push({ id: it.id, src: it.src, ttl: it.ttl || 'Sound', x: it.x, y: it.y, w: it.w, h: it.h, sel: !!(sel && sel.items.indexOf(it) > -1) }); }); });
+      return out.sort(function (a, b) { return b.sel - a.sel; });
+    };
     self.reset = function () { // after undo/redo replaced the layers
       if (!layers.length) layers.push(newLayer());
       if (!active() || active().id !== activeId) activeId = layers.filter(function (l) { return l.id === activeId; }).length ? activeId : layers[layers.length - 1].id;
