@@ -1919,6 +1919,15 @@
       var md = String(b.md || '').replace(/\s+$/, '');
       return self.voiceSet(id, md ? md + ' ' + t : t, au);
     };
+    // (3.59) Collect: the words picked in the card being typed in, and where a card is (links back to it find it by id).
+    self.pickedText = function () {
+      if (!active || !editors[active.box.id]) return null;
+      var ed = active.ed, sl = ed.state.selection; if (sl.empty) return null;
+      var t = ed.state.doc.textBetween(sl.from, sl.to, '\n\n', ' ').replace(/[ \t]+\n/g, '\n').trim();
+      return t ? { id: active.box.id, text: t } : null;
+    };
+    self.boxRect = function (id) { var b = vBox(id); if (!b) return null; var e = editors[id]; return { x: b.x, y: b.y, w: e ? e.el.offsetWidth : (b.w || 300), h: e ? e.el.offsetHeight : (b.h || 60) }; };
+    self.showBox = function (id) { var r = self.boxRect(id); if (!r) return false; centerOn(r.x + M + r.w / 2, r.y + M + r.h / 2); /* brought to the middle at the same zoom */ var e = editors[id]; if (e) { e.el.classList.remove('qn-flash'); void e.el.offsetWidth; e.el.classList.add('qn-flash'); setTimeout(function () { e.el.classList.remove('qn-flash'); }, 1600); } return true; };
     self.voicePicked = function () { // (3.57) the card picked or being typed in, if any: Voice records into it at once
       var ab = active && active.box && vBox(active.box.id), typing = ab && editors[ab.id] && editors[ab.id].el.contains(document.activeElement);
       var b = (typing && ab) || (selected && selected.kind === 'box' && vBox(selected.id)); // being typed in right now, or picked
