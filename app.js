@@ -532,8 +532,10 @@
     // (The strip was built before but never shown.) Not at "All notes" (the drawer lists those), not in a label view,
     // and not the folders where the app keeps pictures and fonts.
     var subs = rootId() && S.folder && !S.label ? childrenOf(S.folder).filter(function (f) { return !(S.folder === rootId() && (f.name === 'Attachments' || f.name === 'Fonts')); }) : [];
-    $('subfolders').classList.toggle('hidden', !subs.length);
-    $('subfolders').innerHTML = subs.length ? subs.map(function (f) {
+    // (3.54.1, #213) The strip shows in any folder, so "New folder" is there even before it has folders inside.
+    var subOn = !!(rootId() && S.folder && !S.label);
+    $('subfolders').classList.toggle('hidden', !subOn);
+    $('subfolders').innerHTML = subOn ? subs.map(function (f) {
       return '<div class="folder" data-folder="' + esc(f.id) + '">' + icon('folder') + '<span>' + esc(f.name) + '</span><small>' + countIn(f.id) + '</small></div>';
     }).join('') + '<div class="folder" data-newfolder="1" style="color:var(--muted)">' + icon('plus') + '<span>New folder</span></div>' : '';
     var plimit = S.plimit || 100;
