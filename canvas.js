@@ -887,6 +887,8 @@
       if (ev.pointerType === 'mouse' && !mouseToo) return; // a mouse scrolls with its wheel
       drag = { type: 'pan', id: ev.pointerId, fingers: {}, lx: ev.clientX, ly: ev.clientY, moved: false, t: Date.now() };
       drag.fingers[ev.pointerId] = [ev.clientX, ev.clientY];
+      // (3.54.1, #212) On a phone, a finger that starts in the system's edge strip is Android's back swipe: the page stays put.
+      if (ev.pointerType === 'touch' && Math.min(screen.width, screen.height) < 600 && (ev.clientX < 24 || ev.clientX > window.innerWidth - 24)) drag.edge = true;
       if (panV) { cancelAnimationFrame(panV.raf); panV = null; }
     }
     // Pen and finger movement while drawing: every in-between point (coalesced events), as early as the browser
@@ -928,6 +930,7 @@
         if (!(ev.pointerId in drag.fingers)) return;
         var prev = drag.fingers[ev.pointerId];
         var n = Object.keys(drag.fingers).length;
+        if (drag.edge && n === 1) { drag.moved = drag.moved || Math.abs(ev.clientX - drag.lx) + Math.abs(ev.clientY - drag.ly) > 8; return; } // (#212) the back swipe
         var dx = (ev.clientX - prev[0]) / n, dy = (ev.clientY - prev[1]) / n;
         drag.fingers[ev.pointerId] = [ev.clientX, ev.clientY];
         if (n === 1 && scrollMode()) { // (3.45) Scroll mode: straight up and down or straight across the screen, as the move starts
