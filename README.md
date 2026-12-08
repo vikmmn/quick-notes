@@ -13,7 +13,7 @@ It asks Google only for the files it makes (`drive.file`), never the rest of Dri
   types (tap text to type in it, double-tap empty space for new text). Two fingers move, zoom and turn with every tool. On a phone, a one-finger swipe that starts at the very left or right edge is left to Android's back gesture and doesn't move the page (3.54.1).
   Typing carries on after coming back from another app.
 - Voice notes (3.53, reworked in 3.54): talk while walking, in Hinglish; each spurt of thought becomes a card in Roman letters.
-  Start from the microphone on the notes screen (a new note in the main folder, highlighted on the grid until opened) or Voice
+  Start from + › Voice note on the notes screen (3.54.1: + opens Voice note and Text note, like Keep; a new note in the main folder, highlighted on the grid until opened) or Voice
   among the tools (in the Talk workspace and All tools): an empty part of the page, a spot tapped, an artboard, or a new note.
   The note is kept from the first moment: a "Listening…" card is filled by the first words (if nothing is heard, a new note
   says so and an existing note gets the card taken away again). Each pause sends what was said since the last one to the

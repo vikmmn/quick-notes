@@ -380,7 +380,17 @@ try { (function () { var p = JSON.parse(localStorage.getItem('qn-pen') || '{}'),
     box-shadow: var(--shadow); bottom: calc(18px + env(safe-area-inset-bottom)); }
   .fab svg.i { width: 26px; height: 26px; }
   #newFab { right: 18px; }
-  #voiceFab { right: 86px; background: var(--surface); }
+  /* (3.54.1) Like Keep: + opens a short menu above it (Voice note, Text note); the + turns into × */
+  #newFab svg.i { transition: transform var(--m-dur, .2s) var(--m-ease, ease); }
+  #newFab[aria-expanded=true] svg.i { transform: rotate(45deg); }
+  :root[data-motion=off] #newFab svg.i { transition: none; }
+  #newBack { position: fixed; inset: 0; z-index: 24; }
+  #newMenu { position: fixed; z-index: 25; right: 18px; bottom: calc(86px + env(safe-area-inset-bottom)); display: flex; flex-direction: column; align-items: flex-end; gap: 10px; }
+  #newMenu button { display: flex; align-items: center; gap: 10px; min-height: 48px; padding: 0 18px 0 14px; border-radius: 16px;
+    background: var(--surface); border: 1px solid var(--rule); box-shadow: var(--shadow); color: var(--ink); font-size: 15px; }
+  #newMenu button svg.i { width: 22px; height: 22px; }
+  :root:not([data-motion=off]) #newMenu button { animation: qn-pop var(--m-dur) var(--m-ease) both; }
+  :root:not([data-motion=off]) #newMenu button:nth-child(2) { animation-delay: 30ms; }
   /* (3.54) Voice notes: a recording bar on the page in the app's own look (like its other floating bars; Paper or Studio,
      light or grey through the same colours), Big buttons for walking, the pill when it is hidden or the note is left,
      pocket lock, a card's play button. (3.53's separate dark screen is gone.) */
@@ -1049,8 +1059,11 @@ try { (function () { var p = JSON.parse(localStorage.getItem('qn-pen') || '{}'),
     <button type="button" data-pk="combine">Combine</button>
     <button type="button" class="pk-ic danger" data-pk="delete" title="Delete" aria-label="Delete"><svg class="i"><use href="#i-trash"/></svg></button>
     <button type="button" class="pk-ic" data-pk="cancel" title="Cancel" aria-label="Cancel">✕</button></div>
-  <button id="newFab" class="fab primary" type="button" aria-label="New note"><svg class="i"><use href="#i-plus"/></svg></button>
-  <button id="voiceFab" class="fab" type="button" aria-label="Voice note into a new note" title="Voice note: talk while walking; each thought becomes a card in a new note"><svg class="i"><use href="#i-mic"/></svg></button>
+  <button id="newFab" class="fab primary" type="button" aria-label="New note" aria-haspopup="menu" aria-expanded="false"><svg class="i"><use href="#i-plus"/></svg></button>
+  <div id="newBack" class="hidden"></div>
+  <div id="newMenu" class="hidden" role="menu" aria-label="New">
+    <button type="button" role="menuitem" data-new="voice" title="Talk while walking; each thought becomes a card in a new note"><svg class="i"><use href="#i-mic"/></svg>Voice note</button>
+    <button type="button" role="menuitem" data-new="text"><svg class="i"><use href="#i-type"/></svg>Text note</button></div>
 </section>
 
 <div id="drawerBack" class="drawer-back hidden"></div>
