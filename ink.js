@@ -2289,6 +2289,8 @@
         var hasE = sel.items.length && sel.items.every(lockedE);
         h = T('Lock') + '<button type="button" data-lk="e" aria-pressed="' + hasE + '">Can\'t be erased</button>' +
           '<button type="button" data-lk="s" title="It stops being selectable; tap its little sign to unlock it">Can\'t be selected</button><button type="button" data-act="back">Done</button>';
+      } else if (mode === 'combine') { // (3.58) several cards into one
+        h = T('Combine ' + sel.boxes.length + ' cards') + '<button type="button" data-act="cmb-keep" title="A new card beside them with all their text and recordings; these stay">New card beside</button><button type="button" data-act="cmb-move" title="One card in their place with all their text and recordings; these go">In their place</button><button type="button" data-act="back">Cancel</button>';
       } else if (mode === 'layer') {
         h = T('Move to layer') + layers.slice().reverse().map(function (l) { return '<button type="button" data-tol="' + l.id + '">' + esc(l.name) + '</button>'; }).join('') + '<button type="button" data-act="back">Cancel</button>';
       } else {
@@ -2311,6 +2313,8 @@
           (sel.items.length ? B('warp', sel.warp ? 'Done distorting' : 'Distort (corners: perspective, sides: skew)', sel.warp ? '<path d="M5 12l5 5 9-10"/>' : '<path d="M4 6l16-2-2 16-14-3z"/><path d="M4 6l6 6M20 4l-8 8"/>') : '') +
           (sel.items.length ? B('replace', 'Replace: draw the new version, then press Replace; it takes this one\'s place, layer and group', '<path d="M4 7h11l-3-3M20 17H9l3 3"/>') : '') + // (3.50.0, #142)
           (o.toNewNote ? B('newnote', 'To new note', '<path d="M6 3h8l4 4v14H6z"/><path d="M12 11v6M9 14h6"/>') : '') +
+          (sel.boxes.length && BX.copyText ? B('copytext', 'Copy text (in reading order: each column top to bottom)', '<rect x="8" y="8" width="12" height="13" rx="2"/><path d="M16 8V5a1 1 0 0 0-1-1H5a1 1 0 0 0-1 1v11a1 1 0 0 0 1 1h3M11 12h6M11 16h4"/>') : '') + // (3.58)
+          (sel.boxes.length > 1 && BX.combine ? B('combine', 'Combine into one card (text and recordings, in reading order)', '<rect x="3" y="3" width="8" height="7" rx="1.5"/><rect x="3" y="14" width="8" height="7" rx="1.5"/><path d="M11 6.5h3v11h-3M14 12h3"/><rect x="17" y="8" width="5" height="8" rx="1.5"/>') : '') +
           (sel.boxes.length ? B('toart', 'To Text art (part of the drawing)', '<path d="M4 20l6-16 6 16M7 14h6"/><path d="M19 3v5M16.5 5.5h5"/>') : '') +
           (hasArt ? B('outline', 'To outlines (each letter becomes lines you can erase, nudge, fill)', '<path d="M5 20l7-16 7 16h-3l-1.6-4H9.6L8 20z"/><path d="M10.6 13h2.8L12 9.5z"/>') : '') +
           (hasArt ? B('tobox', 'To text box (normal, editable text)', '<rect x="3" y="5" width="18" height="14" rx="2"/><path d="M7 9h10M7 13h7"/>') : '') +
@@ -2479,6 +2483,9 @@
         return;
       }
       if (act === 'replace') { replaceStart(); return; }
+      if (act === 'copytext') { BX.copyText(sel.boxes.slice()); return; } // (3.58)
+      if (act === 'combine') return renderBar('combine');
+      if (act === 'cmb-keep' || act === 'cmb-move') { var cids = sel.boxes.slice(); setSel(null); var nid = BX.combine(cids, act === 'cmb-keep'); if (nid && o.notice) o.notice(act === 'cmb-keep' ? 'Combined into a new card beside them.' : 'Combined into one card.'); return; }
       if (act === 'fliph' || act === 'flipv' || act === 'rot90' || act === 'rot-90') { quickXf(act); return renderBar('arrange'); }
       if (act === 'editcurve') { var cid = sel.items[0].id; o.toTool('curve'); self.editCurve(cid); return; }
       if (act === 'zoom') { o.zoomTo(sel.box); return; }

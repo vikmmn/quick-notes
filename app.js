@@ -4337,10 +4337,10 @@
     toast('Getting “' + c.ttl + '”…', 'Stop', tStop, 600000);
     var url = await attachmentUrl(refName(c.src)).catch(function () { return null; });
     if (!url) { T = { on: false }; actLit(); toast('Couldn’t find that clip in Drive (it may still be on its way: try again in a moment).', null, null, 6000); return; }
-    V = { on: true, clip: c.src, eng: eng, noteId: S.cur.id, noAudio: true, paused: false, recAcc: 0, recAt: 0, lines: [], cardText: '', count: 0, recIds: [], q: Promise.resolve(), pending: 0, inFlight: 0, waiting: [],
+    V = { on: true, clip: c.src, eng: eng, noteId: S.cur.id, noAudio: true, paused: false, recAcc: 0, recAt: 0, lines: [], cardText: '', count: 0, recIds: [], parts: {}, q: Promise.resolve(), pending: 0, inFlight: 0, waiting: [],
       later: [], msg: '', hidden: true, big: false, barH: 0, pageTouch: Date.now(), col: 0, colIds: [] };
     var pick = cardId && S.canvas.voiceBoxes().filter(function (b) { return b.id === cardId; })[0];
-    if (pick) { V.origin = { x: pick.x, y: pick.y }; V.colStart = pick.y; V.colIds = [pick.id]; V.cardId = pick.id; V.cardText = pick.md; V.keepAu = pick.au && pick.au.f ? pick.id : null; }
+    if (pick) { V.origin = { x: pick.x, y: pick.y }; V.colStart = pick.y; V.colIds = [pick.id]; V.cardId = pick.id; V.cardText = pick.md; }
     else { V.origin = { x: Math.max(0, Math.round(c.x + c.w + 40)), y: Math.max(0, Math.round(c.y)) }; V.colStart = V.origin.y; }
     var me = V, ok = true;
     try { if (eng === 'chrome') ok = await tLive(url, me); else await tPieces(url, me); }
@@ -4349,7 +4349,7 @@
     if (V === me) V = { on: false };
     T = { on: false }; actLit();
     if (S.cur && S.cur.id === me.noteId) saveNow();
-    if (ok !== false) toast(pick && me.count <= 1 ? 'Transcribed into the card' + (me.keepAu ? ' (it keeps playing its earlier recording).' : '; ▶ plays its part of the clip.') : me.count ? 'Transcribed: ' + me.count + (me.count === 1 ? ' card' : ' cards') + '; ▶ on each plays its part of the clip.' : 'No words were found in this clip.', null, null, 6000);
+    if (ok !== false) toast(pick && me.count <= 1 ? 'Transcribed into the card; ▶ plays its parts in order.' : me.count ? 'Transcribed: ' + me.count + (me.count === 1 ? ' card' : ' cards') + '; ▶ on each plays its part of the clip.' : 'No words were found in this clip.', null, null, 6000);
   }
   async function tPieces(url, me) { // the clip at 16 kHz, cut at pauses (1.4 s of quiet, 25 s at most), each piece sent in order
     var buf = await (await fetch(url)).arrayBuffer(), ac = new OfflineAudioContext(1, 1, 16000), ab = await ac.decodeAudioData(buf);
@@ -4444,7 +4444,7 @@
     var pick = where === 'card' && spot && S.canvas.voiceBoxes().filter(function (b) { return b.id === spot.id; })[0];
     if (pick) { // (3.56, #218) a card tapped with Voice: the words are added to it; New card starts the next one below it
       V.origin = { x: pick.x, y: pick.y }; V.col = 0; V.colStart = pick.y; V.colIds = [pick.id];
-      V.cardId = pick.id; V.cardText = pick.md; V.keepAu = pick.au && pick.au.f ? pick.id : null;
+      V.cardId = pick.id; V.cardText = pick.md;
     } else {
       V.origin = vOrigin(where, spot); V.col = 0; V.colStart = V.origin.y; V.colIds = []; // (3.54, #2) no player above the column any more
       // (3.54, #8) The note is kept from the first moment: a "Listening…" card, filled by the first words (or taken away at the end).
@@ -4461,7 +4461,7 @@
   // A finger on the page: the page stays where you put it for a while (otherwise each new card is brought into view)
   document.addEventListener('pointerdown', function (e) { if (V.on && e.target.closest && e.target.closest('#canvasWrap')) V.pageTouch = Date.now(); }, true);
   function vRecorder() { // the whole recording, light: Opus at about 16 kbps
-    V.chunks = []; V.recIds = []; V.recAcc = 0; V.recAt = Date.now(); V.recStarted = new Date();
+    V.chunks = []; V.recIds = []; V.parts = {}; V.recAcc = 0; V.recAt = Date.now(); V.recStarted = new Date();
     if (!vOpt().keep || V.noAudio || !V.stream || !window.MediaRecorder) { V.mr = null; return; }
     var types = ['audio/webm;codecs=opus', 'audio/ogg;codecs=opus', 'audio/webm', 'audio/mp4'], t = types.filter(function (x) { return MediaRecorder.isTypeSupported && MediaRecorder.isTypeSupported(x); })[0];
     try {
@@ -4486,7 +4486,7 @@
           if (S.canvas && S.cur && S.cur.id === noteId) S.canvas.voiceAudio(ids, src);
           else { // the note was closed meanwhile: its cards learn the name in the saved note
             var n = noteById(noteId);
-            if (n) { (n.boxes || []).forEach(function (b) { if (ids.indexOf(b.id) > -1 && b.au) b.au.f = src; }); touchNote(n); }
+            if (n) { (n.boxes || []).forEach(function (b) { if (ids.indexOf(b.id) > -1 && b.au) [b.au].concat(b.au2 || []).forEach(function (q) { if (!q.f) q.f = src; }); }); touchNote(n); }
           }
         } catch (e) { toast('The recording couldn’t be saved; the cards are kept.'); }
         res();
@@ -4700,7 +4700,7 @@
       var hid = V.hold; V.hold = null;
       if (V.col) S.canvas.voiceRemove(hid);
       else if (S.canvas.voiceSet(hid, t, au)) {
-        V.cardId = hid; V.cardText = t; V.forceCard = false; if (au) V.recIds.push(hid); V.count++; vLive(); vShowCard(hid); return;
+        V.cardId = hid; V.cardText = t; V.forceCard = false; if (au) { V.recIds.push(hid); V.parts[hid] = 1; } V.count++; vLive(); vShowCard(hid); return;
       }
     }
     if (!V.cardId || V.forceCard) {
@@ -4710,13 +4710,20 @@
       if (V.colIds.length) { var last = S.canvas.voiceBoxes().filter(function (b) { return b.id === V.colIds[V.colIds.length - 1]; })[0]; if (last) y = last.y + last.h + 24; }
       if (V.cardText) V.lines.push(V.cardText);
       var c = S.canvas.voiceCard(vColX(), y, t, { au: au });
+      if (au) V.parts[c.id] = 1;
       V.cardId = c.id; V.cardText = t; V.colIds.push(c.id); if (au) V.recIds.push(c.id); V.count++; vLive();
       vShowCard(c.id);
     } else {
       // (3.56, #218) added to the end of the card as it is now, so words typed into it meanwhile are kept
       var cur = S.canvas.voiceBoxes().filter(function (b) { return b.id === V.cardId; })[0];
-      var old = V.keepAu === V.cardId; // a card picked to add to that already plays an earlier recording: it keeps that one
-      var au2 = old ? null : cur && cur.au ? { f: cur.au.f, s: cur.au.s, e: p.e } : au;
+      // (3.58) Its recording parts: this recording's part grows to the end of these words; a card that already plays an
+      // earlier recording (or another clip) gets a new part after its others, so ▶ plays them all in order.
+      var au2 = null;
+      if (au) {
+        var pl = cur && cur.au ? cur.au.map(function (q) { return { f: q.f, s: q.s, e: q.e }; }) : [], lp = pl[pl.length - 1];
+        if (V.parts[V.cardId] && lp) lp.e = p.e; else { pl.push({ f: au.f, s: au.s, e: au.e }); V.parts[V.cardId] = 1; }
+        au2 = pl;
+      }
       var got = S.canvas.voiceAppend(V.cardId, t, au2);
       if (!got) { V.cardId = null; vWrite(t, p); return; }
       V.cardText = got.md; if (!V.count) { V.count = 1; vLive(); }
@@ -4811,6 +4818,11 @@
     me.closing = true; vTick();
     if (me.rec) await new Promise(function (res) { me.sDone = res; try { me.rec.stop(); } catch (e) { res(); } setTimeout(res, 4000); }); // Phone speech: its last words arrive as it stops
     me.recAcc = vRecSec(); me.recAt = 0; me.paused = true;
+    // (3.58) The recording stops being added to now, but is sent to Drive only after the last pieces are written, so the
+    // cards they make learn its file too (before, a card written after Finish was tapped had no ▶).
+    try { if (me.mr && me.mr.state === 'recording') me.mr.pause(); } catch (e) {}
+    if (me.proc) { try { me.proc.disconnect(); me.src.disconnect(); } catch (e) {} me.proc = null; }
+    await me.q; while (me.pending) { await me.q; await new Promise(function (r) { setTimeout(r, 50); }); }
     var ending = vEndRecording();
     try { if (me.proc) { me.proc.disconnect(); me.src.disconnect(); } } catch (e) {}
     vMotion(false); $('vPocket').classList.add('hidden');
@@ -4833,44 +4845,71 @@
     try { p.pause(); } catch (e) {}
     if (p.bar) p.bar.remove(); if (p.btn) p.btn.classList.remove('hidden');
   }
-  function voicePlay(au, btn) {
-    if (!au || !au.f) { toast('The recording is still on its way to Drive.'); return; }
+  // (3.58) A card can have several parts (added to later, or cards combined), each a stretch of a recording or clip:
+  // they play one after another and the slider runs over all of them.
+  function voicePlay(list, btn) {
+    list = (Array.isArray(list) ? list : list ? [list] : []).filter(function (q) { return q && q.f; });
+    if (!list.length) { toast('The recording is still on its way to Drive.'); return; }
     if (vPlayer && vPlayer.btn === btn) { vPlayClose(); return; }
     vPlayClose();
-    var card = btn.parentElement, s0 = Math.max(0, (au.s || 0) - 0.3), e0 = au.e ? au.e + 0.5 : 0;
+    var card = btn.parentElement, P = list.map(function (q) { var s0 = Math.max(0, (q.s || 0) - 0.3); return { f: q.f, s: s0, e: q.e ? q.e + 0.5 : 0 }; });
     var bar = document.createElement('div'); bar.className = 'au-bar';
-    bar.innerHTML = '<button type="button" class="au-pp" aria-label="Pause">❚❚</button><input type="range" min="0" step="0.1" value="0" aria-label="Go back and forth in this part"><span class="au-t">0:00</span><button type="button" class="au-x" aria-label="Close the player">×</button>';
+    bar.innerHTML = '<button type="button" class="au-pp" aria-label="Pause">❚❚</button><input type="range" min="0" step="0.1" value="0" aria-label="Go back and forth in this card’s recording"><span class="au-t">0:00</span><button type="button" class="au-x" aria-label="Close the player">×</button>';
     card.appendChild(bar); btn.classList.add('hidden');
     var pp = bar.querySelector('.au-pp'), rg = bar.querySelector('input'), tt = bar.querySelector('.au-t'), drag = false;
     ['pointerdown', 'mousedown', 'touchstart', 'dblclick'].forEach(function (t) { bar.addEventListener(t, function (ev) { ev.stopPropagation(); }, { passive: true }); });
-    var me = { btn: btn, bar: bar, pause: function () { if (me.a) me.a.pause(); } }; vPlayer = me;
-    function len() { var d = me.a && isFinite(me.a.duration) ? me.a.duration : 0, e = e0 || d; return Math.max(0.1, (d ? Math.min(e, d) : e) - s0); }
+    var me = { btn: btn, bar: bar, i: 0, pause: function () { if (me.a) me.a.pause(); } }; vPlayer = me;
+    function plen(k) { var q = P[k], a = me.au && me.au[k], d = a && isFinite(a.duration) ? a.duration : 0, e = q.e || d; return Math.max(0.1, (d ? Math.min(e, d) : e) - q.s); }
+    function before(k) { var t = 0; for (var j = 0; j < k; j++) t += plen(j); return t; }
+    function total() { return before(P.length); }
+    function at() { return me.a ? before(me.i) + Math.max(0, Math.min(plen(me.i), me.a.currentTime - P[me.i].s)) : 0; }
     var cid = card.dataset.id;
     function show() {
+      if (vPlayer !== me) return; // closed: a late pause or time event must not bring the bar back
       if (!bar.isConnected) { // the card was drawn again (e.g. after the recording reached Drive): the player moves to it; the note closed: it stops
         var nc = cid && document.querySelector('#canvasWrap .box[data-id="' + cid + '"]');
         if (!nc) return vPlayClose();
         nc.appendChild(bar); var nb = nc.querySelector('.au-play'); if (nb) { nb.classList.add('hidden'); me.btn = nb; }
       }
-      if (!me.a) return; var at = Math.max(0, me.a.currentTime - s0); rg.max = len().toFixed(1); if (!drag) rg.value = at.toFixed(1); tt.textContent = vClock(at) + ' / ' + vClock(len()); pp.textContent = me.a.paused ? '▶' : '❚❚'; pp.setAttribute('aria-label', me.a.paused ? 'Play' : 'Pause'); }
+      if (!me.a) return; var t = at(); rg.max = total().toFixed(1); if (!drag) rg.value = t.toFixed(1); tt.textContent = vClock(t) + ' / ' + vClock(total()) + (P.length > 1 ? ' · ' + (me.i + 1) + '/' + P.length : ''); pp.textContent = me.a.paused ? '▶' : '❚❚'; pp.setAttribute('aria-label', me.a.paused ? 'Play' : 'Pause'); }
+    me.au = [];
+    function load(k) { // the audio for part k (parts of the same file share one), ready to seek
+      if (me.au[k]) return Promise.resolve(me.au[k]);
+      for (var j = 0; j < P.length; j++) if (me.au[j] && P[j].f === P[k].f) { me.au[k] = me.au[j]; return Promise.resolve(me.au[k]); }
+      return attachmentUrl(refName(P[k].f)).then(function (u) {
+        if (!u) throw new Error('missing');
+        var a = new Audio(u); me.au[k] = a;
+        a.addEventListener('timeupdate', function () { if (me.a !== a) return; var q = P[me.i]; if (q.e && a.currentTime >= q.e && !a.paused) next(); show(); });
+        ['play', 'pause'].forEach(function (t) { a.addEventListener(t, function () { if (me.a === a) show(); }); });
+        a.addEventListener('ended', function () { if (me.a === a) next(); });
+        return new Promise(function (res) {
+          a.addEventListener('loadedmetadata', function () { // a recording made in the browser may not know its length: find it first
+            if (a.duration === Infinity) { a.currentTime = 1e7; a.addEventListener('durationchange', function once() { a.removeEventListener('durationchange', once); res(a); }); } else res(a);
+          }, { once: true });
+          a.addEventListener('error', function () { res(a); }, { once: true });
+        });
+      });
+    }
+    function go(k, off, play) {
+      if (vPlayer !== me) return;
+      return load(k).then(function (a) {
+        if (vPlayer !== me) return;
+        if (me.a && me.a !== a) me.a.pause();
+        me.i = k; me.a = a; try { a.currentTime = P[k].s + (off || 0); } catch (e) {}
+        if (play) a.play().catch(function () {});
+        show();
+      }).catch(function () { if (vPlayer === me) { vPlayClose(); toast('Couldn’t find the recording in Drive.'); } });
+    }
+    function next() { if (me.i + 1 < P.length) go(me.i + 1, 0, true); else { me.a.pause(); show(); } }
     bar.addEventListener('click', function (ev) {
       ev.stopPropagation(); ev.preventDefault();
       if (ev.target.closest('.au-x')) return vPlayClose();
-      if (ev.target.closest('.au-pp') && me.a) { if (me.a.paused) { if (me.a.currentTime >= s0 + len() - 0.05) me.a.currentTime = s0; me.a.play().catch(function () {}); } else me.a.pause(); show(); }
+      if (ev.target.closest('.au-pp') && me.a) { if (me.a.paused) { if (at() >= total() - 0.05) go(0, 0, true); else me.a.play().catch(function () {}); } else me.a.pause(); show(); }
     });
-    rg.addEventListener('input', function () { drag = true; if (me.a) { me.a.currentTime = s0 + (+rg.value); show(); } });
+    function seek(t) { var k = 0; while (k < P.length - 1 && t >= before(k + 1)) k++; var off = t - before(k); if (k === me.i && me.a) { try { me.a.currentTime = P[k].s + off; } catch (e) {} show(); } else go(k, off, me.a && !me.a.paused); }
+    rg.addEventListener('input', function () { drag = true; seek(+rg.value); });
     rg.addEventListener('change', function () { drag = false; });
-    attachmentUrl(refName(au.f)).then(function (u) {
-      if (vPlayer !== me) return;
-      if (!u) { vPlayClose(); toast('Couldn’t find the recording in Drive.'); return; }
-      var a = me.a = new Audio(u);
-      function go() { try { a.currentTime = s0; } catch (e) {} a.play().catch(function () {}); show(); }
-      a.addEventListener('timeupdate', function () { if (e0 && a.currentTime >= e0 && !a.paused) a.pause(); show(); });
-      ['play', 'pause', 'ended'].forEach(function (t) { a.addEventListener(t, show); });
-      a.addEventListener('loadedmetadata', function () { // a recording made in the browser may not know its length: find it, then jump
-        if (a.duration === Infinity) { a.currentTime = 1e7; a.addEventListener('durationchange', function once() { a.removeEventListener('durationchange', once); go(); }); } else go();
-      }, { once: true });
-    }).catch(function () { vPlayClose(); toast('Couldn’t load the recording.'); });
+    go(0, 0, true);
   }
   canvasHooks.voicePlay = voicePlay;
   setTimeout(function () { // a voice note left on when the app was closed: say so (what was written is on its page)
@@ -5321,6 +5360,12 @@
   var A = 'var(--accent)', Y = '#f2c94c', INKC = 'var(--ink)', MUT = 'var(--muted)', SOFT = 'var(--accent-soft)', SURF = 'var(--surface)', RULE = 'var(--rule)';
   function art(inner) { return '<svg viewBox="0 0 240 140" class="wn-art" aria-hidden="true">' + inner + '</svg>'; }
   var SLIDES = [
+    { t: 'Cards keep every recording; copy and combine cards', d: 'A card you add to by voice (or transcribe a clip into) now keeps every recording it has: ▶ plays them one after another, and the slider runs over all of them. Pick several cards with Select and the bar has two new buttons: Copy text copies their words as one piece, in reading order (each column top to bottom, then the next), and Combine makes them one card, beside them or in their place, with all their recordings and their connectors. Also: a card written just after Finish now plays its part too, and Undo no longer takes ▶ away from cards.',
+      a: art('<rect x="0" y="0" width="240" height="140" fill="' + SOFT + '" opacity=".35"/>' +
+        '<rect x="16" y="20" width="80" height="40" rx="6" fill="' + SURF + '" stroke="' + RULE + '"/><path d="M26 34h50M26 46h34" stroke="' + INKC + '" stroke-width="3" stroke-linecap="round"/>' +
+        '<rect x="16" y="78" width="80" height="40" rx="6" fill="' + SURF + '" stroke="' + RULE + '"/><path d="M26 92h44M26 104h28" stroke="' + INKC + '" stroke-width="3" stroke-linecap="round"/>' +
+        '<path d="M104 70h24m-8-8l8 8-8 8" stroke="' + A + '" stroke-width="3" fill="none" stroke-linecap="round"/>' +
+        '<rect x="138" y="30" width="88" height="80" rx="6" fill="' + SURF + '" stroke="' + RULE + '"/><path d="M148 46h60M148 58h40M148 74h54M148 86h30" stroke="' + INKC + '" stroke-width="3" stroke-linecap="round"/><text x="188" y="104" font-size="11" fill="' + A + '">▶ 1/2</text>') },
     { t: 'Voice and Transcribe cards, text tools, colour pickers', d: 'Voice opens its own card now, like Text and Colours: Add to a card (tap a card and talk into it), Tap a spot (a new card where you tap) and ?. With a card picked or being typed in, Voice records into it at once. Phone speech tries three ways to keep the recording and remembers the one that works on your phone (Settings › Voice notes shows it). New in Talk: Transcribe writes a sound clip already on the page as cards, beside it or into a card, and ▶ on each plays its part. The Text card is just text tools now, Character and Paragraph (Paper is in the Paper tool). The Colours card has a colour wheel, a square and sliders right in it, with the hex code, and a real eyedropper. Opening one card closes the other.',
       a: art('<rect x="0" y="0" width="240" height="140" fill="' + SOFT + '" opacity=".35"/>' +
         '<circle cx="54" cy="70" r="40" fill="none" stroke="url(#wnHue)" stroke-width="12"/><defs><linearGradient id="wnHue" x1="0" x2="1"><stop offset="0" stop-color="#e53935"/><stop offset=".33" stop-color="#43a047"/><stop offset=".66" stop-color="#1e88e5"/><stop offset="1" stop-color="#d81b60"/></linearGradient></defs>' +

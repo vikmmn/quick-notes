@@ -229,7 +229,7 @@
     // A version for undo: the text boxes as text, the drawing as its layers and the (unchanging) items in them.
     // Items are shared between versions, never copied: ink.js swaps in a copy before changing one.
     function copyLayers(ls) { return ls.map(function (l) { var c = {}; for (var k in l) c[k] = l[k]; c.items = l.items.slice(); return c; }); }
-    function snapshot() { return { boxes: JSON.stringify(boxes.map(function (b) { var o = { id: b.id, x: b.x, y: b.y, w: b.w, md: b.md }; if (b.l) o.l = b.l; if (b.r) o.r = b.r; if (b.g) o.g = b.g; if (b.co) o.co = b.co; if (b.z != null) o.z = b.z; if (b.ls) o.ls = b.ls; if (b.ps != null) o.ps = b.ps; if (b.tk != null) o.tk = b.tk; if (b.st) { o.st = b.st; o.sc = b.sc; o.h = b.h; } return o; })), ink: copyLayers(ink), links: JSON.stringify(links) }; }
+    function snapshot() { return { boxes: JSON.stringify(boxes.map(function (b) { var o = { id: b.id, x: b.x, y: b.y, w: b.w, md: b.md }; if (b.l) o.l = b.l; if (b.r) o.r = b.r; if (b.g) o.g = b.g; if (b.co) o.co = b.co; if (b.z != null) o.z = b.z; if (b.ls) o.ls = b.ls; if (b.ps != null) o.ps = b.ps; if (b.tk != null) o.tk = b.tk; if (b.st) { o.st = b.st; o.sc = b.sc; o.h = b.h; } if (b.au) { o.au = b.au; if (b.au2) o.au2 = b.au2; } return o; })), ink: copyLayers(ink), links: JSON.stringify(links) }; }
     function sameAs(a, b) {
       if (!b || a.boxes !== b.boxes || a.links !== b.links || a.ink.length !== b.ink.length) return false;
       for (var i = 0; i < a.ink.length; i++) {
@@ -341,13 +341,21 @@
     function backPaper(e) { // (3.35) a sheet or cardboard lies under the other notes when they are at the same depth
       var first = stage.querySelector('.box'); if (first && first !== e) stage.insertBefore(e, first);
     }
+    // (3.58) A card's recording parts: au is the first, au2 the rest (a card added to later, or cards combined), played in order.
+    function auList(b) { return b && b.au ? [b.au].concat(b.au2 || []) : []; }
+    function setAu(b, au) { // au: one part, or the whole list
+      var l = Array.isArray(au) ? au.filter(Boolean) : au ? [au] : [];
+      if (!l.length) return;
+      b.au = l[0]; if (l.length > 1) b.au2 = l.slice(1); else delete b.au2;
+    }
+    self.auList = auList;
     function auBtn(e, b) { // (3.53, voice notes) the small play button on a card that remembers its part of a recording
       var x = e.querySelector('.au-play');
-      if (!b.au || !b.au.f) { if (x) x.remove(); return; }
+      if (!auList(b).some(function (q) { return q.f; })) { if (x) x.remove(); return; }
       if (x) return;
       x = el('button', 'au-play', e); x.type = 'button'; x.title = 'Play this part of the recording'; x.setAttribute('aria-label', x.title); x.textContent = '▶';
       x.addEventListener('pointerdown', function (ev) { ev.stopPropagation(); });
-      x.addEventListener('click', function (ev) { ev.stopPropagation(); ev.preventDefault(); if (hooks.voicePlay) hooks.voicePlay(b.au, x); });
+      x.addEventListener('click', function (ev) { ev.stopPropagation(); ev.preventDefault(); if (hooks.voicePlay) hooks.voicePlay(auList(b), x); });
     }
     function mountBox(b) {
       var e = el('div', 'box', stage);
@@ -469,6 +477,38 @@
           ids.forEach(function (id) { var b = byId(id); if (!b) return; if (g) b.g = g; else { delete b.g; delete b.co; } if (co != null) { if (co >= 1) delete b.co; else b.co = co; } });
           applyBoxLayers();
         },
+        // (3.58) Several cards picked: their text in reading order (each column top to bottom, then the next column),
+        // copied as one piece, or combined into one new card (with all their recording parts, in the same order).
+        readOrder: function (ids) { return cardOrder(ids); },
+        copyText: function (ids) {
+          var t = cardOrder(ids).map(function (b) { flushText(b.id); return String(b.md || '').trim(); }).filter(Boolean).join('\n\n');
+          if (!t) { if (hooks.notice) hooks.notice('These have no text.'); return; }
+          var ok = function () { if (hooks.notice) hooks.notice('Copied the text of ' + ids.length + (ids.length === 1 ? ' card.' : ' cards, in reading order.')); };
+          try { navigator.clipboard.writeText(t).then(ok, function () { fallbackCopy(t); ok(); }); } catch (e) { fallbackCopy(t); ok(); }
+          self.copiedText = t;
+        },
+        combine: function (ids, keep) {
+          var list = cardOrder(ids); if (list.length < 2) return null;
+          list.forEach(function (b) { flushText(b.id); });
+          var md = list.map(function (b) { return String(b.md || '').trim(); }).filter(Boolean).join('\n\n'), parts = [];
+          list.forEach(function (b) { auList(b).forEach(function (q) { if (!parts.some(function (r) { return r.f === q.f && r.s === q.s && r.e === q.e; })) parts.push({ f: q.f, s: q.s, e: q.e }); }); });
+          var x0 = Math.min.apply(null, list.map(function (b) { return b.x; })), y0 = Math.min.apply(null, list.map(function (b) { return b.y; }));
+          var right = Math.max.apply(null, list.map(function (b) { return b.x + (editors[b.id] ? editors[b.id].el.offsetWidth : (b.w || 300)); }));
+          var c = { id: 'b' + window.Notes.shortId(), x: keep ? Math.round(right + 40) : x0, y: y0, w: Math.max(300, list[0].w || 300), md: md, st: 'card', h: PAPER.card.h };
+          if (parts.length) setAu(c, parts);
+          if (eng && eng.topAnchor) c.z = eng.topAnchor();
+          if (list[0].l) c.l = list[0].l;
+          if (!keep) { // the cards go first (one undo step); connectors to them now join the new card
+            var gone = {}; list.forEach(function (b) { gone[b.id] = 1; });
+            links.forEach(function (l) { if (gone[l.a]) l.a = c.id; if (gone[l.b]) l.b = c.id; });
+            for (var k = links.length - 1; k >= 0; k--) { var l = links[k]; if (l.a === l.b || links.some(function (m, j) { return j < k && (m.a === l.a && m.b === l.b || m.a === l.b && m.b === l.a); })) links.splice(k, 1); }
+            list.forEach(function (b) { var e = editors[b.id]; if (e) { e.ed.destroy(); e.el.remove(); delete editors[b.id]; } var i = boxes.indexOf(b); if (i > -1) boxes.splice(i, 1); });
+            if (selected && gone[selected.id]) select(null);
+          }
+          lastRec = Date.now(); boxes.push(c); mountBox(c); applyBoxLayers(); // (a new editor's first update waits, so this stays one undo step)
+          vFit(c); flushText(c.id); layout(); changed('layout'); clearTimeout(textTimer); record();
+          return c.id;
+        },
         exportBoxes: function (ids) { return ids.map(function (id) { flushText(id); var b = byId(id); return b ? JSON.parse(JSON.stringify(b)) : null; }).filter(Boolean); },
         hasImages: function (ids) { return ids.some(function (id) { var e = editors[id]; return e && e.el.querySelector('.ProseMirror img:not(.ProseMirror-separator)'); }); },
         // Images in text boxes → their sources, sizes and places on the page; they leave the text.
@@ -530,6 +570,17 @@
         straighten: function (ids) { ids.forEach(function (id) { var b = byId(id); if (b && b.r) { delete b.r; if (editors[id]) editors[id].el.style.transform = ''; } }); }
       };
     }
+    function cardOrder(ids) { // (3.58) reading order for picked cards: columns (left to right, by overlapping sides), each top to bottom
+      var list = ids.map(function (id) { return boxes.filter(function (x) { return x.id === id; })[0]; }).filter(Boolean);
+      var W = function (b) { return editors[b.id] ? editors[b.id].el.offsetWidth : (b.w || 300); }, cols = [];
+      list.slice().sort(function (a, b) { return a.x - b.x; }).forEach(function (b) {
+        var mid = b.x + W(b) / 2, c = cols.filter(function (k) { return mid >= k.x0 && mid <= k.x1 || b.x <= k.mid && b.x + W(b) >= k.mid; })[0];
+        if (!c) cols.push(c = { x0: b.x, x1: b.x + W(b), mid: mid, list: [] });
+        c.list.push(b);
+      });
+      return cols.reduce(function (out, k) { return out.concat(k.list.sort(function (a, b) { return a.y - b.y; })); }, []);
+    }
+    function fallbackCopy(t) { try { var ta = document.createElement('textarea'); ta.value = t; ta.style.position = 'fixed'; ta.style.opacity = '0'; document.body.appendChild(ta); ta.select(); document.execCommand('copy'); ta.remove(); } catch (e) {} }
     function removeBox(id) {
       var i = boxes.findIndex(function (x) { return x.id === id; });
       if (i < 0 || i === 0 && boxes.length === 1) return;
@@ -1817,7 +1868,7 @@
     // ---- Voice notes (3.53): cards made from speech, laid out in columns, joined by connectors ----
     // Cards are ordinary text boxes on Card paper; a card may remember its part of a recording (au: file, start, end
     // in seconds), kept in the box's marker in the note file.
-    function vInfo(b) { var e = editors[b.id]; return { id: b.id, x: b.x, y: b.y, w: e ? e.el.offsetWidth : (b.w || 300), h: e ? e.el.offsetHeight : (b.h || 40), md: b.md || '', au: b.au || null }; }
+    function vInfo(b) { var e = editors[b.id]; return { id: b.id, x: b.x, y: b.y, w: e ? e.el.offsetWidth : (b.w || 300), h: e ? e.el.offsetHeight : (b.h || 40), md: b.md || '', au: b.au ? auList(b) : null }; } // au: the list of parts (3.58)
     function vFit(b) { // Card paper keeps its size: make it as tall as what is written on it
       var e = editors[b.id]; if (!e || !b.st) return;
       layout();
@@ -1840,7 +1891,7 @@
       o = o || {};
       var b = { id: 'b' + window.Notes.shortId(), x: Math.max(0, Math.round(x)), y: Math.max(0, Math.round(y)), w: o.w || 300, md: md || '' };
       b.st = 'card'; b.h = PAPER.card.h; if (o.sc) b.sc = o.sc;
-      if (o.au) b.au = o.au;
+      if (o.au) setAu(b, o.au);
       if (eng && eng.topAnchor) b.z = eng.topAnchor();
       var al = eng && eng.activeLayer ? eng.activeLayer() : null; if (al && al !== ink[0].id) b.l = al;
       boxes.push(b); mountBox(b); applyBoxLayers(); vFit(b); layout(); changed('layout'); record();
@@ -1848,7 +1899,7 @@
     };
     self.voiceSet = function (id, md, au) { // new words for a card (each pause sends what was said since the last one)
       var b = vBox(id); if (!b) return null;
-      b.md = md; if (au) b.au = au;
+      b.md = md; if (au) setAu(b, au);
       var e = editors[id]; if (e) { e.ed.destroy(); e.el.remove(); delete editors[id]; }
       mountBox(b); applyBoxLayers(); vFit(b); layout(); changed('layout'); record();
       return vInfo(b);
@@ -1858,7 +1909,7 @@
     self.voiceAppend = function (id, t, au) {
       var b = vBox(id), e = editors[id]; if (!b) return null;
       if (e && active && active.box && active.box.id === id) {
-        if (au) b.au = au;
+        if (au) setAu(b, au);
         var doc = e.ed.state.doc, last = doc.lastChild, at = last && last.type.name === 'paragraph' ? doc.content.size - 1 : doc.content.size;
         e.ed.commands.insertContentAt(at, (last && last.textContent.trim() && at < doc.content.size ? ' ' : '') + t);
         flushText(id); auBtn(e.el, b); vFit(b); layout(); changed('text'); record();
@@ -1885,7 +1936,7 @@
       layout(); changed('layout'); record(); return true;
     };
     self.voiceAudio = function (ids, f) { // the recording reached Drive: its cards learn the file's name
-      ids.forEach(function (id) { var b = vBox(id); if (b && b.au) { b.au.f = f; if (editors[id]) auBtn(editors[id].el, b); } });
+      ids.forEach(function (id) { var b = vBox(id); if (b && b.au) { auList(b).forEach(function (q) { if (!q.f) q.f = f; }); if (editors[id]) auBtn(editors[id].el, b); } }); // (3.58) the part still waiting for its file
       changed('layout');
     };
     // (3.54) no whole-recording player on the page any more (▶ on each card is the one player)
