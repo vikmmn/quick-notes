@@ -188,12 +188,15 @@
         if (n.classList.contains('qn-bug-ui')) return false;
         if (!n.getBoundingClientRect) return true;
         var r = n.getBoundingClientRect();
-        if (!r.width && !r.height) return true; // no box of its own (its children may still show)
+        // (3.67, #249) nothing drawn at all (display: none, or inside it): left out with everything in it. The notes
+        // screen, closed panels and cards stay in the page while a note is open, and copying them with their styles
+        // made the picture take 50 s on the Tab S6 Lite (past the time limit, so no picture was sent).
+        if (!r.width && !r.height) { if (n.getClientRects().length) return true; var cs = getComputedStyle(n); return cs.display === 'contents' || (n.namespaceURI && n.namespaceURI.indexOf('svg') > -1 && cs.display !== 'none'); }
         return !(r.bottom < -40 || r.right < -40 || r.top > H + 40 || r.left > W + 40);
       },
       style: sx || sy ? { transform: 'translate(' + (-sx) + 'px,' + (-sy) + 'px)' } : undefined
     };
-    var timeout = new Promise(function (ok, bad) { setTimeout(function () { bad(new Error('it took too long')); }, 20000); });
+    var timeout = new Promise(function (ok, bad) { setTimeout(function () { bad(new Error('it took too long')); }, 45000); }); // (3.67, #249) 20 s was too short on the Tab S6 Lite
     // (3.44) The copy the picture is made from loses every panel's scroll position, so a scrolled panel (the
     // navigator's map above all) came out showing its top-left corner: often empty, so the map looked blank in
     // feedback pictures (#179–#184). For the moment of the picture, what is inside the scrolled map is shifted
@@ -455,7 +458,7 @@
       if (document.activeElement && document.activeElement.blur) document.activeElement.blur();
       paint(true);
       notes.forEach(function (n) { n.el.style.visibility = 'hidden'; }); // now in the picture: not shown twice
-      var report = await build(texts.join('\n\n'), ctx, cv, !!shot);
+      var report = await build(texts.join('\n\n'), ctx, cv, !!shot || marks.length > 0); // (3.67, #249) the drawing goes even when the screen picture failed
       try {
         await QNBug.save(report);
         close();

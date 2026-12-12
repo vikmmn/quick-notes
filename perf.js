@@ -143,5 +143,5 @@
     names.forEach(function (n) { lines.push('  ' + n + ' · ' + who[n][0] + ' × · ' + Math.round(who[n][1]) + ' ms · ' + Math.round(who[n][2]) + ' ms'); });
     return lines;
   }
-  window.QNPerf = { quietBegin: quietBegin, quietEnd: quietEnd, K: K, rec: rec, count: count, add: add, summary: summary, save: save, now: function () { return performance.now(); } };
+  window.QNPerf = { quietBegin: quietBegin, quietEnd: quietEnd, quiet: quiet, K: K, rec: rec, count: count, add: add, summary: summary, save: save, now: function () { return performance.now(); } };
 })();

@@ -443,7 +443,7 @@
     async function push() {
       var list = all().filter(function (n) { return n.dirty && !n.conflict; })
         .sort(function (a, b) { return String(a.updated).localeCompare(String(b.updated)); });
-      var changed = [];
+      var changed = [], own = {};
       for (var i = 0; i < list.length; i++) {
         var n = list[i], v = n.v;
         if (n.deleted) {
@@ -493,9 +493,11 @@
           n.md5 = r.file.md5Checksum; n.base = text;
         }
         if (n.v === v) n.dirty = false;
-        await store.put(n); changed.push(n.id);
+        await store.put(n); changed.push(n.id); own[n.id] = (own[n.id] || 0) + 1;
       }
-      if (changed.length) hooks.changed(changed);
+      // (3.67) `own`: notes whose only change is that this device's own save reached Drive (the text on the page is the
+      // same): the open note is not reopened for them (it dropped the selection and the Vector path being placed).
+      if (changed.length) hooks.changed(changed, own);
     }
 
     // (3.39, #105/#106) What changed in Drive since the last look, from Drive's own list of changes: usually one small
@@ -537,7 +539,7 @@
       }
       var byFile = {}, byId = {};
       all().forEach(function (n) { if (n.fileId) byFile[n.fileId] = n; byId[n.id] = n; });
-      var seen = {}, changed = [], remoteIds = {};
+      var seen = {}, changed = [], remoteIds = {}, own = {};
       remote.forEach(function (f) { remoteIds[f.id] = 1; });
       // Download every changed file first, many at once (each request to Drive can take seconds).
       var need = remote.filter(function (f) {
@@ -559,7 +561,7 @@
         var local = byFile[f.id];
         var parent = f.parents && f.parents[0];
         if (local && local.md5 === f.md5Checksum) {
-          if (!local.moveFrom && local.folderId !== parent) { local.folderId = parent; await store.put(local); changed.push(local.id); }
+          if (!local.moveFrom && local.folderId !== parent) { local.folderId = parent; await store.put(local); changed.push(local.id); own[local.id] = (own[local.id] || 0) + 1; } // (3.67) only its folder: the page is the same
           continue;
         }
         if (local && (local.dirty || local.conflict)) {
@@ -596,7 +598,7 @@
       // Files deleted or moved out of Notes on another device: drop the copy here, unless it has unsaved changes.
       var gone = all().filter(function (n) { return n.fileId && (goneFiles ? goneFiles[n.fileId] : !seen[n.fileId]) && !n.dirty && !n.conflict; });
       for (var j = 0; j < gone.length; j++) { delete notes[gone[j].id]; await store.del(gone[j].id); changed.push(gone[j].id); }
-      if (changed.length) hooks.changed(changed);
+      if (changed.length) hooks.changed(changed, own);
     }
 
     // ---- While the phone sleeps: hand the unsent changes to the service worker, which sends them even with the app frozen ----
