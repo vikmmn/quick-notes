@@ -162,6 +162,7 @@
     var kept = r.ink.filter(function (l) { return (l.items && l.items.length) || (l._xi && l._xi.length) || (l._ab && l._ab.length) || mineL[l.id]; });
     r.ink = kept.length ? kept : r.ink.slice(0, 1);
     var ids = {}; r.boxes.forEach(function (x) { ids[x.id] = 1; });
+    r.ink.forEach(function (l) { (l._ab || []).forEach(function (x) { if (x && x.id) ids[x.id] = 1; }); }); // (3.63, #238) connectors may join artboards
     r.links = mergeById(o && o.links, a.links, b.links, function (ol, al, bl) { return mergeFields(ol, al, bl, ctx); }, ctx)
       .filter(function (l) { return ids[l.a] && ids[l.b]; });
     // The title: one side's change; both changed: the newer one, and the other one kept as the note's first line.

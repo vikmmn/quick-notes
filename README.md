@@ -129,6 +129,20 @@ It asks Google only for the files it makes (`drive.file`), never the rest of Dri
   to jump to each. Kept in the note as one list next to the layers in the drawing block (`"ab": [{ id, n, x, y, w, h }]`,
   after `defs`); 3.46 to 3.51 keep it untouched and write the same text, older versions drop it. Two devices: artboards are
   merged one by one, each field from the side that changed it. The Layers panel is unchanged.
+  Paper = artboards and recorded membership (3.63, #238): since 3.63 what belongs to an artboard is recorded, not worked out
+  from position each time. Each line, fill, picture and Text art keeps `ab` (the artboard it belongs to), each text box keeps
+  `ab` in its marker, each artboard keeps `p` (the one around it). It changes only when an artboard is made or resized over
+  things (it takes in what lies inside from its own level and lets go of what is left outside), when things are drawn, typed,
+  pasted, duplicated or dropped on it, or dragged in or out (a text box counts by where its text starts). Moving an artboard
+  or paper over things already there doesn't take them in. Artboards from before 3.63 take what lies in them once, on opening
+  (marked `v: 2`). A sticky, card, sheet or cardboard is an artboard with a paper look: its entry in the `ab` list keeps
+  `st`, `sc`, `mh` (its height) and `tb` (its own text box, written as a plain box, so 3.52 to 3.62 show an artboard holding
+  the text and older versions still show the text). Paper from before 3.63 gets its entry when read (id `p` + the box id, the
+  same on every device and both sides of a merge); an entry whose text box is missing gets an empty one back. Picking: a tap on
+  paper (or a Select loop all the way round it) picks it with everything on it; a tap on an artboard's outline or name picks it
+  (handles and bar, also in Select); Delete on paper takes its own text with it and leaves what is on it. Dragging paper by its
+  card moves it as an artboard. Connectors join artboards too (their end is the artboard's id). Text boxes turn with Select's
+  turn handle (3.63, #239; the existing `r` field, so nothing new is saved) and can be typed in while turned; paper stays straight.
   Pen › Pressure › Darkness (3.49, pen strokes): the colour itself gets darker where the pen pressed hard and lighter where it
   pressed lightly (up to 70% towards black or white at 100), worked out from each point's width number, while the line stays
   opaque; Pressure › Opacity is separate and can be used with it. Kept in the note as one number per line (`dk`, after the

@@ -131,7 +131,7 @@
   function validAb(a) { return !!a && typeof a === 'object' && !Array.isArray(a) && typeof a.id === 'string' && a.id && [a.x, a.y, a.w, a.h].every(function (v) { return typeof v === 'number' && isFinite(v); }) && a.w > 0 && a.h > 0; }
   function abFrom(list, into) { (Array.isArray(list) ? list : []).forEach(function (a) { if (validAb(a) && !into.some(function (b) { return b.id === a.id; })) into.push(a); }); return into; }
   // Every key this version puts on an item. pc and cva stay on this device (they are not written to Drive); the rest is what toJSON writes.
-  var ITEM_KEYS = { id: 1, t: 1, c: 1, L: 1, cs: 1, pt: 1, o: 1, g: 1, co: 1, lk: 1, d: 1, ps: 1, pd: 1, pr: 1, pc: 1, op: 1, k: 1, src: 1, x: 1, y: 1, w: 1, h: 1, r: 1, cp: 1, mk: 1, ttl: 1, pg: 1, of: 1, txt: 1, fs: 1, font: 1, b: 1, s: 1, f: 1, st: 1, th: 1, cv: 1, cva: 1, p: 1, dk: 1 };
+  var ITEM_KEYS = { id: 1, t: 1, c: 1, L: 1, cs: 1, pt: 1, o: 1, g: 1, co: 1, lk: 1, d: 1, ps: 1, pd: 1, pr: 1, pc: 1, op: 1, k: 1, src: 1, x: 1, y: 1, w: 1, h: 1, r: 1, cp: 1, mk: 1, ttl: 1, pg: 1, of: 1, txt: 1, fs: 1, font: 1, b: 1, s: 1, f: 1, st: 1, th: 1, cv: 1, cva: 1, p: 1, dk: 1, ab: 1 };
   function has(o, k) { return Object.prototype.hasOwnProperty.call(o, k); }
   function setKey(o, k, v) { Object.defineProperty(o, k, { value: v, writable: true, enumerable: true, configurable: true }); } // also safe for a key named __proto__
   function unknownType(it) { return !!it && typeof it === 'object' && !Array.isArray(it) && ((it.t != null && !has(KNOWN_T, it.t)) || (it.t === 'b' && Array.isArray(it.k) && it.k.some(unknownType))); }
@@ -200,6 +200,7 @@
         if (it.pt) { x.pt = it.pt; used[it.pt] = 1; }
         if (it.o != null && it.o !== 1) x.o = Math.round(it.o * 100) / 100;
         if (it.g) x.g = it.g;
+        if (it.ab) x.ab = it.ab; // (3.63, #238) the artboard (or paper) it belongs to
         if (it.co != null && it.co !== 1) x.co = Math.round(it.co * 100) / 100; // the collective's opacity
         if (it.lk) x.lk = it.lk; // locked: 'e' can't be erased, 's' can't be selected
         if (it.t === 'f') { x.d = it.d.map(function (ring) { return ring.map(function (q) { return [r1(q[0]), r1(q[1])]; }); }); if (it.ps) x.ps = Math.round(it.ps * 100) / 100; if (it.pd) x.pd = Math.round(it.pd * 100) / 100; if (it.pr) x.pr = Math.round(it.pr); }
@@ -263,6 +264,8 @@
 
   // ---------- Drawing ----------
   var cache = new WeakMap(), boxCache = new WeakMap();
+  // (3.63, #238) Pieces left by rubbing out or slicing: they keep the artboard their line belonged to (a new id, but not a new thing).
+  var PIECE = new WeakSet();
   // (3.52, #145) An item moved with an artboard: [the item it was moved from, dx, dy]. Its outline is the old one shifted, worked
   // out only when something asks for it (writing the shifted outlines of a full artboard at once took about a second on a slower tablet).
   var abSrc = new WeakMap();
@@ -738,7 +741,7 @@
     if (cur.length) pieces.push(cur);
     if (!cut) return null;
     return pieces.filter(function (pp) { return pp.length > 1; }).map(function (pp) {
-      var c = JSON.parse(JSON.stringify(it)); c.id = uid('s'); c.p = pp;
+      var c = JSON.parse(JSON.stringify(it)); c.id = uid('s'); c.p = pp; PIECE.add(c);
       if (it.cv && CV()) { // (3.42) a curve sliced leaves curves of the same kind, each with its own points
         var nc = CV().fit(pp, it.cv.k, Math.max(0.6, widthOf(it) * 0.15), false); ['pr', 'q3'].forEach(function (f) { if (it.cv[f] != null) nc[f] = it.cv[f]; });
         c.cv = nc; cvApply(c);
@@ -780,7 +783,7 @@
       else { changed = true; pieces.forEach(function (pc) { rings.push(pc); }); }
     });
     if (!changed) return null;
-    var c = JSON.parse(JSON.stringify(it)); c.id = uid('f'); c.d = rings.map(function (rg) { return rg.map(function (q) { return [Math.round(q[0] * 10) / 10, Math.round(q[1] * 10) / 10]; }); });
+    var c = JSON.parse(JSON.stringify(it)); c.id = uid('f'); PIECE.add(c); c.d = rings.map(function (rg) { return rg.map(function (q) { return [Math.round(q[0] * 10) / 10, Math.round(q[1] * 10) / 10]; }); });
     return rings.length ? c : [];
   }
   // (For text, its corners: looking at them is fine, but moving text is done with x and y.)
@@ -1718,53 +1721,181 @@
     self.size = function (W, H) { sizeWH = [W, H]; setWH(ui, W, H); slices.forEach(function (e) { setWH(e, W, H); }); };
     self.topAnchor = topAnchor;
 
-    // ---- Artboards (3.52, #145) ----
-    // Frames on the page with a name. An artboard holds whatever is inside it: lines, fills, pictures, Text art, text boxes,
-    // paper and smaller artboards (to any depth). Nothing records what belongs where: it is worked out from where things are
-    // when it matters (moving, exporting, deleting), so a thing drawn or dropped over an artboard joins it, an artboard drawn
-    // over things gathers them, and a thing dragged off it leaves. A thing belongs when its middle is inside (opt.artboard.m
-    // 'mid') or when all of it is ('full'); with several artboards, the smallest one holding it. A collective goes as one.
+    // ---- Artboards (3.52, #145; 3.63, #238) ----
+    // Frames on the page with a name. An artboard holds lines, fills, pictures, Text art, text boxes, paper and smaller
+    // artboards (to any depth). (3.63) What belongs is recorded: each thing keeps the artboard it is in (items and text boxes
+    // `ab`, artboards `p`). It changes only when an artboard is made or resized over things (framing takes in what lies inside,
+    // from the same level, and lets go of what is left outside), when things are drawn, typed, pasted or dropped on it, or
+    // dragged in or out. An artboard or paper put down or moved under things already there doesn't take them in. A thing
+    // dragged onto it or put down joins the smallest artboard holding it: its middle inside (opt.artboard.m 'mid') or all of it
+    // ('full'). A collective goes as one. Artboards from before 3.63 (no `v`) take what lies in them once, on opening.
+    // (3.63, #238) Paper (sticky, card, sheet, cardboard) is an artboard with a paper look: its entry keeps the kind and colour
+    // (st, sc), its own text box (tb) and that box's height (mh); the text box is the paper as drawn and grows with its text.
     // The edge is only drawn (nothing is cut off while drawing, which would cost speed); exporting crops to it.
     // Its outline (Artboard and Select tools) or its name label (any tool: hold, then drag) moves it with everything in it.
     var abSel = null, abMv = null, abLab = null;
     var abHostEl = document.createElement('div'); abHostEl.className = 'ab-labels'; stage.appendChild(abHostEl);
     var abBar = document.createElement('div'); abBar.className = 'abbar hidden'; (o.uiHost || stage).appendChild(abBar);
+    var PAPER_NM = { sticky: 'Sticky', card: 'Card', sheet: 'Sheet', kraft: 'Cardboard' };
+    var abSeenI = new Set(), abSeenB = new Set(); // (3.63) ids already on the page: anything else is new (drawn, typed, pasted)
     function abHost() { for (var i = 0; i < layers.length; i++) if (layers[i]._ab) return layers[i]; return layers[0]; }
     function abList() { var h = abHost(); return (h && h._ab) || []; }
     function abPut(list) { var h = abHost(); if (list.length) h._ab = list; else delete h._ab; }
     function abGet(id) { var l = abList(); for (var i = 0; i < l.length; i++) if (l[i].id === id) return l[i]; return null; }
-    function abWith(a, ch) { var c = {}, k; for (k in a) if (has(a, k)) c[k] = a[k]; for (k in ch) c[k] = ch[k]; return c; }
+    function abWith(a, ch) { var c = {}, k; for (k in a) if (has(a, k)) c[k] = a[k]; for (k in ch) { if (ch[k] == null) delete c[k]; else c[k] = ch[k]; } return c; }
+    function abTool() { return tool === 'artboard' || tool === 'lasso'; } // (3.63) an artboard picked in Select shows its handles and bar too
+    function abNm(a) { return a.n || (a.st ? PAPER_NM[a.st] || 'Paper' : 'Artboard'); }
+    function abMap() { var m = {}; abList().forEach(function (a) { m[a.id] = a; }); return m; }
+    function abTbs() { var m = {}; abList().forEach(function (a) { if (a.tb) m[a.tb] = a; }); return m; }
+    // Where an artboard is: paper is where its card is drawn (it grows with the text on it).
+    function abR(a) {
+      if (a.tb && BX && BX.rect) { var r = BX.rect(a.tb); if (r) return { id: a.id, tb: a.tb, x: r.x, y: r.y, w: Math.max(r.w, a.w || 0), h: Math.max(r.h, a.mh || a.h || 0) }; } // (at least its paper size: a card just added isn't drawn at its size yet)
+      return a;
+    }
     function abHolds(a, r, full) {
       if (full) return r.x >= a.x - 0.01 && r.y >= a.y - 0.01 && r.x + r.w <= a.x + a.w + 0.01 && r.y + r.h <= a.y + a.h + 0.01;
       var cx = r.x + r.w / 2, cy = r.y + r.h / 2; return cx >= a.x && cx <= a.x + a.w && cy >= a.y && cy <= a.y + a.h;
     }
-    // The artboard a box (page coordinates) belongs to. For an artboard itself (me): only a bigger one can hold it (the same
-    // size: the one made earlier), so artboards never hold each other.
-    function abOwnerOf(r, list, me) {
-      var full = opt.artboard.m === 'full', best = null, bi = -1, mi = me ? list.indexOf(me) : -1, area = me ? me.w * me.h : 0;
-      for (var i = 0; i < list.length; i++) {
-        var a = list[i], ar = a.w * a.h; if (a === me) continue;
-        if (me && (ar < area || (ar === area && i > mi))) continue;
-        if (!abHolds(a, r, full)) continue;
-        if (!best || ar < best.w * best.h || (ar === best.w * best.h && i > bi)) { best = a; bi = i; }
-      }
+    // The smallest artboard holding a box (page coordinates), leaving out those in skip; with area, only bigger ones (an
+    // artboard is held only by a bigger one, so artboards never hold each other). Equal sizes: the later one (on top).
+    function abFit(r, skip, area) {
+      var full = opt.artboard.m === 'full', best = null, ba = 0;
+      abList().forEach(function (a) {
+        if (skip && skip[a.id]) return;
+        var R = abR(a), ar = R.w * R.h;
+        if (area != null && ar <= area * 1.03) return; // (about the same size: neither holds the other, e.g. a duplicate laid over its original)
+        if (!abHolds(R, r, full)) return;
+        if (!best || ar <= ba) { best = a; ba = ar; }
+      });
       return best;
     }
+    // Where a text box counts as being: where its text starts (a box is often much wider than its text; Select reads it the
+    // same way), or all of it when things belong only when all of them is inside.
+    function abBoxR(id) { var r = BX.rect(id); if (!r) return null; return opt.artboard.m === 'full' ? r : { x: r.x + 12, y: r.y + Math.min(r.h / 2, 20), w: 0, h: 0 }; }
+    function abSub(id) { // an artboard and every artboard inside it, to any depth
+      var list = abList(), sub = {}, grew = true; sub[id] = 1;
+      while (grew) { grew = false; list.forEach(function (a) { if (!sub[a.id] && a.p && sub[a.p]) { sub[a.id] = 1; grew = true; } }); }
+      return sub;
+    }
+    function abParent(a) { var R = abR(a), w = abFit(R, abSub(a.id), R.w * R.h); return w ? w.id : null; }
     function abMembers(id) { // what moves (or goes) with this artboard: { items, boxes, abs (ids, itself first) }
-      var list = abList(), A = abGet(id); if (!A) return null;
-      var par = {}, sub = {}, grew = true; sub[id] = 1;
-      list.forEach(function (a) { var w = abOwnerOf(a, list, a); par[a.id] = w ? w.id : null; });
-      while (grew) { grew = false; list.forEach(function (a) { if (!sub[a.id] && par[a.id] && sub[par[a.id]]) { sub[a.id] = 1; grew = true; } }); }
-      var inSub = function (r) { var w = abOwnerOf(r, list, null); return !!w && !!sub[w.id]; };
-      var gb = {}, grow = function (g, r) { var q = gb[g]; if (!q) gb[g] = { x0: r.x, y0: r.y, x1: r.x + r.w, y1: r.y + r.h }; else { q.x0 = Math.min(q.x0, r.x); q.y0 = Math.min(q.y0, r.y); q.x1 = Math.max(q.x1, r.x + r.w); q.y1 = Math.max(q.y1, r.y + r.h); } };
-      var bids = BX && BX.list ? BX.list().map(function (b) { return b.id; }) : [], brect = {};
-      bids.forEach(function (bid) { var r = BX.rect(bid); if (!r) return; brect[bid] = r; var g = BX.groupOf(bid); if (g) grow(g, r); });
-      layers.forEach(function (l) { l.items.forEach(function (it) { if (it.g) grow(it.g, itemBox(it)); }); });
-      var gIn = {}; Object.keys(gb).forEach(function (g) { var q = gb[g]; gIn[g] = inSub({ x: q.x0, y: q.y0, w: q.x1 - q.x0, h: q.y1 - q.y0 }); });
+      var list = abList(); if (!abGet(id)) return null;
+      var sub = abSub(id), gIn = {}, tbs = {}, own = {};
+      list.forEach(function (a) { if (a.tb) { tbs[a.tb] = 1; if (sub[a.id]) own[a.tb] = 1; } });
+      var bl = BX && BX.list ? BX.list() : [];
+      layers.forEach(function (l) { l.items.forEach(function (it) { if (it.g && it.ab && sub[it.ab]) gIn[it.g] = 1; }); });
+      bl.forEach(function (b) { if (b.g && b.ab && sub[b.ab] && !tbs[b.id]) gIn[b.g] = 1; });
       var items = [];
-      layers.forEach(function (l) { l.items.forEach(function (it) { if (it.g ? gIn[it.g] : inSub(itemBox(it))) items.push(it); }); }); // (Founder, 5 Dec) locked and hidden layers too
-      var boxes = bids.filter(function (bid) { var r = brect[bid]; if (!r) return false; var g = BX.groupOf(bid); return g ? !!gIn[g] : inSub(r); });
+      layers.forEach(function (l) { l.items.forEach(function (it) { if ((it.ab && sub[it.ab]) || (it.g && gIn[it.g])) items.push(it); }); }); // (Founder, 5 Dec) locked and hidden layers too
+      var boxes = bl.filter(function (b) { return own[b.id] || (!tbs[b.id] && ((b.ab && sub[b.ab]) || (b.g && gIn[b.g]))); }).map(function (b) { return b.id; });
       return { items: items, boxes: boxes, abs: [id].concat(list.filter(function (a) { return sub[a.id] && a.id !== id; }).map(function (a) { return a.id; })) };
+    }
+    // A new artboard for some items: each changed item is swapped for a copy (items are never changed in place: undo keeps the
+    // old ones); the copy takes over the line already on the page, so nothing is drawn again.
+    function abRetag(ch) {
+      if (!ch.size) return 0;
+      var map = null, n = 0;
+      layers.forEach(function (l) {
+        for (var i = 0; i < l.items.length; i++) {
+          var it = l.items[i]; if (!ch.has(it)) continue;
+          var v = ch.get(it) || null; if ((it.ab || null) === v) continue;
+          n++;
+          if (owned.has(it)) { if (v) it.ab = v; else delete it.ab; inkJSON.delete(it); continue; }
+          var c = {}, k; for (k in it) if (has(it, k)) c[k] = it[k]; if (v) c.ab = v; else delete c.ab;
+          l.items[i] = c;
+          if (!map) { map = {}; Array.prototype.forEach.call(stage.querySelectorAll('svg.ink-layer g[data-l] > [data-i]'), function (nd) { map[nd.getAttribute('data-i')] = nd; }); }
+          var nd = map[it.id]; if (nd && nodeItem.get(nd) === it) nodeItem.set(nd, c);
+          var q = cache.get(it); if (q) cache.set(c, q); q = boxCache.get(it); if (q) boxCache.set(c, q); q = svgC.get(it); if (q) svgC.set(c, q); q = abSrc.get(it); if (q) abSrc.set(c, q);
+          if (thumbOk.has(it)) thumbOk.add(c);
+          if (sel) { var si = sel.items.indexOf(it); if (si > -1) sel.items[si] = c; }
+        }
+      });
+      return n;
+    }
+    function abGroupBoxes(gs) { // the outline of each collective named in gs (its items and text boxes)
+      var gb = {}, grow = function (g, r) { var q = gb[g]; if (!q) gb[g] = { x0: r.x, y0: r.y, x1: r.x + r.w, y1: r.y + r.h }; else { q.x0 = Math.min(q.x0, r.x); q.y0 = Math.min(q.y0, r.y); q.x1 = Math.max(q.x1, r.x + r.w); q.y1 = Math.max(q.y1, r.y + r.h); } };
+      layers.forEach(function (l) { l.items.forEach(function (it) { if (it.g && gs[it.g]) grow(it.g, itemBox(it)); }); });
+      if (BX && BX.list) BX.list().forEach(function (b) { if (b.g && gs[b.g]) { var r = BX.rect(b.id); if (r) grow(b.g, r); } });
+      var out = {}; Object.keys(gb).forEach(function (g) { var q = gb[g]; out[g] = { x: q.x0, y: q.y0, w: q.x1 - q.x0, h: q.y1 - q.y0 }; });
+      return out;
+    }
+    // Things put down (drawn, typed, pasted, dropped, dragged): each joins the smallest artboard it is in now.
+    function abPlace(items, bids) {
+      var ch = new Map(), gs = {}, tbs = abTbs(), any = abList().length > 0;
+      var fit = function (r) { var w = any && r ? abFit(r) : null; return w ? w.id : null; };
+      (items || []).forEach(function (it) { if (it.g) gs[it.g] = 1; else ch.set(it, fit(itemBox(it))); });
+      (bids || []).forEach(function (id) { if (tbs[id] || !BX) return; var g = BX.groupOf(id); if (g) gs[g] = 1; else BX.setAb(id, fit(abBoxR(id))); });
+      if (Object.keys(gs).length) {
+        var gr = abGroupBoxes(gs), gw = {}; Object.keys(gs).forEach(function (g) { gw[g] = fit(gr[g]); });
+        layers.forEach(function (l) { l.items.forEach(function (it) { if (it.g && gs[it.g]) ch.set(it, gw[it.g]); }); });
+        if (BX && BX.list) BX.list().forEach(function (b) { if (b.g && gs[b.g] && !tbs[b.id]) BX.setAb(b.id, gw[b.g]); });
+      }
+      abRetag(ch);
+    }
+    // Framing: an artboard made or resized over things takes in what lies inside it from its own level (its parent's things,
+    // or things in no artboard) and lets go of what is left outside (back to its parent). Deeper things stay where they are.
+    function abReframe(id) {
+      var a = abGet(id); if (!a) return;
+      var np = abParent(a); if ((a.p || null) !== np) { abPut(abList().map(function (b) { return b.id === id ? abWith(b, { p: np }) : b; })); a = abGet(id); }
+      var R = abR(a), full = opt.artboard.m === 'full', area = R.w * R.h, M = abMap(), tbs = abTbs();
+      var lvl = np, at = function (cur) { cur = cur && M[cur] ? cur : null; return cur === id || cur === lvl; };
+      var pch = {};
+      abList().forEach(function (b) {
+        if (b.id === id || !at(b.p)) return;
+        var RB = abR(b), want = RB.w * RB.h < area && abHolds(R, RB, full) ? id : lvl;
+        if ((b.p && M[b.p] ? b.p : null) !== want) pch[b.id] = want;
+      });
+      if (Object.keys(pch).length) abPut(abList().map(function (b) { return has(pch, b.id) ? abWith(b, { p: pch[b.id] }) : b; }));
+      var ch = new Map(), gs = {}, want = function (r) { return abHolds(R, r, full) ? id : lvl; };
+      layers.forEach(function (l) { l.items.forEach(function (it) { if (!at(it.ab)) return; if (it.g) gs[it.g] = 1; else ch.set(it, want(itemBox(it))); }); });
+      var bl = BX && BX.list ? BX.list() : [];
+      bl.forEach(function (b) { if (tbs[b.id] || !at(b.ab)) return; if (b.g) gs[b.g] = 1; else { var r = abBoxR(b.id); if (r) BX.setAb(b.id, want(r)); } });
+      if (Object.keys(gs).length) {
+        var gr = abGroupBoxes(gs);
+        layers.forEach(function (l) { l.items.forEach(function (it) { if (it.g && gs[it.g] && at(it.ab)) ch.set(it, want(gr[it.g])); }); });
+        bl.forEach(function (b) { if (b.g && gs[b.g] && !tbs[b.id] && at(b.ab)) BX.setAb(b.id, want(gr[b.g])); });
+      }
+      abRetag(ch);
+    }
+    // Artboards gone (lift: id → where its things go now): what was in them goes to the artboard around them.
+    function abLift(lift) {
+      var up = function (id) { var seen = 0; while (id && has(lift, id) && seen++ < 50) id = lift[id]; return id || null; };
+      abPut(abList().filter(function (a) { return !has(lift, a.id); }).map(function (a) { return a.p && has(lift, a.p) ? abWith(a, { p: up(a.p) }) : a; }));
+      var ch = new Map(); layers.forEach(function (l) { l.items.forEach(function (it) { if (it.ab && has(lift, it.ab)) ch.set(it, up(it.ab)); }); }); abRetag(ch);
+      if (BX && BX.list) BX.list().forEach(function (b) { if (b.ab && has(lift, b.ab)) BX.setAb(b.id, up(b.ab)); });
+    }
+    // Paper on the page and its entries kept in step (the text box is the paper as drawn: moved, resized, recoloured or made
+    // plain there, and new paper made by typing, the Paper tool, Duplicate or voice cards). Returns whether anything changed.
+    function abPaperSync() {
+      if (!BX || !BX.papers) return false;
+      var list = abList(), byTb = abTbs(), have = {}, made = [], moved = [], sized = [], upd = {}, lift = {}, any = false;
+      BX.papers().forEach(function (b) {
+        have[b.id] = 1;
+        var a = byTb[b.id];
+        if (!a) {
+          var nid = 'p' + b.id; while (abGet(nid) || made.some(function (m) { return m.id === nid; })) nid = uid('p');
+          var na = { id: nid, x: r1(b.x), y: r1(b.y), w: r1(b.w), h: r1(b.h), tb: b.id, st: b.st, mh: Math.round(b.h), v: 2 }; if (b.sc) na.sc = b.sc;
+          made.push(na); return;
+        }
+        var ch = {}, n = 0;
+        if (a.st !== b.st) { ch.st = b.st; n++; }
+        if ((a.sc || '') !== (b.sc || '')) { ch.sc = b.sc || null; n++; }
+        if (Math.abs(a.x - b.x) > 0.05 || Math.abs(a.y - b.y) > 0.05) { ch.x = r1(b.x); ch.y = r1(b.y); n++; moved.push(a.id); }
+        if (Math.abs(a.w - b.w) > 0.05 || Math.abs(a.h - b.h) > 0.05 || a.mh !== Math.round(b.h)) { ch.w = r1(b.w); ch.h = r1(b.h); ch.mh = Math.round(b.h); n++; sized.push(a.id); }
+        if (!a.v) { ch.v = 2; }
+        if (n) upd[a.id] = ch;
+      });
+      list.forEach(function (a) { if (a.tb && !have[a.tb]) lift[a.id] = a.p || null; }); // its text box is gone, or plain text again: the paper goes, what was on it stays
+      if (Object.keys(upd).length) { abPut(abList().map(function (a) { return upd[a.id] ? abWith(a, upd[a.id]) : a; })); any = true; }
+      if (Object.keys(lift).length) { abLift(lift); any = true; }
+      if (made.length) {
+        abPut(abList().concat(made)); any = true;
+        var pm = {}; made.forEach(function (m) { pm[m.id] = abParent(m); }); // put down: it joins what it lies on, takes nothing in
+        abPut(abList().map(function (a) { return has(pm, a.id) && pm[a.id] ? abWith(a, { p: pm[a.id] }) : a; }));
+      }
+      moved.forEach(function (id) { if (sized.indexOf(id) > -1) return; var a = abGet(id); if (!a) return; var np = abParent(a); if ((a.p || null) !== np) abPut(abList().map(function (b) { return b.id === id ? abWith(b, { p: np }) : b; })); });
+      sized.forEach(function (id) { abReframe(id); });
+      return any || moved.length > 0 || sized.length > 0;
     }
     // A moved copy of an item. Its drawn outline is the old one shifted, when asked for (abSrc; working it out again from the
     // points took seconds for a full artboard on a slower tablet); the rest is shared with the old item, which never changes (undo keeps it).
@@ -1817,6 +1948,7 @@
       });
       d.m.abs.forEach(function (x) { ids[x] = 1; });
       abPut(abList().map(function (a) { return ids[a.id] ? abWith(a, { x: a.x + dx, y: a.y + dy }) : a; }));
+      var mv = abGet(d.abMove); if (mv) { var np = abParent(mv); if ((mv.p || null) !== np) abPut(abList().map(function (a) { return a.id === mv.id ? abWith(a, { p: np }) : a; })); } // (3.63) dragged in or out of another artboard; it takes nothing new in
       render(); commit();
       return true;
     }
@@ -1827,35 +1959,38 @@
       if (/n/.test(d.h)) y0 = Math.min(y1 - mn, y0 + dy); if (/s/.test(d.h)) y1 = Math.max(y0 + mn, y1 + dy);
       return { x: x0, y: y0, w: x1 - x0, h: y1 - y0 };
     }
-    function abLive(a) { // where an artboard is drawn now (while being moved or sized)
-      var d = abMv;
-      if (d && d.far && d.m.abs.indexOf(a.id) > -1) return { x: a.x + d.dx, y: a.y + d.dy, w: a.w, h: a.h };
+    function abLive(a, sized) { // where an artboard is drawn now (while being moved or sized); sized: paper at its drawn size (read from the page, so only for one picked)
+      var d = abMv; if (sized) a = abR(a);
+      if (d && d.far && d.m.abs.indexOf(a.id) > -1) return sized && a.tb ? a : { x: a.x + d.dx, y: a.y + d.dy, w: a.w, h: a.h }; // (paper read from the page has moved already)
       if (drag && drag.abSize === a.id && drag.cur) return abSized(drag);
       return a;
     }
     function abHandles(a) { var x0 = a.x, y0 = a.y, x1 = a.x + a.w, y1 = a.y + a.h, mx = (x0 + x1) / 2, my = (y0 + y1) / 2; return [['nw', x0, y0], ['ne', x1, y0], ['se', x1, y1], ['sw', x0, y1], ['n', mx, y0], ['e', x1, my], ['s', mx, y1], ['w', x0, my]]; }
     function abHandleAt(p) {
       var a = abSel && abGet(abSel); if (!a) return null;
-      var hs = abHandles(a), R = 18 / Z();
+      var hs = abHandles(abR(a)), R = 18 / Z();
       for (var i = 0; i < hs.length; i++) if (Math.hypot(p[0] - hs[i][1], p[1] - hs[i][2]) < R) return hs[i][0];
       return null;
     }
     function abEdgeAt(p) { // an artboard whose outline is under the pen (the smallest when several)
       var tol = 10 / Z(), best = null;
       abList().forEach(function (a) {
+        a = abR(a);
         var inX = p[0] >= a.x - tol && p[0] <= a.x + a.w + tol, inY = p[1] >= a.y - tol && p[1] <= a.y + a.h + tol;
         var on = (inY && (Math.abs(p[0] - a.x) < tol || Math.abs(p[0] - a.x - a.w) < tol)) || (inX && (Math.abs(p[1] - a.y) < tol || Math.abs(p[1] - a.y - a.h) < tol));
         if (on && (!best || a.w * a.h < best.w * best.h)) best = a;
       });
-      return best;
+      return best && abGet(best.id);
     }
-    function abInside(p) { var best = null; abList().forEach(function (a) { if (p[0] >= a.x && p[0] <= a.x + a.w && p[1] >= a.y && p[1] <= a.y + a.h && (!best || a.w * a.h <= best.w * best.h)) best = a; }); return best; }
-    function abName() { var used = {}; abList().forEach(function (a) { used[a.n] = 1; }); for (var n = abList().length + 1; ; n++) if (!used['Artboard ' + n]) return 'Artboard ' + n; }
+    function abInside(p) { var best = null; abList().forEach(function (a0) { var a = abR(a0); if (p[0] >= a.x && p[0] <= a.x + a.w && p[1] >= a.y && p[1] <= a.y + a.h && (!best || a.w * a.h <= best.w * best.h)) best = a; }); return best && abGet(best.id); }
+    function abName() { var used = {}; abList().forEach(function (a) { used[a.n] = 1; }); for (var n = abList().filter(function (a) { return !a.tb; }).length + 1; ; n++) if (!used['Artboard ' + n]) return 'Artboard ' + n; }
     function abSvg() {
       if (!abHostEl) return '';
       var list = abList(), k = 1 / Z(), h = '';
       list.forEach(function (a) {
-        var r = abLive(a), on = a.id === abSel && tool === 'artboard';
+        var on = a.id === abSel && abTool();
+        if (a.tb && !on) return; // (3.63) paper is its own edge
+        var r = abLive(a, a.tb);
         h += '<rect class="ab-edge" x="' + (r.x + M) + '" y="' + (r.y + M) + '" width="' + r.w + '" height="' + r.h + '" fill="none" stroke="' + (on ? 'var(--accent)' : 'var(--muted, #888)') + '" stroke-width="' + ((on ? 1.8 : 1.2) * k) + '"/>';
         if (on && !abMv) abHandles(r).forEach(function (q) {
           var s = q[0].length === 2 ? 12 * k : 9 * k;
@@ -1873,7 +2008,7 @@
       var k = 1 / Math.max(0.02, Z()), have = {}, kids = abHostEl.children, i;
       for (i = 0; i < kids.length; i++) have[kids[i].dataset.ab] = kids[i];
       abList().forEach(function (a) {
-        var r = abLive(a), e = have[a.id], nm = a.n || 'Artboard', on = a.id === abSel && tool === 'artboard';
+        var r = abLive(a), e = have[a.id], nm = abNm(a), on = a.id === abSel && abTool();
         delete have[a.id];
         if (!e) { e = document.createElement('button'); e.type = 'button'; e.className = 'ab-label'; e.dataset.ab = a.id; abHostEl.appendChild(e); }
         var st = 'left:' + (r.x + M).toFixed(1) + 'px;top:' + (r.y + M).toFixed(1) + 'px;transform:scale(' + k.toFixed(4) + ') translateY(-100%)';
@@ -1885,10 +2020,12 @@
     }
     function abPlaceBar() {
       if (!abBar) return;
-      var a = abSel && tool === 'artboard' && !drag && !abMv ? abGet(abSel) : null;
+      var a = abSel && abTool() && !drag && !abMv ? abGet(abSel) : null;
       if (!a) { if (!abBar.classList.contains('hidden')) abBar.classList.add('hidden'); return; }
       if (!abBar.firstChild) abBar.innerHTML = '<button type="button" data-ab="name">Name</button><button type="button" data-ab="export">Export</button><button type="button" data-ab="del">Delete artboard</button><button type="button" data-ab="delall">Delete with contents</button>';
       abBar.classList.remove('hidden');
+      var dl = abBar.querySelector('[data-ab=del]'), dt = a.tb ? 'Delete ' + (PAPER_NM[a.st] || 'paper').toLowerCase() : 'Delete artboard'; if (dl.textContent !== dt) dl.textContent = dt; // (3.63) paper: its own text goes with it, what is on it stays
+      a = abR(a);
       var hst = o.uiHost || stage, W = hst.clientWidth, H = hst.clientHeight;
       var cs = [o.toScreen(a.x, a.y), o.toScreen(a.x + a.w, a.y), o.toScreen(a.x + a.w, a.y + a.h), o.toScreen(a.x, a.y + a.h)];
       var xs = cs.map(function (q) { return q[0]; }), ys = cs.map(function (q) { return q[1]; });
@@ -1901,12 +2038,13 @@
       var b = e.target.closest('button'), a = abSel && abGet(abSel); if (!b || !a) return;
       var k = b.dataset.ab;
       if (k === 'del' || k === 'delall') { self.abDelete(a.id, k === 'delall'); return; }
-      if (o.artboard) o.artboard(k, { id: a.id, n: a.n || '', x: a.x, y: a.y, w: a.w, h: a.h });
+      if (o.artboard) { var ar = abR(a); o.artboard(k, { id: a.id, n: abNm(a), x: ar.x, y: ar.y, w: ar.w, h: ar.h }); }
     });
     // The name label: with the Artboard tool, a drag moves it at once; with any other tool, hold it still a moment, then drag.
     // A tap picks it (and switches to the Artboard tool, for its handles and bar).
     abHostEl.addEventListener('pointerdown', function (e) {
       var b = e.target.closest('.ab-label'); if (!b || !o.toPage) return;
+      if (o.labelDown && o.labelDown(e, abGet(b.dataset.ab))) { e.stopPropagation(); return; } // (3.63) Connect: a line starts here
       e.stopPropagation(); e.preventDefault();
       try { b.setPointerCapture(e.pointerId); } catch (x) {}
       var L = abLab = { id: b.dataset.ab, pid: e.pointerId, p0: o.toPage(e.clientX, e.clientY), sx: e.clientX, sy: e.clientY, held: tool === 'artboard', el: b, d: null, no: false };
@@ -1924,12 +2062,12 @@
       abLab = null; clearTimeout(L.timer); L.el.classList.remove('held');
       if (L.d) { if (e.type === 'pointercancel') abMoveCancel(L.d); else abMoveEnd(L.d); drawUi(); return; }
       if (L.no || e.type !== 'pointerup') return;
-      abSel = L.id; if (tool !== 'artboard' && o.toTool) o.toTool('artboard'); drawUi();
+      abSel = L.id; if (!abTool() && o.toTool) o.toTool('artboard'); if (tool === 'lasso') setSel(null); drawUi();
     }
     abHostEl.addEventListener('pointerup', abLabUp); abHostEl.addEventListener('pointercancel', abLabUp);
     function abDown(p, ev) {
       var hh = abHandleAt(p);
-      if (hh) { var a0 = abGet(abSel); drag = { abSize: abSel, h: hh, a0: { x: a0.x, y: a0.y, w: a0.w, h: a0.h }, start: p, cur: null }; return true; }
+      if (hh) { var a0 = abR(abGet(abSel)); drag = { abSize: abSel, h: hh, a0: { x: a0.x, y: a0.y, w: a0.w, h: a0.h }, start: p, cur: null }; return true; }
       var ed = abEdgeAt(p);
       if (ed) { drag = { abPend: ed.id, start: p }; return true; }
       // A finger that moves the page (a pen is in use) moves it here too, except on an artboard's outline or handles.
@@ -1940,39 +2078,103 @@
       var d = drag;
       if (d.abPend) { if (Math.hypot(p[0] - d.start[0], p[1] - d.start[1]) > 4 / Z()) { var st = d.start, id = d.abPend, fromSel = d.fromSel; drag = abMoveStart(id, st); if (drag) { drag.fromSel = fromSel; abMoveTo(drag, p); } } return true; }
       if (d.abMove) { abMoveTo(d, p); return true; }
-      if (d.abSize) { d.cur = p; drawUi(); return true; }
+      if (d.abSize) { d.cur = p; var sa = abGet(d.abSize); if (sa && sa.tb) { var sr = abSized(d); BX.place(sa.tb, sr.x, sr.y, sr.w, sr.h); } drawUi(); return true; } // (3.63) paper follows as it is sized
       if (d.abNew) { d.cur = p; if (!d.far && Math.hypot(p[0] - d.abNew[0], p[1] - d.abNew[1]) > 6 / Z()) d.far = true; drawUi(); return true; }
       return false;
     }
     function abUp(d) {
-      if (d.abPend) { if (d.fromSel) tapPick(d.start); else abSel = d.abPend; drawUi(); return true; }
+      if (d.abPend) { // (3.63, #238) a tap on the outline picks it with everything on it: paper in Select's pick, an artboard with its handles
+        var pa = abGet(d.abPend);
+        if (d.fromSel && pa && pa.tb) { abSel = null; setSel([], [pa.tb]); }
+        else { if (d.fromSel) setSel(null); abSel = d.abPend; }
+        drawUi(); return true;
+      }
       if (d.abMove) { abMoveEnd(d); drawUi(); return true; }
-      if (d.abSize) { if (d.cur) { var r = abSized(d); abPut(abList().map(function (a) { return a.id === d.abSize ? abWith(a, { x: r.x, y: r.y, w: r.w, h: r.h }) : a; })); commit(); } drawUi(); return true; }
+      if (d.abSize) {
+        if (d.cur) {
+          var r = abSized(d), za = abGet(d.abSize), zc = { x: r1(r.x), y: r1(r.y), w: r1(r.w), h: r1(r.h) };
+          if (za && za.tb) { BX.place(za.tb, r.x, r.y, r.w, r.h); var zb = BX.rect(za.tb); if (zb) { zc.w = r1(zb.w); zc.mh = Math.round(Math.max(60, r.h)); zc.h = zc.mh; } }
+          abPut(abList().map(function (a) { return a.id === d.abSize ? abWith(a, zc) : a; }));
+          abReframe(d.abSize); commit(); // (3.63, #238) resizing over things takes them in, and lets go of what is left outside
+        }
+        drawUi(); return true;
+      }
       if (d.abNew) {
         if (d.far) {
           var x0 = Math.min(d.abNew[0], d.cur[0]), y0 = Math.min(d.abNew[1], d.cur[1]), w = Math.abs(d.cur[0] - d.abNew[0]), h = Math.abs(d.cur[1] - d.abNew[1]);
-          if (w > 12 / Z() && h > 12 / Z()) { var na = { id: uid('a'), n: abName(), x: r1(x0), y: r1(y0), w: Math.max(0.1, r1(w)), h: Math.max(0.1, r1(h)) }; abPut(abList().concat([na])); abSel = na.id; commit(); }
+          if (w > 12 / Z() && h > 12 / Z()) { var na = { id: uid('a'), n: abName(), x: r1(x0), y: r1(y0), w: Math.max(0.1, r1(w)), h: Math.max(0.1, r1(h)), v: 2 }; abPut(abList().concat([na])); abReframe(na.id); abSel = na.id; commit(); } // (3.63) framing takes in what lies inside
         } else { var ins = abInside(d.abNew); abSel = ins ? ins.id : null; }
         drawUi(); return true;
       }
       return false;
     }
-    self.artboards = function () { return abList().map(function (a) { return { id: a.id, n: a.n || '', x: a.x, y: a.y, w: a.w, h: a.h }; }); };
+    self.artboards = function () { return abList().map(function (a) { var r = abR(a); return { id: a.id, n: abNm(a), x: r.x, y: r.y, w: r.w, h: r.h, paper: a.st || '' }; }); };
     self.abSelect = function (id) { abSel = abGet(id) ? id : null; drawUi(); };
     self.abRename = function (id, n) { n = String(n || '').replace(/\s+/g, ' ').trim().slice(0, 60); if (!n || !abGet(id)) return; abPut(abList().map(function (a) { return a.id === id ? abWith(a, { n: n }) : a; })); drawUi(); commit(); };
     self.abDelete = function (id, all) {
       if (!abGet(id)) return;
-      var gone = [id];
+      var A = abGet(id), lift = {};
       if (all) {
-        var m = abMembers(id), out = new Set(m.items); gone = m.abs;
+        var m = abMembers(id), out = new Set(m.items);
         layers.forEach(function (l) { if (l.items.some(function (it) { return out.has(it); })) l.items = l.items.filter(function (it) { return !out.has(it); }); });
         if (m.boxes.length && BX.remove) BX.remove(m.boxes);
+        m.abs.forEach(function (x) { lift[x] = A.p || null; });
+      } else {
+        lift[id] = A.p || null; // what was on it goes to the artboard around it (or none)
+        if (A.tb && BX.remove) BX.remove([A.tb]); // (3.63) paper: its own text goes with it
       }
-      abPut(abList().filter(function (a) { return gone.indexOf(a.id) < 0; })); abSel = null;
+      abLift(lift); abSel = null;
       setSel(null); render(); commit();
-      o.notice(all ? 'Artboard deleted with everything on it (Undo brings it back).' : 'Artboard deleted; what was on it stays.');
+      var nm = A.tb ? PAPER_NM[A.st] || 'Paper' : 'Artboard';
+      o.notice(all ? nm + ' deleted with everything on it (Undo brings it back).' : nm + ' deleted; what was on it stays.');
     };
     // For exporting: the ids of the drawing items and text boxes that show (at least partly) inside a box on the page.
+    // (3.63, #238) After each change on the page: paper and its entries kept in step, and new things (drawn, typed, pasted,
+    // duplicated) join the artboard they were put on. Pieces left by the eraser keep their line's artboard.
+    self.abSync = function () {
+      if (!BX || !BX.list) return;
+      var any = abPaperSync(), PI = [], PB = [];
+      layers.forEach(function (l) { l.items.forEach(function (it) { if (abSeenI.has(it.id)) return; abSeenI.add(it.id); if (!PIECE.has(it)) PI.push(it); }); });
+      var tbs = abTbs();
+      BX.list().forEach(function (b) { if (abSeenB.has(b.id)) return; abSeenB.add(b.id); if (!tbs[b.id]) PB.push(b.id); });
+      if (PI.length || PB.length) abPlace(PI, PB);
+      if (any || PI.length || PB.length) drawUi();
+    };
+    // (3.63, #238) On opening: what is already on the page is known (not new), paper has its entry, and artboards from before
+    // 3.63 take once what lies in them now (the 3.52 rule), so nothing changes for them. Returns whether anything changed.
+    self.abInit = function () {
+      abSeenI = new Set(); abSeenB = new Set();
+      layers.forEach(function (l) { l.items.forEach(function (it) { abSeenI.add(it.id); }); });
+      if (BX && BX.list) BX.list().forEach(function (b) { abSeenB.add(b.id); });
+      var any = abPaperSync(), old = {}, n = 0;
+      abList().forEach(function (a) { if (!a.v) { old[a.id] = 1; n++; } });
+      if (!n) { if (any) drawUi(); return any; }
+      var pch = {};
+      abList().forEach(function (a) { if (!old[a.id]) return; var R = abR(a), sk = {}; sk[a.id] = 1; var w = abFit(R, sk, R.w * R.h); pch[a.id] = w ? w.id : null; });
+      abPut(abList().map(function (a) { return old[a.id] ? abWith(a, { v: 2, p: pch[a.id] }) : a; }));
+      var M = abMap(), tbs = abTbs(), ch = new Map(), gs = {}, bl = BX && BX.list ? BX.list() : [];
+      var fit = function (r) { var w = r && abFit(r); return w && old[w.id] ? w.id : null; };
+      layers.forEach(function (l) { l.items.forEach(function (it) { if (it.ab && M[it.ab]) return; if (it.g) gs[it.g] = 1; else { var f = fit(itemBox(it)); if (f) ch.set(it, f); } }); });
+      bl.forEach(function (b) { if (tbs[b.id] || (b.ab && M[b.ab])) return; if (b.g) gs[b.g] = 1; else { var f = fit(abBoxR(b.id)); if (f) BX.setAb(b.id, f); } });
+      if (Object.keys(gs).length) {
+        var gr = abGroupBoxes(gs);
+        layers.forEach(function (l) { l.items.forEach(function (it) { if (it.g && gs[it.g] && !(it.ab && M[it.ab])) { var f = fit(gr[it.g]); if (f) ch.set(it, f); } }); });
+        bl.forEach(function (b) { if (b.g && gs[b.g] && !tbs[b.id] && !(b.ab && M[b.ab])) { var f = fit(gr[b.g]); if (f) BX.setAb(b.id, f); } });
+      }
+      abRetag(ch); drawUi();
+      return true;
+    };
+    // (3.63) For the page: paper dragged by its card moves as an artboard; a text box dragged joins what it is dropped on;
+    // connectors can start and end on any artboard.
+    self.abDragStart = function (id, p) { return abMoveStart(id, p); };
+    self.abDragTo = function (d, p) { if (d) abMoveTo(d, p); };
+    self.abDragEnd = function (d) { var r = d ? abMoveEnd(d) : false; drawUi(); return r; };
+    self.abDragCancel = function (d) { if (d) abMoveCancel(d); drawUi(); };
+    self.abOfBox = function (bid) { var a = abTbs()[bid]; return a ? a.id : null; };
+    self.abEdge = function (p) { var a = abEdgeAt(p); return a ? { id: a.id, tb: a.tb || null } : null; };
+    self.abRect = function (id) { var a = abGet(id); return a ? abR(a) : null; };
+    self.abIds = function () { return abList().map(function (a) { return a.id; }); };
+    self.abPlace = function (items, bids) { abPlace(items || [], bids || []); };
     self.abShowing = function (r) {
       var hit = function (b) { return b && b.x < r.x + r.w && b.x + b.w > r.x && b.y < r.y + r.h && b.y + b.h > r.y; }, its = {}, bx = [];
       layers.forEach(function (l) { l.items.forEach(function (it) { if (hit(itemBox(it))) its[it.id] = 1; }); });
@@ -2190,6 +2392,11 @@
       var b = items.length ? unionBox(items) : null;
       (bids || []).forEach(function (id) {
         var r = BX.rect(id); if (!r) return;
+        if (r.r) { // (3.63, #239) a turned text box: the outline of its turned corners
+          var cx = r.x + r.w / 2, cy = r.y + r.h / 2, c = Math.cos(r.r), sn = Math.sin(r.r), xs = [], ys = [];
+          [[-1, -1], [1, -1], [1, 1], [-1, 1]].forEach(function (q) { var dx = q[0] * r.w / 2, dy = q[1] * r.h / 2; xs.push(cx + dx * c - dy * sn); ys.push(cy + dx * sn + dy * c); });
+          var x0 = Math.min.apply(null, xs), y0 = Math.min.apply(null, ys); r = { x: x0, y: y0, w: Math.max.apply(null, xs) - x0, h: Math.max.apply(null, ys) - y0 };
+        }
         if (!b) { b = { x: r.x, y: r.y, w: r.w, h: r.h }; return; }
         var x0 = Math.min(b.x, r.x), y0 = Math.min(b.y, r.y);
         b = { x: x0, y: y0, w: Math.max(b.x + b.w, r.x + r.w) - x0, h: Math.max(b.y + b.h, r.y + r.h) - y0 };
@@ -2206,6 +2413,14 @@
         layers.forEach(function (l) { if (editable(l)) l.items.forEach(function (it) { if (it.g && gs[it.g] && items.indexOf(it) < 0) items.push(it); }); });
         if (BX) BX.inGroups(gs).forEach(function (id) { if (bids.indexOf(id) < 0) bids.push(id); });
       }
+      // (3.63, #238) Paper picked (a tap on it, or a loop all the way round it) comes with everything on it.
+      var tbs = BX ? abTbs() : {}, pk = bids.filter(function (id) { return tbs[id]; });
+      if (pk.length) pk.forEach(function (id) {
+        var m = abMembers(tbs[id].id); if (!m) return;
+        m.items.forEach(function (it) { var l = layerOf(it); if (l && editable(l) && !lockedS(it) && items.indexOf(it) < 0) items.push(it); });
+        m.boxes.forEach(function (b) { if (bids.indexOf(b) < 0) bids.push(b); });
+      });
+      if (abSel) abSel = null;
       sel = { items: items, boxes: bids, box: selBox(items, bids) };
       renderBar(); drawUi();
     }
@@ -2570,7 +2785,7 @@
       if (act === 'del') { sel.items.forEach(function (it) { var l = layerOf(it); if (l) l.items.splice(l.items.indexOf(it), 1); }); if (sel.boxes.length) BX.remove(sel.boxes); setSel(null); done(); return; }
       if (act === 'dup') {
         var map = {}, copies = sel.items.map(function (it) {
-          var c = JSON.parse(JSON.stringify(it)); c.id = uid(it.t);
+          var c = JSON.parse(JSON.stringify(it)); c.id = uid(it.t); delete c.ab; // (3.63) the copy joins where it lands
           if (c.g) c.g = map[c.g] || (map[c.g] = uid('g'));
           shiftItem(c, 20, 20);
           (layerOf(it) || active()).items.push(c); return c;
@@ -2936,7 +3151,7 @@
       // Text boxes move with it: their corner follows (turning moves them round the middle); scaling changes their width.
       sel.boxes.forEach(function (id, i) {
         var r0 = d.borig[i]; if (!r0) return;
-        if (d.kind === 'rotate' || H) { var c0 = map([r0.x + r0.w / 2, r0.y + r0.h / 2]); BX.place(id, c0[0] - r0.w / 2, c0[1] - r0.h / 2); }
+        if (d.kind === 'rotate' || H) { var c0 = map([r0.x + r0.w / 2, r0.y + r0.h / 2]); BX.place(id, c0[0] - r0.w / 2, c0[1] - r0.h / 2); if (d.kind === 'rotate' && BX.turn) BX.turn(id, (r0.r || 0) + ang); } // (3.63, #239) and turns with it (paper stays straight)
         else if (side) { // a text box gets wider or narrower (its height follows its text); up and down it just moves
           var e1 = map([r0.x, r0.y]), e2 = map([r0.x + r0.w, r0.y + r0.h]);
           if (sx !== 1) BX.place(id, Math.min(e1[0], e2[0]), r0.y, Math.max(60, Math.abs(e2[0] - e1[0])));
@@ -3036,6 +3251,10 @@
       }
       if (tool === 'lasso') {
         if (sel && sel.crop && sel.items[0]) { var chit = cropHit(p); if (chit) { startCrop(chit, p); return true; } }
+        if (abSel) { // (3.63) an artboard picked in Select: its handles size it; anything else lets it go
+          var abh = abHandleAt(p); if (abh) { var aa0 = abR(abGet(abSel)); drag = { abSize: abSel, h: abh, a0: { x: aa0.x, y: aa0.y, w: aa0.w, h: aa0.h }, start: p, cur: null }; return true; }
+          abSel = null; drawUi();
+        }
         var hnd = handleAt(p);
         // Tap (3.21.1): a quick tap picks just that thing (or, on empty space, picks nothing); tap and hold adds it to
         // what is picked, or takes it away if it is already in. A drag on the selection still moves it.
@@ -3233,7 +3452,7 @@
       if (d.held) return; // tap and hold: already added or taken away
       if (d.crop) { if (d.far) { refreshBox(); commit(); } drawUi(); return; }
       if (d.kind && !d.far && (opt.lasso.how === 'tap' || opt.lasso.how === 'both') && d.kind === 'move') { if (d.held) return; tapPick(d.start); return; } // a quick tap: just that
-      if (d.kind) { if (!d.far) return; refreshBox(); flushPatch(); commit(); return; }
+      if (d.kind) { if (!d.far) return; refreshBox(); flushPatch(); if (sel) { abPaperSync(); abPlace(sel.items, sel.boxes); } commit(); return; } // (3.63) dragged in or out of an artboard
       if (d.pick) { if (!d.far) tapPick(d.pick); return; }
       if (d.stroke) {
         cancelAnimationFrame(liveRaf); liveRaf = 0;
@@ -3382,7 +3601,7 @@
     self.setTool = function (t) {
       if (t !== 'text') finishText(); if (t !== 'curve' && cedit) curveEnd();
       if (t === 'nudge' && tool !== 'nudge') { nudgeSel = null; if (sel && sel.items.length) { nudgeSel = {}; sel.items.forEach(function (it) { nudgeSel[it.id] = 1; }); } }
-      tool = t; if (t !== 'lasso') setSel(null); if (t !== 'artboard') abSel = null; cursor = null; drawUi();
+      tool = t; if (t !== 'lasso') setSel(null); if (t !== 'artboard' && t !== 'lasso') abSel = null; cursor = null; drawUi();
     };
     self.tool = function () { return tool; };
     // Guides (3.24): put one on the page (or take it away), ask which are there, clear them all.
@@ -3654,7 +3873,7 @@
   function shiftAll(layers, dx, dy) { layers.forEach(function (l) { l.items.forEach(function (it) { shiftItem(it, dx, dy); invalidate(it); }); }); }
   function freshIds(layers) {
     var lmap = {}, gmap = {};
-    var re = function (it) { inkJSON.delete(it); thumbOk.delete(it); it.id = uid(it.t || 's'); if (it.g) it.g = gmap[it.g] || (gmap[it.g] = uid('g')); if (it.t === 'b') it.k.forEach(re); };
+    var re = function (it) { inkJSON.delete(it); thumbOk.delete(it); it.id = uid(it.t || 's'); delete it.ab; if (it.g) it.g = gmap[it.g] || (gmap[it.g] = uid('g')); if (it.t === 'b') it.k.forEach(re); };
     layers.forEach(function (l) {
       var nid = uid('L'); lmap[l.id] = nid; l.id = nid;
       if (l.gid) l.gid = gmap['L' + l.gid] || (gmap['L' + l.gid] = uid('G'));
