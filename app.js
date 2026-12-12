@@ -1159,7 +1159,7 @@
     if (S.cur) closeNote();
     if ((PREF.voiceNew || []).indexOf(n.id) > -1 && !(V.on && V.noteId === n.id)) { PREF.voiceNew = PREF.voiceNew.filter(function (x) { return x !== n.id; }); savePref(); } // (3.53) seen: no more highlight
     S.cur = n; S.lastOpened = n.id; recentMark('n:' + n.id);
-    S.view = 'note'; dockFeedback();
+    S.view = 'note'; dockFeedback(); if (window.QNUsage) QNUsage.screen('note');
     $('listView').classList.add('hidden'); $('editorView').classList.remove('hidden');
     closeMenu();
     try { if (S.tabSwitch) history.replaceState({ v: 'note' }, ''); else history.pushState({ v: 'note' }, ''); } catch (e) {}
@@ -1321,6 +1321,7 @@
   function closeNote() {
     var n = S.cur;
     if (!n) return;
+    if (window.QNUsage) QNUsage.leave(); // (3.62, #242) the note's size as counts, before the page is taken down
     if (S.canvas) { S.canvas.flush(); S.canvas.destroy(); S.canvas = null; }
     saveNow();
     if (!n.isDraft && N.isEmpty(n) && !n.fileId) { delete notes[n.id]; store.del(n.id); }
@@ -1331,7 +1332,7 @@
   }
   function showList() {
     setTimeout(function () { if (typeof renderTabs === 'function') renderTabs(); }, 0);
-    S.view = 'list'; dockFeedback(); if (S.pick) endPick(); setTimeout(renderImportBar, 0); $('collectBar').classList.add('hidden'); // (3.59) back when a note opens
+    S.view = 'list'; dockFeedback(); if (window.QNUsage) QNUsage.screen('list'); if (S.pick) endPick(); setTimeout(renderImportBar, 0); $('collectBar').classList.add('hidden'); // (3.59) back when a note opens
     if (HP && !$('histPanel').classList.contains('hidden')) toggleHist(false); // (3.51, #141) History belongs to the open note
     $('editorView').classList.add('hidden'); $('listView').classList.remove('hidden');
     renderList();
@@ -1805,7 +1806,7 @@
   function setTool(t) {
     S.cardAct = null; // (3.57) another tool's card replaces the Voice or Transcribe card
     if (t === 'highlighter') { INKOPT.pen.b = 'highlighter'; t = 'pen'; }
-    PREF.tool = t; savePref();
+    PREF.tool = t; savePref(); if (window.QNUsage) QNUsage.tool(t); // (3.62, #242)
     if (S.canvas) { applyInk(); S.canvas.setTool(cvTool(t)); }
     Array.prototype.forEach.call($('tools').querySelectorAll('[data-tool]'), function (b) { b.setAttribute('aria-pressed', b.dataset.tool === t ? 'true' : 'false'); });
     var o = INKOPT, html = '', G = function (x, half) { return '<div class="grp' + (half ? ' half' : '') + '">' + x + '</div>'; };
@@ -2120,7 +2121,7 @@
     if (S.canvas && S.canvas.ink && S.canvas.ink().picture) S.canvas.ink().picture(window.QNInk.pictureAuto());
   }
   window.QNInkPicture = PREF.pic || 'auto';
-  function savePref() { try { localStorage.setItem('qn-pen', JSON.stringify(PREF)); } catch (e) {} }
+  function savePref() { try { localStorage.setItem('qn-pen', JSON.stringify(PREF)); } catch (e) {} if (window.QNUsage) QNUsage.prefChanged(); }
   applyToolOrder();
   setTimeout(function () { showTools(PREF.showTools); }, 0);
   // What the pen tells the app: write on the square to see pressure and tilt.
@@ -2159,9 +2160,10 @@
     var card0 = $('penOpts');
     if ((PREF.tl || 'rail') === 'ws') { // (3.41) a fixed-size panel beside the tool; scroll inside it for every sub-tool
       var col = $('tools').querySelector('.tl-wscol'), tb = col && ((S.cardAct && col.querySelector('.tlb[data-act="' + S.cardAct + '"]')) || col.querySelector('.tlb[aria-pressed="true"]')), cr = col ? col.getBoundingClientRect() : { right: 60 }, br = tb ? tb.getBoundingClientRect() : cr;
-      var pw = Math.min(TL.dev.indexOf('phone') === 0 ? 240 : 280, innerWidth - cr.right - 24), ph2 = Math.min(TL.dev.indexOf('phone') === 0 ? 320 : 380, innerHeight - 40);
+      var onR = (cr.left + cr.right) / 2 > innerWidth / 2; // (3.62) a rail moved to the right half: the card opens on its left
+      var pw = Math.min(TL.dev.indexOf('phone') === 0 ? 240 : 280, onR ? cr.left - 24 : innerWidth - cr.right - 24), ph2 = Math.min(TL.dev.indexOf('phone') === 0 ? 320 : 380, innerHeight - 40);
       card0.style.position = 'fixed'; card0.style.right = 'auto'; card0.style.bottom = 'auto'; card0.style.width = pw + 'px'; card0.style.height = ph2 + 'px'; card0.style.maxHeight = ph2 + 'px';
-      card0.style.left = Math.round(cr.right + 10) + 'px';
+      card0.style.left = Math.round(onR ? cr.left - 10 - pw : cr.right + 10) + 'px';
       card0.style.top = Math.round(Math.max(20, Math.min(innerHeight - ph2 - 20, br.top + br.height / 2 - ph2 / 2))) + 'px';
       return;
     }
@@ -2242,7 +2244,7 @@
     p.style.top = Math.round(Math.max(8, Math.min(innerHeight - ph - 8, r.top))) + 'px';
   }
   function wsSet(v) {
-    PREF.ws = v; savePref();
+    PREF.ws = v; savePref(); if (window.QNUsage) QNUsage.ws(v);
     if (!wsHas(PREF.tool)) { var l = WS[v] || []; var t = l.filter(function (k) { return $('tools').querySelector('.tool-row [data-tool="' + k + '"]'); })[0] || 'hand'; setTool(t); }
     applyLayout(); toast(WS_NAMES[v] + (v === 'all' ? ': every tool' : ' workspace'), null, null, 1500);
   }
@@ -2339,13 +2341,18 @@
     if (wt) { if (!mvFree(wt)) wt.style.top = Math.round(top) + 'px'; var wr = wt.getBoundingClientRect(); if (wr.left < 80 && wr.top < innerHeight / 2) top = Math.max(top, wr.bottom + 8); }
     ['toolQuick', 'penQuick'].forEach(function (id) { var r = !mvFree($(id)) && wsShown($(id)); if (r) panelTop = Math.min(panelTop, r.top); }); // (3.51, #137) a panel moved by hand is where the user put it
     var fr = wsShown($('menuFab')); if (fr) fabTop = fr.top;
-    if (mvFree(col)) { col.style.maxHeight = ''; root.classList.remove('ws-beside'); root.style.setProperty('--ws-rr', Math.round(col.getBoundingClientRect().right) + 'px'); return; } // moved by hand: it stays there
-    var need = col.scrollHeight, stackBot = Math.min(innerHeight - 8, panelTop - 8, fabTop - 8);
+    if (mvFree(col)) { col.style.maxHeight = ''; root.classList.remove('ws-beside'); var rr0 = col.getBoundingClientRect(); root.style.setProperty('--ws-rr', (rr0.left + rr0.width / 2 > innerWidth / 2 ? 0 : Math.round(rr0.right)) + 'px'); return; } // moved by hand: it stays there
+    var need = col.scrollHeight, bot0 = Math.min(innerHeight - 8, fabTop - 8), stackBot = Math.min(bot0, panelTop - 8);
     var beside = root.classList.contains('vbar-on') || (panelTop < Infinity && stackBot - top < need); // it would have to scroll: put the panels beside it instead (always while the voice bar shows: 3.54)
-    var bot = beside ? Math.min(innerHeight - 8, fabTop - 8) : stackBot;
+    var bot = beside ? bot0 : stackBot;
     var room = Math.max(120, bot - top), h = Math.min(need, room);
+    // (3.62, #241) The rail sits in the middle of the room it would have with no panel under it, and stays there when a tool's
+    // quick panel (Text art, Pen) shows: it only goes up as far as the panel needs. Before, it centred itself in what was left
+    // above the panel, so choosing Text art made it jump up.
+    var at = top + Math.max(0, (Math.max(120, bot0 - top) - h) / 2);
+    if (!beside && at + h > stackBot) at = Math.max(top, stackBot - h);
     col.style.transform = 'none'; col.style.maxHeight = room + 'px';
-    col.style.top = Math.round(top + Math.max(0, (room - h) / 2)) + 'px'; // in the middle of the room it has
+    col.style.top = Math.round(at) + 'px';
     root.classList.toggle('ws-beside', beside);
     var cr = col.getBoundingClientRect(); root.style.setProperty('--ws-rr', Math.round(cr.right) + 'px');
   }
@@ -2930,7 +2937,7 @@
   function mvSoon() { cancelAnimationFrame(MV.t); MV.t = requestAnimationFrame(function () { if (!MV.live) mvApply(); }); }
   function mvFree(m) { return m && m.classList.contains('mv-free'); }
   addEventListener('resize', function () { clearTimeout(MV.rt); MV.rt = setTimeout(mvApply, 160); });
-  function mvSave(it, part) { PREF.mv = PREF.mv || {}; var a = PREF.mv[mvKey()] = PREF.mv[mvKey()] || {}; a[it.k] = Object.assign(a[it.k] || {}, part); savePref(); }
+  function mvSave(it, part) { if (window.QNUsage) QNUsage.layout('move:' + it.k, part); PREF.mv = PREF.mv || {}; var a = PREF.mv[mvKey()] = PREF.mv[mvKey()] || {}; a[it.k] = Object.assign(a[it.k] || {}, part); savePref(); }
   function mvShare(m, x, y) { var r = m.getBoundingClientRect(), W = innerWidth, H = innerHeight; return { x: W - 16 - r.width > 0 ? (x - 8) / (W - 16 - r.width) : 0, y: H - 16 - r.height > 0 ? (y - 8) / (H - 16 - r.height) : 0 }; }
   function mvAvoid(it) { // after a drop: step out of whatever it landed on (other bars, the menu button, the top bar), if there is room
     var m = it.m, W = innerWidth, H = innerHeight, others = [];
@@ -2945,6 +2952,28 @@
       opts.sort(function (a, b) { return Math.hypot(a[0] - x, a[1] - y) - Math.hypot(b[0] - x, b[1] - y); });
       m.style.setProperty('--mvx', Math.round(opts[0][0]) + 'px'); m.style.setProperty('--mvy', Math.round(opts[0][1]) + 'px');
     }
+  }
+  // (3.62, #241) Snap spots: while a bar or card is moved, thin guide lines show where it will click into place (the left edge,
+  // the middle and the right edge of the screen; under the workspace row, the middle of the screen height and the bottom), and
+  // it snaps when within a thumb's width of one. The positions are worked out once, when the drag starts.
+  var MV_SNAP = 16;
+  function mvSpots(it, bw, bh) {
+    var W = innerWidth, H = innerHeight, under = 8;
+    ['topChrome', 'tabBar'].forEach(function (id) { var r = mvShown($(id)); if (r && r.height < H / 2) under = Math.max(under, r.bottom + 8); });
+    var ws = $('tools').querySelector('.tl-wstop'); if (ws && ws !== it.m) { var wr = mvShown(ws); if (wr && wr.height < H / 2) under = Math.max(under, wr.bottom + 8); }
+    var sx = [8, Math.round((W - bw) / 2), Math.round(W - 8 - bw)], sy = [Math.round(under), Math.round((H - bh) / 2), Math.round(H - 8 - bh)];
+    return { x: sx, y: sy, gx: [8, Math.round(W / 2), W - 8], gy: [sy[0], Math.round(H / 2), H - 8], bw: bw, bh: bh };
+  }
+  function mvNear(v, arr) { var k = -1, d = MV_SNAP; arr.forEach(function (a, i) { var q = Math.abs(v - a); if (q < d) { d = q; k = i; } }); return k; }
+  function mvGuides(sp, on) { // make (on === undefined), light up (on = [ix, iy]) or remove (on === null) the guide lines
+    var box = $('mvGuides');
+    if (on === null) { if (box) box.remove(); return; }
+    if (!box) {
+      box = document.createElement('div'); box.id = 'mvGuides'; box.setAttribute('aria-hidden', 'true');
+      box.innerHTML = [0, 1, 2].map(function (i) { return '<i class="mvg v" style="left:' + sp.gx[i] + 'px"></i>'; }).join('') + [0, 1, 2].map(function (i) { return '<i class="mvg h" style="top:' + sp.gy[i] + 'px"></i>'; }).join('');
+      document.body.appendChild(box);
+    }
+    var all = box.children; for (var i = 0; i < 6; i++) all[i].classList.toggle('on', !!on && (i < 3 ? on[0] === i : on[1] === i - 3));
   }
   document.addEventListener('pointerdown', function (e) {
     var g = e.target; if (!g.classList || !g.classList.contains('mv-on') || MV.live) return;
@@ -2961,15 +2990,17 @@
     }
     var st = MV.live = { it: it, mode: mode, id: e.pointerId, x: e.clientX, y: e.clientY, l: mr.left, t: mr.top, w: r.width, h: r.height, n: mvCells(g).length, p: mvPitch(g), c: +getComputedStyle(g).getPropertyValue('--mvc') || 1 };
     document.documentElement.classList.add('mv-dragging');
+    if (mode === 'move') { st.sp = mvSpots(it, mr.width, mr.height); mvGuides(st.sp); }
     try { g.setPointerCapture(e.pointerId); } catch (x) {}
     function mv(ev) {
       if (ev.pointerId !== st.id) return; ev.preventDefault();
       var dx = ev.clientX - st.x, dy = ev.clientY - st.y, m = it.m, W = innerWidth, H = innerHeight;
       if (st.mode === 'move') {
-        var b = m.getBoundingClientRect();
-        m.style.setProperty('--mvx', Math.round(Math.max(8, Math.min(W - 8 - b.width, st.l + dx))) + 'px');
-        m.style.setProperty('--mvy', Math.round(Math.max(8, Math.min(H - 8 - b.height, st.t + dy))) + 'px');
-        if (m === $('tools') && (PREF.tl || 'rail') === 'rail') m.classList.toggle('left', st.l + dx + b.width / 2 < W / 2);
+        var b = m.getBoundingClientRect(), nx = Math.max(8, Math.min(W - 8 - b.width, st.l + dx)), ny = Math.max(8, Math.min(H - 8 - b.height, st.t + dy));
+        if (st.sp) { var ix = mvNear(nx, st.sp.x), iy = mvNear(ny, st.sp.y); if (ix > -1) nx = st.sp.x[ix]; if (iy > -1) ny = st.sp.y[iy]; var key = ix + ',' + iy; if (key !== st.snapped) { st.snapped = key; mvGuides(st.sp, [ix, iy]); if ((ix > -1 || iy > -1) && navigator.vibrate) try { navigator.vibrate(6); } catch (x) {} } }
+        m.style.setProperty('--mvx', Math.round(nx) + 'px');
+        m.style.setProperty('--mvy', Math.round(ny) + 'px');
+        if (m === $('tools') && (PREF.tl || 'rail') === 'rail') m.classList.toggle('left', nx + b.width / 2 < W / 2);
         if (!mvFree($('penOpts')) && $('tools').classList.contains('opts') && (PREF.tl || 'rail') !== 'rail') placeOpts();
       } else if (it.z === 'flow') {
         var want = Math.abs(dx) > Math.abs(dy) ? (st.w + dx) / st.p[0] : st.n / Math.max(1, Math.round((st.h + dy - 40) / st.p[1]));
@@ -2981,7 +3012,7 @@
     function up(ev) {
       if (ev.pointerId !== st.id) return;
       g.removeEventListener('pointermove', mv); g.removeEventListener('pointerup', up); g.removeEventListener('pointercancel', up);
-      document.documentElement.classList.remove('mv-dragging');
+      document.documentElement.classList.remove('mv-dragging'); mvGuides(null, null);
       var m = it.m, part = {};
       if (st.mode === 'size') { if (st.cols) part.c = st.cols; if (st.sz) { var gr = g.getBoundingClientRect(); part.w = gr.width; part.h = gr.height; } }
       else mvAvoid(it);
@@ -2995,7 +3026,7 @@
   document.addEventListener('click', function (e) { if (e.target.classList && e.target.classList.contains('mv-on') && document.documentElement.classList.contains('mv-dragging')) e.stopPropagation(); }, true);
   mvApply();
   function mvReset() { // this layout's positions and sizes, on every kind of screen; the wheel too
-    var tl = PREF.tl || 'rail';
+    var tl = PREF.tl || 'rail'; if (window.QNUsage) QNUsage.layout('reset');
     if (PREF.mv) Object.keys(PREF.mv).forEach(function (k) { if (k.split('.')[0] === tl) delete PREF.mv[k]; });
     if (tl === 'wheel') delete PREF.wheelAt;
     savePref();
@@ -3456,14 +3487,36 @@
       if (b.dataset.tip && ownLabelShown()) return; // the selection icons have a label of their own
       on = b; pend = null;
       nm.textContent = t[0].length > 90 ? t[0].slice(0, 87) + '…' : t[0]; ds.textContent = t[1].length > 150 ? t[1].slice(0, 147) + '…' : t[1];
-      tip.classList.remove('hidden');
+      tip.classList.remove('hidden'); put(b);
+      if (window.QNPerf) QNPerf.count('tipShown'); if (window.QNUsage) QNUsage.layout('names:hover');
+    }
+    function put(b) { // beside a tool on a side bar, beside a quick panel, else above (or under) the button
       var r = b.getBoundingClientRect(), w = tip.offsetWidth, h = tip.offsetHeight, side = !!b.closest('#tools, .tl-wscol, .tl-wslayers'), beside = !!b.closest('#penQuick, #toolQuick'), x, y;
       if (side) { x = r.left + r.width / 2 < innerWidth / 2 ? r.right + 8 : r.left - w - 8; y = r.top + r.height / 2 - h / 2; }
       else if (beside) { x = r.right + 10; y = r.top + r.height / 2 - h / 2; }
       else { x = r.left + r.width / 2 - w / 2; y = r.top - h - 8; if (y < 4) y = r.bottom + 8; }
       tip.style.left = Math.round(Math.max(6, Math.min(innerWidth - w - 6, x))) + 'px'; tip.style.top = Math.round(Math.max(4, Math.min(innerHeight - h - 4, y))) + 'px';
-      if (window.QNPerf) QNPerf.count('tipShown');
     }
+    // (3.62, B2) A name on tap, for every device: some tablets send no hover from the pen to the browser, so the names above
+    // never show there. A quick tap (not a hold or a drag) on a tool, a quick panel or a top-bar button shows its name beside it
+    // for about a second. Settings › Tool names turns it off; the default is on where the screen is touched. Taken at the
+    // moment the finger lifts (the bar may rebuild itself when the tool changes), and it costs one class test per tap.
+    var tapT = 0, tapD = null, TAPMS = 1100;
+    window.tapNamesOn = function () { return PREF.tapNames != null ? !!PREF.tapNames : !!(window.matchMedia && matchMedia('(any-pointer: coarse)').matches); };
+    function tapOk(b) { return !!b && ((!!b.closest('#tools') && !b.closest('#penOpts, .tl-colpop')) || !!b.closest('#toolQuick, #penQuick, #topChrome, #viewCtl, #menuFab')); }
+    document.addEventListener('pointerdown', function (e) {
+      tapD = null; if (e.pointerType === 'mouse' || !window.tapNamesOn()) return;
+      var b = e.target.closest && e.target.closest(SEL); if (tapOk(b)) tapD = { b: b, id: e.pointerId, x: e.clientX, y: e.clientY, t: e.timeStamp };
+    }, { passive: true, capture: true });
+    document.addEventListener('pointerup', function (e) {
+      var d = tapD; tapD = null; if (!d || e.pointerId !== d.id || e.timeStamp - d.t > 450 || Math.hypot(e.clientX - d.x, e.clientY - d.y) > 12) return;
+      var t = nameOf(d.b); if (!t[0]) return;
+      hide(); nm.textContent = t[0].length > 60 ? t[0].slice(0, 57) + '…' : t[0]; ds.textContent = '';
+      tip.classList.remove('hidden'); put(d.b);
+      clearTimeout(tapT); tapT = setTimeout(function () { tip.classList.add('hidden'); }, TAPMS);
+      if (window.QNPerf) QNPerf.count('tapName'); if (window.QNUsage) QNUsage.layout('names:tap');
+    }, { passive: true, capture: true });
+    document.addEventListener('pointercancel', function () { tapD = null; }, { passive: true, capture: true });
     function recheck() { // gone only when the pointer has really left, for a moment
       if (pend && !near(pend)) { pend = null; clearTimeout(dwellT); }
       if (on && !near(on)) { if (!hideT) hideT = setTimeout(function () { hideT = 0; if (on && !near(on)) hide(); }, GRACE); }
@@ -4308,14 +4361,14 @@
     if (V.clip) return tTick();
     if (!V.on || !$('vbar')) return;
     var w = vEl(), pill = $('voicePill'), here = vOnNote(), show = here && !V.hidden && !V.closing, q = function (s) { return w.querySelector(s); };
-    var st = V.paused ? (V.listenUntil > Date.now() ? 'Say “continue”' : V.pauseWhy === 'lowered' ? 'Paused (phone lowered)' : V.pauseWhy === 'idle' ? 'Paused: no speech for a while' : V.pauseWhy === 'away' ? 'Paused: the screen went off' : 'Paused') : V.speaking ? 'Hearing you' : 'Listening';
-    w.classList.toggle('hidden', !show); w.classList.toggle('big', vBig()); w.classList.toggle('paused', !!V.paused);
+    var st = V.paused ? (V.listenUntil > Date.now() ? 'Say “continue”' : V.pauseWhy === 'lowered' ? 'Paused (phone lowered)' : V.pauseWhy === 'idle' ? 'Paused: no speech for a while' : V.pauseWhy === 'away' ? 'Paused: the screen went off' : 'Paused') : V.audioOnly ? 'Recording' : V.speaking ? 'Hearing you' : 'Listening';
+    w.classList.toggle('audio-only', !!V.audioOnly); w.classList.toggle('hidden', !show); w.classList.toggle('big', vBig()); w.classList.toggle('paused', !!V.paused);
     q('.vb-time').textContent = vClock(vRecSec());
     q('.vb-state').textContent = st;
     q('[data-v=pause]').textContent = V.paused ? 'Continue' : 'Pause';
     q('[data-v=size]').textContent = vBig() ? 'Small bar' : 'Big buttons';
-    q('.vb-eng').textContent = vUseLine(V.eng) + (V.pending ? ' · writing ' + V.pending + '…' : '');
-    var mt = vMind(V.eng) + (V.noAudio ? ' This voice note keeps only the text.' : vOpt().keep ? ' The recording goes to your Drive.' : ' The recording is not kept.'), mi = q('.vb-mind'); if (mi.textContent !== mt) mi.textContent = mt;
+    q('.vb-eng').textContent = V.audioOnly ? 'Audio only: no engine is used and no words are written.' : vUseLine(V.eng) + (V.pending ? ' · writing ' + V.pending + '…' : '');
+    var mt = V.audioOnly ? 'The recording goes to your Drive (Attachments). Transcribe, in Talk, can write it later.' : vMind(V.eng) + (V.noAudio ? ' This voice note keeps only the text.' : vOpt().keep ? ' The recording goes to your Drive.' : ' The recording is not kept.'), mi = q('.vb-mind'); if (mi.textContent !== mt) mi.textContent = mt;
     var msg = q('.vb-msg'), mh = V.interim ? '<i>“' + esc(V.interim) + '”</i>' : V.msg ? esc(V.msg) + (V.msgOther ? ' <button type="button" data-v="other" class="vb-x">Choose another engine</button>' : '') : ''; // words being heard first
     if (msg.dataset.h !== mh) { msg.innerHTML = mh; msg.dataset.h = mh; }
     msg.classList.toggle('hidden', !mh); msg.classList.toggle('int', !!V.interim);
@@ -4350,8 +4403,9 @@
   function voiceCardHtml() {
     var o = vOpt(), G = function (x) { return '<div class="grp">' + x + '</div>'; };
     return G(chip('Add to a card', 'data-vq="card" title="Tap a card: the recording goes on in it"', false) + chip('Tap a spot', 'data-vq="tap" title="A new card where you tap"', false) +
+        chip('Audio only', 'data-vq="audio" title="Record with no words written: the clip goes on the page where you tap, and Transcribe can write it later"', false) +
         chip('?', 'data-vq="info" title="How voice notes work" aria-label="How voice notes work"', false)) +
-      G(HINT('Add to a card: tap the card, then talk.<br>Tap a spot: a new card where you tap.<br>A card picked first: Voice records into it at once.')) +
+      G(HINT('Add to a card: tap the card, then talk.<br>Tap a spot: a new card where you tap.<br>A card picked first: Voice records into it at once.<br>Audio only: a recording with no words; its clip goes where you tap.')) +
       '<div class="olabel">Engine</div>' + G(HINT(esc(vUseLine(o.eng)) + (o.eng === 'chrome' ? '<br>Way: ' + esc(VWAYS[vWay()]) : ''))) +
       G(chip('Settings › Voice notes', 'data-vq="set"', false));
   }
@@ -4359,6 +4413,7 @@
     if (w === 'info') return voiceInfo();
     if (w === 'set') { showOpts(false); return vSettings(); }
     showOpts(false);
+    if (w === 'audio') return vTapSpot('clip', function (w2, spot) { voiceStart('spot', spot, true); }); // (3.62, #225) Audio only
     vTapSpot(w === 'card' ? 'card' : 'spot');
   }
   function voiceInfo() {
@@ -4368,6 +4423,7 @@
       '<p><b>Add to a card</b>: tap a card and talk; the words go on at its end (typing into it still works). <b>Tap a spot</b> starts a new card where you tap. With a card picked (or being typed in), tapping Voice records into it straight away.</p>' +
       '<p>One recording writes into one card. While talking: “agla point” or New card starts the next card, “naya column” a new column, “new recording” a new recording, “connect to …” joins this card to an earlier one, “recording band karo” finishes. Lowering the phone pauses; raise it and say “continue”.</p>' +
       '<p>▶ on a card plays its part of the recording, with pause and a slider to go back and forth' + (ph ? '. With Phone speech the app tries three ways to keep the recording (Settings › Voice notes shows the one in use); if none works on this phone, only the words are kept.' : '.') + '</p>' +
+      '<p><b>Audio only</b> records with no words written: tap where the clip should go; Finish puts it on the page (and in Drive › Attachments). It does not need a speech engine, and <b>Transcribe</b> can write it later.</p>' +
       '<p>A sound clip already on the page (added with Add › Files) can be written as cards with <b>Transcribe</b>, in Talk.</p>' +
       '<p class="vmind">The engine and the rest are in Settings › Voice notes.</p>' +
       '<div class="row"><button type="button" data-act="close">Close</button></div>', function () {});
@@ -4375,7 +4431,7 @@
   function vTapSpot(mode, done) { // mode 'card': tap a card to add to it; 'spot': a new card where you tap. done(where, spot) instead of starting a recording (Transcribe)
     var old = $('vTap'); if (old) old.remove();
     var ov = document.createElement('div'); ov.id = 'vTap';
-    ov.innerHTML = '<p>' + (mode === 'card' ? 'Tap the card to add to' : 'Tap where the new card should go') + ' <button type="button" data-vtx>Cancel</button></p>'; document.body.appendChild(ov);
+    ov.innerHTML = '<p>' + (mode === 'card' ? 'Tap the card to add to' : mode === 'clip' ? 'Tap where the sound clip should go' : 'Tap where the new card should go') + ' <button type="button" data-vtx>Cancel</button></p>'; document.body.appendChild(ov);
     var go = done || voiceStart;
     ov.addEventListener('pointerdown', function (e) {
       e.preventDefault(); e.stopPropagation();
@@ -4501,8 +4557,9 @@
     var sp = S.canvas.voiceSpace();
     return sp ? { x: Math.round(sp.r + 120), y: Math.max(0, Math.round(sp.y)) } : { x: 40, y: 90 };
   }
-  async function voiceStart(where, spot) {
-    var o = vOpt(), phone = o.eng === 'chrome', stream = null, ctx = null;
+  async function voiceStart(where, spot, audioOnly) {
+    if (window.QNUsage) QNUsage.act('voice:start:' + (audioOnly ? 'audio' : vOpt().eng));
+    var o = vOpt(), phone = !audioOnly && o.eng === 'chrome', stream = null, ctx = null; // (3.62, #225) audioOnly: the microphone and the recorder only, no speech engine, no cards
     if (phone && !(window.SpeechRecognition || window.webkitSpeechRecognition)) { toast('Phone speech isn’t available in this browser: choose another engine in Settings › Voice notes.', null, null, 6000); return; }
     // (3.57) Phone speech keeps the recording in one of three ways, tried in this order with a real check (vWayCheck):
     // plain: the recogniser opens the microphone itself while the app records from its own stream with no echo
@@ -4522,7 +4579,7 @@
       catch (e) { toast('The microphone wasn’t allowed. Allow it for this app in the browser’s site settings.', null, null, 6000); return; }
       try { ctx = new (window.AudioContext || window.webkitAudioContext)(); ctx.resume(); } catch (e) {}
     }
-    V = { on: true, eng: o.eng, stream: stream, ctx: ctx, noAudio: phone && !share, share: share, way: way, wayAt: Date.now(), paused: false, recAcc: 0, recAt: Date.now(), lines: [], cardText: '', count: 0, recIds: [], q: Promise.resolve(), pending: 0, inFlight: 0, waiting: [],
+    V = { on: true, eng: o.eng, audioOnly: !!audioOnly, stream: stream, ctx: ctx, noAudio: phone && !share, share: share, way: way, wayAt: Date.now(), paused: false, recAcc: 0, recAt: Date.now(), lines: [], cardText: '', count: 0, recIds: [], q: Promise.resolve(), pending: 0, inFlight: 0, waiting: [],
       lastSpeech: Date.now(), lastSeg: 0, touch: Date.now(), pageTouch: 0, startedAt: Date.now(), buzzAt: Date.now(), later: [], msg: '', hidden: false };
     if (where === 'new' || !S.canvas) {
       var d = new Date(), d0 = newDraft('Walk · ' + d.toLocaleDateString(undefined, { day: 'numeric', month: 'short' }) + ', ' + d.toLocaleTimeString(undefined, { hour: 'numeric', minute: '2-digit' }), '');
@@ -4536,7 +4593,8 @@
     if (!S.canvas || !S.cur) { vStopAll(); toast('Couldn’t open a page for the voice note.'); return; }
     V.noteId = S.cur.id;
     var pick = where === 'card' && spot && S.canvas.voiceBoxes().filter(function (b) { return b.id === spot.id; })[0];
-    if (pick) { // (3.56, #218) a card tapped with Voice: the words are added to it; New card starts the next one below it
+    if (audioOnly) { V.clipAt = vOrigin(where, spot); V.col = 0; V.colIds = []; } // the clip goes where it was tapped, at Finish
+    else if (pick) { // (3.56, #218) a card tapped with Voice: the words are added to it; New card starts the next one below it
       V.origin = { x: pick.x, y: pick.y }; V.col = 0; V.colStart = pick.y; V.colIds = [pick.id];
       V.cardId = pick.id; V.cardText = pick.md;
     } else {
@@ -4545,18 +4603,19 @@
       var hold = S.canvas.voiceCard(vColX(), V.colStart, 'Listening…', {});
       V.hold = hold.id; V.colIds.push(hold.id); saveNow();
     }
-    vEl(); vTick(); vWake(true); vMotion(true); vLive(); updatePenQuick();
+    vEl(); vTick(); vWake(true); if (!audioOnly) vMotion(true); vLive(); updatePenQuick(); // (Audio only: lowering the phone doesn't pause it, since no word can say "continue")
     vRecorder();
-    if (phone) { if (share) vLevel(); vSpeech(); } else vListen();
+    if (phone) { if (share) vLevel(); vSpeech(); } else if (!audioOnly) vListen();
     V.timer = setInterval(vEvery, 500);
-    S.canvas.voiceShow(V.hold || V.cardId, vBig() ? V.barH / 2 : 0);
+    if (!audioOnly) S.canvas.voiceShow(V.hold || V.cardId, vBig() ? V.barH / 2 : 0);
+    if (audioOnly) vSay('Audio only: recording, no words are written. Finish puts the clip on the page.'); else
     vSay(phone ? 'Talk: words show as you speak' + (share ? '; the recording is kept for ▶ (' + VWAYS[way].toLowerCase() + ').' : ' (words only, no recording).') : 'Talk: each pause writes what you said.');
   }
   // A finger on the page: the page stays where you put it for a while (otherwise each new card is brought into view)
   document.addEventListener('pointerdown', function (e) { if (V.on && e.target.closest && e.target.closest('#canvasWrap')) V.pageTouch = Date.now(); }, true);
   function vRecorder() { // the whole recording, light: Opus at about 16 kbps
     V.chunks = []; V.recIds = []; V.parts = {}; V.recAcc = 0; V.recAt = Date.now(); V.recStarted = new Date();
-    if (!vOpt().keep || V.noAudio || !V.stream || !window.MediaRecorder) { V.mr = null; return; }
+    if ((!vOpt().keep && !V.audioOnly) || V.noAudio || !V.stream || !window.MediaRecorder) { V.mr = null; return; }
     var types = ['audio/webm;codecs=opus', 'audio/ogg;codecs=opus', 'audio/webm', 'audio/mp4'], t = types.filter(function (x) { return MediaRecorder.isTypeSupported && MediaRecorder.isTypeSupported(x); })[0];
     try {
       V.mr = new MediaRecorder(V.stream, t ? { mimeType: t, audioBitsPerSecond: 16000 } : { audioBitsPerSecond: 16000 });
@@ -4574,9 +4633,14 @@
         try {
           var type = (mr.mimeType || 'audio/webm').split(';')[0], blob = new Blob(chunks, { type: type });
           me.lastRec = { size: blob.size, secs: secs, type: type }; // (3.54, #6) what was saved, to check its length
-          if (blob.size < 2000 || !ids.length) return res();
+          if (blob.size < 2000 || (!ids.length && !me.audioOnly)) return res();
           var name = await saveMedia(blob, /mp4/.test(type) ? 'm4a' : /ogg/.test(type) ? 'ogg' : 'webm'), src = 'Attachments/' + encodeURIComponent(name);
           me.lastRec.src = src;
+          if (me.audioOnly) { // (3.62, #225) the clip goes on the page, where it was tapped (the note is opened first if it was left)
+            if (!(S.canvas && S.cur && S.cur.id === noteId)) { var an = noteById(noteId); if (an) { openNote(an); await new Promise(function (r) { setTimeout(r, 450); }); } }
+            if (S.canvas && S.cur && S.cur.id === noteId) { var d0 = new Date(); S.canvas.placeMediaAt({ src: src, mk: 'audio', ttl: 'Audio · ' + d0.toLocaleDateString(undefined, { day: 'numeric', month: 'short' }) + ', ' + d0.toLocaleTimeString(undefined, { hour: 'numeric', minute: '2-digit' }) }, me.clipAt.x, me.clipAt.y, 360, 96); me.placed = true; }
+            return res();
+          }
           if (S.canvas && S.cur && S.cur.id === noteId) S.canvas.voiceAudio(ids, src);
           else { // the note was closed meanwhile: its cards learn the name in the saved note
             var n = noteById(noteId);
@@ -4859,7 +4923,7 @@
     if (V.closing) { vTick(); return; }
     var o = vOpt(), now = Date.now();
     if (!V.paused && o.buzz > 0 && now - V.buzzAt > o.buzz * 60000) { V.buzzAt = now; if (navigator.vibrate) navigator.vibrate([80, 120, 80]); }
-    if (!V.paused && o.idle > 0 && now - V.lastSpeech > o.idle * 60000 && !V.pending) vPause('idle');
+    if (!V.paused && o.idle > 0 && !V.audioOnly && now - V.lastSpeech > o.idle * 60000 && !V.pending) vPause('idle');
     if (V.paused && now - V.pausedAt > 20 * 60000) { vFinish(); toast('The voice note ended after 20 minutes paused.', null, null, 8000); return; }
     if (V.paused && V.listenUntil && now > V.listenUntil) { V.listenUntil = 0; if (V.rec) { try { V.rec.stop(); } catch (e) {} } }
     if (o.pocket && vBig() && !V.paused && now - V.touch > 15000 && vOnNote() && !V.hidden) $('vPocket').classList.remove('hidden');
@@ -4927,8 +4991,10 @@
       if (me.newNote) S.canvas.voiceSet(me.hold, 'Nothing was heard in this voice note.');
       else S.canvas.voiceRemove(me.hold);
     }
+    if (window.QNUsage) { QNUsage.voice(me.audioOnly ? 'audio' : me.eng, me.recAcc); QNUsage.act('voice:finish', !!(me.count || me.placed)); }
     if (V === me) vStopAll();
     if (S.cur && S.cur.id === me.noteId) saveNow();
+    if (me.audioOnly) toast(me.placed ? 'Recording done: the clip is on the page and in Drive › Attachments. Transcribe can write it later.' : me.lastRec && me.lastRec.src ? 'Recording done: it is in Drive › Attachments (the page was not open to place the clip).' : 'Nothing was recorded.', null, null, 6000); else
     toast(me.count ? 'Voice note done: ' + me.count + (me.count === 1 ? ' card' : ' cards') + (me.lastRec && me.lastRec.src ? '; the recording is in Drive › Attachments.' : '.') : 'Nothing was heard, so no cards were made.' + (me.noAudio ? '' : ' Check the microphone, or try another engine in Settings › Voice notes.'), null, null, 6000);
   }
   // A card's part of the recording (▶ on the card). (3.56, #220) ▶ opens a small player on the card: pause/play,
@@ -5293,7 +5359,7 @@
   function moveTool(name, d) {
     var names = toolBtns().map(function (b) { return b.dataset.tool; }), i = names.indexOf(name), j = i + d;
     if (i < 0 || j < 0 || j >= names.length) return;
-    names.splice(j, 0, names.splice(i, 1)[0]); PREF.toolOrder = names; savePref(); applyToolOrder();
+    names.splice(j, 0, names.splice(i, 1)[0]); PREF.toolOrder = names; savePref(); applyToolOrder(); if (window.QNUsage) QNUsage.layout('order');
   }
   // (3.41.2, #125) Hold a tool and drag it to a new place, in every layout: the rail, the Workspaces column, the wheel,
   // the pucks. One order for all (PREF.toolOrder); the hidden rail row keeps it, every layout is built from it.
@@ -5329,7 +5395,7 @@
       var from = D.el.dataset.tool, to = D.to && D.to.dataset.tool; swallow = true; setTimeout(function () { swallow = false; }, 450); stop();
       if (!to || to === from) return;
       var names = toolBtns().map(function (b) { return b.dataset.tool; }), i = names.indexOf(from), j = names.indexOf(to); if (i < 0 || j < 0) return;
-      names.splice(i, 1); names.splice(i < j ? j : j, 0, from); PREF.toolOrder = names; savePref(); applyToolOrder(); applyLayout(); setTool(PREF.tool);
+      names.splice(i, 1); names.splice(i < j ? j : j, 0, from); PREF.toolOrder = names; savePref(); if (window.QNUsage) QNUsage.layout('order'); applyToolOrder(); applyLayout(); setTool(PREF.tool);
     }, true);
     document.addEventListener('pointercancel', function () { if (D && !D.on) stop(); else if (D) stop(); }, true);
     document.addEventListener('click', function (e) { if (swallow) { swallow = false; e.preventDefault(); e.stopImmediatePropagation(); } }, true);
@@ -5369,6 +5435,33 @@
   }
   applyLook();
   applyTextDefault();
+  // (3.62, #242) Settings › Usage: the switch, what is kept (and what never is), the summary, Send summary now, Delete.
+  function usageSheet() {
+    var U = window.QNUsage; if (!U) return;
+    var on = U.enabled(), pv = U.privacy();
+    openSheet('<h2>Usage</h2><p>Serendipity keeps counts about how it is used, on this device, so its design can follow how you really work. It is <b>' + (on ? 'on' : 'off') + '</b>.</p>' +
+      '<div class="set"><button type="button" data-act="u-toggle">' + (on ? 'Turn it off' : 'Turn it on') + '</button></div>' +
+      '<div class="set"><b>What is kept</b>' + pv.kept.map(function (x) { return '<p>· ' + esc(x) + '</p>'; }).join('') + '</div>' +
+      '<div class="set"><b>Never kept</b><p>' + esc(pv.never[0]) + '</p><p>' + esc(pv.where) + '</p></div>' +
+      '<p class="usnow" aria-live="polite">Counting…</p>' +
+      '<div class="row"><button type="button" data-act="u-view">Show the summary</button> <button type="button" data-act="u-send">Send summary now</button> <button type="button" data-act="u-clear">Delete what is kept</button> <button type="button" data-act="close">Close</button></div>',
+      function (act, b) {
+        if (act === 'usage') return usageSheet();
+        if (act === 'u-toggle') { PREF.usage = !U.enabled(); savePref(); U.sync(); return usageSheet(); }
+        if (act === 'u-view') { U.text().then(function (t) { openSheet('<h2>Usage summary</h2><pre class="usum">' + esc(t) + '</pre><p class="usnow">This is exactly what Send summary now sends, and what a short part of goes with each feedback report.</p><div class="row"><button type="button" data-act="usage">Back</button> <button type="button" data-act="close">Close</button></div>', function (a2) { if (a2 === 'usage') usageSheet(); }); }); return; }
+        if (act === 'u-send') {
+          if (!navigator.onLine) { toast('You are offline. Try again when you are online.'); return; }
+          b.disabled = true; U.text().then(function (t) { return QNBug.sendUsage(t); }).then(function () { toast('Summary sent to the developer.', null, null, 4000); })
+            .catch(function (e) { toast(e && e.code === 'no_server' ? 'Sending isn’t set up here (the demo, or no developer inbox).' : 'Couldn’t send it: ' + ((e && e.message) || e)); }).then(function () { b.disabled = false; });
+          return;
+        }
+        if (act === 'u-clear') { if (!b.dataset.sure) { b.dataset.sure = '1'; b.textContent = 'Tap again to delete it all'; return; } U.clear().then(function () { toast('Deleted.'); usageSheet(); }); }
+      });
+    U.stats().then(function (x) {
+      var el = $('sheet') && $('sheet').querySelector('.usnow'); if (!el || el.textContent !== 'Counting…') return;
+      el.textContent = 'Kept now: ' + x.days + (x.days === 1 ? ' day' : ' days') + ' of summaries, ' + x.events + ' recent events, about ' + Math.max(1, Math.round(x.bytes / 1024)) + ' KB.';
+    });
+  }
   function settingsSheet() {
     var st = sync.status(), h = health(st), who = Drive.account ? Drive.account() : '';
     var signin = Drive.demo ? 'Demo mode: a pretend Drive that resets when the page reloads.' :
@@ -5390,6 +5483,10 @@
       '<div class="set"><b>Voice notes</b><p>' + esc(vUseLine(vOpt().eng)) + '</p><button type="button" data-act="voiceset">Engine, keys, usage and how cards are made</button></div>' +
       lookHtml() + toolOrderHtml() + fontsHtml() +
       penSet() +
+      '<div class="set"><b>Tool names</b><p>Hold a pen or mouse over a tool and its name shows. Some tablets do not send the pen’s hover to the browser, so on a touch screen tapping a tool also shows its name beside it for a moment.</p>' +
+        '<button type="button" data-act="tapnames">' + (window.tapNamesOn() ? 'Turn off the name on tap' : 'Show the name when I tap a tool') + '</button></div>' +
+      '<div class="set"><b>Usage</b><p>Counts about how the app is used (which tools, how long, where things go wrong; never what you write or draw), kept on this device so its design can improve. ' + (window.QNUsage && QNUsage.enabled() ? 'It is on.' : 'It is off.') + '</p>' +
+        '<button type="button" data-act="usage">What is kept, the switch, Send summary now</button></div>' +
       '<div class="set"><b>Smoothness</b><p>A small meter at the top of the screen: how many pictures a second the screen gets (60 is smooth) and the longest wait in the last few seconds. Its numbers also go with feedback, so slowness can be fixed from real figures.</p>' +
         '<button type="button" data-act="meter">' + (PREF.meter ? 'Hide the smoothness meter' : 'Show the smoothness meter') + '</button>' +
         '<p style="margin-top:12px !important">Move a busy page as a picture (smoother panning and zooming; lines can look a little soft while moving):</p><div class="pick" style="margin:0">' +
@@ -5428,6 +5525,8 @@
       });
       if (act === 'whatsnew') { closeSheet(); return whatsNew(true); }
       if (act === 'renameroot') return renameRootSheet();
+      if (act === 'usage') { usageSheet(); return; }
+      if (act === 'tapnames') { PREF.tapNames = !window.tapNamesOn(); savePref(); var sc3 = $('sheet'), y3 = sc3 ? sc3.scrollTop : 0; settingsSheet(); sc3 = $('sheet'); if (sc3) sc3.scrollTop = y3; return; }
       if (act === 'bugbtn') { PREF.bugBtn = PREF.bugBtn === false; savePref(); if (window.QNBug) QNBug.show(PREF.bugBtn); settingsSheet(); return; }
       if (act === 'fbinbox') { if (S.repliesSheet) S.repliesSheet(); return; }
       if (act === 'bugnow') { closeSheet(); if (window.QNBug) setTimeout(function () { QNBug.open(); }, 350); return; }
@@ -5454,6 +5553,10 @@
   var A = 'var(--accent)', Y = '#f2c94c', INKC = 'var(--ink)', MUT = 'var(--muted)', SOFT = 'var(--accent-soft)', SURF = 'var(--surface)', RULE = 'var(--rule)';
   function art(inner) { return '<svg viewBox="0 0 240 140" class="wn-art" aria-hidden="true">' + inner + '</svg>'; }
   var SLIDES = [
+    { t: 'Tool names on touch, Audio only, and how the app is used', d: 'Tap a tool and its name shows beside it for a moment (Settings › Tool names). The tool rail no longer jumps when you pick Text art, its grip shows on the phone, and bars snap to the edges and the middle. Voice has Audio only: record, with no words; Transcribe can write it later. Settings › Usage shows the counts the app keeps on this device (never what you write or draw) and can turn them off.',
+      a: art('<rect x="20" y="14" width="200" height="112" rx="14" fill="' + SURF + '" stroke="' + RULE + '"/><rect x="30" y="28" width="26" height="84" rx="13" fill="' + SOFT + '" stroke="' + RULE + '"/><path d="M36 22h14" stroke="' + A + '" stroke-width="3" stroke-linecap="round" opacity=".8"/>' +
+        '<circle cx="43" cy="48" r="6" fill="' + A + '"/><circle cx="43" cy="70" r="5" fill="' + MUT + '"/><circle cx="43" cy="92" r="5" fill="' + MUT + '"/><rect x="62" y="40" width="54" height="16" rx="8" fill="' + SURF + '" stroke="' + A + '"/><path d="M72 48h34" stroke="' + INKC + '" stroke-width="3" stroke-linecap="round"/>' +
+        '<rect x="132" y="70" width="72" height="30" rx="15" fill="' + SURF + '" stroke="' + RULE + '"/><path d="M148 85v0m8-6v12m8-9v6m8-10v14m8-8v2" stroke="' + A + '" stroke-width="3" stroke-linecap="round"/>') },
     { t: 'Recent, Close all tabs and feedback fixes', d: 'The folder drawer has Recent, above All notes: the notes you opened or edited last, with the folders you were in. Close all tabs is on the tab strip and in the Open tabs pictures (Undo brings them back), and the feedback button now stays on top there. Picking a text box with Select and choosing a colour recolours all its text. The highlight and colour pop-ups show round swatches. Picked words no longer hide their own colour, and the line you type stays above the formatting bar. The feedback picture drops picked words, keyboard and pop-ups first (and its bar can move to the bottom). A note with only a grid, or a texture, shows it faintly on its tile.',
       a: art('<rect x="0" y="0" width="240" height="140" fill="' + SOFT + '" opacity=".35"/>' +
         '<rect x="16" y="18" width="70" height="104" rx="8" fill="' + SURF + '" stroke="' + RULE + '"/><path d="M28 40h46M28 58h46M28 76h30" stroke="' + INKC + '" stroke-width="3" stroke-linecap="round"/><circle cx="40" cy="100" r="8" fill="none" stroke="' + A + '" stroke-width="2.4"/><path d="M40 95v5l3 2" stroke="' + A + '" stroke-width="2" fill="none" stroke-linecap="round"/>' +
@@ -5807,6 +5910,12 @@
         toast(e.code === 'no_server' ? 'Saved in your “' + fname + '” folder.' : 'Couldn’t send it yet; it will go when you’re online. A copy is in “' + fname + '”.', null, null, 4500);
       }
     };
+    // (3.62, #242) Settings › Usage › Send summary now: a feedback issue labelled "usage" in the private feedback repository (never the public app repository).
+    QNBug.sendUsage = async function (text) {
+      var d = new Date();
+      await fbPost('send', { title: 'Usage summary · ' + CFG.VERSION + ' · ' + d.toISOString().slice(0, 10), text: text, label: 'usage',
+        details: 'Usage summary, sent from Settings › Usage · ' + d.toString().slice(0, 24) + '\nSerendipity ' + CFG.VERSION + '\nDevice: ' + navigator.userAgent + '\nScreen: ' + innerWidth + '×' + innerHeight + ' @' + (window.devicePixelRatio || 1) + 'x' });
+    };
     // Replies: checked when the app opens and comes back to the front (at most every few minutes).
     var fbChecked = 0;
     async function checkReplies(force) {
@@ -5892,6 +6001,33 @@
       if (n && S.view === 'list' && !S.cur && Date.now() - t0 < 10000) openNote(n);
     }).catch(function () {});
     setTimeout(function () { if (S.view === 'list') whatsNew(false); }, 700);
+    // (3.62, #242) Usage analytics (usage.js): on unless switched off in Settings › Usage.
+    if (window.QNUsage) {
+      QNUsage.start({
+        on: function () { return PREF.usage !== false; },
+        ctx: function () {
+          var r = document.documentElement;
+          return { dev: devClass(), orient: innerWidth > innerHeight ? 'land' : 'port', layout: PREF.tl || 'rail', skin: r.dataset.skin || PREF.skin || 'paper', shade: r.dataset.shade || PREF.shade || 'auto',
+            screen: Math.round(innerWidth / 100) * 100 + 'x' + Math.round(innerHeight / 100) * 100, online: navigator.onLine ? 'on' : 'off', motion: r.dataset.motion || PREF.motion || 'gentle', input: coarse ? 'touch' : 'pointer',
+            ws: (PREF.tl || 'rail') === 'ws' ? wsCur() : '', tool: PREF.tool, view: S.view };
+        },
+        view: function () { return S.canvas && S.canvas.viewOps ? S.canvas.viewOps.info() : null; },
+        pref: function () { return PREF; },
+        shape: function () {
+          var n = S.cur; if (!n) return null;
+          var o = { boxes: (n.boxes || []).length, cards: (n.boxes || []).filter(function (b) { return b.st; }).length, connectors: (n.links || []).length };
+          try { var sh = S.canvas && S.canvas.ink().shape(); if (sh) Object.keys(sh).forEach(function (k) { o[k] = sh[k]; }); } catch (e) {}
+          return o;
+        }
+      });
+      var usageT = setInterval(function () { // said once, when the notes screen is showing (never over a drawing)
+        if (PREF.usageSeen || PREF.usage === false) return clearInterval(usageT);
+        if (S.view === 'list' && $('whatsNew').classList.contains('hidden') && $('sheetBack').classList.contains('hidden')) {
+          PREF.usageSeen = true; savePref(); clearInterval(usageT);
+          toast('Serendipity counts how it is used (never what you write or draw), on this device only. Settings › Usage shows what, and turns it off.', 'Usage', function () { usageSheet(); }, 12000);
+        }
+      }, 8000);
+    }
   })();
 
 })();

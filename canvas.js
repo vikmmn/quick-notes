@@ -1898,6 +1898,8 @@
       eng.addMedia(spec, cx - (w / 2 * Math.cos(a) - h / 2 * Math.sin(a)), cy - (w / 2 * Math.sin(a) + h / 2 * Math.cos(a)), w, h, a);
       return h;
     };
+    // (3.62, #225) A sound clip with its top left corner at a place on the page (the world point tapped), for Voice › Audio only.
+    self.placeMediaAt = function (spec, wx, wy, nw, nh) { var k = Math.min(1, host.clientWidth * 0.8 / view.z / nw); eng.addMedia(spec, wx - M, wy - M, Math.max(40, nw * k), Math.max(30, nh * k), 0); };
     // ---- Voice notes (3.53): cards made from speech, laid out in columns, joined by connectors ----
     // Cards are ordinary text boxes on Card paper; a card may remember its part of a recording (au: file, start, end
     // in seconds), kept in the box's marker in the note file.

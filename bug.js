@@ -495,6 +495,8 @@
     lines.push('', 'Errors:'); lines = lines.concat(errors.length ? errors.slice(-15) : ['(none)']);
     // (3.44.1, #175) a short summary of the on-device speed log (perf.js): durations and counts only
     try { if (window.QNPerf) { lines.push(''); lines = lines.concat(QNPerf.summary()); } } catch (e) {}
+    // (3.62, #242) a short summary of how the app is used (usage.js): counts, names and durations only; left out when it is switched off in Settings › Usage
+    try { if (window.QNUsage && QNUsage.enabled()) { var ul = await QNUsage.lines(); if (ul.length) { lines.push(''); lines = lines.concat(ul); } } } catch (e) {}
     return { text: text, png: png, small: small, details: lines.join('\n') };
   }
   var QNBug = window.QNBug = {

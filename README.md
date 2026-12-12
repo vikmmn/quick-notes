@@ -145,6 +145,19 @@ It asks Google only for the files it makes (`drive.file`), never the rest of Dri
 - Warns instead of overwriting when a note changed on another device.
 - Images in notes (saved to Notes › Attachments), at the cursor, below, or side by side with text.
 - Labels work across folders: tap one to see every note with it, narrow by folder, rename it everywhere.
+- (3.62) Tool names on touch screens: tapping a tool shows its name beside it for about 1 s (Settings › Tool names; on by default
+  on touch devices), because hover names do not show on the Tab S6 Lite. The Write rail no longer jumps when Text art opens its
+  quick panel (#241). Bars show their grip on the phone too, in a light colour on dark bars, and the two-row/column mark is
+  visible (#243); while a bar is dragged it snaps (with guide lines) to the left edge, middle and right edge, and under the
+  workspace row, the middle and the bottom. A tool card opens on the left of a rail that sits in the right half, and the voice bar no longer leaves room for such a rail. Voice › Audio only (#225): record with no words; tap where the clip goes; the
+  clip lands on the page and in Drive › Attachments and Transcribe can write it later. (On Android, Phone speech and a
+  recording cannot share the microphone; Gemini, Groq and Sarvam record and write together.)
+- (3.62, #242) Usage analytics (`usage.js`, modelled on `perf.js`), on by default, Settings › Usage turns it off, shows what is
+  kept and deletes it. Only counts, names of buttons and tools, durations and positions: never text, titles, words, search
+  terms, file names or drawings. Kept on the device in IndexedDB `qn-usage`: a summary per day for 90 days and the last about
+  3,000 events, written in batches when the app is idle (never while a pen or finger is down). A short summary goes with every
+  feedback report; Settings › Usage › Send summary now posts one feedback issue labelled `usage` in the private feedback
+  repository only. The relay (`server/sign-in-helper.js`) must be redeployed once for the label to be applied.
 - Android "Share to Serendipity" for links and text (once installed).
 - Keeps sending changes while the phone sleeps (Background Sync in the service worker, Android Chrome).
 - A feedback button (drag it anywhere; hide it in Settings; since 3.61 it drops picked words, the keyboard and pop-ups before the picture, stays above the Open tabs pictures, the note you write rises above the keyboard, and the ⇅ button moves the drawing bar to the bottom): takes a picture of the whole app to draw on, asks for a
