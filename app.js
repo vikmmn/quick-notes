@@ -1130,6 +1130,10 @@
       if (PREF.tool !== 'vector') return;
       if ($('tools').classList.contains('opts')) setTool('vector'); else updatePenQuick();
     },
+    vectorTpl: function (tpl, pen, live) { // (3.66) the settings for new paths and shapes (and the Pen's colour, size, opacity they take)
+      INKOPT.vector.tpl = tpl; if (pen) { INKOPT.pen.c = pen.c; INKOPT.pen.s = Math.round(pen.s * 100) / 100; INKOPT.pen.o = pen.o; }
+      applyInk(); if (!live) { savePref(); if (PREF.tool === 'vector') setTool('vector'); }
+    },
     navPref: function (on) { if (!!PREF.nav !== !!on) { PREF.nav = !!on; savePref(); if ($('navState')) $('navState').textContent = on ? 'On' : 'Off'; } }, // (3.39) the navigator button
     imageUrl: function (src) { return isLocalRef(src) ? attachmentUrl(refName(src)) : Promise.resolve(src); },
     textLook: function (t) { Object.assign(INKOPT.text, t); savePref(); if (PREF.tool === 'text') setTool('text'); } // tapped text: the card shows its look
@@ -1866,12 +1870,16 @@
         G(HINT('Look: the Pen\'s brush, colour and size. Nudge moves a curve\'s nearest point; Erase › Slice leaves curves.'));
     } else if (t === 'vector') {
       // (3.64) Vector paths: nodes that are sharp, smooth or symmetric; straight or curved segments; Join and Break only when tapped.
-      var vs = (S.vecSt && S.vecSt.editing) ? S.vecSt : null, vm = o.vector.m === 'node' ? 'node' : 'pen';
+      var vs = (S.vecSt && S.vecSt.editing) ? S.vecSt : null, vm = { node: 1, rect: 1, ell: 1, poly: 1, star: 1 }[o.vector.m] ? o.vector.m : 'pen';
+      var VI = S.canvas && S.canvas.ink(), VP = function (part, title) { var x = VI && VI.vecPanel ? VI.vecPanel(part, 'card') : ''; return x ? '<div class="olabel">' + title + '</div>' + x : ''; }; // (3.66)
+      var shapeName = { rect: 'Rectangle', ell: 'Ellipse', poly: 'Polygon', star: 'Star' };
       var VA = function (a, label, tip, dis, v, on) { return '<button type="button" class="ochip" data-vact="' + a + '"' + (v ? ' data-v="' + v + '"' : '') + ' title="' + tip + '"' + (on != null ? ' aria-pressed="' + !!on + '"' : '') + (dis ? ' aria-disabled="true" style="opacity:.45"' : '') + '>' + label + '</button>'; };
       var none = !vs || !vs.picks;
       html = G(chip('Pen', 'data-set="vector.m" data-v="pen" title="Tap for a sharp node, drag for a smooth one; tap the first node to close, the last one to finish"', vm === 'pen') +
-          chip('Nodes', 'data-set="vector.m" data-v="node" title="Tap a path; tap or box nodes to pick them, drag them, drag their handles"', vm === 'node')) +
-        (vs ? '<div class="olabel">This path' + (vs.build ? ' (placing nodes)' : '') + ': ' + vs.n + (vs.n === 1 ? ' node' : ' nodes') + (vs.closed ? ', closed' : '') + (vs.picks ? ' · ' + vs.picks + ' picked' : '') + '</div>' +
+          chip('Nodes', 'data-set="vector.m" data-v="node" title="Tap a path; tap or box nodes to pick them, drag them, drag their handles"', vm === 'node') +
+          chip('Rectangle', 'data-set="vector.m" data-v="rect" title="Drag to draw one; its corners stay editable"', vm === 'rect') + chip('Ellipse', 'data-set="vector.m" data-v="ell" title="Drag to draw one; a pie, chord or arc too"', vm === 'ell') +
+          chip('Polygon', 'data-set="vector.m" data-v="poly" title="Drag to draw one; its sides and corners stay editable"', vm === 'poly') + chip('Star', 'data-set="vector.m" data-v="star" title="Drag to draw one; its points and inner size stay editable"', vm === 'star')) +
+        (vs && (vm === 'node' || vm === 'pen') ? '<div class="olabel">This path' + (vs.build ? ' (placing nodes)' : '') + ': ' + vs.n + (vs.n === 1 ? ' node' : ' nodes') + (vs.closed ? ', closed' : '') + (vs.picks ? ' · ' + vs.picks + ' picked' : '') + '</div>' +
           G(VA('done', vs.build ? 'Finish' : 'Done', 'Stop editing this path') + VA('all', 'All nodes', 'Pick every node')) +
           '<div class="olabel">Nodes picked</div>' +
           G(VA('type', 'Sharp', 'A corner: its handles move on their own', none, 'c', vs.type === 'c') + VA('type', 'Smooth', 'Its handles stay in line', none, 's', vs.type === 's') +
@@ -1881,9 +1889,11 @@
           G(VA('break', 'Break', 'Opens the path at the picked node (an open one becomes two)', !vs.canBreak) +
             VA('join', 'Join', 'Tap an end node, then an end node of another path (or the other end of this one), then Join', !vs.canJoin) +
             VA('close', 'Close', 'Joins this path\'s two ends', vs.closed || vs.n < 2)) : '') +
-        G(HINT(vm === 'pen' ? 'Tap for a sharp node, drag for a smooth one (the drag pulls out its handles). Tap the first node to close the path, the last one (or Finish) to stop. Tap an open end of a path or curve to go on drawing from it.' :
+        (vs ? G(HINT('<b>' + (vs.shape ? 'This ' + shapeName[vs.shape].toLowerCase() : 'This path') + '</b>')) : G(HINT('<b>New ' + (shapeName[vm] ? shapeName[vm].toLowerCase() + 's' : 'paths') + '</b> · colour, width and opacity are the Pen\'s'))) +
+        VP('shape', vs ? 'Its settings' : 'Settings') + VP('style', 'Stroke and fill') + (vs ? VP('xf', 'Size and place') : '') +
+        G(HINT(shapeName[vm] ? 'Drag to draw a ' + shapeName[vm].toLowerCase() + ' (a tap: a standard size). Tap one to change it here; tap empty space to let go. Moving its nodes with Nodes makes it an ordinary path.' : vm === 'pen' ? 'Tap for a sharp node, drag for a smooth one (the drag pulls out its handles). Tap the first node to close the path, the last one (or Finish) to stop. Tap an open end of a path or curve to go on drawing from it.' :
           'Tap a path or curve to see its nodes. Tap a node to pick it, hold to add or take one out, drag on empty space to box several; drag nodes or handles to move them. Tap the path to add a node, drag it to bend it. Tap empty space to let go.')) +
-        G(HINT('Look: the Pen\'s brush, colour and size. Nothing joins by itself: pick two ends and tap Join. A curve becomes a path when you change it here.'));
+        G(HINT('Nothing joins by itself: pick two ends and tap Join. A curve becomes a path when you change it here. Select › Stroke and fill, and Size and place, work on picked things too.'));
     } else if (t === 'erase') {
       html = G(chip('Whole stroke', 'data-k="erase" data-m="stroke"', o.erase.m === 'stroke') + chip('Slice', 'data-k="erase" data-m="slice"', o.erase.m === 'slice') +
         slider('Size', 'erase', 's', 3, 60, o.erase.s));
@@ -1975,7 +1985,7 @@
     nudge: ['nudge', 'm', [['nudge', 'Nudge'], ['smooth', 'Smooth']]],
     curve: ['curve', 'k', [['line', 'Line', 'Line'], ['catmull', 'C-R', 'Catmull-Rom'], ['bezier', 'Bézier', 'Bézier'], ['bspline', 'B-sp', 'B-spline'], ['nurbs', 'NURBS', 'NURBS'], ['tspline', 'T-sp', 'T-spline']]],
     fill: ['fill', 'm', [['lasso', 'Shape'], ['tap', 'Tap area']]],
-    vector: ['vector', 'm', [['pen', 'Pen', 'Pen: tap for sharp nodes, drag for smooth ones'], ['node', 'Nodes', 'Nodes: pick, move and change them']]] // (3.64)
+    vector: ['vector', 'm', [['pen', 'Pen', 'Pen: tap for sharp nodes, drag for smooth ones'], ['node', 'Nodes', 'Nodes: pick, move and change them'], ['rect', 'Rect', 'Rectangle'], ['ell', 'Ellipse', 'Ellipse'], ['poly', 'Poly', 'Polygon'], ['star', 'Star', 'Star']]] // (3.64; 3.66 shapes)
   };
   var QUICK2 = { // a second choice under the first: for the Lasso, what it picks (3.24.1; New / Add / Remove moved into its card)
     curve: ['curve', 'how', [['points', 'Points', 'Tap to place points'], ['trace', 'Trace', 'Draw over a sketch: a curve is fitted to it']]],
@@ -1991,7 +2001,7 @@
     if (Q) {
       var cur = INKOPT[Q[0]][Q[1]];
       tq.innerHTML = Q[2].map(function (v) { return '<button type="button" data-q="' + v[0] + '"' + (v[2] ? ' aria-label="' + v[2] + '" title="' + v[2] + '"' : '') + ' aria-pressed="' + (cur === v[0]) + '">' + v[1] + '</button>'; }).join('');
-      tq.classList.toggle('grid2', t === 'curve'); // (3.42) six kinds in two columns, so the panel stays short under the rail
+      tq.classList.toggle('grid2', t === 'curve' || t === 'vector'); // (3.66) the Vector tool's six too // (3.42) six kinds in two columns, so the panel stays short under the rail
       var Q2 = QUICK2[t];
       if (t === 'lasso' && INKOPT.lasso.how === 'tap') { Q2 = null; tq.innerHTML += '<hr><span class="qhint">Tap picks one.<br>Hold adds it or takes it out.<br>Tap empty space: clear.</span>'; }
       if (Q2) { var c2 = INKOPT[Q2[0]][Q2[1]] || Q2[2][0][0]; tq.innerHTML += '<hr>' + Q2[2].map(function (v) { return '<button type="button" data-q2="' + v[0] + '" aria-label="' + v[2] + '" aria-pressed="' + (c2 === v[0]) + '">' + v[1] + '</button>'; }).join(''); }
@@ -2866,6 +2876,7 @@
     if (b.dataset.m) { INKOPT[b.dataset.k].m = b.dataset.m; return setTool(PREF.tool); }
     if (b.dataset.set) { var kv = b.dataset.set.split('.'); INKOPT[kv[0]][kv[1]] = b.dataset.v; if (kv[0] === 'curve' && kv[1] === 'k' && S.canvas) { applyInk(); S.canvas.ink().curveAct('kind', b.dataset.v); } if (kv[0] === 'vector' && S.canvas) { applyInk(); S.canvas.ink().vectorAct('mode', b.dataset.v); } return setTool(PREF.tool); }
     if (b.dataset.cact) { if (S.canvas) S.canvas.ink().curveAct(b.dataset.cact); return; }
+    if (b.dataset.vk) { if (S.canvas) S.canvas.ink().vecSet(b.dataset.vk, b.dataset.vv, 'card', 'change'); return; } // (3.66) Stroke and fill, shape settings, Size and place
     if (b.dataset.vact) { if (S.canvas) S.canvas.ink().vectorAct(b.dataset.vact, b.dataset.v); return; } // (3.64) a dimmed one says what it needs
     if (b.dataset.eyek) { var ek = b.dataset.eyek; eyedrop(function (c) { INKOPT[ek].c = c; noteColour(c); applyInk(); savePref(); setTool(PREF.tool); }); return; }
     if (b.dataset.sw) { INKOPT[b.dataset.sw].c = b.dataset.c; noteColour(b.dataset.c); applyInk(); savePref(); return setTool(PREF.tool); }
@@ -2891,11 +2902,12 @@
   });
   $('tools').addEventListener('input', function (e) {
     var t = e.target;
+    if (t.dataset.vk) { if (S.canvas && t.type !== 'number') S.canvas.ink().vecSet(t.dataset.vk, t.value, 'card', 'input'); return; } // (3.66)
     if (t.dataset.cc) { INKOPT[t.dataset.cc].c = t.value; applyInk(); savePref(); return; }
     if (t.dataset.k) { INKOPT[t.dataset.k][t.dataset.f] = +t.value / +t.dataset.scale; inkSoon(true); }
     if (t.dataset.cw != null && S.canvas) S.canvas.ink().curveWeight(Math.pow(10, +t.value / 50));
   });
-  $('tools').addEventListener('change', function (e) { if (e.target.dataset.cc) { noteColour(e.target.value); savePref(); setTool(PREF.tool); } if (e.target.dataset.cw != null && S.canvas) S.canvas.ink().curveWeight(Math.pow(10, +e.target.value / 50), true); });
+  $('tools').addEventListener('change', function (e) { if (e.target.dataset.vk) { if (S.canvas) S.canvas.ink().vecSet(e.target.dataset.vk, e.target.value, 'card', 'change'); return; } if (e.target.dataset.cc) { noteColour(e.target.value); savePref(); setTool(PREF.tool); } if (e.target.dataset.cw != null && S.canvas) S.canvas.ink().curveWeight(Math.pow(10, +e.target.value / 50), true); });
 
   // ---------- Movable bars and cards (3.51, #137/#177) ----------
   // Every tool bar and card has a grip (the short line on its top, or on its left for a bar lying across) to move it,
@@ -5585,6 +5597,10 @@
   var A = 'var(--accent)', Y = '#f2c94c', INKC = 'var(--ink)', MUT = 'var(--muted)', SOFT = 'var(--accent-soft)', SURF = 'var(--surface)', RULE = 'var(--rule)';
   function art(inner) { return '<svg viewBox="0 0 240 140" class="wn-art" aria-hidden="true">' + inner + '</svg>'; }
   var SLIDES = [
+    { t: 'Vector: stroke, fill and live shapes', d: 'Vector paths now have an exact stroke and a fill, set apart: the stroke\'s width, ends (round, flat, square), corners (round, mitre, bevel), dashes, and its width along the path (taper, swell, pinch, or your own start, middle and end); the fill\'s colour and opacity. The Vector tool also draws a Rectangle, an Ellipse, a Polygon and a Star by dragging; they stay editable by their settings: corner size and kind (each corner of a rectangle too), sides, points and inner size, a pie, chord or arc. Size and place takes exact X, Y, width, height and angle. All of it is in the Vector card, and on the selection bar for picked things. New paths take the exact look; Pen brush in the card brings back the old one.',
+      a: art('<path d="M36 112 C60 30 110 30 120 70 S170 120 200 40" fill="none" stroke="' + INKC + '" stroke-width="7" stroke-linecap="round" stroke-dasharray="16 12"/>' +
+        '<rect x="44" y="34" width="70" height="56" rx="14" fill="' + A + '" fill-opacity=".35" stroke="' + A + '" stroke-width="4"/>' +
+        '<path d="M170 54l7 15 16 2-12 11 3 16-14-8-14 8 3-16-12-11 16-2z" fill="' + SOFT + '" stroke="' + INKC + '" stroke-width="3" stroke-linejoin="round"/>') },
     { t: 'Masks', d: 'Select a line, a vector path or a fill together with the things that should show through it, tap Mask on the selection bar and tap the shape to clip by: they show only inside it, on any layer. They stay editable: tap one inside to move, recolour, Replace or erase it, or bring it forward and back among the others. Tap the shape to pick the whole mask: its card shows what is inside (tap one to edit it), Show the shape, Only the shape (move it over what is inside) and Release. A mask can go inside another mask. An artboard or a paper can clip what is on it too: pick it and tap Clip contents.',
       a: art('<defs><clipPath id="wnMk"><circle cx="120" cy="72" r="46"/></clipPath></defs><g clip-path="url(#wnMk)"><rect x="60" y="20" width="80" height="70" fill="' + A + '"/><rect x="112" y="60" width="80" height="70" fill="' + INKC + '" opacity=".75"/></g>' +
         '<rect x="60" y="20" width="80" height="70" fill="none" stroke="' + RULE + '" stroke-dasharray="4 4"/><rect x="112" y="60" width="80" height="70" fill="none" stroke="' + RULE + '" stroke-dasharray="4 4"/><circle cx="120" cy="72" r="46" fill="none" stroke="' + A + '" stroke-width="3"/>') },

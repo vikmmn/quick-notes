@@ -212,6 +212,7 @@
       textLook: function (t) { if (hooks.textLook) hooks.textLook(t); },
       curveInfo: function (st) { if (hooks.curveInfo) hooks.curveInfo(st); },
       vectorInfo: function (st) { if (hooks.vectorInfo) hooks.vectorInfo(st); }, // (3.64) the Vector tool's card follows the path being edited
+      vectorTpl: function (t, pen, live) { if (hooks.vectorTpl) hooks.vectorTpl(t, pen, live); }, // (3.66) the settings for new paths and shapes
       toTool: function (t) { if (hooks.autoTool) hooks.autoTool(t); else self.setTool(t); },
       toNewNote: hooks.toNewNote ? function (d, move) { return hooks.toNewNote(d, move); } : null,
       copyLink: hooks.copyLink ? function (b) { return hooks.copyLink(b); } : null,

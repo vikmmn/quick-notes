@@ -833,6 +833,14 @@ try { (function () { var p = JSON.parse(localStorage.getItem('qn-pen') || '{}'),
   .inkbar .bop { display: inline-flex; flex-direction: column; align-items: center; gap: 1px; font-size: 11px; padding: 4px 8px; }
   .inkbar .bop[aria-pressed="true"] { background: var(--accent-soft); color: var(--accent); }
   .inkbar .ic { padding: 6px 7px; display: inline-flex; align-items: center; justify-content: center; }
+  /* (3.66) Vector V2: Stroke and fill, shape settings, Size and place (the Vector card and the selection bar) */
+  .vrow { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 6px; width: 100%; margin: 1px 0; }
+  .vrow .olab2 { min-width: 0; }
+  .vnum { width: 64px; min-height: 30px; box-sizing: border-box; font: 14px var(--font); color: var(--ink); background: var(--field); border: 1px solid var(--rule); border-radius: 8px; padding: 3px 6px; }
+  .vnl { display: inline-flex; align-items: center; padding: 0 2px !important; gap: 4px !important; font-size: 13px; color: var(--muted); white-space: nowrap; }
+  .inkbar .vrow .ochip { min-height: 30px !important; padding: 4px 10px !important; }
+  .inkbar .vrow .swatch { width: 26px; height: 26px; }
+  .inkbar.vtall { max-height: min(60vh, 440px); overflow-y: auto; overscroll-behavior: contain; }
   .inkbar .op, .oslider { display: inline-flex; align-items: center; gap: 6px; font-size: 13px; color: var(--muted); white-space: nowrap; flex: none; padding: 0 6px; }
   .oslider input[type=range], .inkbar input[type=range] { width: 92px; accent-color: var(--accent); }
   .oslider select { font: 14px var(--font); color: var(--ink); background: var(--field); border: 0; border-radius: 8px; padding: 6px; }

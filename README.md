@@ -117,7 +117,21 @@ It asks Google only for the files it makes (`drive.file`), never the rest of Dri
   tool's Join becomes a vector path with both shapes kept (it used to turn the curve into a polyline). Select › To vector path
   (curves and pen lines) and Edit its nodes. A path is saved as a Bézier curve with `pa: 1` and `nt` (one letter per node:
   `c` sharp, `s` smooth, `y` symmetric); versions before 3.64 draw and edit it as a Bézier curve and drop `pa`/`nt` when they
-  save it (3.64 then works the types out from the handles). Look: the Pen's brush, colour and size (stroke and fill come later).
+  save it (3.64 then works the types out from the handles). New paths take the Pen's colour, size and opacity.
+  (3.66) Stroke and fill: a vector path has an exact look (new ones by default; the card's Look › Pen brush brings back the
+  brush): stroke on or off, colour, width, opacity, ends (round, flat, square), corners (round, mitre, bevel), dashes (solid,
+  dashed, dotted, dash-dot; dash and gap lengths), width along the path (even, taper, thin start, thin end, swell, pinch, or its
+  own start, middle and end), and a fill (colour, opacity). Live shapes: the Vector tool's Rectangle, Ellipse, Polygon and Star
+  (drag to draw; a tap makes one of a standard size; tap one to change it): rectangle corners (round, straight, concave; one
+  size or each corner), polygon sides, star points and inner size, an ellipse whole or as a pie, chord or arc (start and end
+  angles). Moving, turning, mirroring or stretching keeps a shape live (its corners keep their size; the corner handle scales
+  them); moving its nodes with Nodes, distorting it or slicing it makes it an ordinary path. Size and place: exact X, Y, W, H
+  (Ratio keeps them in proportion) and angle (a shape: its own; anything else: Turn by). All in the Vector card (for the path or
+  shape being edited, or for new ones) and on the selection bar (Stroke and fill, the shape's settings, Size and place). Saved
+  (Founder's OK): `vs` on the path ({ n: no stroke, cp, j, da, pp, fc, fo }) and, for a live shape, `sh` ({ k, x, y, w, h, r, f,
+  rc, ck, n, ir, a0, a1, ek }), written last; the nodes are saved as before, so 3.46–3.65 draw the outline as a pen line and keep
+  `vs` and `sh` untouched. A shape whose nodes no longer match `sh` (moved by an older version: tried again with its frame moved,
+  turned or mirrored to match) is an ordinary path and `sh` is not written again.
   Masks (3.65, #147/#148): pick a line, vector path or fill with the things that should show through it, Select bar › Mask, and
   tap the shape to clip by (Clip by). They show only inside its area (a line's area is its path closed back to its start), on
   any layer, and stay ordinary items: a tap where one shows picks it alone (the mask's edge shows faintly) to move, recolour,
