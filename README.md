@@ -158,6 +158,25 @@ It asks Google only for the files it makes (`drive.file`), never the rest of Dri
   middles, nodes and the grid. Vector › Nodes: **Line up the picked nodes** (left, centre, right, top, middle, bottom; three or
   more: spread across or down), also for other curve kinds' points. Select › Align › **To its artboard** (the artboard or paper
   the things are on; one thing alone can be aligned there) or **To each other** (as before).
+  (3.69) Vector V4. Select › **Offset, outline**: **Make offset path** adds a vector path the set distance outside (above 0) or
+  inside (below 0) of a fill, closed path, live shape or compound path (holes go the other way), with Round, Mitre or Bevel
+  corners, shown dashed while the number or slider changes; an open line gets the outline round it. Grown: just behind the
+  original; shrunk: just in front; the original stays. **Outline the stroke** replaces a line's stroke with a filled vector path
+  of the same shape (width along, dashes, ends and corners; a pen line or pen-brush curve: its brush outline; a compound path:
+  every outline's stroke); a fill it had stays as a stroke-less path just behind, keeping the id. Text on a path: pick one Text
+  art and one line or path (any curve kind), Select › **Text on a path** › Put the text on the path; then Along, Lift, Other side,
+  Show the path, Release (the text straight again and the path back). Gradients: Stroke and fill › Fill and Stroke paint:
+  Solid, Linear, Radial; From, To, an optional Middle colour, Angle (linear), Swap, Fade to clear; spread over the outline's own
+  box, turning and mirroring with it. **SVG in**: Add › An SVG, the note's menu, the Vector card, holding Add with SVG code
+  copied, or Ctrl+V of SVG code: paths, rectangles, circles, ellipses, lines, polylines, polygons (groups, use, transforms,
+  viewBox) become vector paths with their fill, stroke, width, opacity, ends, corners, dashes and gradients; text becomes Text
+  art; pictures are left out; a filled shape with several outlines becomes a compound path; several things become one
+  collective, sized to fit the view. **SVG out**: Select › Save as an SVG file (the picked things) or the note's menu / Vector
+  card › Save the drawing as SVG (every shown layer; text boxes are not part of it); theme colours are written as they look,
+  pictures go inside the file. Saved (OK given for the vector path object): on a vector path's `vs`, `fg` (fill) and `sg`
+  (stroke) { k: 'l' | 'r', s: [[at, colour, opacity?], …], a: angle }; the plain colours stay (`vs.fc`, `c`: the first stop),
+  which 3.66–3.68 draw. On Text art, `tp` { k: the path item, o: start along (0–1), sd, sh, lf }, written last; its x, y, r
+  are kept where the text goes straight, which is what 3.46–3.68 draw (and keep `tp` unchanged).
   (3.66) Stroke and fill: a vector path has an exact look (new ones by default; the card's Look › Pen brush brings back the
   brush): stroke on or off, colour, width, opacity, ends (round, flat, square), corners (round, mitre, bevel), dashes (solid,
   dashed, dotted, dash-dot; dash and gap lengths), width along the path (even, taper, thin start, thin end, swell, pinch, or its

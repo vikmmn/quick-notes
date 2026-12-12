@@ -364,6 +364,256 @@
     return [[0, 0], [s.w, 0], [s.w, s.h], [0, s.h]].map(function (q) { return [it.x + q[0] * c - q[1] * sn, it.y + q[0] * sn + q[1] * c]; });
   }
   function xmlEsc(s) { return String(s).replace(/[&<>"]/g, function (c) { return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]; }); }
+  // ---- (3.69) SVG in: an SVG's shapes as vector paths ----
+  // Paths, rectangles (round corners too), circles, ellipses, lines, polylines and polygons, inside groups, <use>, nested
+  // <svg> and transforms, with fill, stroke, width, opacity, ends, corners, dashes and linear/radial gradients (from
+  // attributes, style="" and simple <style> rules: tag, .class, #id). Text, pictures, filters and masks are left out
+  // (counted). Units: the SVG's own user units = page units; ctm0 places the whole thing.
+  function svgParse(text, ctm0) {
+    var doc; try { doc = new DOMParser().parseFromString(String(text), 'image/svg+xml'); } catch (e) { return null; }
+    var root = doc && doc.documentElement;
+    if (!root || root.nodeName.toLowerCase() !== 'svg' || doc.getElementsByTagName('parsererror').length) return null;
+    var ids = {}, all = root.getElementsByTagName('*'), i;
+    for (i = 0; i < all.length; i++) { var idv = all[i].getAttribute('id'); if (idv && !ids[idv]) ids[idv] = all[i]; }
+    var rules = [];
+    [].forEach.call(root.getElementsByTagName('style'), function (st) {
+      String(st.textContent || '').replace(/\/\*[\s\S]*?\*\//g, '').replace(/([^{}]+)\{([^{}]*)\}/g, function (m, sel, body) {
+        var dec = decl(body); sel.split(',').forEach(function (q) { q = q.trim(); if (/^[.#]?[\w-]+$/.test(q)) rules.push({ s: q, d: dec }); }); return '';
+      });
+    });
+    function decl(body) { var o = {}; String(body || '').split(';').forEach(function (kv) { var k = kv.indexOf(':'); if (k > 0) o[kv.slice(0, k).trim().toLowerCase()] = kv.slice(k + 1).trim().replace(/\s*!important$/, ''); }); return o; }
+    var PROPS = ['fill', 'stroke', 'stroke-width', 'opacity', 'fill-opacity', 'stroke-opacity', 'stroke-linecap', 'stroke-linejoin', 'stroke-dasharray', 'fill-rule', 'display', 'visibility', 'color'];
+    var INH = { fill: 1, stroke: 1, 'stroke-width': 1, 'fill-opacity': 1, 'stroke-opacity': 1, 'stroke-linecap': 1, 'stroke-linejoin': 1, 'stroke-dasharray': 1, 'fill-rule': 1, visibility: 1, color: 1 };
+    function styleOf(el, up) {
+      var st = {}, k; for (k in up) if (INH[k]) st[k] = up[k];
+      st.opacity = 1;
+      var tag = el.nodeName.toLowerCase(), cls = (el.getAttribute('class') || '').split(/\s+/), idn = el.getAttribute('id');
+      rules.forEach(function (r) { var ok = r.s === tag || (r.s[0] === '.' && cls.indexOf(r.s.slice(1)) > -1) || (r.s[0] === '#' && r.s.slice(1) === idn); if (ok) for (var q in r.d) st[q] = r.d[q]; });
+      PROPS.forEach(function (q) { var v = el.getAttribute(q); if (v != null && v !== '') st[q] = v; });
+      var inl = decl(el.getAttribute('style')); for (k in inl) st[k] = inl[k];
+      st.opacity = Math.max(0, Math.min(1, parseFloat(st.opacity))); if (!isFinite(st.opacity)) st.opacity = 1;
+      st.op = (up.op == null ? 1 : up.op) * st.opacity;
+      return st;
+    }
+    var cvs = null;
+    function colour(v, st) { // → [#rrggbb, alpha] or null (none) or { g: gradient element }
+      v = String(v == null ? '' : v).trim();
+      if (!v || v === 'none' || v === 'transparent') return null;
+      var u = /^url\(\s*['"]?#([^)'"]+)['"]?\s*\)/.exec(v); if (u) { var ge = ids[u[1]]; return ge && /gradient$/i.test(ge.nodeName) ? { g: ge } : null; }
+      if (v === 'currentColor') v = st.color || '#000000';
+      if (!cvs) cvs = document.createElement('canvas').getContext('2d');
+      cvs.fillStyle = '#000000'; cvs.fillStyle = v; var c = cvs.fillStyle;
+      if (c[0] === '#') return [c, 1];
+      var m = /rgba?\(([^)]+)\)/.exec(c); if (!m) return ['#000000', 1];
+      var n = m[1].split(',').map(function (x) { return parseFloat(x); }), hx = function (x) { return ('0' + Math.max(0, Math.min(255, Math.round(x))).toString(16)).slice(-2); };
+      return ['#' + hx(n[0]) + hx(n[1]) + hx(n[2]), n.length > 3 ? n[3] : 1];
+    }
+    function gradOf(ge, ang0) { // a gradient element → { k, s, a } (its angle in the shape's own box; a radial one from the middle)
+      var stops = [], el = ge, guard = 0;
+      while (el && !stops.length && guard++ < 5) {
+        [].forEach.call(el.getElementsByTagName('stop'), function (sp) {
+          var sd = decl(sp.getAttribute('style')), off = String(sp.getAttribute('offset') || sd.offset || '0'), t = parseFloat(off); if (/%$/.test(off)) t /= 100;
+          var cc = colour(sd['stop-color'] || sp.getAttribute('stop-color') || '#000000', {}), so = parseFloat(sd['stop-opacity'] != null ? sd['stop-opacity'] : sp.getAttribute('stop-opacity'));
+          if (!cc || cc.g) cc = ['#000000', 1]; var a = (isFinite(so) ? so : 1) * cc[1];
+          stops.push(a < 1 ? [Math.round(Math.max(0, Math.min(1, t || 0)) * 1000) / 1000, cc[0], Math.round(a * 100) / 100] : [Math.round(Math.max(0, Math.min(1, t || 0)) * 1000) / 1000, cc[0]]);
+        });
+        if (!stops.length) { var hr = el.getAttribute('href') || el.getAttributeNS('http://www.w3.org/1999/xlink', 'href'); el = hr && hr[0] === '#' ? ids[hr.slice(1)] : null; }
+      }
+      if (stops.length < 2) return stops.length ? { solid: stops[0][1] } : null;
+      if (stops.length > 8) stops = stops.slice(0, 8);
+      if (/radial/i.test(ge.nodeName)) return { k: 'r', s: stops };
+      var num = function (n, dv) { var v = ge.getAttribute(n); if (v == null) return dv; var f = parseFloat(v); return /%$/.test(v) ? f / 100 : f; };
+      var x1 = num('x1', 0), y1 = num('y1', 0), x2 = num('x2', 1), y2 = num('y2', 0), a = Math.atan2(y2 - y1, x2 - x1) * 180 / Math.PI + (ang0 || 0);
+      return { k: 'l', s: stops, a: Math.round(((a % 360) + 360) % 360) };
+    }
+    var MUL = function (m, n) { return [m[0] * n[0] + m[2] * n[1], m[1] * n[0] + m[3] * n[1], m[0] * n[2] + m[2] * n[3], m[1] * n[2] + m[3] * n[3], m[0] * n[4] + m[2] * n[5] + m[4], m[1] * n[4] + m[3] * n[5] + m[5]]; };
+    function xform(v) {
+      var m = [1, 0, 0, 1, 0, 0];
+      String(v || '').replace(/(matrix|translate|scale|rotate|skewX|skewY)\s*\(([^)]*)\)/g, function (all2, f, args) {
+        var a = args.split(/[\s,]+/).filter(function (x) { return x !== ''; }).map(Number), n;
+        if (f === 'matrix' && a.length >= 6) n = a.slice(0, 6);
+        else if (f === 'translate') n = [1, 0, 0, 1, a[0] || 0, a[1] || 0];
+        else if (f === 'scale') n = [a[0] == null ? 1 : a[0], 0, 0, a[1] == null ? (a[0] == null ? 1 : a[0]) : a[1], 0, 0];
+        else if (f === 'rotate') { var r = (a[0] || 0) * Math.PI / 180, c = Math.cos(r), s2 = Math.sin(r), cx = a[1] || 0, cy = a[2] || 0; n = MUL(MUL([1, 0, 0, 1, cx, cy], [c, s2, -s2, c, 0, 0]), [1, 0, 0, 1, -cx, -cy]); }
+        else if (f === 'skewX') n = [1, 0, Math.tan((a[0] || 0) * Math.PI / 180), 1, 0, 0];
+        else if (f === 'skewY') n = [1, Math.tan((a[0] || 0) * Math.PI / 180), 0, 1, 0, 0];
+        if (n && n.every(isFinite)) m = MUL(m, n); return '';
+      });
+      return m;
+    }
+    function viewBoxM(el, w, h) { // a viewBox → user units of the parent (preserveAspectRatio xMidYMid meet)
+      var vb = String(el.getAttribute('viewBox') || '').split(/[\s,]+/).map(Number);
+      if (vb.length !== 4 || !vb.every(isFinite) || vb[2] <= 0 || vb[3] <= 0) return [1, 0, 0, 1, 0, 0];
+      if (!(w > 0) || !(h > 0)) { w = vb[2]; h = vb[3]; }
+      var k = Math.min(w / vb[2], h / vb[3]);
+      return [k, 0, 0, k, (w - vb[2] * k) / 2 - vb[0] * k, (h - vb[3] * k) / 2 - vb[1] * k];
+    }
+    function len(el, n, dv) { var v = parseFloat(el.getAttribute(n)); return isFinite(v) ? v : dv; }
+    // Path data → subpaths [{ s: start, g: [[c1, c2, end], …], z }]; every kind of segment becomes cubic
+    function pathData(d) {
+      var tk = String(d || '').match(/[MmLlHhVvCcSsQqTtAaZz]|[-+]?(?:\d+\.?\d*|\.\d+)(?:[eE][-+]?\d+)?/g) || [], k = 0, cmd = '', cur = [0, 0], st = [0, 0], out = [], sp = null, lastC = null, lastQ = null;
+      var num = function () { return parseFloat(tk[k++]); }, isN = function () { return k < tk.length && !/^[A-Za-z]$/.test(tk[k]); };
+      var line = function (p) { sp.g.push([cur.slice(), p.slice(), p.slice()]); cur = p; };
+      var ensure = function () { if (!sp) { sp = { s: cur.slice(), g: [], z: false }; out.push(sp); } };
+      var guard = 0;
+      while (k < tk.length && guard++ < 200000) {
+        if (/^[A-Za-z]$/.test(tk[k])) cmd = tk[k++]; else if (!cmd) { k++; continue; }
+        var rel = cmd === cmd.toLowerCase(), C = cmd.toUpperCase(), o = rel ? cur : [0, 0];
+        if (C === 'Z') { if (sp) { sp.z = true; cur = st.slice(); sp = null; } lastC = lastQ = null; continue; }
+        if (!isN()) { cmd = ''; continue; }
+        if (C === 'M') { cur = [o[0] + num(), o[1] + num()]; st = cur.slice(); sp = { s: cur.slice(), g: [], z: false }; out.push(sp); cmd = rel ? 'l' : 'L'; lastC = lastQ = null; continue; }
+        ensure();
+        if (C === 'L') { line([o[0] + num(), o[1] + num()]); lastC = lastQ = null; }
+        else if (C === 'H') { line([(rel ? cur[0] : 0) + num(), cur[1]]); lastC = lastQ = null; }
+        else if (C === 'V') { line([cur[0], (rel ? cur[1] : 0) + num()]); lastC = lastQ = null; }
+        else if (C === 'C') { var c1 = [o[0] + num(), o[1] + num()], c2 = [o[0] + num(), o[1] + num()], e = [o[0] + num(), o[1] + num()]; sp.g.push([c1, c2, e]); cur = e; lastC = c2; lastQ = null; }
+        else if (C === 'S') { var r1c = lastC ? [2 * cur[0] - lastC[0], 2 * cur[1] - lastC[1]] : cur.slice(), c2s = [o[0] + num(), o[1] + num()], es = [o[0] + num(), o[1] + num()]; sp.g.push([r1c, c2s, es]); cur = es; lastC = c2s; lastQ = null; }
+        else if (C === 'Q' || C === 'T') {
+          var q = C === 'Q' ? [o[0] + num(), o[1] + num()] : (lastQ ? [2 * cur[0] - lastQ[0], 2 * cur[1] - lastQ[1]] : cur.slice()), eq = [o[0] + num(), o[1] + num()];
+          sp.g.push([[cur[0] + 2 / 3 * (q[0] - cur[0]), cur[1] + 2 / 3 * (q[1] - cur[1])], [eq[0] + 2 / 3 * (q[0] - eq[0]), eq[1] + 2 / 3 * (q[1] - eq[1])], eq]); cur = eq; lastQ = q; lastC = null;
+        }
+        else if (C === 'A') {
+          var rx = Math.abs(num()), ry = Math.abs(num()), rot = num() * Math.PI / 180, fa = !!num(), fs2 = !!num(), ea = [o[0] + num(), o[1] + num()];
+          arcTo(sp.g, cur, ea, rx, ry, rot, fa, fs2); cur = ea; lastC = lastQ = null;
+        }
+        else k++;
+      }
+      return out.filter(function (q) { return q.g.length; });
+    }
+    function arcTo(g, p0, p1, rx, ry, phi, fa, fs2) { // the standard endpoint → centre conversion, then quarter-or-less cubic pieces
+      if (!rx || !ry || (p0[0] === p1[0] && p0[1] === p1[1])) { if (p0[0] !== p1[0] || p0[1] !== p1[1]) g.push([p0.slice(), p1.slice(), p1.slice()]); return; }
+      var c = Math.cos(phi), s2 = Math.sin(phi), dx = (p0[0] - p1[0]) / 2, dy = (p0[1] - p1[1]) / 2, x1 = c * dx + s2 * dy, y1 = -s2 * dx + c * dy;
+      var lam = x1 * x1 / (rx * rx) + y1 * y1 / (ry * ry); if (lam > 1) { var sq = Math.sqrt(lam); rx *= sq; ry *= sq; }
+      var num2 = rx * rx * ry * ry - rx * rx * y1 * y1 - ry * ry * x1 * x1, den = rx * rx * y1 * y1 + ry * ry * x1 * x1, co = Math.sqrt(Math.max(0, num2 / den)) * (fa === fs2 ? -1 : 1);
+      var cx1 = co * rx * y1 / ry, cy1 = -co * ry * x1 / rx, cx = c * cx1 - s2 * cy1 + (p0[0] + p1[0]) / 2, cy = s2 * cx1 + c * cy1 + (p0[1] + p1[1]) / 2;
+      var ang = function (ux, uy, vx, vy) { var a = Math.atan2(ux * vy - uy * vx, ux * vx + uy * vy); return a; };
+      var t1 = ang(1, 0, (x1 - cx1) / rx, (y1 - cy1) / ry), dt = ang((x1 - cx1) / rx, (y1 - cy1) / ry, (-x1 - cx1) / rx, (-y1 - cy1) / ry);
+      if (!fs2 && dt > 0) dt -= 2 * Math.PI; else if (fs2 && dt < 0) dt += 2 * Math.PI;
+      var n = Math.max(1, Math.ceil(Math.abs(dt) / (Math.PI / 2))), h = dt / n, kk = 4 / 3 * Math.tan(h / 4);
+      var pt = function (t) { var x = rx * Math.cos(t), y = ry * Math.sin(t); return [c * x - s2 * y + cx, s2 * x + c * y + cy]; };
+      var dv = function (t) { var x = -rx * Math.sin(t), y = ry * Math.cos(t); return [c * x - s2 * y, s2 * x + c * y]; };
+      for (var i2 = 0; i2 < n; i2++) {
+        var a0 = t1 + i2 * h, a1 = a0 + h, P0 = pt(a0), P1 = i2 === n - 1 ? p1.slice() : pt(a1), d0 = dv(a0), d1 = dv(a1);
+        g.push([[P0[0] + kk * d0[0], P0[1] + kk * d0[1]], [P1[0] - kk * d1[0], P1[1] - kk * d1[1]], P1]);
+      }
+    }
+    function shapeD(el, tag) { // a basic shape as path data
+      var f = function (v) { return +(+v).toFixed(4); };
+      if (tag === 'rect') {
+        var x = len(el, 'x', 0), y = len(el, 'y', 0), w = len(el, 'width', 0), h = len(el, 'height', 0); if (!(w > 0 && h > 0)) return '';
+        var rx = len(el, 'rx', NaN), ry = len(el, 'ry', NaN); if (!isFinite(rx)) rx = isFinite(ry) ? ry : 0; if (!isFinite(ry)) ry = rx; rx = Math.min(Math.max(0, rx), w / 2); ry = Math.min(Math.max(0, ry), h / 2);
+        if (!rx || !ry) return 'M' + f(x) + ' ' + f(y) + 'H' + f(x + w) + 'V' + f(y + h) + 'H' + f(x) + 'Z';
+        return 'M' + f(x + rx) + ' ' + f(y) + 'H' + f(x + w - rx) + 'A' + rx + ' ' + ry + ' 0 0 1 ' + f(x + w) + ' ' + f(y + ry) + 'V' + f(y + h - ry) + 'A' + rx + ' ' + ry + ' 0 0 1 ' + f(x + w - rx) + ' ' + f(y + h) +
+          'H' + f(x + rx) + 'A' + rx + ' ' + ry + ' 0 0 1 ' + f(x) + ' ' + f(y + h - ry) + 'V' + f(y + ry) + 'A' + rx + ' ' + ry + ' 0 0 1 ' + f(x + rx) + ' ' + f(y) + 'Z';
+      }
+      if (tag === 'circle' || tag === 'ellipse') {
+        var cx = len(el, 'cx', 0), cy = len(el, 'cy', 0), erx = tag === 'circle' ? len(el, 'r', 0) : len(el, 'rx', 0), ery = tag === 'circle' ? erx : len(el, 'ry', 0); if (!(erx > 0 && ery > 0)) return '';
+        var k2 = 0.5522847498;
+        return 'M' + f(cx + erx) + ' ' + f(cy) + 'C' + [cx + erx, cy + ery * k2, cx + erx * k2, cy + ery, cx, cy + ery].map(f).join(' ') + 'C' + [cx - erx * k2, cy + ery, cx - erx, cy + ery * k2, cx - erx, cy].map(f).join(' ') +
+          'C' + [cx - erx, cy - ery * k2, cx - erx * k2, cy - ery, cx, cy - ery].map(f).join(' ') + 'C' + [cx + erx * k2, cy - ery, cx + erx, cy - ery * k2, cx + erx, cy].map(f).join(' ') + 'Z';
+      }
+      if (tag === 'line') return 'M' + len(el, 'x1', 0) + ' ' + len(el, 'y1', 0) + 'L' + len(el, 'x2', 0) + ' ' + len(el, 'y2', 0);
+      if (tag === 'polyline' || tag === 'polygon') { var pts = String(el.getAttribute('points') || '').trim(); return pts ? 'M' + pts + (tag === 'polygon' ? 'Z' : '') : ''; }
+      return '';
+    }
+    var out = [], skipped = 0, drawn = { path: 1, rect: 1, circle: 1, ellipse: 1, line: 1, polyline: 1, polygon: 1 };
+    var SKIP = { defs: 1, clippath: 1, mask: 1, symbol: 1, marker: 1, pattern: 1, title: 1, desc: 1, metadata: 1, style: 1, script: 1, lineargradient: 1, radialgradient: 1, filter: 1 };
+    function walk(el, m, up, depth) {
+      if (depth > 40 || out.length > 5000) return;
+      var tag = el.nodeName.toLowerCase().replace(/^svg:/, '');
+      if (SKIP[tag]) return;
+      var st = styleOf(el, up);
+      if (st.display === 'none') return;
+      var m2 = el.hasAttribute('transform') ? MUL(m, xform(el.getAttribute('transform'))) : m;
+      if (tag === 'svg' || tag === 'g' || tag === 'a' || tag === 'switch') {
+        if (tag === 'svg' && el !== root) m2 = MUL(MUL(m2, [1, 0, 0, 1, len(el, 'x', 0), len(el, 'y', 0)]), viewBoxM(el, len(el, 'width', 0), len(el, 'height', 0)));
+        [].forEach.call(el.children || [], function (ch) { walk(ch, m2, st, depth + 1); }); return;
+      }
+      if (tag === 'use') {
+        var hr = el.getAttribute('href') || el.getAttributeNS('http://www.w3.org/1999/xlink', 'href'), tgt = hr && hr[0] === '#' ? ids[hr.slice(1)] : null;
+        if (tgt && tgt !== el) {
+          var mu = MUL(m2, [1, 0, 0, 1, len(el, 'x', 0), len(el, 'y', 0)]);
+          if (tgt.nodeName.toLowerCase() === 'symbol') { mu = MUL(mu, viewBoxM(tgt, len(el, 'width', 0), len(el, 'height', 0))); [].forEach.call(tgt.children || [], function (ch) { walk(ch, mu, st, depth + 1); }); }
+          else walk(tgt, mu, st, depth + 1);
+        }
+        return;
+      }
+      if (tag === 'text') { // Text art: its words, from where its first line starts (each line's own place is not kept)
+        var words = [].map.call(el.childNodes, function (n) { return n.textContent || ''; }).join('').replace(/\s+/g, ' ').trim();
+        var tfs = parseFloat(st['font-size'] || el.getAttribute('font-size')); if (!isFinite(tfs) || tfs <= 0) tfs = 16;
+        if (!words) return;
+        var tx0 = parseFloat(String(el.getAttribute('x') || '0').split(/[\s,]+/)[0]) || 0, ty0 = parseFloat(String(el.getAttribute('y') || '0').split(/[\s,]+/)[0]) || 0;
+        var tsp = el.querySelector && el.querySelector('tspan[x], tspan[y]'); if (tsp && !el.hasAttribute('x')) { tx0 = parseFloat(String(tsp.getAttribute('x') || '0').split(/[\s,]+/)[0]) || 0; ty0 = parseFloat(String(tsp.getAttribute('y') || '0').split(/[\s,]+/)[0]) || 0; }
+        var tsc = Math.sqrt(Math.abs(m2[0] * m2[3] - m2[1] * m2[2])) || 1, tr = Math.atan2(m2[1], m2[0]), fsz = tfs * tsc;
+        var base = [m2[0] * tx0 + m2[2] * ty0 + m2[4], m2[1] * tx0 + m2[3] * ty0 + m2[5]], tcol = colour(st.fill == null ? '#000000' : st.fill, st);
+        var fam = String(st['font-family'] || el.getAttribute('font-family') || 'sans-serif').replace(/["']/g, '').split(',')[0].trim() || 'sans-serif';
+        var xt = { id: uid('x'), t: 'x', c: tcol && !tcol.g ? tcol[0] : tcol && tcol.g ? (gradOf(tcol.g) || {}).solid || '#000000' : '#000000', txt: words, x: base[0] + Math.sin(tr) * fsz * 0.93, y: base[1] - Math.cos(tr) * fsz * 0.93, fs: Math.round(fsz * 10) / 10, font: fam };
+        if (tr) xt.r = Math.round(tr * 1000) / 1000; if (st.op < 1) xt.o = Math.round(st.op * 100) / 100;
+        out.push(xt); return;
+      }
+      if (!drawn[tag]) { if (tag === 'image' || tag === 'foreignobject') skipped++; return; }
+      if (st.visibility === 'hidden') return;
+      var subs = pathData(tag === 'path' ? el.getAttribute('d') : shapeD(el, tag)); if (!subs.length) return;
+      var P = function (q) { return [m2[0] * q[0] + m2[2] * q[1] + m2[4], m2[1] * q[0] + m2[3] * q[1] + m2[5]]; };
+      var sc = Math.sqrt(Math.abs(m2[0] * m2[3] - m2[1] * m2[2])) || 1, flip = m2[0] * m2[3] - m2[1] * m2[2] < 0;
+      var fc = colour(st.fill == null ? '#000000' : st.fill, st), sk = colour(st.stroke, st);
+      if (tag === 'line' || tag === 'polyline') fc = null; // a line has no inside
+      var vs = {}, look = { c: '#000000', o: 1, w: 1 };
+      var tilt = Math.atan2(m2[1], m2[0]) * 180 / Math.PI;
+      var paint = function (cc, isFill) {
+        if (!cc) return null;
+        if (cc.g) { var g = gradOf(cc.g, tilt); if (!g) return null; if (g.solid) return [g.solid, 1]; if (flip && g.k === 'l') g.a = (360 - g.a) % 360; return { g: g, c: g.s[0][1] }; }
+        return cc;
+      };
+      fc = paint(fc, true); sk = paint(sk, false);
+      var fo = (st['fill-opacity'] != null ? parseFloat(st['fill-opacity']) : 1), so = (st['stroke-opacity'] != null ? parseFloat(st['stroke-opacity']) : 1);
+      if (!isFinite(fo)) fo = 1; if (!isFinite(so)) so = 1;
+      if (fc) { vs.fc = fc.g ? fc.c : fc[0]; if (fc.g) vs.fg = fc.g; var fa = fo * st.op * (fc.g ? 1 : fc[1]); if (fa < 1) vs.fo = Math.round(Math.max(0, fa) * 100) / 100; }
+      var sw = parseFloat(st['stroke-width']); if (!isFinite(sw)) sw = 1; sw = Math.max(0.05, sw * sc);
+      if (sk && sw > 0) { look.c = sk.g ? sk.c : sk[0]; if (sk.g) vs.sg = sk.g; look.o = Math.max(0.05, Math.min(1, so * st.op * (sk.g ? 1 : sk[1]))); look.w = sw;
+        var cap = st['stroke-linecap'], jn = st['stroke-linejoin']; vs.cp = cap === 'round' ? 'r' : cap === 'square' ? 's' : 'b'; vs.j = jn === 'round' ? 'r' : jn === 'bevel' ? 'b' : 'm';
+        var da = String(st['stroke-dasharray'] || 'none').split(/[\s,]+/).map(parseFloat).filter(function (x) { return isFinite(x) && x >= 0; });
+        if (da.length && da.some(function (x) { return x > 0; })) { if (da.length % 2) da = da.concat(da); vs.da = da.slice(0, 8).map(function (x) { return Math.round(x * sc / sw * 100) / 100; }); } }
+      else { vs.n = 1; if (fc) look.c = vs.fc; }
+      if (!fc && vs.n) return; // nothing to see
+      var toNodes = function (sp2) {
+        var N = [{ a: P(sp2.s), i: P(sp2.s), o: P(sp2.s) }];
+        sp2.g.forEach(function (sg) { N[N.length - 1].o = P(sg[0]); N.push({ a: P(sg[2]), i: P(sg[1]), o: P(sg[2]) }); });
+        var cl = !!sp2.z || (!!fc && !sk); // a filled outline with no stroke closes itself, as SVG fills it
+        if (cl && N.length > 2) { var A = N[0], Z = N[N.length - 1]; if (Math.hypot(A.a[0] - Z.a[0], A.a[1] - Z.a[1]) < 1e-6) { A.i = Z.i; N.pop(); } }
+        if (N.length < 2) return null;
+        var Pt = CV() && CV().path; if (!Pt) return null;
+        N.forEach(function (nd) { nd.t = Pt.inferType(nd); });
+        return Pt.cv(N, cl && N.length > 2);
+      };
+      var cvs2 = subs.map(toNodes).filter(Boolean); if (!cvs2.length) return;
+      var mk = function (cv, holes) {
+        var it = { id: uid('s'), t: 's', b: 'pen', c: look.c, s: Math.round(look.w / (BRUSH.pen.size || 1) * 1000) / 1000, f: 1, th: 0, st: 0, cv: cv, p: [], vs: JSON.parse(JSON.stringify(vs)) };
+        if (look.o < 1) it.o = Math.round(look.o * 100) / 100;
+        if (holes && holes.length) { var spv = spMake(cv, holes); if (spv) it.sp = spv; }
+        cvApply(it); return it;
+      };
+      if (fc && cvs2.length > 1) { // a filled shape with more outlines: one compound path (the biggest outline first)
+        var area = function (cv) { var x0 = Infinity, y0 = Infinity, x1 = -Infinity, y1 = -Infinity; cv.c.forEach(function (q) { x0 = Math.min(x0, q[0]); y0 = Math.min(y0, q[1]); x1 = Math.max(x1, q[0]); y1 = Math.max(y1, q[1]); }); return (x1 - x0) * (y1 - y0); };
+        cvs2.sort(function (a, b) { return area(b) - area(a); });
+        out.push(mk(cvs2[0], cvs2.slice(1).map(function (cv) { return cv.c; })));
+      } else cvs2.forEach(function (cv) { out.push(mk(cv)); });
+    }
+    var m0 = ctm0 || [1, 0, 0, 1, 0, 0];
+    m0 = MUL(m0, viewBoxM(root, 0, 0)); // the root in its own units (the import is sized to the view after)
+    walk(root, m0, { fill: '#000000', op: 1 }, 0);
+    // A fill and then a stroke of the very same outline (how many apps, and this one's SVG out, write a filled and outlined
+    // shape): one path again.
+    for (i = out.length - 1; i > 0; i--) {
+      var A2 = out[i - 1], B2 = out[i];
+      if (A2.t !== 's' || B2.t !== 's' || !A2.vs.n || !A2.vs.fc || A2.sp || B2.vs.n || B2.vs.fc || B2.sp || JSON.stringify(A2.cv.c) !== JSON.stringify(B2.cv.c)) continue;
+      ['fc', 'fo', 'fg'].forEach(function (q) { if (A2.vs[q] != null) B2.vs[q] = A2.vs[q]; });
+      if (A2.cv.cl && !B2.cv.cl) { B2.cv.cl = 1; cvApply(B2); }
+      out.splice(i - 1, 1); i--;
+    }
+    return { items: out, skipped: skipped };
+  }
+
   // ---- (3.69) Text on a path: Text art with tp = { k: the path (a line or vector path, any curve kind, kept whole so Release
   // gives it back), o: where the text starts along it (0–1), sd: 1 the other side (the path read the other way), sh: 1 the
   // path drawn too, lf: lift off the path (page units, up from the baseline) }. Each letter sits on the path, turned with it.
@@ -4062,6 +4312,7 @@
           (sel.boxes.length && BX.hasImages(sel.boxes) ? B('imgout', 'Take images out (each becomes its own object)', '<rect x="3" y="6" width="13" height="12" rx="2"/><path d="M3 15l4-4 4 4M15 3h6v6M21 3l-7 7"/>') : '') +
           (sel.items.length ? B('warp', sel.warp ? 'Done distorting' : 'Distort (corners: perspective, sides: skew)', sel.warp ? '<path d="M5 12l5 5 9-10"/>' : '<path d="M4 6l16-2-2 16-14-3z"/><path d="M4 6l6 6M20 4l-8 8"/>') : '') +
           (sel.items.length ? B('replace', 'Replace: draw the new version, then press Replace; it takes this one\'s place, layer and group', '<path d="M4 7h11l-3-3M20 17H9l3 3"/>') : '') + // (3.50.0, #142)
+          B('svgout', 'Save as an SVG file', '<path d="M12 4v10M8 10l4 4 4-4"/><path d="M5 17v3h14v-3"/>') + // (3.69) SVG out
           (o.toNewNote ? B('newnote', 'To new note', '<path d="M6 3h8l4 4v14H6z"/><path d="M12 11v6M9 14h6"/>') : '') +
           (sel.boxes.length && BX.copyText ? B('copytext', 'Copy text (in reading order: each column top to bottom)', '<rect x="8" y="8" width="12" height="13" rx="2"/><path d="M16 8V5a1 1 0 0 0-1-1H5a1 1 0 0 0-1 1v11a1 1 0 0 0 1 1h3M11 12h6M11 16h4"/>') : '') + // (3.58)
           (sel.boxes.length > 1 && BX.combine ? B('combine', 'Combine into one card (text and recordings, in reading order)', '<rect x="3" y="3" width="8" height="7" rx="1.5"/><rect x="3" y="14" width="8" height="7" rx="1.5"/><path d="M11 6.5h3v11h-3M14 12h3"/><rect x="17" y="8" width="5" height="8" rx="1.5"/>') : '') +
@@ -4146,7 +4397,7 @@
       sel.items.slice().forEach(function (it) { if (!tpOk(it)) return; var t = own(it); t.tp = Object.assign({}, t.tp); if (ds.tpo != null) t.tp.o = Math.max(0, Math.min(1, v / 100)); else if (v) t.tp.lf = v; else delete t.tp.lf; invalidate(t); });
       patchSoon(sel.items); refreshBox();
     });
-    bar.addEventListener('change', function (e) { var ds = e.target.dataset; if (sel && (ds.tpo != null || ds.tplf != null)) done(); });
+    bar.addEventListener('change', function (e) { var ds = e.target.dataset; if (sel && (ds.tpo != null || ds.tplf != null)) { sel.items.forEach(function (it) { if (tpOk(it)) tpStraight(it); }); done(); } });
     bar.addEventListener('input', function (e) { // (3.69) the offset, previewed while it changes
       var ds = e.target.dataset; if (!sel || (ds.off == null && ds.offr == null)) return;
       var v = +e.target.value; if (!isFinite(v) || !v) return;
@@ -4284,6 +4535,7 @@
       if (act === 'color' || act === 'crop' || act === 'layer' || act === 'cop' || act === 'arrange' || act === 'flip' || act === 'align' || act === 'bool' || act === 'newnote' || act === 'lock' || act === 'mask' || act === 'vstyle' || act === 'vshape' || act === 'xf') return renderBar(act);
       if (act === 'offset') { renderBar('offset'); offPreviewSoon(); return; } // (3.69)
       if (act === 'tpath') return renderBar('tpath');
+      if (act === 'svgout') { self.exportSvg('sel', o.noteTitle ? o.noteTitle() : 'Drawing'); return; }
       if (act === 'tp-make') { tpMake(); return; }
       if (act === 'tp-sd' || act === 'tp-sh') { var kk2 = act === 'tp-sd' ? 'sd' : 'sh'; var on2 = !sel.items.filter(tpOk).every(function (it) { return it.tp[kk2]; });
         sel.items.slice().forEach(function (it) { if (!tpOk(it)) return; var t = own(it); t.tp = Object.assign({}, t.tp); if (on2) t.tp[kk2] = 1; else delete t.tp[kk2]; invalidate(t); });
@@ -4524,20 +4776,22 @@
       if (shapes || pr.k.mh) { o.notice('That path shapes a mask: release the mask first.'); return; }
       var k = JSON.parse(JSON.stringify(pr.k)); delete k.g; delete k.ab; delete k.lk;
       lk.items.splice(lk.items.indexOf(pr.k), 1); invalidate(pr.k);
-      var t = own(pr.x); t.tp = { k: k, o: 0 }; invalidate(t);
+      var t = own(pr.x); t.tp = { k: k, o: 0 }; invalidate(t); tpStraight(t);
       render(); commit(); setSel([t], []); renderBar('tpath');
       o.notice('The text follows the path. Along moves it; Release gives the path back.');
+    }
+    function tpStraight(t) { // where the text goes straight: from its first letter, along the line to its last (the box's corner a line above the baseline). Also what 3.46–3.68 show.
+      var lay = tpLayout(t), f0 = lay.ch[0]; if (!f0) return;
+      var fl = lay.ch[lay.ch.length - 1], a = fl !== f0 ? Math.atan2(fl.y - f0.y, fl.x - f0.x) : f0.a * Math.PI / 180; if (Math.abs(a) < 0.035) a = 0;
+      t.x = f0.x + Math.sin(a) * t.fs * 0.93; t.y = f0.y - Math.cos(a) * t.fs * 0.93; t.r = a; if (!t.r) delete t.r;
     }
     function tpRelease() {
       var list = sel ? sel.items.filter(tpOk) : []; if (!list.length) return;
       var back = [], keep = sel.items.filter(function (it) { return !tpOk(it); });
       list.forEach(function (src) {
         var l = layerOf(src); if (!l || !editable(l)) { keep.push(src); return; }
-        var t = own(src), lay = tpLayout(t), f0 = lay.ch[0], k = JSON.parse(JSON.stringify(t.tp.k));
-        if (f0) { // straight again from where its first letter was, along the line from its first letter to its last (the box's corner sits a line above the baseline)
-          var fl = lay.ch[lay.ch.length - 1], a = fl !== f0 ? Math.atan2(fl.y - f0.y, fl.x - f0.x) : f0.a * Math.PI / 180; if (Math.abs(a) < 0.035) a = 0;
-          t.x = f0.x + Math.sin(a) * t.fs * 0.93; t.y = f0.y - Math.cos(a) * t.fs * 0.93; t.r = a; if (!t.r) delete t.r; }
-        delete t.tp; invalidate(t);
+        var t = own(src), k = JSON.parse(JSON.stringify(t.tp.k));
+        tpStraight(t); delete t.tp; invalidate(t);
         if (itemById(k.id)) k.id = uid('s');
         if (k.cv) { try { cvApply(k); } catch (e) {} }
         if (t.g) k.g = t.g;
@@ -4547,6 +4801,52 @@
       render(); commit(); setSel(back.concat(keep), sel.boxes.slice());
       o.notice('Released: the text is straight and the path is back.');
     }
+    // ---- (3.69) SVG in and out ----
+    // In: its shapes become vector paths on the layer in use, as one collective, in the middle of the view (made smaller to
+    // fit when bigger than about three quarters of it; at its own size otherwise); picked after.
+    self.importSvg = function (text) {
+      var first = svgParse(text, null);
+      if (!first) { o.notice('That isn\'t an SVG this app can read.'); return 0; }
+      if (!first.items.length) { o.notice(first.skipped ? 'That SVG has only pictures: nothing to bring in as paths.' : 'That SVG has no shapes to bring in.'); return 0; }
+      var l = active(); if (!l || !editable(l)) { o.notice(l && l.vis ? 'This layer is locked.' : 'This layer is hidden.'); return 0; }
+      var b = null; first.items.forEach(function (it) { (it.t === 'x' ? textCorners(it) : it.cv.c).forEach(function (q) { if (!b) b = [q[0], q[1], q[0], q[1]]; else { b[0] = Math.min(b[0], q[0]); b[1] = Math.min(b[1], q[1]); b[2] = Math.max(b[2], q[0]); b[3] = Math.max(b[3], q[1]); } }); });
+      var V = (o.view && o.view()) || { x: 0, y: 0, w: 800, h: 600 }, bw = Math.max(1, b[2] - b[0]), bh = Math.max(1, b[3] - b[1]);
+      var k = Math.min(1, V.w * 0.75 / bw, V.h * 0.75 / bh); if (bw * k < 24 && bh * k < 24) k = 24 / Math.max(bw, bh); // a tiny icon comes in big enough to see
+      var tx = V.x + V.w / 2 - (b[0] + bw / 2) * k, ty = V.y + V.h / 2 - (b[1] + bh / 2) * k;
+      var res = svgParse(text, [k, 0, 0, k, tx, ty]), made = res.items;
+      if (made.length > 1) { var g = uid('g'); made.forEach(function (it) { it.g = g; }); }
+      made.forEach(function (it) { l.items.push(it); });
+      render(); commit(); setSel(made, []);
+      o.notice('Brought in ' + made.length + ' thing' + (made.length > 1 ? 's (one collective: Ungroup to take them apart)' : '') + (res.skipped ? '; ' + res.skipped + ' picture' + (res.skipped > 1 ? 's' : '') + ' left out' : '') + '.');
+      return made.length;
+    };
+    // Out: the picked things (or the whole drawing: every shown layer) as a standalone SVG file. Colours that follow the
+    // theme are written as they look now; pictures go inside the file. Text boxes are not part of the drawing.
+    self.svgOf = function (which) {
+      var src = which === 'sel' && sel && sel.items.length ? [{ id: 'sel', name: 'Selection', vis: true, op: 1, items: sel.items.slice().sort(function (a, b2) { var la = layers.indexOf(layerOf(a)), lb = layers.indexOf(layerOf(b2)); return la - lb || layerOf(a).items.indexOf(a) - layerOf(b2).items.indexOf(b2); }) }]
+        : layers.filter(function (l) { return l.vis && l.items.length; });
+      var list = []; src.forEach(function (l) { list = list.concat(l.items); });
+      var bb = unionBox(list); if (!bb) return null;
+      var m = 8, W = Math.ceil(bb.w + 2 * m), H = Math.ceil(bb.h + 2 * m);
+      var body = markup(src, 'qx-', (m - bb.x).toFixed(1), (m - bb.y).toFixed(1), false).replace(/ data-[a-z]+="[^"]*"/g, '');
+      var cs = getComputedStyle(stage), vars = {};
+      body = body.replace(/var\((--[\w-]+)\)/g, function (m0, n) { if (!(n in vars)) vars[n] = (cs.getPropertyValue(n) || '').trim() || '#000000'; return vars[n]; });
+      return '<?xml version="1.0" encoding="UTF-8"?>\n<svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink" width="' + W + '" height="' + H + '" viewBox="0 0 ' + W + ' ' + H + '">' + body + '</svg>\n';
+    };
+    self.exportSvg = function (which, name) {
+      var svg = self.svgOf(which); if (!svg) { o.notice(which === 'sel' ? 'Pick something first.' : 'Nothing drawn on this page yet.'); return Promise.resolve(false); }
+      var hrefs = []; svg.replace(/href="((?!data:|#)[^"]+)"/g, function (m0, u) { if (hrefs.indexOf(u) < 0) hrefs.push(u); return m0; });
+      return Promise.all(hrefs.map(function (u) { // pictures inside the file, so it opens anywhere
+        return fetch(u.replace(/&amp;/g, '&')).then(function (r) { return r.blob(); }).then(function (bl) { return new Promise(function (ok) { var fr = new FileReader(); fr.onload = function () { ok([u, fr.result]); }; fr.onerror = function () { ok(null); }; fr.readAsDataURL(bl); }); }).catch(function () { return null; });
+      })).then(function (pairs) {
+        pairs.forEach(function (pr) { if (pr) svg = svg.split('href="' + pr[0] + '"').join('href="' + pr[1] + '"'); });
+        var nm = String(name || 'Drawing').replace(/[^\w\- ]+/g, ' ').replace(/\s+/g, ' ').trim().slice(0, 60) || 'Drawing';
+        var blob = new Blob([svg], { type: 'image/svg+xml' }), url = URL.createObjectURL(blob), ln = document.createElement('a');
+        ln.href = url; ln.download = nm + (which === 'sel' ? ' (selection)' : '') + '.svg'; document.body.appendChild(ln); ln.click(); ln.remove(); setTimeout(function () { URL.revokeObjectURL(url); }, 60000);
+        o.notice('Saved as an SVG file' + (pairs.some(function (p0) { return !p0; }) ? ' (a picture that could not be read was left as a link)' : '') + '.');
+        return true;
+      });
+    };
     // ---- (3.69) Offset path, Outline the stroke (Select bar › Offset, outline) ----
     var offSt = (function () { try { var v = JSON.parse(localStorage.getItem('qn-offset') || 'null'); if (v && isFinite(+v.d) && +v.d) return { d: +v.d, j: v.j === 'm' || v.j === 'b' ? v.j : 'r' }; } catch (e) {} return { d: 10, j: 'r' }; })();
     var offPrev = null, offRaf = 0;
@@ -5737,6 +6037,6 @@
     return { layers: lmap, groups: gmap };
   }
   function boundsOf(layers) { var all = []; layers.forEach(function (l) { all = all.concat(l.items); }); return unionBox(all); }
-  window.QNInk = { _v4: { offsetGeo: function (a, b, c) { return offsetGeo(a, b, c); }, strokeGeo: function (a) { return strokeGeo(a); }, strokeRings: function (a, b, c, d) { return strokeRings(a, b, c, d); } }, inkText: inkText, recognize: recognize, pictureAuto: pictureAuto, Engine: Engine, addDefs: addDefs, defs: DEFS, itemSvg: function (it) { return itemSvg(it); }, patternDef: patternDef, widthOf: widthOf, shiftAll: shiftAll, freshIds: freshIds, boundsOf: boundsOf, svgFor: function (layers, prefix, dx, dy, plain) { return markup(layers, prefix, dx, dy, plain); }, normalize: normalize, hasInk: hasInk, toJSON: toJSON, thumb: thumb, BRUSH: BRUSH, BLENDS: BLENDS, newLayer: newLayer,
+  window.QNInk = { inkText: inkText, recognize: recognize, pictureAuto: pictureAuto, Engine: Engine, addDefs: addDefs, defs: DEFS, itemSvg: function (it) { return itemSvg(it); }, patternDef: patternDef, widthOf: widthOf, shiftAll: shiftAll, freshIds: freshIds, boundsOf: boundsOf, svgFor: function (layers, prefix, dx, dy, plain) { return markup(layers, prefix, dx, dy, plain); }, normalize: normalize, hasInk: hasInk, toJSON: toJSON, thumb: thumb, BRUSH: BRUSH, BLENDS: BLENDS, newLayer: newLayer,
     _test: { slice: slice, nudge: nudge, smooth: smooth, floodOutline: floodOutline, trace: trace, hits: hits, inPoly: inPoly } };
 })();
