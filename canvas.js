@@ -416,7 +416,7 @@
       function byId(id) { return boxes.filter(function (x) { return x.id === id; })[0]; }
       function usable(b) {
         var e = editors[b.id], L = layerOfBox(b);
-        return e && String(b.md || '').trim() && (!L || (L.vis !== false && !L.lock));
+        return e && (String(b.md || '').trim() || b.st) && (!L || (L.vis !== false && !L.lock)); // (3.60, #231, #232) paper can be picked empty
       }
       function lid(b) { var L = layerOfBox(b); return L ? L.id : null; }
       function rect(b) { var e = editors[b.id]; return { x: b.x, y: b.y, w: e ? e.el.offsetWidth : (b.w || 160), h: e ? e.el.offsetHeight : 32 }; }
@@ -444,11 +444,13 @@
             return inPoly(r.x + 12, r.y + Math.min(r.h / 2, 20), poly) || inPoly(r.x + r.w / 2, r.y + r.h / 2, poly);
           }).map(function (b) { return b.id; });
         },
-        place: function (id, x, y, w) {
+        place: function (id, x, y, w, h) {
           var b = byId(id), e = editors[id]; if (!b || !e) return;
-          b.x = Math.max(0, x); b.y = Math.max(0, y); if (w) b.w = Math.round(w);
+          b.x = Math.max(0, x); b.y = y; if (w) b.w = Math.round(w); // (3.60, #237) up is free: a card can go above the title (the page's top edge was a wall here, though the box's own grip never had it)
           e.el.style.left = (b.x + M) + 'px'; e.el.style.top = (b.y + M) + 'px'; if (w) e.el.style.width = b.w + 'px';
+          if (h && b.st) { b.h = Math.max(60, Math.round(h)); e.el.style.setProperty('--qn-mh', b.h + 'px'); } // (3.60, #230, #233) paper: the frame's bottom and corner handles change its height (its minimum height)
         },
+        isPaper: function (id) { var b = byId(id); return !!(b && b.st); },
         remove: function (ids) {
           ids.forEach(function (id) {
             var i = boxes.findIndex(function (x) { return x.id === id; }); if (i < 0) return;
@@ -465,6 +467,8 @@
             if (b.l) c.l = b.l;
             if (b.r) c.r = b.r;
             if (b.co) c.co = b.co;
+            if (b.ls) c.ls = b.ls; if (b.ps != null) c.ps = b.ps; if (b.tk != null) c.tk = b.tk; // (3.60, #234) the whole box: text spacing,
+            if (b.st) { c.st = b.st; if (b.sc) c.sc = b.sc; c.h = b.h; } // and the paper (kind, colour, height); connectors stay with the first
             boxes.push(c); mountBox(c); return c.id;
           }).filter(Boolean);
         },
@@ -780,7 +784,26 @@
 
     // ---- Pointer handling ----
     var drag = null, taps = [], typeTaps = [], panV = null, panMoved = false;
+    // (3.60, #234) A long press on a card with a finger (Text, Paper and Hand tools) starts typing there; a double tap still does too.
+    // In Select a hold keeps its job (add or take out of the pick). Moving more than 10 px, lifting or a second finger cancels it.
+    var hold = null;
+    function clearHold() { if (hold) { clearTimeout(hold.t); hold = null; } }
+    function armHold(ev, id) {
+      clearHold();
+      hold = { id: ev.pointerId, box: id, x: ev.clientX, y: ev.clientY, t: setTimeout(function () {
+        var h = hold; hold = null;
+        if (!h || !drag || drag.id !== h.id || drag.moved || drag.type === 'ink') return;
+        drag = null; typeTaps = []; handTaps = []; taps = []; clearTimeout(handTimer);
+        try { host.releasePointerCapture(h.id); } catch (x) {}
+        if (tool === 'hand') { handType({ box: h.box, cx: h.x, cy: h.y, p: point({ clientX: h.x, clientY: h.y }) }); return; }
+        if (selected) select(null);
+        var te = editors[h.box]; if (!te) return;
+        var tp = null; try { tp = te.ed.view.posAtCoords({ left: h.x, top: h.y }); } catch (x) {}
+        te.ed.commands.focus(tp ? tp.pos : 'end');
+      }, 450) };
+    }
     on(host, 'pointerdown', function (ev) {
+      if (hold && ev.pointerId !== hold.id) clearHold();
       // With the Hand, a video's buttons, a sound's player, a link and a live page work as themselves.
       if ((tool === 'type' || tool === 'hand') && ev.target.closest && ev.target.closest('.emb-live')) return;
       // The title and labels work as usual, except with a drawing tool: the title's strip runs right across the top of
@@ -861,11 +884,12 @@
           if (selected && selected.kind === 'box' && selected.id === tTap.box) {
             var sb = boxes.filter(function (x) { return x.id === tTap.box; })[0];
             drag = { type: 'move', item: sb, sx: ev.clientX, sy: ev.clientY, ox: sb.x, oy: sb.y, ow: sb.w, id: ev.pointerId, typeTap: tTap };
-            host.setPointerCapture(ev.pointerId);
+            host.setPointerCapture(ev.pointerId); armHold(ev, tTap.box);
             return;
           }
           startPan(ev);
           if (drag) drag.typeTap = tTap;
+          if (drag) armHold(ev, tTap.box);
         }
         return;
       }
@@ -913,6 +937,7 @@
       clearTimeout(handTimer);
       startPan(ev, true);
       if (drag) drag.hand = { n: handTaps.length, p: p, box: onBox ? onBox.dataset.id : null, cx: ev.clientX, cy: ev.clientY };
+      if (drag && onBox && ev.pointerType === 'touch') armHold(ev, onBox.dataset.id); // (3.60, #234)
     }
     function handUp(h) { // a tap that didn't move: count it
       if (h.n === 2) { handTimer = setTimeout(function () { if (handTaps.length === 2) { handTaps = []; handPick(h.p); } }, 320); return; }
@@ -965,6 +990,7 @@
     }
     if ('onpointerrawupdate' in window) on(host, 'pointerrawupdate', function (ev) { if (drag && drag.type === 'ink') inkMove(ev); });
     on(host, 'pointermove', function (ev) {
+      if (hold && ev.pointerId === hold.id && Math.hypot(ev.clientX - hold.x, ev.clientY - hold.y) > 10) clearHold();
       if (!drag) { if (INK[tool]) eng.move(point(ev), ev); return; } // the eraser/nudge circle follows a hovering pen
       // (3.33, #90) Drawing or moving something under a button: that button steps aside until you lift.
       if (hooks.dodge && ev.pointerId === drag.id && (drag.type === 'ink' && !drag.pickPan || drag.type === 'move' || drag.type === 'resize' || drag.type === 'link')) hooks.dodge(ev.clientX, ev.clientY);
@@ -1020,6 +1046,7 @@
       select({ kind: 'box', id: t.box });
     }
     function endPointer(ev) {
+      clearHold();
       if (hooks.dodge) hooks.dodge(null);
       if (!drag) return;
       if (drag.type === 'pan') {
@@ -1651,7 +1678,7 @@
       tool = t;
       stage.dataset.tool = t;
       if (t !== 'select') select(null);
-      if (INK[t] || t === 'text') eng.setTool(t); else { eng.finishText(); eng.clearSelection(); }
+      if (INK[t] || t === 'text') eng.setTool(t); else { eng.finishText(); eng.clearSelection(); if (eng.curveStop) eng.curveStop(); }
       var ae = document.activeElement;
       if (t !== 'type' && ae && stage.contains(ae) && !(t === 'text' && ae.classList.contains('ink-textedit'))) ae.blur();
     };

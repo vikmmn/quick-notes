@@ -92,7 +92,7 @@ It asks Google only for the files it makes (`drive.file`), never the rest of Dri
   Palettes and recents stay on the device. Pen › Pressure › Curve: Soft, Normal, Firm, or Custom, a graph with two handles to drag (a cubic Bézier
   from no pressure to full pressure); it changes the width each new point is given, so nothing new is saved in a note. Pen › Averaging (3.46)
   follows the average of the last stretch of the line (up to 40 screen pixels), next to Smoothing (rounds the line off) and the Stabiliser (a rope).
-  (3.50) Select › Arrange: Flip left to right, Flip upside down, Turn 90° left/right (as if the side or turn handle had been
+  (3.50, own button since 3.60) Select › Flip, turn: Flip left to right, Flip upside down, Turn 90° left/right (as if the side or turn handle had been
   dragged exactly; pictures and Text art keep their reading direction when flipped). Select › Replace: the picked things are
   remembered; what is drawn, written or filled next (any layer) takes their place, layer, front-to-back position and collective
   when Replace is pressed (one undo step; Cancel keeps everything). Select › Tap and lasso: a tap picks, holding adds or takes
@@ -100,7 +100,7 @@ It asks Google only for the files it makes (`drive.file`), never the rest of Dri
   touched in each stroke, or only what was picked with Select before. Fill › Smoothing: a drawn shape's outline is averaged
   along itself (up to 40 screen px). The Connect card also has the Paper choices. Workspaces (3.54): one button for each of
   Write, Draw, Board, Talk and All tools (each with its picture and colour; Talk's is rose); one tap switches. Voice is in
-  Talk (and All), Artboard in Board (and All); Paper (sticky notes, cards, sheets, cardboard) is its own tool in Board (and
+  Talk (and All), Artboard in Board (and All); Paper (sticky notes, cards, sheets, cardboard) is its own tool in Board (and (3.60) Paper (stickies, cards, sheets, cardboard): the selection's bottom, top and corner handles change its height; empty paper can be picked (tap or lasso); Duplicate copies kind, colour and size; a long press on a card with Text, Paper or Hand starts typing (double tap still does); cards can sit above the title. Leaving the Curve tool drops a lone point and hides the end markers.
   All, and in the other layouts) with its own card, and stays on the Connect card. 3.57 (#221): the Text card holds only text
   tools, in two parts like Affinity's panels: Character (font, size, bold, italic, underline, strikethrough, colour,
   highlight, letter spacing, clear formatting) and Paragraph (Body, H1–H3, quote, code, alignment, lists and indent, line
