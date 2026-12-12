@@ -134,7 +134,7 @@
   function validAb(a) { return !!a && typeof a === 'object' && !Array.isArray(a) && typeof a.id === 'string' && a.id && [a.x, a.y, a.w, a.h].every(function (v) { return typeof v === 'number' && isFinite(v); }) && a.w > 0 && a.h > 0; }
   function abFrom(list, into) { (Array.isArray(list) ? list : []).forEach(function (a) { if (validAb(a) && !into.some(function (b) { return b.id === a.id; })) into.push(a); }); return into; }
   // Every key this version puts on an item. pc and cva stay on this device (they are not written to Drive); the rest is what toJSON writes.
-  var ITEM_KEYS = { id: 1, t: 1, c: 1, L: 1, cs: 1, pt: 1, o: 1, g: 1, co: 1, lk: 1, d: 1, ps: 1, pd: 1, pr: 1, pc: 1, op: 1, k: 1, src: 1, x: 1, y: 1, w: 1, h: 1, r: 1, cp: 1, mk: 1, ttl: 1, pg: 1, of: 1, txt: 1, fs: 1, font: 1, b: 1, s: 1, f: 1, st: 1, th: 1, cv: 1, cva: 1, p: 1, dk: 1, ab: 1, mi: 1, mh: 1, vs: 1, sh: 1, sp: 1 };
+  var ITEM_KEYS = { id: 1, t: 1, c: 1, L: 1, cs: 1, pt: 1, o: 1, g: 1, co: 1, lk: 1, d: 1, ps: 1, pd: 1, pr: 1, pc: 1, op: 1, k: 1, src: 1, x: 1, y: 1, w: 1, h: 1, r: 1, cp: 1, mk: 1, ttl: 1, pg: 1, of: 1, txt: 1, fs: 1, font: 1, b: 1, s: 1, f: 1, st: 1, th: 1, cv: 1, cva: 1, p: 1, dk: 1, ab: 1, mi: 1, mh: 1, vs: 1, sh: 1, sp: 1, tp: 1 };
   function has(o, k) { return Object.prototype.hasOwnProperty.call(o, k); }
   function setKey(o, k, v) { Object.defineProperty(o, k, { value: v, writable: true, enumerable: true, configurable: true }); } // also safe for a key named __proto__
   function unknownType(it) { return !!it && typeof it === 'object' && !Array.isArray(it) && ((it.t != null && !has(KNOWN_T, it.t)) || (it.t === 'b' && Array.isArray(it.k) && it.k.some(unknownType))); }
@@ -211,7 +211,8 @@
         if (it.t === 'f') { x.d = it.d.map(function (ring) { return ring.map(function (q) { return [r1(q[0]), r1(q[1])]; }); }); if (it.ps) x.ps = Math.round(it.ps * 100) / 100; if (it.pd) x.pd = Math.round(it.pd * 100) / 100; if (it.pr) x.pr = Math.round(it.pr); }
         else if (it.t === 'b') { x.op = it.op; x.k = it.k.map(ser); }
         else if (it.t === 'i') { x.src = it.src; x.x = r1(it.x); x.y = r1(it.y); x.w = r1(it.w); x.h = r1(it.h); if (it.r) x.r = Math.round(it.r * 1000) / 1000; if (it.cp) x.cp = it.cp.map(function (v) { return Math.round(v * 1e4) / 1e4; }); if (it.mk) { x.mk = it.mk; if (it.ttl) x.ttl = it.ttl; if (it.pg) x.pg = it.pg; if (it.of) x.of = it.of; } }
-        else if (it.t === 'x') { x.txt = it.txt; x.x = r1(it.x); x.y = r1(it.y); if (it.r) x.r = Math.round(it.r * 1000) / 1000; x.fs = r1(it.fs); x.font = it.font; }
+        else if (it.t === 'x') { x.txt = it.txt; x.x = r1(it.x); x.y = r1(it.y); if (it.r) x.r = Math.round(it.r * 1000) / 1000; x.fs = r1(it.fs); x.font = it.font;
+          if (tpOk(it)) { var tq = { k: ser(it.tp.k), o: Math.round(Math.max(0, Math.min(1, +it.tp.o || 0)) * 1000) / 1000 }; if (it.tp.sd) tq.sd = 1; if (it.tp.sh) tq.sh = 1; if (it.tp.lf) tq.lf = r1(+it.tp.lf); x.tp = tq; } } // (3.69) text on a path: the path it follows, last (3.46–3.68 keep it, drawing the text straight)
         else {
           x.b = it.b; x.s = r1(it.s);
           if (it.f) x.f = 1;
@@ -296,7 +297,7 @@
     return out + d.slice(st);
   }
   var staleItems = new WeakSet(); // changed in place since last drawn (3.38: a redraw makes these afresh)
-  function invalidate(it) { vecC.delete(it); abSrc.delete(it); cache.delete(it); boxCache.delete(it); staleItems.add(it); inkJSON.delete(it); thumbOk.delete(it); svgC.delete(it); }
+  function invalidate(it) { vecC.delete(it); tpC.delete(it); abSrc.delete(it); cache.delete(it); boxCache.delete(it); staleItems.add(it); inkJSON.delete(it); thumbOk.delete(it); svgC.delete(it); }
   // (3.48.0, #175) Each line's page markup is kept too (same rule as the saved text below): opening a note again, adding a
   // layer or any full redraw no longer works out every line's outline markup again (fading lines were the slowest).
   var svgC = new WeakMap();
@@ -358,12 +359,63 @@
   }
   function boxy(it) { return it.t === 'x' || it.t === 'i'; } // placed by a corner, a size and an angle
   function textCorners(it) {
+    if (it.t === 'x' && tpOk(it)) { var lb = tpLayout(it).box; return [[lb[0], lb[1]], [lb[2], lb[1]], [lb[2], lb[3]], [lb[0], lb[3]]]; } // (3.69) on a path: its letters' box
     var s = it.t === 'i' ? { w: it.w, h: it.h } : textSize(it), c = Math.cos(it.r || 0), sn = Math.sin(it.r || 0);
     return [[0, 0], [s.w, 0], [s.w, s.h], [0, s.h]].map(function (q) { return [it.x + q[0] * c - q[1] * sn, it.y + q[0] * sn + q[1] * c]; });
   }
   function xmlEsc(s) { return String(s).replace(/[&<>"]/g, function (c) { return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]; }); }
+  // ---- (3.69) Text on a path: Text art with tp = { k: the path (a line or vector path, any curve kind, kept whole so Release
+  // gives it back), o: where the text starts along it (0–1), sd: 1 the other side (the path read the other way), sh: 1 the
+  // path drawn too, lf: lift off the path (page units, up from the baseline) }. Each letter sits on the path, turned with it.
+  var tpC = new WeakMap();
+  function tpOk(it) { var k = it && it.tp && it.tp.k; return !!k && typeof k === 'object' && k.t === 's' && Array.isArray(k.p) && k.p.length > 1; }
+  function tpPts(tp) {
+    var k = tp.k, P = null;
+    if (k.cv && CV()) { try { P = CV().sample(k.cv); } catch (e) { P = null; } }
+    if (!P || P.length < 2) P = k.p;
+    P = P.map(function (q) { return [q[0], q[1]]; });
+    if (k.cv && k.cv.cl && P.length > 2) { var a = P[0], b = P[P.length - 1]; if (Math.hypot(a[0] - b[0], a[1] - b[1]) > 0.01) P.push([a[0], a[1]]); }
+    return tp.sd ? P.reverse() : P;
+  }
+  function tpLayout(it) {
+    var got = tpC.get(it); if (got && got.tp === it.tp && got.txt === it.txt && got.fs === it.fs && got.font === it.font) return got;
+    if (!mctx) mctx = document.createElement('canvas').getContext('2d');
+    mctx.font = it.fs + 'px ' + (it.font || 'sans-serif');
+    var P = tpPts(it.tp), L = [0], i;
+    for (i = 1; i < P.length; i++) L.push(L[i - 1] + Math.hypot(P[i][0] - P[i - 1][0], P[i][1] - P[i - 1][1]));
+    var tot = L[L.length - 1] || 1, cl = !!(it.tp.k.cv && it.tp.k.cv.cl), chars = Array.from(String(it.txt || '').replace(/\s*\n\s*/g, ' '));
+    var at = function (s0) { // the point and direction s0 along
+      var lo = 0, hi = L.length - 1; while (hi - lo > 1) { var m = (lo + hi) >> 1; if (L[m] <= s0) lo = m; else hi = m; }
+      var a = P[lo], b = P[hi], seg = L[hi] - L[lo] || 1, t = Math.max(0, Math.min(1, (s0 - L[lo]) / seg));
+      var dx = b[0] - a[0], dy = b[1] - a[1], dl = Math.hypot(dx, dy) || 1;
+      return [a[0] + dx * t, a[1] + dy * t, dx / dl, dy / dl];
+    };
+    var start = Math.max(0, Math.min(1, +it.tp.o || 0)) * tot, lift = +it.tp.lf || 0, pre = 0, out = [], bx = [Infinity, Infinity, -Infinity, -Infinity], txt = '';
+    for (i = 0; i < chars.length; i++) {
+      var w = mctx.measureText(txt + chars[i]).width - pre; txt += chars[i];
+      var mid = start + pre + w / 2; pre += w;
+      if (cl) mid = ((mid % tot) + tot) % tot; else if (mid < 0 || mid > tot) continue; // past the end of an open path: not drawn
+      var q = at(mid), nx = q[3], ny = -q[2]; // up from the path: the left of its direction
+      var ox = q[0] - q[2] * w / 2 + nx * lift, oy = q[1] - q[3] * w / 2 + ny * lift;
+      out.push({ c: chars[i], x: ox, y: oy, a: Math.atan2(q[3], q[2]) * 180 / Math.PI });
+      [[0, 0.25], [0, -1], [1, 0.25], [1, -1]].forEach(function (u) { // the letter's box: along its width, from a quarter below the path to a size above
+        var px = ox + q[2] * w * u[0] - nx * it.fs * u[1], py = oy + q[3] * w * u[0] - ny * it.fs * u[1];
+        if (px < bx[0]) bx[0] = px; if (py < bx[1]) bx[1] = py; if (px > bx[2]) bx[2] = px; if (py > bx[3]) bx[3] = py; });
+    }
+    if (!out.length) { var p0 = at(start); bx = [p0[0] - 2, p0[1] - it.fs, p0[0] + 2, p0[1] + 2]; }
+    got = { tp: it.tp, txt: it.txt, fs: it.fs, font: it.font, ch: out, box: bx }; tpC.set(it, got); return got;
+  }
+  function tpSvg(it, o) { // the letters along the path (and the path itself when sh)
+    var lay = tpLayout(it), ch = lay.ch, f = function (v) { return v.toFixed(1); };
+    var t = '<text style="font-family:' + xmlEsc(it.font || 'sans-serif') + ';font-size:' + it.fs + 'px;white-space:pre" fill="' + colorOf(it.c) + '"' + (o !== 1 ? ' fill-opacity="' + o + '"' : '') +
+      ' x="' + ch.map(function (q) { return f(q.x); }).join(' ') + '" y="' + ch.map(function (q) { return f(q.y); }).join(' ') + '" rotate="' + ch.map(function (q) { return q.a.toFixed(1); }).join(' ') + '">' +
+      xmlEsc(ch.map(function (q) { return q.c; }).join('')) + '</text>';
+    var pth = it.tp.sh ? itemSvg1(it.tp.k).replace(/ data-i="[^"]*"/, '') : '';
+    return '<g data-i="' + it.id + '">' + pth + t + '</g>';
+  }
   function textSvg(it, plain) {
     var o = (it.o == null ? 1 : it.o) * (it.co || 1), deg = (it.r || 0) * 180 / Math.PI;
+    if (tpOk(it)) return tpSvg(it, o);
     var lines = String(it.txt || '').split('\n');
     return '<text data-i="' + it.id + '" transform="translate(' + it.x.toFixed(1) + ' ' + it.y.toFixed(1) + ')' + (deg ? ' rotate(' + deg.toFixed(2) + ')' : '') + '"' +
       ' style="font-family:' + xmlEsc(it.font || 'sans-serif') + ';font-size:' + it.fs + 'px;white-space:pre" fill="' + colorOf(it.c) + '"' + (o !== 1 ? ' fill-opacity="' + o + '"' : '') + '>' +
@@ -1372,7 +1424,7 @@
   }
   // (For text, its corners: looking at them is fine, but moving text is done with x and y.)
   function eachPoint(it, fn) { if (it.t === 'b') it.k.forEach(function (p) { eachPoint(p, fn); }); else if (it.t === 'f') it.d.forEach(function (ring) { ring.forEach(fn); }); else if (boxy(it)) textCorners(it).forEach(fn); else it.p.forEach(fn); }
-  function shiftItem(it, dx, dy) { if (it.t === 'b') { it.k.forEach(function (p) { shiftItem(p, dx, dy); invalidate(p); }); return; } if (boxy(it)) { it.x += dx; it.y += dy; } else { eachPoint(it, function (q) { q[0] += dx; q[1] += dy; }); if (it.cv) { it.cv.c = it.cv.c.map(function (q) { return [q[0] + dx, q[1] + dy]; }); delete it.cva; } } }
+  function shiftItem(it, dx, dy) { if (it.t === 'b') { it.k.forEach(function (p) { shiftItem(p, dx, dy); invalidate(p); }); return; } if (boxy(it)) { it.x += dx; it.y += dy; if (it.tp && it.tp.k) { shiftItem(it.tp.k, dx, dy); it.tp = Object.assign({}, it.tp); } } else { eachPoint(it, function (q) { q[0] += dx; q[1] += dy; }); if (it.cv) { it.cv.c = it.cv.c.map(function (q) { return [q[0] + dx, q[1] + dy]; }); delete it.cva; } } }
   function nudge(it, x, y, dx, dy, R, k) {
     if (it.t !== 'f') it.p = densify(it.p, x, y, R, Math.max(2, R / 10));
     var moved = false;
@@ -3939,6 +3991,15 @@
         var vsh = mode === 'vshape' && sel.items.length === 1 ? shOf(sel.items[0]) : null;
         h = '<div class="vrow">' + T(mode === 'vstyle' ? 'Stroke and fill' : mode === 'xf' ? 'Size and place' : SHAPE_N[(vsh || {}).k] || 'Shape') + '</div>' +
           self.vecPanel(mode === 'vstyle' ? 'style' : mode === 'xf' ? 'xf' : 'shape', 'sel') + '<button type="button" data-act="back">Done</button>';
+      } else if (mode === 'tpath') { // (3.69) text on a path
+        var tps = sel.items.filter(tpOk), t0 = tps[0];
+        var TB = function (a, label, on, tip) { return '<button type="button" class="mkt" data-act="' + a + '"' + (on != null ? ' aria-pressed="' + !!on + '"' : '') + (tip ? ' title="' + tip + '"' : '') + '>' + label + '</button>'; };
+        h = T('Text on a path') + (t0 ?
+          '<label class="op">Along<input type="range" data-tpo min="0" max="100" step="0.5" value="' + Math.round((+t0.tp.o || 0) * 200) / 2 + '"></label>' +
+          '<label class="op">Lift<input type="range" data-tplf min="-40" max="40" step="1" value="' + Math.round(+t0.tp.lf || 0) + '"></label>' +
+          TB('tp-sd', 'Other side', !!t0.tp.sd, 'The text on the other side of the path, read the other way') + TB('tp-sh', 'Show the path', !!t0.tp.sh, 'Draw the path too, in its own look') +
+          TB('tp-rel', 'Release', null, 'The text straight again and the path back as it was') :
+          TB('tp-make', 'Put the text on the path', null, 'The text follows the line or path; Release gives the path back')) + '<button type="button" data-act="back">Done</button>';
       } else if (mode === 'offset') { // (3.69) Offset path (a new path d away, round/mitre/bevel corners), Outline the stroke
         var OJ = function (v, label) { return '<button type="button" class="mkt" data-act="offj-' + v + '" aria-pressed="' + (offSt.j === v) + '">' + label + '</button>'; };
         var hasStroke = sel.items.some(function (it) { var v = vsOf(it); return it.t === 's' && !(v && v.n); });
@@ -4005,7 +4066,8 @@
           (sel.boxes.length && BX.copyText ? B('copytext', 'Copy text (in reading order: each column top to bottom)', '<rect x="8" y="8" width="12" height="13" rx="2"/><path d="M16 8V5a1 1 0 0 0-1-1H5a1 1 0 0 0-1 1v11a1 1 0 0 0 1 1h3M11 12h6M11 16h4"/>') : '') + // (3.58)
           (sel.boxes.length > 1 && BX.combine ? B('combine', 'Combine into one card (text and recordings, in reading order)', '<rect x="3" y="3" width="8" height="7" rx="1.5"/><rect x="3" y="14" width="8" height="7" rx="1.5"/><path d="M11 6.5h3v11h-3M14 12h3"/><rect x="17" y="8" width="5" height="8" rx="1.5"/>') : '') +
           (sel.boxes.length ? B('toart', 'To Text art (part of the drawing)', '<path d="M4 20l6-16 6 16M7 14h6"/><path d="M19 3v5M16.5 5.5h5"/>') : '') +
-          (hasArt ? B('outline', 'To outlines (each letter becomes lines you can erase, nudge, fill)', '<path d="M5 20l7-16 7 16h-3l-1.6-4H9.6L8 20z"/><path d="M10.6 13h2.8L12 9.5z"/>') : '') +
+          (sel.items.some(tpOk) || tpPair() ? B('tpath', 'Text on a path', '<path d="M3 18c5-9 13-9 18 0" stroke-dasharray="2 2"/><path d="M8 12.5l1.5-4 1.5 4M9 11h1.2M13 9.5v-3h2a1.5 1.5 0 0 1 0 3z"/>') : '') + // (3.69)
+          (sel.items.some(function (it) { return it.t === 'x' && !tpOk(it); }) ? B('outline', 'To outlines (each letter becomes lines you can erase, nudge, fill)', '<path d="M5 20l7-16 7 16h-3l-1.6-4H9.6L8 20z"/><path d="M10.6 13h2.8L12 9.5z"/>') : '') +
           (hasArt ? B('tobox', 'To text box (normal, editable text)', '<rect x="3" y="5" width="18" height="14" rx="2"/><path d="M7 9h10M7 13h7"/>') : '') +
           (layers.length > 1 ? B('layer', 'Move to layer', '<path d="M12 3l9 5-9 5-9-5z"/><path d="M3 13l9 5 9-5"/>') : '') +
           (sel.items.length === 1 && /^(link|web|thumb)$/.test(sel.items[0].mk || '') ? B('webmodes', 'How this link shows: card, page in a window, or picture',
@@ -4078,6 +4140,13 @@
     });
     bar.addEventListener('pointerup', function (e) { if (e.pointerType === 'touch') { clearTimeout(tipTimer); if (swallow) setTimeout(hideTip, 1200); } });
     bar.addEventListener('click', function (e) { if (swallow) { swallow = false; e.stopImmediatePropagation(); } }, true);
+    bar.addEventListener('input', function (e) { // (3.69) where the text on a path starts, its lift
+      var ds = e.target.dataset; if (!sel || (ds.tpo == null && ds.tplf == null)) return;
+      var v = +e.target.value; if (!isFinite(v)) return;
+      sel.items.slice().forEach(function (it) { if (!tpOk(it)) return; var t = own(it); t.tp = Object.assign({}, t.tp); if (ds.tpo != null) t.tp.o = Math.max(0, Math.min(1, v / 100)); else if (v) t.tp.lf = v; else delete t.tp.lf; invalidate(t); });
+      patchSoon(sel.items); refreshBox();
+    });
+    bar.addEventListener('change', function (e) { var ds = e.target.dataset; if (sel && (ds.tpo != null || ds.tplf != null)) done(); });
     bar.addEventListener('input', function (e) { // (3.69) the offset, previewed while it changes
       var ds = e.target.dataset; if (!sel || (ds.off == null && ds.offr == null)) return;
       var v = +e.target.value; if (!isFinite(v) || !v) return;
@@ -4214,6 +4283,12 @@
       if (act === 'cropreset') { setCrop(own(sel.items[0]), [0, 0, 0, 0]); commit(); return renderBar('crop'); }
       if (act === 'color' || act === 'crop' || act === 'layer' || act === 'cop' || act === 'arrange' || act === 'flip' || act === 'align' || act === 'bool' || act === 'newnote' || act === 'lock' || act === 'mask' || act === 'vstyle' || act === 'vshape' || act === 'xf') return renderBar(act);
       if (act === 'offset') { renderBar('offset'); offPreviewSoon(); return; } // (3.69)
+      if (act === 'tpath') return renderBar('tpath');
+      if (act === 'tp-make') { tpMake(); return; }
+      if (act === 'tp-sd' || act === 'tp-sh') { var kk2 = act === 'tp-sd' ? 'sd' : 'sh'; var on2 = !sel.items.filter(tpOk).every(function (it) { return it.tp[kk2]; });
+        sel.items.slice().forEach(function (it) { if (!tpOk(it)) return; var t = own(it); t.tp = Object.assign({}, t.tp); if (on2) t.tp[kk2] = 1; else delete t.tp[kk2]; invalidate(t); });
+        done(); renderBar('tpath'); return; }
+      if (act === 'tp-rel') { tpRelease(); return; }
       if (b.dataset.mks || b.dataset.mkp || /^mk-/.test(act || '')) { maskAct(act, b.dataset); return; } // (3.65, #147/#148)
       if (act === 'nn-copy' || act === 'nn-move') {
         // What is picked, with the layers it is on (their look kept), its text boxes, and where it all sits.
@@ -4435,6 +4510,42 @@
       });
       if (!any) return;
       render(); commit(); setSel(out, sel.boxes.slice()); o.notice('Each outline is a path of its own now.');
+    }
+    // ---- (3.69) Text on a path ----
+    function tpPair() { // one Text art (not on a path yet) and one line or path picked: what goes on what
+      if (!sel || sel.items.length !== 2) return null;
+      var x = sel.items.filter(function (it) { return it.t === 'x' && !tpOk(it); })[0], k = sel.items.filter(function (it) { return it.t === 's' && it.p && it.p.length > 1; })[0];
+      return x && k ? { x: x, k: k } : null;
+    }
+    function tpMake() {
+      var pr = tpPair(); if (!pr) { o.notice('Pick one Text art and one line or path.'); return; }
+      var lk = layerOf(pr.k), lx = layerOf(pr.x); if (!lk || !lx || !editable(lk) || !editable(lx)) { o.notice('That layer is locked.'); return; }
+      var shapes = false; layers.forEach(function (l) { l.items.forEach(function (it) { if (it.mi === pr.k.id) shapes = true; }); });
+      if (shapes || pr.k.mh) { o.notice('That path shapes a mask: release the mask first.'); return; }
+      var k = JSON.parse(JSON.stringify(pr.k)); delete k.g; delete k.ab; delete k.lk;
+      lk.items.splice(lk.items.indexOf(pr.k), 1); invalidate(pr.k);
+      var t = own(pr.x); t.tp = { k: k, o: 0 }; invalidate(t);
+      render(); commit(); setSel([t], []); renderBar('tpath');
+      o.notice('The text follows the path. Along moves it; Release gives the path back.');
+    }
+    function tpRelease() {
+      var list = sel ? sel.items.filter(tpOk) : []; if (!list.length) return;
+      var back = [], keep = sel.items.filter(function (it) { return !tpOk(it); });
+      list.forEach(function (src) {
+        var l = layerOf(src); if (!l || !editable(l)) { keep.push(src); return; }
+        var t = own(src), lay = tpLayout(t), f0 = lay.ch[0], k = JSON.parse(JSON.stringify(t.tp.k));
+        if (f0) { // straight again from where its first letter was, along the line from its first letter to its last (the box's corner sits a line above the baseline)
+          var fl = lay.ch[lay.ch.length - 1], a = fl !== f0 ? Math.atan2(fl.y - f0.y, fl.x - f0.x) : f0.a * Math.PI / 180; if (Math.abs(a) < 0.035) a = 0;
+          t.x = f0.x + Math.sin(a) * t.fs * 0.93; t.y = f0.y - Math.cos(a) * t.fs * 0.93; t.r = a; if (!t.r) delete t.r; }
+        delete t.tp; invalidate(t);
+        if (itemById(k.id)) k.id = uid('s');
+        if (k.cv) { try { cvApply(k); } catch (e) {} }
+        if (t.g) k.g = t.g;
+        l.items.splice(l.items.indexOf(t), 0, k); // the path just behind the text
+        back.push(k); keep.push(t);
+      });
+      render(); commit(); setSel(back.concat(keep), sel.boxes.slice());
+      o.notice('Released: the text is straight and the path is back.');
     }
     // ---- (3.69) Offset path, Outline the stroke (Select bar › Offset, outline) ----
     var offSt = (function () { try { var v = JSON.parse(localStorage.getItem('qn-offset') || 'null'); if (v && isFinite(+v.d) && +v.d) return { d: +v.d, j: v.j === 'm' || v.j === 'b' ? v.j : 'r' }; } catch (e) {} return { d: 10, j: 'r' }; })();
@@ -4863,6 +4974,7 @@
         else if (src.cv) { if (H) delete it.sh; it.cv = JSON.parse(JSON.stringify(src.cv)); it.cv.c = src.cv.c.map(function (q) { var m = map(q); return [m[0], m[1]]; }); delete it.cva; cvApply(it); if (d.kind === 'scale') it.s = src.s * s; }
         else { it.p = src.p.map(function (q) { var m = map(q); var o2 = [m[0], m[1], q[2]]; if (q[3] != null) o2.push(q[3]); return o2; }); if (d.kind === 'scale') it.s = src.s * s; }
         if (it.t === 's' && src.vs && d.kind !== 'move') grFollow(it, src, map); // (3.69) a linear gradient turns and mirrors with it
+        if (it.t === 'x' && tpOk(src)) { var tk = JSON.parse(JSON.stringify(src.tp.k)); xf(tk, src.tp.k); it.tp = Object.assign({}, src.tp, { k: tk }); } // (3.69) its path goes along
         invalidate(it);
       };
       sel.items.forEach(function (it, i) { xf(it, d.orig[i]); });
@@ -5372,14 +5484,16 @@
       finishText();
       var ta = document.createElement('textarea');
       ta.className = 'ink-textedit'; ta.value = it.txt || ''; ta.setAttribute('wrap', 'off'); ta.spellcheck = true;
-      ta.style.left = (it.x + M) + 'px'; ta.style.top = (it.y + M) + 'px';
-      ta.style.transform = 'rotate(' + (it.r || 0) + 'rad)';
+      var ex = it.x, ey = it.y, er = it.r || 0, onPath = tpOk(it);
+      if (onPath) { var lb = tpLayout(it).box; ex = lb[0]; ey = lb[1] - it.fs * 1.5; er = 0; } // (3.69) text on a path: written straight just above it, the path's copy stays in view
+      ta.style.left = (ex + M) + 'px'; ta.style.top = (ey + M) + 'px';
+      ta.style.transform = 'rotate(' + er + 'rad)';
       stage.appendChild(ta);
       editing = { it: it, ta: ta, isNew: isNew, look: {} };
       opt.text = { font: it.font, fs: it.fs, c: it.c, o: it.o == null ? 1 : it.o };
       if (o.textLook) o.textLook(opt.text); // the Text card shows this text's font, size and colour
       styleEdit();
-      var el = !isNew && elOf(it); if (el) el.style.visibility = 'hidden';
+      var el = !isNew && !onPath && elOf(it); if (el) el.style.visibility = 'hidden';
       ta.addEventListener('input', sizeEdit);
       ta.addEventListener('keydown', function (e) { if (e.key === 'Escape') ta.blur(); });
       ta.addEventListener('blur', function () {
