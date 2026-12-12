@@ -1134,6 +1134,7 @@
       if (PREF.tool !== 'vector') return;
       if ($('tools').classList.contains('opts')) setTool('vector'); else updatePenQuick();
     },
+    noteTitle: function () { return (S.cur && S.cur.title) || 'Drawing'; }, // (3.69) SVG out: the file's name
     vectorTpl: function (tpl, pen, live) { // (3.66) the settings for new paths and shapes (and the Pen's colour, size, opacity they take)
       INKOPT.vector.tpl = tpl; if (pen) { INKOPT.pen.c = pen.c; INKOPT.pen.s = Math.round(pen.s * 100) / 100; INKOPT.pen.o = pen.o; }
       applyInk(); if (!live) { savePref(); if (PREF.tool === 'vector') setTool('vector'); }
@@ -1935,6 +1936,8 @@
           vm === 'curve' ? (how === 'trace' ? 'Draw over a sketch: it becomes a ' + esc(kName) + ' you can edit with Nodes.' : kNow === 'bezier' ? 'Tap for a sharp node, drag for a smooth one (the drag pulls out its handles). Tap the first node to close the path, the last one (or Finish) to stop. Tap an open end of a path or curve to go on drawing from it.' :
             'Tap to place points; tap the last one again to finish, the first one to close. Drag a point to move it.') :
           'Tap a curve or path to see its nodes (Bézier) or points (other kinds). Tap one to pick it, hold to add or take one out, drag on empty space to box several; drag them to move. Tap the curve to add one; on a path, drag it to bend it. Tap empty space to let go.')) +
+        '<div class="olabel">SVG</div>' + G('<button type="button" class="ochip" data-svgin title="Open an SVG file: its shapes become vector paths you can edit (holding the Add button pastes SVG code too)">Bring in an SVG</button>' +
+          '<button type="button" class="ochip" data-svgout title="Every shown layer\'s drawing as an SVG file (Select › Save as an SVG file: only the picked things)">Save the drawing as SVG</button>') + // (3.69)
         G(HINT('Nothing joins by itself: pick two ends and tap Join. Each curve stays its kind; Kind changes it. Select › Stroke and fill, and Size and place, work on picked things too.'));
     } else if (t === 'erase') {
       html = G(chip('Whole stroke', 'data-k="erase" data-m="stroke"', o.erase.m === 'stroke') + chip('Slice', 'data-k="erase" data-m="slice"', o.erase.m === 'slice') +
@@ -3880,10 +3883,12 @@
       (hasCaret ? '<button type="button" data-act="caret">At the cursor</button>' : '') +
       '<button type="button" data-act="beside">Beside the text (side by side)</button>' +
       '<button type="button" data-act="below">Below everything</button>' +
-      '<button type="button" data-act="more"><b>Any files</b> on the page (videos, sounds, PDFs…)</button><button type="button" data-act="link"><b>A link</b></button></div><div class="row"><button type="button" data-act="close">Cancel</button></div>',
+      '<button type="button" data-act="more"><b>Any files</b> on the page (videos, sounds, PDFs…)</button><button type="button" data-act="link"><b>A link</b></button>' +
+      '<button type="button" data-act="svg"><b>An SVG</b> as vector paths you can edit</button></div><div class="row"><button type="button" data-act="close">Cancel</button></div>',
     function (act) {
       if (act === 'more') { closeSheet(); addToPage(); return; }
       if (act === 'link') { pasteLink(); return; }
+      if (act === 'svg') { closeSheet(); svgIn(); return; } // (3.69)
       if (act !== 'caret' && act !== 'beside' && act !== 'below' && act !== 'page') return;
       imgWhere = act; closeSheet();
       imgInput.value = ''; imgInput.click();
@@ -4121,11 +4126,37 @@
     if (S.cur !== target) openNote(target);
     if (res) setTimeout(function () { placeNoteLink(res.link, res.kind); }, 350);
   }
+  // (3.69) SVG in and out: an SVG's shapes become vector paths (Add › An SVG, the note's menu, the Vector card, or SVG code
+  // pasted by holding the Add button); the drawing (or, from Select, the picked things) saved as an SVG file.
+  var svgInput = document.createElement('input'); svgInput.type = 'file'; svgInput.accept = '.svg,image/svg+xml'; svgInput.style.display = 'none'; document.body.appendChild(svgInput);
+  function svgBring(text) {
+    if (!S.canvas || !S.canvas.ink()) return;
+    if (PREF.tool !== 'lasso') setTool('lasso'); // brought in picked, ready to move or size
+    S.canvas.ink().importSvg(text);
+  }
+  function svgIn() { if (!S.canvas) return; svgInput.value = ''; svgInput.click(); }
+  svgInput.onchange = function () {
+    var f = svgInput.files && svgInput.files[0]; if (!f) return;
+    if (f.size > 8 * 1024 * 1024) { toast('That SVG is too big to bring in (over 8 MB).'); return; }
+    var fr = new FileReader(); fr.onload = function () { svgBring(String(fr.result || '')); }; fr.onerror = function () { toast('That file could not be read.'); }; fr.readAsText(f);
+  };
+  document.addEventListener('paste', function (e) { // Ctrl+V of SVG code on the page (not while typing somewhere)
+    if (!S.canvas || !S.cur) return;
+    var a = document.activeElement; if (a && (a.isContentEditable || /^(INPUT|TEXTAREA|SELECT)$/.test(a.tagName))) return;
+    var t = e.clipboardData && e.clipboardData.getData('text/plain'); if (!t || !/<svg[\s>]/i.test(t)) return;
+    e.preventDefault(); svgBring(t);
+  });
+  function svgOut() { if (S.canvas && S.canvas.ink()) S.canvas.ink().exportSvg('page', (S.cur && S.cur.title) || 'Drawing'); }
+  document.addEventListener('click', function (e) {
+    var b = e.target.closest && e.target.closest('[data-svgin], [data-svgout]'); if (!b) return;
+    if (b.hasAttribute('data-svgin')) svgIn(); else svgOut();
+  });
   async function pasteLink() {
     if (!S.canvas) return;
     var t = '';
     try { t = (await navigator.clipboard.readText()) || ''; } catch (e) {}
     t = t.trim() || S.copiedLink || ''; // (the clipboard may be out of reach; a link copied in the app still works)
+    if (/<svg[\s>]/i.test(t)) return svgBring(t); // (3.69) SVG code: its shapes as vector paths
     if (/^qn:\/\//.test(t)) return placeNoteLink(t);
     if (!/^https?:\/\/\S+$/i.test(t) && !/^[\w-]+(\.[\w-]+)+(\/\S*)?$/.test(t)) return linkSheet(t);
     if (!/^https?:/i.test(t)) t = 'https://' + t;
@@ -5283,6 +5314,8 @@
       openNote(c); touchNote(c); toast('Copy made');
     }
     if (b.dataset.m === 'history') historySheet(n);
+    if (b.dataset.m === 'svgout') svgOut(); // (3.69)
+    if (b.dataset.m === 'svgin') svgIn();
     if (b.dataset.m === 'delete') deleteNote(n);
   });
   function deleteNote(n) {
@@ -5658,6 +5691,9 @@
   var A = 'var(--accent)', Y = '#f2c94c', INKC = 'var(--ink)', MUT = 'var(--muted)', SOFT = 'var(--accent-soft)', SURF = 'var(--surface)', RULE = 'var(--rule)';
   function art(inner) { return '<svg viewBox="0 0 240 140" class="wn-art" aria-hidden="true">' + inner + '</svg>'; }
   var SLIDES = [
+    { t: 'Offset, outline, text on a path, gradients, SVG in and out', d: 'Select › Offset, outline: Make offset path draws a new path a set distance outside (above 0) or inside (below 0), with round, mitre or bevel corners; an open line gets the outline round it. Outline the stroke turns a stroke into a filled path of the same shape, width along and dashes included. Pick a Text art and a line or path, then Text on a path: the letters follow it (Along, Lift, Other side, Show the path, Release). Stroke and fill: Linear and Radial gradients for the fill and the stroke (two or three colours, angle, swap, fade to clear). Bring in an SVG (Add, the note\'s menu, the Vector card, or paste SVG code): its shapes become vector paths. Save as an SVG file: the picked things (Select) or the whole drawing (the note\'s menu, the Vector card).',
+      a: art('<defs><linearGradient id="wn369" x1="0" x2="1"><stop offset="0" stop-color="' + A + '"/><stop offset="1" stop-color="#2b6cb0"/></linearGradient></defs><rect x="36" y="34" width="80" height="70" rx="6" fill="url(#wn369)"/><rect x="26" y="24" width="100" height="90" rx="16" fill="none" stroke="' + A + '" stroke-width="2" stroke-dasharray="5 4"/>' +
+        '<path id="wnp" d="M140 100c20-50 60-50 80 0" fill="none" stroke="' + INKC + '" stroke-width="2" stroke-opacity=".35"/><text font-size="14" fill="' + INKC + '"><textPath href="#wnp">on a path</textPath></text>') },
     { t: 'Join, Cut out, Overlap, Exclude as paths; snapping; line up nodes', d: 'Select two or more lines, vector paths or fills, then Combine shapes › As a path: Join, Cut out, Overlap or Exclude make one vector path from their real outlines (its nodes edit like any path; holes and pieces stay part of it, Separate splits them). Keep parts makes the live shapes as before, and a live shape has Make it a path. Snapping (the Snap button beside the Vector and Select tools, and in their cards): points, shapes and moved things land on nodes, edges, centres, the page\'s grid and the guides. Vector › Nodes: line up or spread the picked nodes; Align › To its artboard. Rubbing out part of a fill leaves one clean outline (no hairlines).',
       a: art('<rect x="40" y="30" width="90" height="80" rx="4" fill="' + A + '" fill-opacity=".35" stroke="' + A + '" stroke-width="4"/><circle cx="85" cy="70" r="22" fill="#fff" stroke="' + A + '" stroke-width="4"/>' +
         '<path d="M150 40h50M150 70h50M150 100h50" stroke="' + INKC + '" stroke-width="3" stroke-dasharray="5 5"/><rect x="170" y="60" width="20" height="20" fill="none" stroke="#e0457b" stroke-width="3"/>') },
