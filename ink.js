@@ -10,6 +10,9 @@
 //            (artistic text: a drawing object in its layer, in front of or behind other layers, masked, lassoed…)
 //   shapes { id, t: 'b', op: 'union'|'subtract'|'intersect'|'exclude', k: [items, bottom one first], c, o, g }
 //            (a non-destructive boolean: the parts stay whole and can be released; each part remembers its layer in L)
+//   (3.65, #147/#148) Any item may have mi: the id of the line, vector path or fill that clips it (a mask: it shows only
+//            inside that shape's area; it stays an ordinary item on its own layer, so every tool still edits it). A shape
+//            that clips others may have mh: 1 (not drawn, only clipping). An artboard (or paper) with cl: 1 clips what is on it.
 //   image  { id, t: 'i', src (a link, or Attachments/<name> in Drive), x, y (top-left corner), w, h, r: angle, o, g } p: [[x, y, pressure], …] }
 //   fill   { id, t: 'f', c, o, g, d: [[[x, y], …], …], pt: a fill pattern's id (optional) }   (one or more closed outlines)
 //   A stroke may have cv: a mathematical curve (curves.js; 3.42): its points then come from the curve's control points,
@@ -131,7 +134,7 @@
   function validAb(a) { return !!a && typeof a === 'object' && !Array.isArray(a) && typeof a.id === 'string' && a.id && [a.x, a.y, a.w, a.h].every(function (v) { return typeof v === 'number' && isFinite(v); }) && a.w > 0 && a.h > 0; }
   function abFrom(list, into) { (Array.isArray(list) ? list : []).forEach(function (a) { if (validAb(a) && !into.some(function (b) { return b.id === a.id; })) into.push(a); }); return into; }
   // Every key this version puts on an item. pc and cva stay on this device (they are not written to Drive); the rest is what toJSON writes.
-  var ITEM_KEYS = { id: 1, t: 1, c: 1, L: 1, cs: 1, pt: 1, o: 1, g: 1, co: 1, lk: 1, d: 1, ps: 1, pd: 1, pr: 1, pc: 1, op: 1, k: 1, src: 1, x: 1, y: 1, w: 1, h: 1, r: 1, cp: 1, mk: 1, ttl: 1, pg: 1, of: 1, txt: 1, fs: 1, font: 1, b: 1, s: 1, f: 1, st: 1, th: 1, cv: 1, cva: 1, p: 1, dk: 1, ab: 1 };
+  var ITEM_KEYS = { id: 1, t: 1, c: 1, L: 1, cs: 1, pt: 1, o: 1, g: 1, co: 1, lk: 1, d: 1, ps: 1, pd: 1, pr: 1, pc: 1, op: 1, k: 1, src: 1, x: 1, y: 1, w: 1, h: 1, r: 1, cp: 1, mk: 1, ttl: 1, pg: 1, of: 1, txt: 1, fs: 1, font: 1, b: 1, s: 1, f: 1, st: 1, th: 1, cv: 1, cva: 1, p: 1, dk: 1, ab: 1, mi: 1, mh: 1 };
   function has(o, k) { return Object.prototype.hasOwnProperty.call(o, k); }
   function setKey(o, k, v) { Object.defineProperty(o, k, { value: v, writable: true, enumerable: true, configurable: true }); } // also safe for a key named __proto__
   function unknownType(it) { return !!it && typeof it === 'object' && !Array.isArray(it) && ((it.t != null && !has(KNOWN_T, it.t)) || (it.t === 'b' && Array.isArray(it.k) && it.k.some(unknownType))); }
@@ -201,6 +204,8 @@
         if (it.o != null && it.o !== 1) x.o = Math.round(it.o * 100) / 100;
         if (it.g) x.g = it.g;
         if (it.ab) x.ab = it.ab; // (3.63, #238) the artboard (or paper) it belongs to
+        if (it.mi) x.mi = it.mi; // (3.65, #147) the shape that clips it
+        if (it.mh) x.mh = 1; // (3.65) a clipping shape that is not drawn
         if (it.co != null && it.co !== 1) x.co = Math.round(it.co * 100) / 100; // the collective's opacity
         if (it.lk) x.lk = it.lk; // locked: 'e' can't be erased, 's' can't be selected
         if (it.t === 'f') { x.d = it.d.map(function (ring) { return ring.map(function (q) { return [r1(q[0]), r1(q[1])]; }); }); if (it.ps) x.ps = Math.round(it.ps * 100) / 100; if (it.pd) x.pd = Math.round(it.pd * 100) / 100; if (it.pr) x.pr = Math.round(it.pr); }
@@ -494,7 +499,7 @@
   }
   // ---- Home-made pen tips, line styles and fill patterns ----
   function defItems(d, col) { // the def's own strokes, in the colour given (or their own)
-    return d.items.map(function (p) { return bare(itemSvg(col ? Object.assign({}, p, { c: col }) : p, true)); }).join('');
+    return d.items.map(function (p) { return bare(itemSvg1(col ? Object.assign({}, p, { c: col }) : p, true)); }).join('');
   }
   function along(pts) { // a stroke's line, measured, to find points and directions by distance along it
     var L = [0];
@@ -570,7 +575,53 @@
     var im = new Image(); im.onload = function () { if (IMG.ready) IMG.ready(); }; im.src = url;
     return url;
   }
+  // (3.65, #147/#148) Masks and clipping artboards: an item inside a mask, or on an artboard that clips, is drawn inside a group
+  // with an SVG clip path named after the shape (qmk-<shape id>) or the artboard (qab-<artboard id>). The clip paths are
+  // written in one place (clipDefs: the engine's own small svg, or the defs of a copy made with markup), so moving or
+  // reshaping a shape, or an artboard, changes only them, never the things inside. A shape that is gone clips nothing.
+  var CLIPAB = {}, CLIPSH = {}; // artboards whose things are clipped (with the clip's rectangle); shapes that clip something
+  function canMask(it) { return !!it && ((it.t === 'f' && it.d && it.d.length) || (it.t === 's' && it.p && it.p.length > 2)); }
+  function maskGeo(it) { // the area a shape clips to: a fill's own outline, or a line's path closed back to its start
+    if (it.t === 'f') return itemD(it);
+    return 'M' + it.p.map(function (q) { return q[0].toFixed(1) + ' ' + q[1].toFixed(1); }).join('L') + 'Z';
+  }
   function itemSvg(it, plain) {
+    if (it.mh && CLIPSH[it.id]) return '<g data-i="' + it.id + '"></g>'; // only clips: not drawn
+    var s = itemSvg1(it, plain), ab = it.ab && CLIPAB[it.ab];
+    if (!ab && !(it.mi && CLIPSH[it.mi])) return s;
+    var inner = bare(s);
+    if (ab && it.mi && CLIPSH[it.mi]) inner = '<g clip-path="url(#qmk-' + it.mi + ')">' + inner + '</g>';
+    return '<g data-i="' + it.id + '" clip-path="url(#' + (ab ? 'qab-' + it.ab : 'qmk-' + it.mi) + ')">' + inner + '</g>';
+  }
+  // The clip paths for these layers: { svg, ab: artboard id → rectangle, sh: shape id → 1 }. rectOf gives an artboard's place
+  // (paper grows with its text). An artboard inside a clipping one is clipped by it too; a mask inside a mask by both.
+  function clipDefs(layers, rectOf) {
+    var byId = {}, want = null, abs = [], h = '', sh = {}, ab = {};
+    layers.forEach(function (l) { if (!l) return; abFrom(l._ab, abs); (l.items || []).forEach(function (it) { if (it && it.mi) (want || (want = {}))[it.mi] = 1; }); });
+    if (want) layers.forEach(function (l) { if (l) (l.items || []).forEach(function (it) { if (it && want[it.id]) byId[it.id] = it; }); }); // (only the shapes are looked up)
+    want = want || {};
+    Object.keys(want).forEach(function (id) { if (canMask(byId[id])) sh[id] = 1; });
+    Object.keys(sh).forEach(function (id) {
+      var s = byId[id], up = s.mi && sh[s.mi] ? s.mi : null, seen = {}, c = up; seen[id] = 1;
+      while (c && !seen[c]) { seen[c] = 1; c = byId[c].mi && sh[byId[c].mi] ? byId[c].mi : null; }
+      if (c) up = null; // (a loop of masks: none of them clips the other)
+      h += '<clipPath id="qmk-' + id + '" clipPathUnits="userSpaceOnUse"' + (up ? ' clip-path="url(#qmk-' + up + ')"' : '') + '><path d="' + maskGeo(s) + '" clip-rule="' + (s.t === 'f' ? 'evenodd' : 'nonzero') + '"/></clipPath>';
+    });
+    var abm = {}; abs.forEach(function (a) { abm[a.id] = a; });
+    abs.forEach(function (a) {
+      var r = null, seen = {}, x = a;
+      while (x && !seen[x.id]) {
+        seen[x.id] = 1;
+        if (x.cl) { var R = rectOf ? rectOf(x) : x, x0 = R.x, y0 = R.y, x1 = R.x + R.w, y1 = R.y + Math.max(R.h, x.tb && !rectOf ? x.mh || 0 : 0); r = r ? { x0: Math.max(r.x0, x0), y0: Math.max(r.y0, y0), x1: Math.min(r.x1, x1), y1: Math.min(r.y1, y1) } : { x0: x0, y0: y0, x1: x1, y1: y1 }; }
+        x = x.p ? abm[x.p] : null;
+      }
+      if (!r) return;
+      r = { x: r.x0, y: r.y0, w: Math.max(0, r.x1 - r.x0), h: Math.max(0, r.y1 - r.y0) }; ab[a.id] = r;
+      h += '<clipPath id="qab-' + a.id + '" clipPathUnits="userSpaceOnUse"><rect x="' + r.x.toFixed(1) + '" y="' + r.y.toFixed(1) + '" width="' + r.w.toFixed(1) + '" height="' + r.h.toFixed(1) + '"/></clipPath>';
+    });
+    return { svg: h, ab: ab, sh: sh };
+  }
+  function itemSvg1(it, plain) {
     if (plain || it.t === 'x' || it.t === 'i' || it.t === 'b') return itemSvg0(it, plain);
     for (var i = 0; i < inkLive.length; i++) if (inkLive[i](it)) return itemSvg0(it);
     var s = svgC.get(it); if (s === undefined) { s = itemSvg0(it); svgC.set(it, s); }
@@ -607,16 +658,16 @@
   function bare(s) { return s.replace(/ data-i="[^"]*"/g, ''); }
   function boolSvg(it) {
     var k = it.k, base = k[0], others = k.slice(1), id = 'bm-' + it.id, defs = '', body;
-    var shape = function (p, black) { return '<g style="filter:brightness(0)' + (black ? '' : ' invert(1)') + '">' + bare(itemSvg(p, true)) + '</g>'; };
+    var shape = function (p, black) { return '<g style="filter:brightness(0)' + (black ? '' : ' invert(1)') + '">' + bare(itemSvg1(p, true)) + '</g>'; };
     if (it.op === 'subtract') { // the bottom part, with the others cut out of it
       defs = '<mask id="' + id + '"' + HUGE + '><rect x="-100000" y="-100000" width="200000" height="200000" fill="#fff"/>' + others.map(function (p) { return shape(p, true); }).join('') + '</mask>';
-      body = '<g mask="url(#' + id + ')">' + bare(itemSvg(base)) + '</g>';
+      body = '<g mask="url(#' + id + ')">' + bare(itemSvg1(base)) + '</g>';
     } else if (it.op === 'intersect') { // only where every part is
-      body = bare(itemSvg(base));
+      body = bare(itemSvg1(base));
       others.forEach(function (p, i) { defs += '<mask id="' + id + '-' + i + '"' + HUGE + '>' + shape(p) + '</mask>'; body = '<g mask="url(#' + id + '-' + i + ')">' + body + '</g>'; });
     } else { // union, or exclude (where an odd number of parts overlap): one shape, in the bottom part's colour
       var lead = k.filter(function (p) { return p.t !== 'i' && p.t !== 'b'; })[0];
-      if (!lead && it.op === 'union') return '<g data-i="' + it.id + '">' + k.map(function (p) { return bare(itemSvg(p)); }).join('') + '</g>';
+      if (!lead && it.op === 'union') return '<g data-i="' + it.id + '">' + k.map(function (p) { return bare(itemSvg1(p)); }).join('') + '</g>';
       var bb = unionBox(k), col = it.c && it.c !== 'ink' ? it.c : lead ? lead.c : it.c;
       var xo = it.op === 'exclude';
       defs = '<mask id="' + id + '"' + HUGE + '>' + (xo ? '<g style="isolation:isolate">' : '') +
@@ -644,8 +695,13 @@
     return '<defs>' + masks + '</defs>';
   }
   function markup(layers, prefix, dx, dy, plain) {
-    var out = defsSvg(layers, prefix) + '<g transform="translate(' + dx + ' ' + dy + ')">' +
-      layers.map(function (l, i) { return layerSvg(l, layers[i - 1], prefix, plain); }).join('') + '</g>';
+    // (3.65) masks and clipping artboards in the copy: its own clip paths, inside the moved group (they are in page units)
+    var cd = clipDefs(layers), keepA = CLIPAB, keepS = CLIPSH; CLIPAB = cd.ab; CLIPSH = cd.sh;
+    var out;
+    try {
+      out = defsSvg(layers, prefix) + '<g transform="translate(' + dx + ' ' + dy + ')">' + (cd.svg ? '<defs>' + cd.svg + '</defs>' : '') +
+        layers.map(function (l, i) { return layerSvg(l, layers[i - 1], prefix, plain); }).join('') + '</g>';
+    } finally { CLIPAB = keepA; CLIPSH = keepS; }
     // (3.38) Every pattern, tip, fade and shape inside gets this copy's own name. They had the same names as on the
     // page itself, so a note's patterned fills could point at the copy in its (hidden) card in the list and show
     // nothing: fills "gone" after leaving a note and opening it again (#95, 24 Nov).
@@ -1126,6 +1182,10 @@
       soon();
     };
     var ui = document.createElementNS(NS, 'svg'); ui.setAttribute('class', 'ink-ui'); stage.appendChild(ui);
+    // (3.65, #147/#148) The clip paths of masks and clipping artboards, for every slice of the page (see clipDefs)
+    var clipEl = document.createElementNS(NS, 'svg'); clipEl.setAttribute('class', 'ink-clips'); clipEl.setAttribute('width', '0'); clipEl.setAttribute('height', '0');
+    clipEl.setAttribute('aria-hidden', 'true'); clipEl.style.cssText = 'position:absolute;left:0;top:0;width:0;height:0;overflow:hidden;pointer-events:none';
+    stage.insertBefore(clipEl, stage.firstChild);
     var bar = document.createElement('div'); bar.className = 'inkbar hidden'; (o.uiHost || stage).appendChild(bar);
     // Handles, tool circles and tap distances stay the same size on screen at any zoom.
     function Z() { return o.zoom ? o.zoom() : 1; }
@@ -1307,6 +1367,45 @@
       if (rest.length) buildRest(rest);
       return true;
     }
+    // ---- Masks and clipping artboards (3.65, #147/#148) ----
+    // The clip paths are written again when the page is drawn and when a line is changed in place (moved, reshaped), only
+    // if something on the page clips: a page without masks costs one look at each item per redraw.
+    var clipLast = '', clipAny = false, clipAbKey = '';
+    function updateClips() {
+      var c = clipDefs(layers, abR), key = Object.keys(c.ab).sort().join(',') + '|' + Object.keys(c.sh).sort().join(',');
+      if (key !== clipAbKey) { // an artboard starts or stops clipping, a shape gets or loses what it clips: those things are wrapped afresh
+        var was = {}; clipAbKey.split('|').forEach(function (part) { part.split(',').forEach(function (x) { if (x) was[x] = 1; }); });
+        var now = {}; Object.keys(c.ab).concat(Object.keys(c.sh)).forEach(function (x) { now[x] = 1; });
+        layers.forEach(function (l) { l.items.forEach(function (it) {
+          var a = it.ab, m = it.mi;
+          if ((a && !was[a] !== !now[a]) || (m && !was[m] !== !now[m]) || (it.mh && !was[it.id] !== !now[it.id])) staleItems.add(it);
+        }); });
+        clipAbKey = key;
+      }
+      CLIPAB = c.ab; CLIPSH = c.sh; clipAny = !!c.svg;
+      var h = c.svg ? '<defs>' + c.svg + '</defs>' : '';
+      if (h !== clipLast) { clipEl.innerHTML = h; clipLast = h; }
+    }
+    function itemById(id) { for (var i = 0; i < layers.length; i++) { var its = layers[i].items; for (var j = 0; j < its.length; j++) if (its[j].id === id) return its[j]; } return null; }
+    var maskP2 = new WeakMap();
+    function maskHas(s, x, y) { // is this point inside the area the shape clips to?
+      var d = maskGeo(s), c = maskP2.get(s);
+      if (!c || c.d !== d) { c = { d: d, P: new Path2D(d) }; maskP2.set(s, c); }
+      if (!mctx) mctx = document.createElement('canvas').getContext('2d');
+      return mctx.isPointInPath(c.P, x, y, s.t === 'f' ? 'evenodd' : 'nonzero');
+    }
+    // Is this thing seen at this point (a tap, the eraser)? Not where a mask or a clipping artboard cuts it off, nor a shape
+    // that only clips.
+    function seenAt(it, x, y) {
+      if (it.mh && CLIPSH[it.id]) return false;
+      var c = it, n = 0;
+      while (c && c.mi && CLIPSH[c.mi] && n++ < 30) { var s = itemById(c.mi); if (!canMask(s)) break; if (!maskHas(s, x, y)) return false; c = s; }
+      var r = it.ab && CLIPAB[it.ab];
+      return !r || (x >= r.x && x <= r.x + r.w && y >= r.y && y <= r.y + r.h);
+    }
+    function maskKids() { // shape id → the things it clips (bottom first, across layers)
+      var m = {}; layers.forEach(function (l) { l.items.forEach(function (it) { if (it.mi && it.mi !== it.id) (m[it.mi] || (m[it.mi] = [])).push(it); }); }); return m;
+    }
     // (3.44.1) the speed log: how long a redraw of the page takes (those over 2 ms), and how much was on the page then
     function render() {
       var t0 = performance.now(); renderPage();
@@ -1338,6 +1437,7 @@
       buildGen++;
       picEnd(); PIC.no = false;
       cancelAnimationFrame(raf); raf = 0; pending = [];
+      updateClips();
       plan = makePlan();
       var sig = planSig(plan);
       if (renderDiff(plan, sig)) {
@@ -1398,6 +1498,7 @@
         if (tmp.childNodes.length !== 1) return false; // drawn as several parts: redraw everything instead
         el.parentNode.replaceChild(tmp.firstChild, el);
       }
+      if (clipAny) updateClips(); // (3.65)
       return true;
     }
     // Undo keeps earlier versions of the drawing by reference (no copies), so an item is never changed in place once
@@ -1431,6 +1532,7 @@
         if (tg === 'g' || tg === 'text' || tg === 'image' || tg === 'rect') { e.insertAdjacentHTML('afterend', itemSvg(it)); e.remove(); } // a fading stroke (its mask moves too) or text
         else { e.setAttribute('d', itemD(it)); if (e.hasAttribute('data-abt')) { e.removeAttribute('transform'); e.removeAttribute('data-abt'); } } // (3.52) the shift from an artboard move is in the new outline
       });
+      if (clipAny) updateClips(); // (3.65) a mask's shape moved or reshaped
       drawUi();
     }
     function addEl(l, it) { var g = !plan || plan.endBox[l.id] ? null : groupOf(l); if (g) g.insertAdjacentHTML('beforeend', itemSvg(it)); else soon(); }
@@ -1513,7 +1615,7 @@
       if (d.svgLive) {
         var g = groupOf(d.layer); if (!g) return;
         if (!d.liveEl) { d.liveEl = document.createElementNS('http://www.w3.org/2000/svg', 'g'); d.liveEl.setAttribute('class', 'ink-livesvg'); g.appendChild(d.liveEl); }
-        d.liveEl.innerHTML = itemSvg(Object.assign({}, it, { id: 'live' + it.id, p: pts.length > 1 ? pts : pts.concat([[pts[0][0] + 0.4, pts[0][1] + 0.4].concat(pts[0].slice(2))]) }));
+        d.liveEl.innerHTML = itemSvg1(Object.assign({}, it, { id: 'live' + it.id, p: pts.length > 1 ? pts : pts.concat([[pts[0][0] + 0.4, pts[0][1] + 0.4].concat(pts[0].slice(2))]) }));
         return;
       }
       if (d.tip) {
@@ -1580,6 +1682,7 @@
           var it = l.items[i], bx = itemBox(it);
           if (!bx || bx.x > x1 || bx.y > y1 || bx.x + bx.w < x0 || bx.y + bx.h < y0) continue;
           if (it.t === 'x' || it.t === 'b' || (it.t === 'i' && it.mk && it.mk !== 'pdf')) return false;
+          if ((it.mi && CLIPSH[it.mi]) || (it.mh && CLIPSH[it.id]) || (it.ab && CLIPAB[it.ab])) return false; // (3.65) masks and clipping artboards: drawn as the page
           ctx.setTransform(m[0], m[1], m[2], m[3], m[4], m[5]);
           ctx.globalAlpha = (it.o == null ? 1 : it.o) * (it.co || 1) * lop;
           var B = BRUSH[it.b] || {};
@@ -1710,6 +1813,15 @@
           h += '<rect x="' + (q[0] - a / 2) + '" y="' + (q[1] - bb / 2) + '" width="' + a + '" height="' + bb + '" rx="' + 3 * k + '" fill="var(--surface)" stroke="var(--accent)" stroke-width="' + 1.6 * k + '"/>';
         });
       }
+      if (sel && sel.box && !sel.crop && !sel.warp && clipAny) { // (3.65, #148) something picked inside a mask: the mask's edge shows faintly
+        var mkSeen = {};
+        sel.items.forEach(function (it) {
+          if (!it.mi || !CLIPSH[it.mi] || mkSeen[it.mi]) return; mkSeen[it.mi] = 1;
+          if (sel.items.some(function (x) { return x.id === it.mi; })) return;
+          var ms = itemById(it.mi); if (!canMask(ms)) return;
+          h += '<path d="' + maskGeo(ms) + '" transform="translate(' + M + ' ' + M + ')" fill="none" stroke="var(--accent)" stroke-opacity=".75" stroke-width="' + 1.2 * k + '" stroke-dasharray="' + 2 * k + ' ' + 3 * k + '"/>';
+        });
+      }
       if (tool === 'curve') h += curveUi();
       if (tool === 'vector') h += vectorUi(); // (3.64)
       if (G) h += G.svg(Z(), M);
@@ -1806,7 +1918,7 @@
           var c = {}, k; for (k in it) if (has(it, k)) c[k] = it[k]; if (v) c.ab = v; else delete c.ab;
           l.items[i] = c;
           if (!map) { map = {}; Array.prototype.forEach.call(stage.querySelectorAll('svg.ink-layer g[data-l] > [data-i]'), function (nd) { map[nd.getAttribute('data-i')] = nd; }); }
-          var nd = map[it.id]; if (nd && nodeItem.get(nd) === it) nodeItem.set(nd, c);
+          var nd = map[it.id]; if (nd && nodeItem.get(nd) === it && !CLIPAB[it.ab] === !CLIPAB[v]) nodeItem.set(nd, c); // (3.65) onto or off a clipping artboard: drawn afresh
           var q = cache.get(it); if (q) cache.set(c, q); q = boxCache.get(it); if (q) boxCache.set(c, q); q = svgC.get(it); if (q) svgC.set(c, q); q = abSrc.get(it); if (q) abSrc.set(c, q);
           if (thumbOk.has(it)) thumbOk.add(c);
           if (sel) { var si = sel.items.indexOf(it); if (si > -1) sel.items[si] = c; }
@@ -1945,7 +2057,7 @@
       layers.forEach(function (l) { for (var i = 0; i < l.items.length; i++) { var it = l.items[i]; if (moved.has(it)) { var c = abShifted(it, dx, dy); moved.set(it, c); l.items[i] = c; } } });
       d.els.forEach(function (e) {
         var n = e[0], c = moved.get(e[2]);
-        if (c && nodeItem.get(n) === e[2] && (e[1] == null || n.hasAttribute('data-abt'))) { n.setAttribute('transform', e[1] ? tf + ' ' + e[1] : tf); n.setAttribute('data-abt', ''); nodeItem.set(n, c); }
+        if (c && nodeItem.get(n) === e[2] && (e[1] == null || n.hasAttribute('data-abt')) && !n.hasAttribute('clip-path')) { /* (3.65) clipped things are drawn afresh (their clip moved with the shift) */ n.setAttribute('transform', e[1] ? tf + ' ' + e[1] : tf); n.setAttribute('data-abt', ''); nodeItem.set(n, c); }
         else { if (e[1]) n.setAttribute('transform', e[1]); else n.removeAttribute('transform'); if (c) staleItems.add(c); } // (its own turn or a picture: drawn afresh)
       });
       d.m.abs.forEach(function (x) { ids[x] = 1; });
@@ -2024,8 +2136,9 @@
       if (!abBar) return;
       var a = abSel && abTool() && !drag && !abMv ? abGet(abSel) : null;
       if (!a) { if (!abBar.classList.contains('hidden')) abBar.classList.add('hidden'); return; }
-      if (!abBar.firstChild) abBar.innerHTML = '<button type="button" data-ab="name">Name</button><button type="button" data-ab="export">Export</button><button type="button" data-ab="del">Delete artboard</button><button type="button" data-ab="delall">Delete with contents</button>';
+      if (!abBar.firstChild) abBar.innerHTML = '<button type="button" data-ab="name">Name</button><button type="button" data-ab="clip" aria-pressed="false" title="Show only what is inside its edge (the rest stays, hidden)">Clip contents</button><button type="button" data-ab="export">Export</button><button type="button" data-ab="del">Delete artboard</button><button type="button" data-ab="delall">Delete with contents</button>';
       abBar.classList.remove('hidden');
+      var cb = abBar.querySelector('[data-ab=clip]'), cp = String(!!a.cl); if (cb && cb.getAttribute('aria-pressed') !== cp) cb.setAttribute('aria-pressed', cp); // (3.65, #147)
       var dl = abBar.querySelector('[data-ab=del]'), dt = a.tb ? 'Delete ' + (PAPER_NM[a.st] || 'paper').toLowerCase() : 'Delete artboard'; if (dl.textContent !== dt) dl.textContent = dt; // (3.63) paper: its own text goes with it, what is on it stays
       a = abR(a);
       var hst = o.uiHost || stage, W = hst.clientWidth, H = hst.clientHeight;
@@ -2040,6 +2153,7 @@
       var b = e.target.closest('button'), a = abSel && abGet(abSel); if (!b || !a) return;
       var k = b.dataset.ab;
       if (k === 'del' || k === 'delall') { self.abDelete(a.id, k === 'delall'); return; }
+      if (k === 'clip') { abPut(abList().map(function (x) { return x.id === a.id ? abWith(x, { cl: a.cl ? null : 1 }) : x; })); render(); commit(); o.notice(a.cl ? 'Everything on it shows whole again.' : 'Clipped: only what is inside its edge shows. Drag things back in to see them.'); return; } // (3.65, #147)
       if (o.artboard) { var ar = abR(a); o.artboard(k, { id: a.id, n: abNm(a), x: ar.x, y: ar.y, w: ar.w, h: ar.h }); }
     });
     // The name label: with the Artboard tool, a drag moves it at once; with any other tool, hold it still a moment, then drag.
@@ -2624,7 +2738,7 @@
       });
       return b;
     }
-    function setSel(items, bids) {
+    function setSel(items, bids, raw) {
       items = (items || []).filter(function (it) { return !lockedS(it); }); bids = BX ? (bids || []) : [];
       if (!items.length && !bids.length) { sel = null; bar.classList.add('hidden'); hideTip(); drawUi(); return; }
       // A collective (items grouped across layers, text boxes too) comes along as one.
@@ -2641,6 +2755,15 @@
         m.items.forEach(function (it) { var l = layerOf(it); if (l && editable(l) && !lockedS(it) && items.indexOf(it) < 0) items.push(it); });
         m.boxes.forEach(function (b) { if (bids.indexOf(b) < 0) bids.push(b); });
       });
+      // (3.65, #147) A mask's shape comes with everything it clips (to any depth), unless only the shape was asked for (raw).
+      if (!raw) {
+        var mkk = null;
+        for (var mq = 0; mq < items.length; mq++) {
+          if (!canMask(items[mq])) continue;
+          mkk = mkk || maskKids();
+          (mkk[items[mq].id] || []).forEach(function (k) { var l = layerOf(k); if (l && editable(l) && !lockedS(k) && items.indexOf(k) < 0) items.push(k); });
+        }
+      }
       if (abSel) abSel = null;
       sel = { items: items, boxes: bids, box: selBox(items, bids) };
       renderBar(); drawUi();
@@ -2707,6 +2830,28 @@
           BI('exclude', 'Exclude', '<path d="M3 6h11v3H9v8H3z" ' + S + '/><path d="M14 9h7v12H9v-4h5z" ' + S + '/>') +
           (isShape ? '<button type="button" data-act="release" title="Back to separate parts, each in its own layer">Release</button>' : '') +
           '<button type="button" data-act="back">Done</button>';
+      } else if (mode === 'mask') { // (3.65, #147/#148) make a mask, see and pick what is inside it, show or hide its shape, release
+        var MK = maskState(), ch = function (it, attr, on) { return mkChip(it, attr, on); };
+        if (MK.S) {
+          var kidsS = MK.kids[MK.S.id] || [];
+          h = T('Mask') + kidsS.slice().reverse().slice(0, 12).map(function (k) { return ch(k, 'data-mkp="' + k.id + '" data-tip="Edit this one (it stays inside)"'); }).join('') +
+            (kidsS.length > 12 ? '<span class="op">+' + (kidsS.length - 12) + '</span>' : '') +
+            '<button type="button" class="mkt" data-act="mk-show" aria-pressed="' + !MK.S.mh + '" title="Draw the shape itself too, or use it only to clip">Show the shape</button>' +
+            '<button type="button" data-act="mk-shape" title="Pick the shape alone: move, resize or turn it over what is inside">Only the shape</button>' +
+            '<button type="button" data-act="mk-rel" title="Everything inside shows whole again">Release</button><button type="button" data-act="back">Done</button>';
+        } else if (MK.inside) {
+          var sibs = MK.kids[MK.inside.id] || [];
+          var I4 = function (act, label, d) { return '<button type="button" class="ic" data-arr="' + act + '" data-tip="' + label + '" aria-label="' + label + '"><svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round">' + d + '</svg></button>'; };
+          h = T('Inside a mask') + sibs.slice().reverse().slice(0, 12).map(function (k) { return ch(k, 'data-mkp="' + k.id + '" data-tip="Edit this one"', sel.items.indexOf(k) > -1); }).join('') +
+            I4('fwd', 'Forward', '<rect x="8" y="8" width="10" height="10" rx="1"/><path d="M13 11v4M11 13h4"/><path d="M5 15V5h10"/>') + I4('bwd', 'Backward', '<rect x="8" y="8" width="10" height="10" rx="1"/><path d="M11 13h4"/><path d="M5 15V5h10"/>') +
+            '<button type="button" data-act="mk-out" title="It shows whole again; the rest stays inside">Take out</button>' +
+            '<button type="button" data-act="mk-all" title="The shape with everything inside it">The whole mask</button><button type="button" data-act="back">Done</button>';
+        } else if (MK.roots.length > 1 && MK.cands.length) {
+          h = T('Clip by') + MK.cands.slice().reverse().map(function (c) { return ch(c, 'data-mks="' + c.id + '" data-tip="The others show only inside this one"'); }).join('') +
+            '<span class="op">Tap the shape the others show through</span><button type="button" data-act="back">Cancel</button>';
+        } else {
+          h = T('Mask') + '<span class="op">' + (MK.roots.length > 1 ? 'One of them must be a line, a vector path or a fill' : 'Pick the shape and what goes inside it') + '</span><button type="button" data-act="back">Done</button>';
+        }
       } else if (mode === 'align') { // where things sit, next to each other
         var I = function (act, label, d) { return '<button type="button" class="ic" data-arr="' + act + '" data-tip="' + label + '" aria-label="' + label + '"><svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round">' + d + '</svg></button>'; };
         h = T('Align') + I('l', 'Align left', '<path d="M4 3v18M8 7h10M8 15h6"/>') + I('cx', 'Align centres', '<path d="M12 3v18M6 7h12M8 15h8"/>') + I('r', 'Align right', '<path d="M20 3v18M6 7h10M10 15h6"/>') +
@@ -2749,6 +2894,7 @@
           (sel.items.length === 1 && sel.items[0].cv && !sel.items[0].cv.pa && o.toTool ? B('editcurve', 'Edit its points (Curve tool)', '<path d="M4 18C8 6 16 18 20 6"/><rect x="2.5" y="16.5" width="3" height="3" fill="currentColor"/><rect x="18.5" y="4.5" width="3" height="3" fill="currentColor"/>') : '') +
           (inkSel || sel.boxes.length ? B('arrange', 'Arrange (to the front, to the back)', '<rect x="9" y="9" width="11" height="11" rx="1" fill="currentColor"/><path d="M5 15V5h10"/>') : '') +
           (inkSel || sel.boxes.length ? B('flip', 'Flip, turn 90° (mirror it, or turn it a quarter)', '<path d="M12 3v18" stroke-dasharray="2 2"/><path d="M9 7L4 17h5zM15 7l5 10h-5z"/>') : '') + // (3.60, B3)
+          (sel.items.length > 1 || maskState().any ? B('mask', maskState().any ? 'Mask: what is inside, its shape, release' : 'Mask (the others show only inside one of them)', '<circle cx="12" cy="12" r="8.5"/><path d="M5 15.5l4.5-4.5 3.5 3.5 2.5-2.5 3.5 3.5"/><circle cx="14.5" cy="8.5" r="1.3" fill="currentColor"/>') : '') + // (3.65, #147)
           (sel.items.length > 1 || isShape ? B('bool', isShape ? 'Shape: join, cut out, overlap, exclude' : 'Combine shapes: join, cut out, overlap, exclude', '<path d="M3 6h11v11H3z"/><path d="M9 9h12v12H9z"/>') : '') +
           (sel.boxes.length && BX.hasImages(sel.boxes) ? B('imgout', 'Take images out (each becomes its own object)', '<rect x="3" y="6" width="13" height="12" rx="2"/><path d="M3 15l4-4 4 4M15 3h6v6M21 3l-7 7"/>') : '') +
           (sel.items.length ? B('warp', sel.warp ? 'Done distorting' : 'Distort (corners: perspective, sides: skew)', sel.warp ? '<path d="M5 12l5 5 9-10"/>' : '<path d="M4 6l16-2-2 16-14-3z"/><path d="M4 6l6 6M20 4l-8 8"/>') : '') +
@@ -2950,7 +3096,8 @@
       if (act === 'zoom') { o.zoomTo(sel.box); return; }
       if (act === 'copylink') { o.copyLink(sel.box); return; }
       if (act === 'cropreset') { setCrop(own(sel.items[0]), [0, 0, 0, 0]); commit(); return renderBar('crop'); }
-      if (act === 'color' || act === 'crop' || act === 'layer' || act === 'cop' || act === 'arrange' || act === 'flip' || act === 'align' || act === 'bool' || act === 'newnote' || act === 'lock') return renderBar(act);
+      if (act === 'color' || act === 'crop' || act === 'layer' || act === 'cop' || act === 'arrange' || act === 'flip' || act === 'align' || act === 'bool' || act === 'newnote' || act === 'lock' || act === 'mask') return renderBar(act);
+      if (b.dataset.mks || b.dataset.mkp || /^mk-/.test(act || '')) { maskAct(act, b.dataset); return; } // (3.65, #147/#148)
       if (act === 'nn-copy' || act === 'nn-move') {
         // What is picked, with the layers it is on (their look kept), its text boxes, and where it all sits.
         var out = [], bb = selBox(sel.items, sel.boxes);
@@ -3025,18 +3172,79 @@
       }
       if (act === 'del') { sel.items.forEach(function (it) { var l = layerOf(it); if (l) l.items.splice(l.items.indexOf(it), 1); }); if (sel.boxes.length) BX.remove(sel.boxes); setSel(null); done(); return; }
       if (act === 'dup') {
-        var map = {}, copies = sel.items.map(function (it) {
+        var map = {}, idm = {}, copies = sel.items.map(function (it) {
           var c = JSON.parse(JSON.stringify(it)); c.id = uid(it.t); delete c.ab; // (3.63) the copy joins where it lands
+          idm[it.id] = c.id;
           if (c.g) c.g = map[c.g] || (map[c.g] = uid('g'));
           shiftItem(c, 20, 20);
           (layerOf(it) || active()).items.push(c); return c;
         });
+        copies.forEach(function (c) { if (c.mi && idm[c.mi]) c.mi = idm[c.mi]; }); // (3.65) a mask copied with its shape: the copies clip each other; a thing copied alone stays in its mask
         var boxCopies = sel.boxes.length ? BX.dup(sel.boxes, 20, 20) : [];
         done(); setSel(copies, boxCopies); return;
       }
       if (act === 'group') { var g = uid('g'); sel.items.slice().forEach(function (it) { var t = own(it); t.g = g; delete t.co; }); if (sel.boxes.length) BX.setGroup(sel.boxes, g, 1); render(); commit(); renderBar(); return; }
       if (act === 'ungroup') { sel.items.slice().forEach(function (it) { var t = own(it); delete t.g; delete t.co; }); if (sel.boxes.length) BX.setGroup(sel.boxes, null); render(); commit(); renderBar(); return; }
     });
+
+    // ---- Masks (3.65, #147/#148): a line, vector path or fill becomes a window the things inside it show through ----
+    // What is picked, read for the Mask card: S, a mask's shape with what it clips (nothing else besides); inside, the shape
+    // whose things are picked (and not the shape); roots, the picked things not inside a picked shape; cands, the roots that
+    // can clip (lines, vector paths, fills); any, something picked is a mask's shape or inside one.
+    function maskState() {
+      var kids = maskKids(), picked = {}, byId = {};
+      layers.forEach(function (l) { l.items.forEach(function (it) { byId[it.id] = it; }); });
+      var live = function (it) { return !!(it.mi && kids[it.mi] && canMask(byId[it.mi])); };
+      sel.items.forEach(function (it) { picked[it.id] = 1; });
+      var roots = sel.items.filter(function (it) { return !(live(it) && picked[it.mi]); });
+      var r = { kids: kids, byId: byId, roots: roots, cands: roots.filter(canMask), S: null, inside: null, any: sel.items.some(function (it) { return live(it) || (kids[it.id] && canMask(it)); }) };
+      if (roots.length === 1 && canMask(roots[0]) && kids[roots[0].id]) r.S = roots[0];
+      else if (roots.length && roots.every(function (it) { return live(it) && it.mi === roots[0].mi; })) r.inside = byId[roots[0].mi];
+      return r;
+    }
+    function mkChip(it, attr, on) { // a small picture of one thing, as a button
+      var b = itemBox(it), pd = Math.max(2, Math.max(b.w, b.h) * 0.08), n = 'mkc' + it.id + '-';
+      var inner = bare(itemSvg1(it, true)).replace(/\bid="([^"]+)"/g, 'id="' + n + '$1"').replace(/url\(#([^)]+)\)/g, 'url(#' + n + '$1)');
+      return '<button type="button" class="mkc" ' + attr + (on ? ' aria-pressed="true"' : '') + ' aria-label="' + (it.t === 'f' ? 'Fill' : it.t === 'i' ? 'Picture' : it.t === 'x' ? 'Text art' : 'Line') + '">' +
+        '<svg viewBox="' + [b.x - pd, b.y - pd, b.w + 2 * pd, b.h + 2 * pd].map(function (v) { return v.toFixed(1); }).join(' ') + '" width="30" height="30" style="color:var(--ink)">' + inner + '</svg></button>';
+    }
+    // The roots picked (and not the shape, nor what clips the shape) go inside the shape; a shape already clipping things takes
+    // more in, and a mask can go inside another (nested). A line is put just in front of what it clips (its edge stays clear),
+    // a fill just behind it (a backdrop), when they share a layer. One undo step.
+    function makeMask(sid) {
+      var MK = maskState(), S = MK.byId[sid]; if (!S || !canMask(S) || sel.items.indexOf(S) < 0) return;
+      var up = {}, c = S, n = 0; while (c && c.mi && n++ < 30) { up[c.mi] = 1; c = MK.byId[c.mi]; }
+      var go = MK.roots.filter(function (it) { return it !== S && !up[it.id]; });
+      if (!go.length) { o.notice('Pick what goes inside it too.'); return; }
+      var news = go.map(function (it) { var t = own(it); t.mi = S.id; invalidate(t); return t; });
+      var sub = news.slice(), kk = maskKids(); // what it now clips, with what those clip in turn
+      for (var q = 0; q < sub.length; q++) (kk[sub[q].id] || []).forEach(function (k) { if (k !== S && sub.indexOf(k) < 0) sub.push(k); });
+      var L = layerOf(S), its = L ? L.items : [], on = sub.filter(function (t) { return its.indexOf(t) > -1; });
+      if (on.length) {
+        var si = its.indexOf(S), idx = on.map(function (t) { return its.indexOf(t); }), hi = Math.max.apply(null, idx), lo = Math.min.apply(null, idx);
+        if (S.t === 's' && si < hi) { var top = its[hi]; its.splice(si, 1); its.splice(its.indexOf(top) + 1, 0, S); }
+        else if (S.t !== 's' && si > lo) { var bot = its[lo]; its.splice(si, 1); its.splice(its.indexOf(bot), 0, S); }
+      }
+      done(); setSel([S]); renderBar('mask');
+      o.notice(go.length === 1 ? 'Masked: it shows only inside the shape. Tap it to edit it.' : 'Masked: they show only inside the shape. Tap one to edit it.');
+    }
+    function maskAct(act, ds) {
+      if (ds.mks) { makeMask(ds.mks); return; }
+      var MK = maskState();
+      if (ds.mkp) { var k = MK.byId[ds.mkp]; if (k) { setSel([k], [], true); renderBar(); } return; }
+      if (act === 'mk-show' && MK.S) { var t = own(MK.S); if (t.mh) delete t.mh; else t.mh = 1; invalidate(t); done(); renderBar('mask'); return; }
+      if (act === 'mk-shape' && MK.S) { setSel([MK.S], [], true); renderBar(); o.notice('The shape alone: move, resize or turn it over what is inside.'); return; }
+      if (act === 'mk-all') { var sh = MK.inside; if (sh) { setSel([sh]); renderBar('mask'); } return; }
+      if (act === 'mk-rel' && MK.S) {
+        var S = MK.S, back = (MK.kids[S.id] || []).map(function (it) { var t = own(it); delete t.mi; invalidate(t); return t; });
+        if (S.mh) { var ts = own(S); delete ts.mh; invalidate(ts); }
+        done(); setSel(back.concat([itemById(S.id)].filter(Boolean)), [], true); renderBar(); o.notice('Released: everything shows whole again.'); return;
+      }
+      if (act === 'mk-out') {
+        var out = sel.items.filter(function (it) { return it.mi && MK.byId[it.mi]; }).map(function (it) { var t = own(it); delete t.mi; invalidate(t); return t; });
+        done(); setSel(out, [], true); renderBar(); return;
+      }
+    }
 
     // ---- Shapes: several items become one non-destructive boolean; the bottom one decides its layer and place ----
     function makeShape(op) {
@@ -3051,7 +3259,7 @@
       var home = parts[0].l, at = parts[0].ii;
       var g0 = parts[0].it.g, sameG = parts.every(function (p) { return p.it.g === g0; });
       var shape = { id: uid('b'), t: 'b', op: op, c: 'ink', o: 1, k: parts.map(function (p) {
-        var c = JSON.parse(JSON.stringify(p.it)); if (p.l !== home) c.L = p.l.id; delete c.g; delete c.co; return c;
+        var c = JSON.parse(JSON.stringify(p.it)); if (p.l !== home) c.L = p.l.id; delete c.g; delete c.co; delete c.mi; delete c.mh; return c;
       }) };
       if (sameG && g0) shape.g = g0;
       parts.slice().reverse().forEach(function (p) { p.l.items.splice(p.l.items.indexOf(p.it), 1); });
@@ -3175,7 +3383,7 @@
     function pickAt(p) { // the top thing under a tap: an item, or else a text box
       for (var li = layers.length - 1; li >= 0; li--) {
         if (!inScope(layers[li])) continue;
-        for (var j = layers[li].items.length - 1; j >= 0; j--) if (!lockedS(layers[li].items[j]) && hits(layers[li].items[j], p[0], p[1], 8 / Z())) return { it: layers[li].items[j] };
+        for (var j = layers[li].items.length - 1; j >= 0; j--) if (!lockedS(layers[li].items[j]) && hits(layers[li].items[j], p[0], p[1], 8 / Z()) && seenAt(layers[li].items[j], p[0], p[1])) return { it: layers[li].items[j] }; // (3.65) not where a mask hides it
       }
       var bh = BX && BX.at(p[0], p[1], scopeId); return bh ? { box: bh } : null;
     }
@@ -3287,11 +3495,12 @@
     var repl = null;
     function replaceStart() {
       if (!sel || !sel.items.length) return;
-      var ids = {}, before = {}, L = null, at = Infinity, g = sel.items[0].g || null;
-      sel.items.forEach(function (it) { ids[it.id] = 1; if (it.g !== g) g = null; });
+      var ids = {}, before = {}, L = null, at = Infinity, g = sel.items[0].g || null, mi = sel.items[0].mi || null, mh = false;
+      sel.items.forEach(function (it) { ids[it.id] = 1; if (it.g !== g) g = null; if (it.mi !== mi) mi = null; if (it.mh) mh = true; });
+      if (mi && ids[mi]) mi = null;
       layers.forEach(function (l) { l.items.forEach(function (it, i) { before[it.id] = 1; if (ids[it.id] && (!L || l === L)) { if (!L) L = l; at = Math.min(at, i); } }); });
       if (!L) return;
-      repl = { ids: ids, before: before, layer: L.id, at: at, g: g };
+      repl = { ids: ids, before: before, layer: L.id, at: at, g: g, mi: mi, mh: mh }; // (3.65) inside a mask: the new version goes inside too
       setSel(null); replaceBar();
       if (o.toTool) o.toTool('pen');
     }
@@ -3317,7 +3526,14 @@
       if (!L) { o.notice('Its layer is gone, so there is nothing to replace.'); repl = null; replaceBar(); return; }
       layers.forEach(function (l) { l.items = l.items.filter(function (it) { return !R.ids[it.id] && fresh.indexOf(it) < 0; }); });
       var at = Math.min(R.at, L.items.length);
-      fresh.forEach(function (it) { if (R.g) it.g = R.g; else delete it.g; invalidate(it); });
+      fresh.forEach(function (it) { if (R.g) it.g = R.g; else delete it.g; if (R.mi) it.mi = R.mi; invalidate(it); });
+      // (3.65, #148) A mask's shape replaced: what it clipped is clipped by the new version (its first line or fill).
+      var ns = fresh.filter(canMask)[0];
+      layers.forEach(function (l) { l.items.forEach(function (it, i) {
+        if (!it.mi || !R.ids[it.mi]) return;
+        var t = JSON.parse(JSON.stringify(it)); if (ns) t.mi = ns.id; else delete t.mi; l.items[i] = t;
+      }); });
+      if (ns && R.mh) ns.mh = 1;
       Array.prototype.splice.apply(L.items, [at, 0].concat(fresh));
       repl = null; replaceBar(); done('ink');
       if (o.toTool) o.toTool('lasso'); setSel(fresh, []);
@@ -3775,7 +3991,7 @@
         for (var i = l.items.length - 1; i >= 0; i--) {
           var it = l.items[i];
           var sliceF = opt.erase.m === 'slice' && it.t === 'f';
-          if (it.t === 'i' || it.t === 'b' || lockedE(it) || (!sliceF && !hits(it, p[0], p[1], r))) continue; // locked things, images and shapes are removed with Select › Delete, never rubbed out by accident
+          if (it.t === 'i' || it.t === 'b' || lockedE(it) || (!sliceF && !hits(it, p[0], p[1], r)) || !seenAt(it, p[0], p[1])) continue; // locked things, images and shapes are removed with Select › Delete, never rubbed out by accident
           var e = elOf(it);
           if (sliceF) { // a colour fill: only the part under the eraser goes
             var fres = sliceFill(it, p[0], p[1], r);
@@ -4116,14 +4332,15 @@
   // For moving drawings between notes: shift them, and give items, collectives and layers new ids.
   function shiftAll(layers, dx, dy) { layers.forEach(function (l) { l.items.forEach(function (it) { shiftItem(it, dx, dy); invalidate(it); }); }); }
   function freshIds(layers) {
-    var lmap = {}, gmap = {};
-    var re = function (it) { inkJSON.delete(it); thumbOk.delete(it); it.id = uid(it.t || 's'); delete it.ab; if (it.g) it.g = gmap[it.g] || (gmap[it.g] = uid('g')); if (it.t === 'b') it.k.forEach(re); };
+    var lmap = {}, gmap = {}, imap = {};
+    var re = function (it) { inkJSON.delete(it); thumbOk.delete(it); var was = it.id; it.id = uid(it.t || 's'); imap[was] = it.id; delete it.ab; if (it.g) it.g = gmap[it.g] || (gmap[it.g] = uid('g')); if (it.t === 'b') it.k.forEach(re); };
     layers.forEach(function (l) {
       var nid = uid('L'); lmap[l.id] = nid; l.id = nid;
       if (l.gid) l.gid = gmap['L' + l.gid] || (gmap['L' + l.gid] = uid('G'));
       l.items.forEach(re);
     });
     layers.forEach(function (l) { l.items.forEach(function fixL(it) { if (it.t === 'b') it.k.forEach(function (p) { if (p.L) p.L = lmap[p.L] || undefined; fixL(p); }); }); });
+    layers.forEach(function (l) { l.items.forEach(function (it) { if (it.mi) { if (imap[it.mi]) it.mi = imap[it.mi]; else delete it.mi; } }); }); // (3.65) a mask goes with its shape, or not at all
     return { layers: lmap, groups: gmap };
   }
   function boundsOf(layers) { var all = []; layers.forEach(function (l) { all = all.concat(l.items); }); return unionBox(all); }

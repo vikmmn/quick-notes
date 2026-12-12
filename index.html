@@ -722,6 +722,9 @@ try { (function () { var p = JSON.parse(localStorage.getItem('qn-pen') || '{}'),
   .inkbar .ib { width: 38px; height: 38px; min-height: 0 !important; padding: 0 !important; display: inline-grid; place-items: center; border-radius: 10px; }
   .inkbar .bt { font: 600 11.5px/1 var(--font); letter-spacing: .06em; text-transform: uppercase; color: var(--muted); padding: 0 6px 0 4px; width: 100%; }
   .inkbar .ptsw { padding: 3px !important; min-height: 0 !important; line-height: 0; border-radius: 9px; } .inkbar .ptsw[aria-pressed=true] { outline: 2px solid var(--accent); outline-offset: 1px; }
+  /* (3.65, #147/#148) the Mask card: small pictures of what is inside (tap one to edit it), Show the shape; an artboard's Clip contents */
+  .inkbar .mkc { padding: 3px !important; min-height: 0 !important; line-height: 0; border-radius: 9px; background: var(--field, transparent); } .inkbar .mkc[aria-pressed=true] { outline: 2px solid var(--accent); outline-offset: 1px; }
+  .inkbar .mkt[aria-pressed=true], .abbar [data-ab=clip][aria-pressed=true] { background: var(--accent-soft); color: var(--accent); }
   #penColPop { max-width: 230px; }
   /* The page behind everything (3.19). It reaches far beyond the page in every direction; the grid lines up with the page. */
   .page-bg { position: absolute; left: -60000px; top: -60000px; width: 120000px; height: 120000px; pointer-events: none; z-index: 0;
