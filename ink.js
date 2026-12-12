@@ -134,7 +134,7 @@
   function validAb(a) { return !!a && typeof a === 'object' && !Array.isArray(a) && typeof a.id === 'string' && a.id && [a.x, a.y, a.w, a.h].every(function (v) { return typeof v === 'number' && isFinite(v); }) && a.w > 0 && a.h > 0; }
   function abFrom(list, into) { (Array.isArray(list) ? list : []).forEach(function (a) { if (validAb(a) && !into.some(function (b) { return b.id === a.id; })) into.push(a); }); return into; }
   // Every key this version puts on an item. pc and cva stay on this device (they are not written to Drive); the rest is what toJSON writes.
-  var ITEM_KEYS = { id: 1, t: 1, c: 1, L: 1, cs: 1, pt: 1, o: 1, g: 1, co: 1, lk: 1, d: 1, ps: 1, pd: 1, pr: 1, pc: 1, op: 1, k: 1, src: 1, x: 1, y: 1, w: 1, h: 1, r: 1, cp: 1, mk: 1, ttl: 1, pg: 1, of: 1, txt: 1, fs: 1, font: 1, b: 1, s: 1, f: 1, st: 1, th: 1, cv: 1, cva: 1, p: 1, dk: 1, ab: 1, mi: 1, mh: 1 };
+  var ITEM_KEYS = { id: 1, t: 1, c: 1, L: 1, cs: 1, pt: 1, o: 1, g: 1, co: 1, lk: 1, d: 1, ps: 1, pd: 1, pr: 1, pc: 1, op: 1, k: 1, src: 1, x: 1, y: 1, w: 1, h: 1, r: 1, cp: 1, mk: 1, ttl: 1, pg: 1, of: 1, txt: 1, fs: 1, font: 1, b: 1, s: 1, f: 1, st: 1, th: 1, cv: 1, cva: 1, p: 1, dk: 1, ab: 1, mi: 1, mh: 1, vs: 1, sh: 1 };
   function has(o, k) { return Object.prototype.hasOwnProperty.call(o, k); }
   function setKey(o, k, v) { Object.defineProperty(o, k, { value: v, writable: true, enumerable: true, configurable: true }); } // also safe for a key named __proto__
   function unknownType(it) { return !!it && typeof it === 'object' && !Array.isArray(it) && ((it.t != null && !has(KNOWN_T, it.t)) || (it.t === 'b' && Array.isArray(it.k) && it.k.some(unknownType))); }
@@ -224,6 +224,9 @@
           // tilt changes how strong the ink is, a fourth number: the ink's strength there (0–1).
           x.p = it.p.map(function (q) { var o = [r1(q[0]), r1(q[1]), Math.round((q[2] == null ? 0.5 : q[2]) * 100) / 100]; if (q[3] != null) o.push(Math.round(q[3] * 100) / 100); return o; });
           if (it.dk) x.dk = Math.round(it.dk * 100) / 100; // (3.49, #176) Pressure › Darkness; after the points, where 3.46–3.48 put it back too
+          // (3.66) a vector path's exact stroke and fill, and a live shape's settings: last, where 3.46–3.65 write them back unchanged
+          if (it.vs && typeof it.vs === 'object') x.vs = shSave(it.vs);
+          var shv = shOf(it); if (shv) x.sh = shSave(shv);
         }
         for (var uk in it) if (has(it, uk) && !has(ITEM_KEYS, uk) && !has(x, uk)) setKey(x, uk, it[uk]); // (3.46) fields from a newer version, unchanged
         return x;
@@ -292,7 +295,7 @@
     return out + d.slice(st);
   }
   var staleItems = new WeakSet(); // changed in place since last drawn (3.38: a redraw makes these afresh)
-  function invalidate(it) { abSrc.delete(it); cache.delete(it); boxCache.delete(it); staleItems.add(it); inkJSON.delete(it); thumbOk.delete(it); svgC.delete(it); }
+  function invalidate(it) { vecC.delete(it); abSrc.delete(it); cache.delete(it); boxCache.delete(it); staleItems.add(it); inkJSON.delete(it); thumbOk.delete(it); svgC.delete(it); }
   // (3.48.0, #175) Each line's page markup is kept too (same rule as the saved text below): opening a note again, adding a
   // layer or any full redraw no longer works out every line's outline markup again (fading lines were the slowest).
   var svgC = new WeakMap();
@@ -631,6 +634,7 @@
     if (it.t === 'x') return textSvg(it, plain);
     if (it.t === 'i') return it.mk && it.mk !== 'pdf' ? embedSvg(it, plain) : imageSvg(it);
     if (it.t === 'b') return boolSvg(it);
+    if (vsOf(it)) return vecSvg(it); // (3.66) an exact stroke and a fill
     if (it.cs && DEFS[it.cs] && it.p && it.p.length) return DEFS[it.cs].k === 'line' ? lineSvg(it, DEFS[it.cs]) : tipSvg(it, DEFS[it.cs]);
     if (it.pt && DEFS[it.pt] && it.t === 'f') {
       var pid = 'pt-' + it.id, po = (it.o == null ? 1 : it.o) * (it.co || 1);
@@ -653,8 +657,228 @@
       (B.blend ? ' style="mix-blend-mode:' + B.blend + '"' : '') + '/>';
     return fade ? '<g data-i="' + it.id + '">' + fadeMask(it) + path + '</g>' : path;
   }
+  // ---- (3.66) Vector paths V2: stroke and fill kept apart, and live shapes ----
+  // A vector path (a stroke whose cv has pa) may have vs, its exact look: drawn as a true path (no pen brush), its stroke
+  // widthOf(it) wide (s and b as for every line) in colour c at opacity o, and a fill. vs = {
+  //   n: 1 no stroke · cp: 'b' butt | 's' square ends (none: round) · j: 'm' mitre | 'b' bevel corners (none: round)
+  //   da: dashes [dash, gap, …] in stroke widths · pp: [start, middle, end] widths along the path, 0–1 (a pressure profile)
+  //   fc: fill colour (none: no fill) · fo: fill opacity (none: 1) }
+  // A path without vs keeps the pen brush look of 3.64. Older versions (3.46 on) keep vs untouched and draw the pen line.
+  // A live shape also has sh = { k: 'rect' | 'ell' | 'poly' | 'star', x, y: its own top-left corner on the page, w, h,
+  //   r: its turn (radians), f: 1 mirrored, rc: corner size (rect: one number or four, top-left first, clockwise),
+  //   ck: 's' straight | 'c' concave corners (none: round), n: sides or points, ir: a star's inner size (0–1),
+  //   a0, a1: an ellipse's start and end (degrees, 0 = right, clockwise), ek: 'pie' | 'chord' | 'arc' }.
+  // Its nodes are made from sh. When something (an older version, Nodes, a distortion) leaves nodes that sh doesn't make,
+  // tried again with the frame moved, turned or mirrored to match, it is an ordinary path and sh is no longer written.
+  function vsOf(it) { return it && it.t === 's' && it.vs && typeof it.vs === 'object' && !Array.isArray(it.vs) && it.cv && it.cv.pa ? it.vs : null; }
+  function bezD(c, cl) {
+    var f = function (q) { return q[0].toFixed(2) + ' ' + q[1].toFixed(2); };
+    if (!c || !c.length) return '';
+    var d = 'M' + f(c[0]);
+    for (var i = 1; i + 2 < c.length; i += 3) d += 'C' + f(c[i]) + ' ' + f(c[i + 1]) + ' ' + f(c[i + 2]);
+    return cl && c.length > 3 ? d + 'Z' : d;
+  }
+  var VCAP = { r: 'round', b: 'butt', s: 'square' }, VJOIN = { r: 'round', m: 'miter', b: 'bevel' };
+  function vDash(vs, w) { // the dashes in page units, or null for a solid line
+    if (!Array.isArray(vs.da) || !vs.da.length) return null;
+    var a = vs.da.map(function (v) { return Math.max(0, +v || 0) * w; }), sum = a.reduce(function (s, v) { return s + v; }, 0);
+    if (sum < 0.05) return null;
+    return a.length % 2 ? a.concat(a) : a;
+  }
+  function ppAt(pp, t) { // the width (0–1) at t along the path, smoothly through start, middle and end
+    var a, b, u; if (t < 0.5) { a = +pp[0]; b = +pp[1]; u = t * 2; } else { a = +pp[1]; b = +pp[2]; u = t * 2 - 1; }
+    a = isFinite(a) ? a : 1; b = isFinite(b) ? b : 1;
+    return Math.max(0, a + (b - a) * (1 - Math.cos(Math.PI * u)) / 2);
+  }
+  // A stroke with a pressure profile: its outline as rings (quads along it, wedges at its bends, caps), all turning the same
+  // way, so filled as one shape (nonzero) they make the stroke with no seams.
+  var vecC = new WeakMap();
+  function vecRings(it) {
+    var got = vecC.get(it); if (got) return got;
+    var vs = it.vs, P = it.p || [], w = widthOf(it), cap = vs.cp || 'r', jn = vs.j || 'r', n = P.length, L = [0], i;
+    for (i = 1; i < n; i++) L.push(L[i - 1] + Math.hypot(P[i][0] - P[i - 1][0], P[i][1] - P[i - 1][1]));
+    var tot = n ? L[n - 1] : 0, cl = !!(it.cv && it.cv.cl), rings = [];
+    var half = function (s) { return w * ppAt(vs.pp, tot ? s / tot : 0) / 2; };
+    var circle = function (c, r) { if (r < 0.01) return; var m = Math.max(10, Math.min(40, Math.ceil(r * 1.2))), g = []; for (var k = 0; k < m; k++) g.push([c[0] + r * Math.cos(2 * Math.PI * k / m), c[1] + r * Math.sin(2 * Math.PI * k / m)]); rings.push(g); };
+    var at = function (s) { // the point at distance s along the line
+      var j = 1; while (j < n - 1 && L[j] < s) j++;
+      var a = P[j - 1], b = P[j], seg = L[j] - L[j - 1], t = seg > 0 ? Math.max(0, Math.min(1, (s - L[j - 1]) / seg)) : 0;
+      return [a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t, s];
+    };
+    var dash = vDash(vs, w), runs = [];
+    if (!dash || tot < 0.01) runs.push([0, tot]);
+    else if (tot / dash.reduce(function (s, v) { return s + v; }, 0) > 4000) runs.push([0, tot]); // too fine to show: solid
+    else for (var s0 = 0, di = 0; s0 < tot; di++) { var ln = dash[di % dash.length]; if (di % 2 === 0) runs.push([s0, Math.min(tot, s0 + ln)]); s0 += ln; }
+    var whole = runs.length === 1 && runs[0][0] <= 0 && runs[0][1] >= tot;
+    var capAt = function (q, d, r) { // d: the outward direction at this end
+      if (cap === 'r') circle(q, r);
+      else if (cap === 's' && r > 0.01) { var nx = -d[1], ny = d[0]; rings.push([[q[0] + nx * r, q[1] + ny * r], [q[0] + nx * r + d[0] * r, q[1] + ny * r + d[1] * r], [q[0] - nx * r + d[0] * r, q[1] - ny * r + d[1] * r], [q[0] - nx * r, q[1] - ny * r]]); }
+    };
+    var join = function (V, d1, d2, r) { // between a segment going d1 and the next going d2, at V
+      var cr = d1[0] * d2[1] - d1[1] * d2[0], dt = d1[0] * d2[0] + d1[1] * d2[1];
+      if (r < 0.01 || (Math.abs(cr) < 1e-5 && dt > 0)) return;
+      var sd = cr > 0 ? -1 : 1, a = [V[0] - d1[1] * r * sd, V[1] + d1[0] * r * sd], b = [V[0] - d2[1] * r * sd, V[1] + d2[0] * r * sd]; // the outer side
+      var big = dt < Math.cos(15 * Math.PI / 180);
+      if (big && jn === 'r') { circle(V, r); return; }
+      if (big && jn === 'm') { var hx = a[0] - V[0] + b[0] - V[0], hy = a[1] - V[1] + b[1] - V[1], hl = Math.hypot(hx, hy), cosh = Math.sqrt(Math.max(0, (1 + dt) / 2));
+        if (hl > 1e-9 && cosh > 1e-6 && 1 / cosh <= 4) { var ml = r / cosh; rings.push([[V[0], V[1]], a, [V[0] + hx / hl * ml, V[1] + hy / hl * ml], b]); return; } }
+      rings.push([[V[0], V[1]], a, b]);
+    };
+    runs.forEach(function (run) {
+      var pts = [at(run[0])];
+      for (var k = 0; k < n; k++) if (L[k] > run[0] + 1e-6 && L[k] < run[1] - 1e-6) pts.push([P[k][0], P[k][1], L[k]]);
+      if (run[1] - run[0] > 1e-6) pts.push(at(run[1]));
+      var segs = [];
+      for (var m = 1; m < pts.length; m++) {
+        var a = pts[m - 1], b = pts[m], dx = b[0] - a[0], dy = b[1] - a[1], d = Math.hypot(dx, dy); if (d < 1e-6) continue;
+        var ux = dx / d, uy = dy / d, ra = half(a[2]), rb = half(b[2]);
+        rings.push([[a[0] - uy * ra, a[1] + ux * ra], [b[0] - uy * rb, b[1] + ux * rb], [b[0] + uy * rb, b[1] - ux * rb], [a[0] + uy * ra, a[1] - ux * ra]]);
+        segs.push({ a: a, b: b, d: [ux, uy] });
+      }
+      for (var q = 1; q < segs.length; q++) join(segs[q].a, segs[q - 1].d, segs[q].d, half(segs[q].a[2]));
+      if (!segs.length) { if (cap !== 'b') capAt(pts[0], [1, 0], half(pts[0][2])); return; } // a dot
+      if (whole && cl) { join(segs[0].a, segs[segs.length - 1].d, segs[0].d, half(0)); return; }
+      var f0 = segs[0], f1 = segs[segs.length - 1];
+      capAt(f0.a, [-f0.d[0], -f0.d[1]], half(f0.a[2])); capAt(f1.b, f1.d, half(f1.b[2]));
+    });
+    rings = rings.map(function (g) { var ar = 0; for (var k = 0; k < g.length; k++) { var u = g[k], v = g[(k + 1) % g.length]; ar += u[0] * v[1] - v[0] * u[1]; } return ar < 0 ? g.reverse() : g; });
+    var dd = rings.map(function (g) { return 'M' + g.map(function (q) { return q[0].toFixed(2) + ' ' + q[1].toFixed(2); }).join('L') + 'Z'; }).join('');
+    vecC.set(it, dd); return dd;
+  }
+  function vecSvg(it) {
+    var vs = it.vs, d = bezD(it.cv.c, !!it.cv.cl), w = widthOf(it), o = it.o == null ? 1 : it.o, co = it.co || 1, h = '';
+    var fo = vs.fo == null ? 1 : +vs.fo;
+    if (vs.fc) h += '<path d="' + d + '" fill="' + colorOf(vs.fc) + '"' + (fo !== 1 ? ' fill-opacity="' + fo + '"' : '') + '/>';
+    if (!vs.n && d) {
+      if (Array.isArray(vs.pp)) h += '<path d="' + vecRings(it) + '" fill="' + colorOf(it.c) + '"' + (o !== 1 ? ' fill-opacity="' + o + '"' : '') + '/>';
+      else { var da = vDash(vs, w);
+        h += '<path d="' + d + '" fill="none" stroke="' + colorOf(it.c) + '" stroke-width="' + w.toFixed(2) + '" stroke-linecap="' + (VCAP[vs.cp] || 'round') + '" stroke-linejoin="' + (VJOIN[vs.j] || 'round') + '"' +
+          (da ? ' stroke-dasharray="' + da.map(function (v) { return v.toFixed(2); }).join(' ') + '"' : '') + (o !== 1 ? ' stroke-opacity="' + o + '"' : '') + '/>'; }
+    }
+    return '<g data-i="' + it.id + '"' + (co !== 1 ? ' opacity="' + co + '"' : '') + '>' + h + '</g>';
+  }
+  function vecCanvas(ctx, it, col, fcol, alpha) { // the same on a canvas (the page picture, the fill tool's walls)
+    var vs = it.vs, P = new Path2D(bezD(it.cv.c, !!it.cv.cl));
+    if (vs.fc) { ctx.globalAlpha = alpha * (vs.fo == null ? 1 : +vs.fo); ctx.fillStyle = fcol; ctx.fill(P, 'nonzero'); }
+    if (vs.n) return;
+    ctx.globalAlpha = alpha * (it.o == null ? 1 : it.o);
+    if (Array.isArray(vs.pp)) { ctx.fillStyle = col; ctx.fill(new Path2D(vecRings(it)), 'nonzero'); return; }
+    var w = widthOf(it), da = vDash(vs, w);
+    ctx.lineWidth = w; ctx.lineCap = VCAP[vs.cp] || 'round'; ctx.lineJoin = VJOIN[vs.j] || 'round'; ctx.miterLimit = 4; ctx.strokeStyle = col;
+    if (ctx.setLineDash) ctx.setLineDash(da || []);
+    ctx.stroke(P); if (ctx.setLineDash) ctx.setLineDash([]);
+  }
+
+  // Live shapes: their nodes, worked out from sh.
+  var SH_K = { rect: 1, ell: 1, poly: 1, star: 1 };
+  function shOk(sh) { return !!sh && typeof sh === 'object' && SH_K[sh.k] === 1 && [sh.x, sh.y, sh.w, sh.h].every(function (v) { return typeof v === 'number' && isFinite(v); }) && sh.w > 0.01 && sh.h > 0.01; }
+  function arcSegs(cx, cy, rx, ry, a0, sw) { // cubic pieces of an elliptic arc from angle a0 sweeping sw (radians; + = clockwise on the page), none over 90°
+    var m = Math.max(1, Math.ceil(Math.abs(sw) / (Math.PI / 2) - 1e-9)), d = sw / m, k = 4 / 3 * Math.tan(d / 4), out = [];
+    for (var i = 0; i < m; i++) {
+      var t0 = a0 + d * i, t1 = t0 + d, c0 = Math.cos(t0), s0 = Math.sin(t0), c1 = Math.cos(t1), s1 = Math.sin(t1);
+      out.push([[cx + rx * c0, cy + ry * s0], [cx + rx * (c0 - k * s0), cy + ry * (s0 + k * c0)], [cx + rx * (c1 + k * s1), cy + ry * (s1 - k * c1)], [cx + rx * c1, cy + ry * s1]]);
+    }
+    return out;
+  }
+  function angN(a) { while (a > Math.PI) a -= 2 * Math.PI; while (a < -Math.PI) a += 2 * Math.PI; return a; }
+  function cornerRun(P, V, N, r, kind) { // a corner of a polygon: one point, two (straight), or an arc (round, concave)
+    var l1 = Math.hypot(P[0] - V[0], P[1] - V[1]), l2 = Math.hypot(N[0] - V[0], N[1] - V[1]);
+    if (!(r > 0.01) || l1 < 1e-6 || l2 < 1e-6) return [{ pt: V }];
+    var d1 = [(P[0] - V[0]) / l1, (P[1] - V[1]) / l1], d2 = [(N[0] - V[0]) / l2, (N[1] - V[1]) / l2];
+    var th = Math.acos(Math.max(-1, Math.min(1, d1[0] * d2[0] + d1[1] * d2[1])));
+    if (th < 0.01 || th > Math.PI - 0.01) return [{ pt: V }];
+    var t = r / Math.tan(th / 2), lim = Math.min(l1, l2) / 2;
+    if (t > lim) { t = lim; r = t * Math.tan(th / 2); }
+    var A = [V[0] + d1[0] * t, V[1] + d1[1] * t], B = [V[0] + d2[0] * t, V[1] + d2[1] * t];
+    if (kind === 's') return [{ pt: A }, { pt: B }];
+    if (kind === 'c') { var c0 = Math.atan2(d1[1], d1[0]); return [{ segs: arcSegs(V[0], V[1], t, t, c0, angN(Math.atan2(d2[1], d2[0]) - c0)) }]; }
+    var bx = d1[0] + d2[0], by = d1[1] + d2[1], bl = Math.hypot(bx, by), cd = r / Math.sin(th / 2), C = [V[0] + bx / bl * cd, V[1] + by / bl * cd];
+    var b0 = Math.atan2(A[1] - C[1], A[0] - C[0]);
+    return [{ segs: arcSegs(C[0], C[1], r, r, b0, angN(Math.atan2(B[1] - C[1], B[0] - C[0]) - b0)) }];
+  }
+  function runsToNodes(runs, cl) { // points and arcs, in order → path nodes (the same point twice becomes one node)
+    var N = [], same = function (a, b) { return Math.hypot(a[0] - b[0], a[1] - b[1]) < 0.01; };
+    var put = function (a, i, o, t) { var last = N[N.length - 1]; if (last && same(last.a, a)) { last.o = o; last.t = 's'; return; } N.push({ a: a, i: i, o: o, t: t }); };
+    runs.forEach(function (r) {
+      if (r.pt) { put(r.pt.slice(), r.pt.slice(), r.pt.slice(), 'c'); return; }
+      r.segs.forEach(function (s, j) {
+        if (j === 0) put(s[0].slice(), s[0].slice(), s[1].slice(), 'c'); else N[N.length - 1].o = s[1].slice();
+        N.push({ a: s[3].slice(), i: s[2].slice(), o: s[3].slice(), t: 'c' });
+      });
+    });
+    if (cl && N.length > 1 && same(N[0].a, N[N.length - 1].a)) { var z = N.pop(); N[0].i = z.i; }
+    N.forEach(function (nd) { nd.t = CV().path.inferType(nd); });
+    return N;
+  }
+  function shLocal(sh) { // { n: nodes in the shape's own box (0…w, 0…h), cl }
+    var w = sh.w, h = sh.h, ck = sh.ck === 's' || sh.ck === 'c' ? sh.ck : 'r', V = [], R = [], i, n;
+    if (sh.k === 'ell') {
+      var full = sh.a0 == null && sh.a1 == null, a0 = (+sh.a0 || 0) * Math.PI / 180, a1 = (sh.a1 == null ? 360 : +sh.a1) * Math.PI / 180, sw = a1 - a0;
+      while (sw <= 1e-6) sw += 2 * Math.PI; while (sw > 2 * Math.PI + 1e-6) sw -= 2 * Math.PI;
+      if (full || Math.abs(sw - 2 * Math.PI) < 1e-4) return { n: runsToNodes([{ segs: arcSegs(w / 2, h / 2, w / 2, h / 2, a0, 2 * Math.PI) }], true), cl: true };
+      var ek = sh.ek === 'chord' || sh.ek === 'arc' ? sh.ek : 'pie', runs = [{ segs: arcSegs(w / 2, h / 2, w / 2, h / 2, a0, sw) }];
+      if (ek === 'pie') runs.push({ pt: [w / 2, h / 2] });
+      return { n: runsToNodes(runs, ek !== 'arc'), cl: ek !== 'arc' };
+    }
+    if (sh.k === 'rect') { V = [[0, 0], [w, 0], [w, h], [0, h]]; R = Array.isArray(sh.rc) ? sh.rc.slice(0, 4).map(function (v) { return +v || 0; }) : [0, 0, 0, 0].map(function () { return +sh.rc || 0; }); while (R.length < 4) R.push(0); }
+    else {
+      n = Math.max(3, Math.min(64, Math.round(+sh.n || (sh.k === 'star' ? 5 : 6))));
+      var star = sh.k === 'star', ir = Math.max(0.02, Math.min(0.98, sh.ir == null ? 0.5 : +sh.ir)), m = star ? 2 * n : n;
+      for (i = 0; i < m; i++) { var an = -Math.PI / 2 + 2 * Math.PI * i / m, k = star && i % 2 ? ir : 1; V.push([w / 2 + w / 2 * k * Math.cos(an), h / 2 + h / 2 * k * Math.sin(an)]); R.push(+sh.rc || 0); }
+    }
+    var out = [];
+    V.forEach(function (v, j) { out = out.concat(cornerRun(V[(j + V.length - 1) % V.length], v, V[(j + 1) % V.length], R[j], ck)); });
+    return { n: runsToNodes(out, true), cl: true };
+  }
+  function shMap(sh) { // the shape's own box → the page
+    var c = Math.cos(+sh.r || 0), s = Math.sin(+sh.r || 0), f = sh.f ? -1 : 1;
+    return function (q) { var x = q[0], y = q[1] * f; return [sh.x + x * c - y * s, sh.y + x * s + y * c]; };
+  }
+  function shCv(sh, from) { // the saved curve of a shape
+    var L = shLocal(sh), m = shMap(sh);
+    var N = L.n.map(function (nd) { return { a: m(nd.a), i: m(nd.i), o: m(nd.o), t: nd.t }; });
+    return CV().path.cv(N, L.cl, from);
+  }
+  function sameC(a, b) { if (!a || !b || a.length !== b.length) return false; for (var i = 0; i < a.length; i++) if (Math.abs(a[i][0] - b[i][0]) > 0.12 || Math.abs(a[i][1] - b[i][1]) > 0.12) return false; return true; }
+  function shAfter(sh, map) { // the shape's frame after a map that moves, turns, mirrors or stretches it along its own sides; null if it skews it
+    var m = shMap(sh), O = map(m([0, 0])), U = map(m([sh.w, 0])), Vv = map(m([0, sh.h]));
+    var ux = U[0] - O[0], uy = U[1] - O[1], vx = Vv[0] - O[0], vy = Vv[1] - O[1], lu = Math.hypot(ux, uy), lv = Math.hypot(vx, vy);
+    if (lu < 0.01 || lv < 0.01 || Math.abs(ux * vx + uy * vy) > 1e-3 * lu * lv) return null;
+    var out = {}; Object.keys(sh).forEach(function (k) { out[k] = sh[k]; });
+    out.x = O[0]; out.y = O[1]; out.w = lu; out.h = lv; out.r = Math.atan2(uy, ux);
+    if (ux * vy - uy * vx < 0) out.f = 1; else delete out.f;
+    if (!out.r) delete out.r;
+    return shRound(out);
+  }
+  function shRound(sh) { ['x', 'y', 'w', 'h'].forEach(function (k) { sh[k] = Math.round(sh[k] * 100) / 100; }); if (sh.r != null) { sh.r = Math.round(sh.r * 1e5) / 1e5; if (!sh.r) delete sh.r; } return sh; }
+  var shC = new WeakMap(); // cv → { sh: the item's sh, v: the live frame or null }
+  function shOf(it) {
+    if (!it || it.t !== 's' || !it.sh || !it.cv || !it.cv.pa || !CV()) return null;
+    var got = shC.get(it.cv); if (got && got.sh === it.sh) return got.v;
+    var v = null, sh = it.sh;
+    if (shOk(sh)) {
+      var g = shCv(sh);
+      if (sameC(g.c, it.cv.c) && !!g.cl === !!it.cv.cl) v = sh;
+      else if (g.c.length === it.cv.c.length && !!g.cl === !!it.cv.cl) { // moved, turned or mirrored by something that doesn't know shapes
+        var c0 = g.c, c1 = it.cv.c, far = 0, fd = 0;
+        for (var i = 3; i < c0.length; i += 3) { var dd = Math.hypot(c0[i][0] - c0[0][0], c0[i][1] - c0[0][1]); if (dd > fd) { fd = dd; far = i; } }
+        if (fd > 1 && Math.abs(Math.hypot(c1[far][0] - c1[0][0], c1[far][1] - c1[0][1]) - fd) < 0.3) {
+          [1, -1].some(function (fl) {
+            var a0 = Math.atan2((c0[far][1] - c0[0][1]) * fl, c0[far][0] - c0[0][0]), a1 = Math.atan2(c1[far][1] - c1[0][1], c1[far][0] - c1[0][0]), rot = a1 - a0, cs = Math.cos(rot), sn = Math.sin(rot);
+            var T = function (q) { var x = q[0] - c0[0][0], y = (q[1] - c0[0][1]) * fl; return [c1[0][0] + x * cs - y * sn, c1[0][1] + x * sn + y * cs]; };
+            var s2 = shAfter(sh, T); if (!s2) return false;
+            var g2 = shCv(s2); if (sameC(g2.c, c1)) { v = s2; return true; } return false;
+          });
+        }
+      }
+    }
+    shC.set(it.cv, { sh: it.sh, v: v });
+    return v;
+  }
+  function shSave(sh) { var x = {}; Object.keys(sh).forEach(function (k) { var v = sh[k]; x[k] = typeof v === 'number' ? Math.round(v * (k === 'r' ? 1e5 : 100)) / (k === 'r' ? 1e5 : 100) : Array.isArray(v) ? v.map(function (n) { return typeof n === 'number' ? Math.round(n * 100) / 100 : n; }) : v; }); return x; }
+
   // ---- Shapes (booleans), drawn live with masks, so the parts stay as they are ----
-  var HUGE = ' maskUnits="userSpaceOnUse" x="-100000" y="-100000" width="200000" height="200000"';
+  var HUGE =' maskUnits="userSpaceOnUse" x="-100000" y="-100000" width="200000" height="200000"';
   function bare(s) { return s.replace(/ data-i="[^"]*"/g, ''); }
   function boolSvg(it) {
     var k = it.k, base = k[0], others = k.slice(1), id = 'bm-' + it.id, defs = '', body;
@@ -749,7 +973,8 @@
     if (it.t === 'f') return it.d.some(function (ring) { return inPoly(x, y, ring); });
     if (it.t === 'b') return it.k.some(function (p) { return hits(p, x, y, r); });
     if (boxy(it)) return inPoly(x, y, textCorners(it)) || textCorners(it).some(function (q, i, a) { var n = a[(i + 1) % 4]; return segDist(x, y, q[0], q[1], n[0], n[1]) <= r; });
-    var w = widthOf(it) / 2 + r, p = it.p;
+    var w = widthOf(it) / 2 + r, p = it.p, vs = vsOf(it);
+    if (vs) { if (vs.fc && p.length > 2 && inPoly(x, y, p)) return true; if (vs.n && vs.fc) w = r; } // (3.66) inside its fill; no stroke: only its edge
     if (p.length === 1) return Math.hypot(p[0][0] - x, p[0][1] - y) <= w;
     for (var i = 1; i < p.length; i++) if (segDist(x, y, p[i - 1][0], p[i - 1][1], p[i][0], p[i][1]) <= w) return true;
     return false;
@@ -797,7 +1022,7 @@
     if (cur.length) pieces.push(cur);
     if (!cut) return null;
     return pieces.filter(function (pp) { return pp.length > 1; }).map(function (pp) {
-      var c = JSON.parse(JSON.stringify(it)); c.id = uid('s'); c.p = pp; PIECE.add(c);
+      var c = JSON.parse(JSON.stringify(it)); c.id = uid('s'); c.p = pp; PIECE.add(c); delete c.sh; // (3.66) a piece of a shape is a path
       if (it.cv && CV()) { // (3.42) a curve sliced leaves curves of the same kind, each with its own points
         var nc = CV().fit(pp, it.cv.k, Math.max(0.6, widthOf(it) * 0.15), false); ['pr', 'q3'].forEach(function (f) { if (it.cv[f] != null) nc[f] = it.cv[f]; });
         if (it.cv.pa) nc = CV().path.toPath(nc); // (3.64) a vector path sliced leaves paths
@@ -897,7 +1122,7 @@
     ctx.fillStyle = '#000'; ctx.strokeStyle = '#000'; ctx.lineWidth = 2 / scale; ctx.lineJoin = 'round';
     layers.forEach(function (l) {
       if (!l.vis) return;
-      l.items.forEach(function (it) { if (it.t !== 'f' && it.t !== 'b' && !boxy(it)) { var path = new Path2D(itemD(it)); ctx.fill(path); ctx.stroke(path); } });
+      l.items.forEach(function (it) { if (vsOf(it)) { vecCanvas(ctx, it, '#000', '#000', 1); ctx.globalAlpha = 1; ctx.fillStyle = '#000'; ctx.strokeStyle = '#000'; ctx.lineWidth = 2 / scale; ctx.lineJoin = 'round'; return; } if (it.t !== 'f' && it.t !== 'b' && !boxy(it)) { var path = new Path2D(itemD(it)); ctx.fill(path); ctx.stroke(path); } });
     });
     var data = ctx.getImageData(0, 0, W, H).data;
     var sx = Math.round((x - view.x) * scale), sy = Math.round((y - view.y) * scale);
@@ -1692,6 +1917,7 @@
             ctx.translate(it.x, it.y); if (it.r) ctx.rotate(it.r); ctx.drawImage(im, 0, 0, it.w, it.h); continue;
           }
           var col = it.c && it.c !== 'ink' ? it.c : inkC, def = it.cs && DEFS[it.cs];
+          if (vsOf(it)) { var fcv = it.vs.fc; vecCanvas(ctx, it, col, fcv && fcv !== 'ink' ? fcv : inkC, (it.co || 1) * lop); continue; } // (3.66)
           if (def && def.k !== 'line' && it.p && it.p.length) { stampTips({ stroke: it, tip: tipStamp(def, col), m: m }, 0, ctx); continue; }
           var P = picPaths(it); if (!P) continue;
           if (it.t === 'f' && it.pt && DEFS[it.pt]) { var pat = picPattern(ctx, it); ctx.fillStyle = pat || col; if (!pat) ctx.globalAlpha *= 0.3; }
@@ -2512,13 +2738,13 @@
     function vN() { var e = vAct(); return e ? nodesFor(e.it) : null; }
     function vWrite(N, cl) { // the path being edited takes these nodes (a curve becomes a path here)
       var e = vAct(); if (!e) return null;
-      var t = own(e.it); t.cv = PT().cv(N, cl, t.cv); delete t.cva; t.st = 0; cvApply(t); invalidate(t); patch([t]);
+      var t = own(e.it); t.cv = PT().cv(N, cl, t.cv); delete t.cva; delete t.sh; t.st = 0; cvApply(t); invalidate(t); patch([t]); // (3.66) a shape whose nodes are moved becomes a path
       vNodes.set(t.cv, { n: PT().copy(N), cl: !!cl && N.length > 1 }); return t;
     }
     function vIsEnd(s, k) { return !s.cl && (k === 0 || k === s.n.length - 1); }
     function vInfo(want) {
       var s = vN(), pk = vedit ? vedit.picks : [];
-      var st = !s ? { editing: false } : { editing: true, build: !!vedit.build, n: s.n.length, closed: s.cl, picks: pk.length, path: !!vAct().it.cv.pa,
+      var st = !s ? { editing: false } : { editing: true, build: !!vedit.build, n: s.n.length, closed: s.cl, picks: pk.length, path: !!vAct().it.cv.pa, shape: (shOf(vAct().it) || {}).k || '',
         type: pk.length && pk.every(function (k) { return s.n[k] && s.n[k].t === s.n[pk[0]].t; }) ? s.n[pk[0]].t : '',
         canJoin: !!(vedit.other && pk.length === 1 && vIsEnd(s, pk[0])) || (!s.cl && s.n.length > 2 && pk.length === 2 && vIsEnd(s, pk[0]) && vIsEnd(s, pk[1])),
         canBreak: pk.length === 1 && (s.cl || (pk[0] > 0 && pk[0] < s.n.length - 1)), other: !!vedit.other };
@@ -2547,8 +2773,12 @@
     function vectorDown(p, ev) {
       if (!CV()) return false;
       var R = (ev && ev.pointerType === 'mouse' ? 12 : 18) / Z(), e = vAct(), s = e && nodesFor(e.it), Pt = PT();
-      var mode = opt.vector.m === 'node' ? 'node' : 'pen';
-      if (mode === 'node' && vedit && vedit.build) vFinish();
+      var mode = vMode();
+      if (mode !== 'pen' && vedit && vedit.build) vFinish();
+      if (SHAPE_M[mode]) { // (3.66) Rectangle, Ellipse, Polygon, Star: drag to make one; a tap on a path or shape picks it for the card
+        var un = null; vItems().forEach(function (it) { if (hits(it, p[0], p[1], 10 / Z())) un = it; });
+        drag = { vec: 'shape', start: p, cur: p, under: un, far: false }; return true;
+      }
       if (mode === 'pen') {
         if (vedit && vedit.build && e) {
           var N = vBuildN(), last = N.length - 1;
@@ -2568,7 +2798,7 @@
         if (vedit && vedit.build) vFinish();
         var L = active();
         if (!editable(L)) { o.notice(L.vis ? 'This layer is locked.' : 'This layer is hidden.'); return false; }
-        var it = newCurve({ k: 'bezier', c: [[p[0], p[1]]], pa: 1, nt: 'c' }); L.items.push(it); addEl(L, it);
+        var it = vLookNew(newCurve({ k: 'bezier', c: [[p[0], p[1]]], pa: 1, nt: 'c' })); L.items.push(it); addEl(L, it);
         vStart(it); vedit.build = true;
         drag = { vec: 'pnode', k: 0, start: p, far: false }; vInfo(); drawUi(); return true;
       }
@@ -2611,6 +2841,18 @@
     function vectorMove(p) {
       var d = drag, Pt = PT();
       if (d.vec === 'box') { d.cur = p; uiSoon(); return; }
+      if (d.vec === 'shape') { // (3.66) the shape follows the drag, from the corner where it started
+        d.cur = p;
+        if (!d.far && Math.hypot(p[0] - d.start[0], p[1] - d.start[1]) > 6 / Z()) d.far = true;
+        if (!d.far) return;
+        var bx = Math.min(d.start[0], p[0]), by = Math.min(d.start[1], p[1]), bw = Math.max(1, Math.abs(p[0] - d.start[0])), bh = Math.max(1, Math.abs(p[1] - d.start[1]));
+        if (!d.id) {
+          var L = active();
+          if (!editable(L)) { o.notice(L.vis ? 'This layer is locked.' : 'This layer is hidden.'); d.vec = 'none'; return; }
+          var it = shNew(vMode(), bx, by, bw, bh); L.items.push(it); addEl(L, it); d.id = it.id; vStart(it); vInfo();
+        } else { var e = byId(d.id), s0 = e && (shOf(e.it) || e.it.sh); if (s0) shPut(e.it, Object.assign({}, s0, { x: bx, y: by, w: bw, h: bh })); }
+        drawUi(); return;
+      }
       if (!d.start) return; // finish, close, none: a tap
       if (!d.far && Math.hypot(p[0] - d.start[0], p[1] - d.start[1]) > 4 / Z()) { d.far = true; if (d.holdT) clearTimeout(d.holdT); }
       if (!d.far || d.held) return;
@@ -2630,6 +2872,14 @@
     function vectorUp(d, p) {
       var Pt = PT(), s = vN();
       if (d.holdT) clearTimeout(d.holdT);
+      if (d.vec === 'shape') {
+        if (d.far && d.id) { flushPatch(); commit(); vInfo(); drawUi(); return; }
+        if (d.far) return;
+        if (d.under) { vStart(d.under); vInfo(); drawUi(); return; }
+        if (vedit) { vEnd(); return; }
+        var L = active(); if (!editable(L)) { o.notice(L.vis ? 'This layer is locked.' : 'This layer is hidden.'); return; }
+        var it = shNew(vMode(), p[0] - 60, p[1] - 60, 120, 120); L.items.push(it); addEl(L, it); vStart(it); commit(); vInfo(); drawUi(); return; // a tap: one of a standard size
+      }
       if (d.vec === 'finish') { vFinish(); vInfo(); drawUi(); return; }
       if (d.vec === 'close') {
         var N = vBuildN(), last = N.length - 1; N[last].o = vedit.out ? vedit.out.slice() : N[last].a.slice();
@@ -2653,7 +2903,7 @@
     self.vectorAct = function (a, v) {
       var Pt = PT();
       if (a === 'done') { if (vedit && vedit.build) { vFinish(); vInfo(); drawUi(); return; } vEnd(); return; }
-      if (a === 'mode') { if (v === 'node' && vedit && vedit.build) vFinish(); vInfo(); drawUi(); return; } // Pen ↔ Nodes: placing stops
+      if (a === 'mode') { if (v !== 'pen' && vedit && vedit.build) vFinish(); vInfo(); drawUi(); return; } // Pen ↔ Nodes or a shape: placing stops
       var e = vAct(); if (!e) return vInfo();
       var s = nodesFor(e.it), N = Pt.copy(s.n), pk = vedit.picks.filter(function (k) { return k < N.length; }), all = N.map(function (x, k) { return k; });
       if (vedit.build && a !== 'all') vFinish();
@@ -2698,6 +2948,8 @@
       if (vedit && vedit.other) { var ob = byId(vedit.other.id); if (ob && ob.it.cv) { var c0 = ob.it.cv.c, oq = vedit.other.e ? c0[c0.length - 1] : c0[0]; h += '<circle cx="' + (oq[0] + M) + '" cy="' + (oq[1] + M) + '" r="' + 11 * k + '" fill="none" stroke="#e67e22" stroke-width="' + 2.2 * k + '"/>'; } }
       if (drag && drag.vec === 'box' && drag.cur) { var bx = Math.min(drag.start[0], drag.cur[0]) + M, by = Math.min(drag.start[1], drag.cur[1]) + M; h += '<rect x="' + bx + '" y="' + by + '" width="' + Math.abs(drag.cur[0] - drag.start[0]) + '" height="' + Math.abs(drag.cur[1] - drag.start[1]) + '" fill="var(--accent)" fill-opacity=".06" stroke="var(--accent)" stroke-width="' + k + '" stroke-dasharray="' + 4 * k + ' ' + 3 * k + '"/>'; }
       if (!s) return h;
+      var shv = SHAPE_M[vMode()] && shOf(e.it); // (3.66) a live shape picked with a shape tool: its frame, no nodes
+      if (shv) { var fm = shMap(shv); h += '<path d="M' + [[0, 0], [shv.w, 0], [shv.w, shv.h], [0, shv.h]].map(function (q) { return P(fm(q)); }).join('L') + 'Z" fill="none" stroke="var(--accent)" stroke-width="' + 1.4 * k + '" stroke-dasharray="' + 5 * k + ' ' + 4 * k + '"/>'; return h; }
       var N = s.n, n = N.length, d = 'M' + P(N[0].a);
       for (var i = 1; i < n; i++) d += 'C' + P(N[i - 1].o) + ' ' + P(N[i].i) + ' ' + P(N[i].a);
       if (s.cl && n > 1) d += 'C' + P(N[n - 1].o) + ' ' + P(N[0].i) + ' ' + P(N[0].a) + 'Z';
@@ -2720,6 +2972,193 @@
       return h;
     }
 
+    // ---- (3.66) Vector V2: shapes made by dragging, a path's stroke and fill, a live shape's settings, exact size and place ----
+    // The card (Vector tool) works on the path or shape being edited, or, with none, on the settings for new ones (opt.vector.tpl:
+    // { look: 'brush' for the Pen brush look, vs: the exact look, rect / ell / poly / star: each shape's settings }, kept by the
+    // app; new paths and shapes take the Pen's colour, size and opacity). The selection bar works on what is picked.
+    var SHAPE_M = { rect: 1, ell: 1, poly: 1, star: 1 }, SHAPE_N = { rect: 'Rectangle', ell: 'Ellipse', poly: 'Polygon', star: 'Star' };
+    function vMode() { var m = opt.vector.m; return m === 'node' || SHAPE_M[m] ? m : 'pen'; }
+    function vTpl() { var t = opt.vector.tpl; return t && typeof t === 'object' ? t : {}; }
+    function isVec(it) { return !!it && it.t === 's' && !!it.cv && !!it.cv.pa; }
+    function vLookNew(it) { var t = vTpl(); if (t.look !== 'brush') it.vs = JSON.parse(JSON.stringify(t.vs || {})); return it; }
+    function shNew(k, x, y, w, h) {
+      var P = vTpl()[k] || {}, sh = { k: k, x: x, y: y, w: Math.max(1, w), h: Math.max(1, h) };
+      ['rc', 'ck', 'n', 'ir', 'a0', 'a1', 'ek'].forEach(function (f) { if (P[f] != null) sh[f] = Array.isArray(P[f]) ? P[f].slice() : P[f]; });
+      if (k === 'poly' && sh.n == null) sh.n = 6;
+      if (k === 'star') { if (sh.n == null) sh.n = 5; if (sh.ir == null) sh.ir = 0.5; }
+      shRound(sh);
+      var it = newCurve(shCv(sh)); it.sh = sh; it.vs = JSON.parse(JSON.stringify(vTpl().vs || {})); // shapes always take the exact look
+      return it;
+    }
+    function shPut(it, sh) { var t = own(it); shRound(sh); t.sh = sh; t.cv = shCv(sh, t.cv); delete t.cva; cvApply(t); invalidate(t); patch([t]); return t; }
+    function geoBox(items, boxes) { // the outline's own extent (lines without their width): what X, Y, W and H say
+      var x0 = Infinity, y0 = Infinity, x1 = -Infinity, y1 = -Infinity, add = function (q) { if (q[0] < x0) x0 = q[0]; if (q[1] < y0) y0 = q[1]; if (q[0] > x1) x1 = q[0]; if (q[1] > y1) y1 = q[1]; };
+      items.forEach(function (it) { eachPoint(it, add); });
+      var bb = boxes && boxes.length ? selBox([], boxes) : null; if (bb) { add([bb.x, bb.y]); add([bb.x + bb.w, bb.y + bb.h]); }
+      return x0 === Infinity ? null : { x: x0, y: y0, w: x1 - x0, h: y1 - y0 };
+    }
+    function vTargets(where) { // the items a change goes to; null: the settings for new ones
+      if (where === 'sel') return sel ? sel.items.slice() : [];
+      var e = vAct(); return e ? [e.it] : null;
+    }
+    function vFake() { // the settings for new ones, as an item the same code can change
+      var t = vTpl(), pen = opt.pen, k = SHAPE_M[vMode()] ? vMode() : '';
+      var f = { t: 's', id: 'tpl', b: pen.b, c: pen.c, s: pen.s, o: pen.o == null ? 1 : pen.o, cv: { k: 'bezier', c: [], pa: 1 } };
+      if (k || t.look !== 'brush') f.vs = JSON.parse(JSON.stringify(t.vs || {}));
+      if (k) { f.sh = Object.assign({ k: k, x: 0, y: 0, w: 100, h: 100 }, JSON.parse(JSON.stringify(t[k] || {}))); if (k === 'poly' && f.sh.n == null) f.sh.n = 6; if (k === 'star') { if (f.sh.n == null) f.sh.n = 5; if (f.sh.ir == null) f.sh.ir = 0.5; } }
+      return f;
+    }
+    var DASH = { dash: [3, 2], dot: [0, 2], dashdot: [3, 2, 0, 2] };
+    var PROF = { taper: [0.15, 1, 0.15], end: [1, 1, 0.1], start: [0.1, 1, 1], swell: [0.45, 1, 0.45], pinch: [1, 0.35, 1] };
+    function dashKind(da) { if (!Array.isArray(da) || !da.length) return 'none'; if (da.length >= 4) return 'dashdot'; return +da[0] > 0 ? 'dash' : 'dot'; }
+    function vStyleKey(t, k, v) { // a change of look on one path (t is already its own copy); false: nothing to do
+      if (k === 'c') { t.c = v; return true; }
+      if (k === 'sw') { var wv = +v; if (!(wv > 0)) return false; t.s = Math.max(0.02, wv / (BRUSH[t.b] || BRUSH.pen).size); return true; }
+      if (k === 'o') { t.o = Math.max(0.05, Math.min(1, +v / 100)); return true; }
+      if (k === 'look') { if (v === 'brush') { if (t.sh) return false; delete t.vs; } else if (!t.vs) t.vs = {}; return true; }
+      var vs = t.vs || {};
+      if (k === 'st') { if (v === '0') vs.n = 1; else delete vs.n; }
+      else if (k === 'cp' || k === 'j') { if (v === 'r') delete vs[k]; else vs[k] = v; }
+      else if (k === 'da') { if (DASH[v]) { vs.da = DASH[v].slice(); if (v !== 'dash' && vs.cp === 'b') delete vs.cp; } else delete vs.da; }
+      else if (k === 'dl') { if (!vs.da) return false; vs.da = vs.da.map(function (x, i) { return i % 2 === 0 && +x > 0 ? Math.max(0.1, +v / 10) : x; }); }
+      else if (k === 'dg') { if (!vs.da) return false; vs.da = vs.da.map(function (x, i) { return i % 2 ? Math.max(0.1, +v / 10) : x; }); }
+      else if (k === 'pp') { if (PROF[v]) vs.pp = PROF[v].slice(); else delete vs.pp; }
+      else if (k === 'p0' || k === 'p1' || k === 'p2') { vs.pp = Array.isArray(vs.pp) ? vs.pp.slice() : [1, 1, 1]; vs.pp[+k[1]] = Math.max(0, Math.min(1, +v / 100)); }
+      else if (k === 'fn') { if (v === '1') { if (!vs.fc) vs.fc = opt.fill.c && opt.fill.c !== 'ink' ? opt.fill.c : '#f2c94c'; } else { delete vs.fc; delete vs.fo; } }
+      else if (k === 'fc') vs.fc = v;
+      else if (k === 'fo') { var fo = Math.max(0.05, Math.min(1, +v / 100)); if (fo >= 1) delete vs.fo; else vs.fo = fo; }
+      else return false;
+      t.vs = vs; return true;
+    }
+    function vShapeKey(sh, k, v) { // a change of a live shape's settings: the new settings, or null
+      var n = JSON.parse(JSON.stringify(sh)), num = +v;
+      if (k === 'ck') { if (v === 'r') delete n.ck; else n.ck = v; }
+      else if (k === 'rc') { if (!(num >= 0)) return null; n.rc = Math.round(num * 100) / 100; if (!n.rc) delete n.rc; }
+      else if (/^rc[0-3]$/.test(k)) { if (!(num >= 0)) return null; var a = Array.isArray(n.rc) ? n.rc.slice() : [0, 1, 2, 3].map(function () { return +n.rc || 0; }); a[+k[2]] = Math.round(num * 100) / 100; n.rc = a; }
+      else if (k === 'rcm') { if (v === 'each') n.rc = Array.isArray(n.rc) ? n.rc : [0, 1, 2, 3].map(function () { return +n.rc || 0; }); else { n.rc = Array.isArray(n.rc) ? +n.rc[0] || 0 : n.rc; if (!n.rc) delete n.rc; } }
+      else if (k === 'n') { if (!(num >= 3)) return null; n.n = Math.min(64, Math.round(num)); }
+      else if (k === 'ir') { n.ir = Math.max(0.02, Math.min(0.98, num / 100)); }
+      else if (k === 'ek') { if (v === 'whole') { delete n.a0; delete n.a1; delete n.ek; } else { n.ek = v; if (n.a0 == null && n.a1 == null) { n.a0 = 0; n.a1 = 270; } } }
+      else if (k === 'a0' || k === 'a1') { if (!isFinite(num)) return null; n[k] = ((Math.round(num) % 360) + 360) % 360; if (k === 'a1' && !n[k]) n[k] = 360; if (!n.ek) n.ek = 'pie'; }
+      else return null;
+      return n;
+    }
+    var xfLock = false;
+    function vXf(where, k, v) { // exact place, size and angle
+      var items, boxes, keep = sel, tmp = false, kd = drag;
+      if (where === 'sel') { if (!sel) return; items = sel.items; boxes = sel.boxes; } else { var e = vAct(); if (!e) return; items = [e.it]; boxes = []; }
+      var one = items.length === 1 && !boxes.length ? shOf(items[0]) : null;
+      if (one) { // a live shape: its own frame (turned with it)
+        var n = JSON.parse(JSON.stringify(one));
+        if (k === 'x' || k === 'y') n[k] = v;
+        else if (k === 'w' || k === 'h') { if (!(v > 0)) return; var o2 = k === 'w' ? 'h' : 'w'; if (xfLock) n[o2] = n[o2] * v / n[k]; n[k] = v; }
+        else if (k === 'a') { var m0 = shMap(one), c0 = m0([one.w / 2, one.h / 2]); n.r = v * Math.PI / 180; var c1 = shMap(n)([n.w / 2, n.h / 2]); n.x += c0[0] - c1[0]; n.y += c0[1] - c1[1]; }
+        shPut(items[0], n); flushPatch(); commit(); if (sel) refreshBox(); vXfShow(where); return;
+      }
+      var g = geoBox(items, boxes); if (!g) return;
+      if ((k === 'w' && g.w < 0.01) || (k === 'h' && g.h < 0.01)) { o.notice('It has no ' + (k === 'w' ? 'width' : 'height') + ' to change.'); return; }
+      if ((k === 'w' || k === 'h') && !(v > 0)) return;
+      if (where !== 'sel') { sel = { items: items.slice(), boxes: [], box: selBox(items, []) }; tmp = true; }
+      try {
+        if (k === 'x' || k === 'y') { startTransform('move', [0, 0]); applyTransform(k === 'x' ? [v - g.x, 0] : [0, v - g.y]); }
+        else if (k === 'a') { if (!v) return; var cx = g.x + g.w / 2, cy = g.y + g.h / 2, ra = v * Math.PI / 180; startTransform('rotate', [cx + 100, cy]); drag.c = [cx, cy]; applyTransform([cx + 100 * Math.cos(ra), cy + 100 * Math.sin(ra)]); }
+        else if (xfLock) { var sc = k === 'w' ? v / g.w : v / g.h; startTransform('scale', [g.x + g.w, g.y + g.h]); drag.tl = [g.x, g.y]; applyTransform([g.x + g.w * sc, g.y + g.h * sc]); }
+        else if (k === 'w') { startTransform('sx1', [g.x + g.w, g.y]); drag.b = { x: g.x, y: g.y, w: g.w, h: g.h }; applyTransform([g.x + v, g.y]); }
+        else { startTransform('sy1', [g.x, g.y + g.h]); drag.b = { x: g.x, y: g.y, w: g.w, h: g.h }; applyTransform([g.x, g.y + v]); }
+        refreshBox(); flushPatch(); commit();
+      } finally { drag = kd; if (tmp) sel = keep; }
+      vXfShow(where);
+    }
+    function vXfShow(where) { if (where === 'sel' && sel) renderBar(sel.bm); else vInfo(); drawUi(); } // the numbers as they are now
+    // A change from the card or the selection bar: k the setting, v its value; phase 'input' (a slider moving: shown, not yet an undo step) or 'change'.
+    self.vecSet = function (k, v, where, phase) {
+      var live = phase === 'input';
+      if (k === 'xl') { xfLock = !xfLock; if (where === 'sel' && sel) renderBar(sel.bm); else vInfo(); return true; }
+      if (k === 'x' || k === 'y' || k === 'w' || k === 'h' || k === 'a') { if (live) return true; vXf(where, k, +v); return true; }
+      var list = vTargets(where);
+      if (list === null) { // the settings for new ones
+        var f = vFake(), t0 = vTpl(), nt = JSON.parse(JSON.stringify(t0));
+        if (f.sh) { var ns0 = vShapeKey(f.sh, k, v); if (ns0) { var kk = f.sh.k, keepS = {}; ['rc', 'ck', 'n', 'ir', 'a0', 'a1', 'ek'].forEach(function (q) { if (ns0[q] != null) keepS[q] = ns0[q]; }); nt[kk] = keepS; if (o.vectorTpl) o.vectorTpl(nt, null, live); return true; } }
+        if (!vStyleKey(f, k, v)) return false;
+        if (f.vs) nt.vs = f.vs; if (k === 'look') nt.look = v === 'brush' ? 'brush' : 'exact';
+        if (o.vectorTpl) o.vectorTpl(nt, (k === 'c' || k === 'sw' || k === 'o') ? { c: f.c, s: f.s, o: f.o } : null, live);
+        return true;
+      }
+      var any = [];
+      list.forEach(function (it) {
+        var sh = shOf(it), ns = sh ? vShapeKey(sh, k, v) : null;
+        if (ns) { any.push(shPut(it, ns)); return; }
+        if (k === 'unshape') { if (it.sh) { var u = own(it); delete u.sh; any.push(u); } return; }
+        if (!isVec(it) && !(it.t === 's' && (k === 'c' || k === 'sw' || k === 'o'))) return;
+        var t = own(it);
+        if (vStyleKey(t, k, v)) { invalidate(t); any.push(t); }
+      });
+      if (!any.length) return false;
+      patch(any);
+      if (!live) { flushPatch(); commit(); if (sel) refreshBox(); if (where === 'sel' && sel) renderBar(sel.bm); else vInfo(); }
+      drawUi(); return true;
+    };
+    // The card's and the bar's parts: 'shape' (a live shape's settings), 'style' (stroke and fill), 'xf' (exact place and size).
+    self.vecPanel = function (part, where) {
+      var list = vTargets(where), it, fake = false;
+      if (list === null) { it = vFake(); fake = true; } else it = list.filter(isVec)[0] || (part === 'xf' ? list[0] : null);
+      if (!it && part !== 'xf') return '';
+      var B = function (k, v, label, on, tip) { return '<button type="button" class="ochip" data-vk="' + k + '" data-vv="' + v + '"' + (tip ? ' title="' + tip + '"' : '') + ' aria-pressed="' + !!on + '">' + label + '</button>'; };
+      var R = function (label, k, min, max, val, step) { return '<label class="oslider">' + label + '<input type="range" data-vk="' + k + '" min="' + min + '" max="' + max + '" step="' + (step || 1) + '" value="' + val + '"></label>'; };
+      var N = function (label, k, val, step, min) { return '<label class="op vnl">' + label + '<input type="number" class="vnum" data-vk="' + k + '" step="' + (step || 1) + '"' + (min != null ? ' min="' + min + '"' : '') + ' value="' + (Math.round(val * 100) / 100) + '"></label>'; };
+      var L2 = function (t) { return '<span class="olab2">' + t + '</span>'; };
+      var row = function (x) { return '<div class="vrow">' + x + '</div>'; };
+      var cols = function (k, cur) { var known = SW.indexOf(cur) > -1; return SW.map(function (c) { return '<button type="button" class="swatch" data-vk="' + k + '" data-vv="' + c + '" style="background:' + colorOf(c) + '" aria-label="Colour" aria-pressed="' + (cur === c) + '"></button>'; }).join('') +
+        '<label class="swatch custom" aria-label="Any colour" style="background:' + (known || !cur ? 'conic-gradient(red,yellow,lime,cyan,blue,magenta,red)' : colorOf(cur)) + '"><input type="color" data-vk="' + k + '" value="' + (/^#[0-9a-f]{6}$/i.test(cur || '') ? cur : '#888888') + '"></label>'; };
+      if (part === 'shape') {
+        var sh = fake ? it.sh : shOf(it); if (!sh) return '';
+        var h = '', ck = sh.ck || 'r', CK = function () { return row(L2('Corners') + B('ck', 'r', 'Round', ck === 'r') + B('ck', 's', 'Straight', ck === 's') + B('ck', 'c', 'Concave', ck === 'c')); };
+        var rmax = Math.max(1, Math.round(Math.min(sh.w, sh.h) / 2));
+        if (sh.k === 'rect') {
+          var each = Array.isArray(sh.rc);
+          h += CK() + row(L2('Size') + B('rcm', 'one', 'All the same', !each) + B('rcm', 'each', 'Each corner', each));
+          h += each ? row(['Top left', 'Top right', 'Bottom right', 'Bottom left'].map(function (t, i) { return N(t, 'rc' + i, +sh.rc[i] || 0, 1, 0); }).join('')) : row(N('Corner', 'rc', +sh.rc || 0, 1, 0) + R('', 'rc', 0, rmax, Math.min(rmax, +sh.rc || 0)));
+        } else if (sh.k === 'poly' || sh.k === 'star') {
+          h += row(N(sh.k === 'star' ? 'Points' : 'Sides', 'n', sh.n || (sh.k === 'star' ? 5 : 6), 1, 3) + R('', 'n', 3, 24, Math.min(24, sh.n || 5)));
+          if (sh.k === 'star') h += row(R('Inner size', 'ir', 5, 95, Math.round((sh.ir == null ? 0.5 : sh.ir) * 100)));
+          h += CK() + row(N('Corner', 'rc', +sh.rc || 0, 1, 0) + R('', 'rc', 0, rmax, Math.min(rmax, +sh.rc || 0)));
+        } else {
+          var ek = sh.a0 == null && sh.a1 == null ? 'whole' : sh.ek || 'pie';
+          h += row(B('ek', 'whole', 'Whole', ek === 'whole') + B('ek', 'pie', 'Pie', ek === 'pie') + B('ek', 'chord', 'Chord', ek === 'chord') + B('ek', 'arc', 'Arc', ek === 'arc'));
+          if (ek !== 'whole') h += row(N('Start °', 'a0', +sh.a0 || 0, 5) + N('End °', 'a1', sh.a1 == null ? 360 : +sh.a1, 5));
+        }
+        if (!fake) h += row(B('unshape', '1', 'Make it a path', false, 'Its settings go; its nodes stay (Nodes changes it into a path by itself too)'));
+        return h;
+      }
+      if (part === 'style') {
+        var vs = it.vs || {}, exact = !!it.vs, w = widthOf(it), hs = '';
+        if (!(fake ? it.sh : shOf(it))) hs += row(L2('Look') + B('look', 'exact', 'Exact', exact, 'An exact stroke and fill') + B('look', 'brush', 'Pen brush', !exact, 'The Pen\'s brush, as drawn lines look'));
+        hs += row(L2('Stroke') + (exact ? B('st', '1', 'On', !vs.n) + B('st', '0', 'None', !!vs.n) : '') + cols('c', it.c));
+        hs += row(N('Width', 'sw', w, 0.5, 0.1) + R('', 'sw', 0.5, 40, Math.min(40, Math.round(w * 2) / 2), 0.5) + R('Opacity', 'o', 5, 100, Math.round((it.o == null ? 1 : it.o) * 100)));
+        if (exact) {
+          var dk = dashKind(vs.da), pk = Array.isArray(vs.pp) ? (Object.keys(PROF).filter(function (q) { return PROF[q].join() === vs.pp.join(); })[0] || 'own') : 'none';
+          hs += row(L2('Ends') + B('cp', 'r', 'Round', !vs.cp) + B('cp', 'b', 'Flat', vs.cp === 'b') + B('cp', 's', 'Square', vs.cp === 's') +
+            L2('Corners') + B('j', 'r', 'Round', !vs.j) + B('j', 'm', 'Mitre', vs.j === 'm') + B('j', 'b', 'Bevel', vs.j === 'b'));
+          hs += row(L2('Dashes') + B('da', 'none', 'Solid', dk === 'none') + B('da', 'dash', 'Dashed', dk === 'dash') + B('da', 'dot', 'Dotted', dk === 'dot') + B('da', 'dashdot', 'Dash-dot', dk === 'dashdot'));
+          if (dk !== 'none') hs += row((dk !== 'dot' ? R('Dash', 'dl', 1, 100, Math.round((+vs.da[0] || 3) * 10)) : '') + R('Gap', 'dg', 1, 100, Math.round((+vs.da[1] || 2) * 10)));
+          hs += row(L2('Width along') + B('pp', 'none', 'Even', pk === 'none') + B('pp', 'taper', 'Taper', pk === 'taper') + B('pp', 'start', 'Thin start', pk === 'start') + B('pp', 'end', 'Thin end', pk === 'end') +
+            B('pp', 'swell', 'Swell', pk === 'swell') + B('pp', 'pinch', 'Pinch', pk === 'pinch'));
+          if (pk !== 'none') hs += row(R('Start', 'p0', 0, 100, Math.round(vs.pp[0] * 100)) + R('Middle', 'p1', 0, 100, Math.round(vs.pp[1] * 100)) + R('End', 'p2', 0, 100, Math.round(vs.pp[2] * 100)));
+          hs += row(L2('Fill') + B('fn', '0', 'None', !vs.fc) + cols('fc', vs.fc || ''));
+          if (vs.fc) hs += row(R('Fill opacity', 'fo', 5, 100, Math.round((vs.fo == null ? 1 : vs.fo) * 100)));
+        } else hs += row('<span class="olab2">Exact gives ends, corners, dashes, width along the path and a fill.</span>');
+        return hs;
+      }
+      // 'xf': exact place and size
+      var items = list === null ? [] : list, boxes = where === 'sel' && sel ? sel.boxes : [];
+      if (!items.length && !boxes.length) return '';
+      var one = items.length === 1 && !boxes.length ? shOf(items[0]) : null, g = one ? { x: one.x, y: one.y, w: one.w, h: one.h } : geoBox(items, boxes);
+      if (!g) return '';
+      return row(N('X', 'x', g.x, 1) + N('Y', 'y', g.y, 1)) + row(N('W', 'w', g.w, 1, 0.1) + N('H', 'h', g.h, 1, 0.1) +
+          '<button type="button" class="ochip" data-vk="xl" data-vv="1" aria-pressed="' + xfLock + '" title="Keep the width and height in proportion (lines get thicker or thinner with it)">⛓ Ratio</button>') +
+        row(N(one ? 'Angle °' : 'Turn by °', 'a', one ? Math.round(((one.r || 0) * 180 / Math.PI) * 100) / 100 : 0, 1) +
+          (one ? '' : '<span class="olab2">X and Y: its top left · W and H: the outline, without line widths</span>'));
+    };
     // ---- Selection (Lasso tool) ----
     // Text boxes can be in the selection too (o.boxes is the page's way to find, move and change them).
     var BX = o.boxes || null;
@@ -2778,6 +3217,7 @@
     var SW = ['ink', '#c0392b', '#d9822b', '#f2c94c', '#2f855a', '#00796b', '#2b6cb0', '#7e57c2', '#ffffff'];
     function renderBar(mode) {
       if (!sel) return;
+      sel.bm = mode; // (3.66) the part open, drawn again after a change in it
       hideTip();
       var wasCrop = !!sel.crop; sel.crop = mode === 'crop' && sel.items.length === 1 && sel.items[0].t === 'i';
       if (wasCrop !== sel.crop) setTimeout(drawUi, 0);
@@ -2852,6 +3292,10 @@
         } else {
           h = T('Mask') + '<span class="op">' + (MK.roots.length > 1 ? 'One of them must be a line, a vector path or a fill' : 'Pick the shape and what goes inside it') + '</span><button type="button" data-act="back">Done</button>';
         }
+      } else if (mode === 'vstyle' || mode === 'vshape' || mode === 'xf') { // (3.66) a path's stroke and fill, a live shape's settings, exact place and size
+        var vsh = mode === 'vshape' && sel.items.length === 1 ? shOf(sel.items[0]) : null;
+        h = '<div class="vrow">' + T(mode === 'vstyle' ? 'Stroke and fill' : mode === 'xf' ? 'Size and place' : SHAPE_N[(vsh || {}).k] || 'Shape') + '</div>' +
+          self.vecPanel(mode === 'vstyle' ? 'style' : mode === 'xf' ? 'xf' : 'shape', 'sel') + '<button type="button" data-act="back">Done</button>';
       } else if (mode === 'align') { // where things sit, next to each other
         var I = function (act, label, d) { return '<button type="button" class="ic" data-arr="' + act + '" data-tip="' + label + '" aria-label="' + label + '"><svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round">' + d + '</svg></button>'; };
         h = T('Align') + I('l', 'Align left', '<path d="M4 3v18M8 7h10M8 15h6"/>') + I('cx', 'Align centres', '<path d="M12 3v18M6 7h12M8 15h8"/>') + I('r', 'Align right', '<path d="M20 3v18M6 7h10M10 15h6"/>') +
@@ -2885,6 +3329,9 @@
               B('cop', 'Collective opacity', '<circle cx="12" cy="12" r="9"/><path d="M12 3a9 9 0 0 1 0 18z" fill="currentColor"/>')
             : count > 1 ? B('group', 'Make collective (move, turn and fade these together, whatever layer each is on)', '<rect x="2" y="2" width="20" height="20" rx="3" stroke-dasharray="3 3"/><circle cx="8.5" cy="8.5" r="3"/><rect x="13" y="13" width="6" height="6" rx="1"/>') : '') +
           (inkSel ? B('color', sel.items.every(function (it) { return it.t === 'i'; }) ? 'Opacity' : 'Colour, opacity, line width', '<path d="M12 3s6 6.5 6 11a6 6 0 0 1-12 0c0-4.5 6-11 6-11z"/>') : '') +
+          (sel.items.some(isVec) ? B('vstyle', 'Stroke and fill (width, ends, corners, dashes, width along the path, fill)', '<rect x="4" y="4" width="16" height="16" rx="3" fill="currentColor" fill-opacity=".25" stroke-width="3"/>') : '') + // (3.66)
+          (sel.items.length === 1 && !sel.boxes.length && shOf(sel.items[0]) ? B('vshape', SHAPE_N[shOf(sel.items[0]).k] + ' settings (corners, sides, points, arc)', '<path d="M12 3l2.6 5.6 6 .7-4.5 4.1 1.2 6L12 16.4 6.7 19.4l1.2-6L3.4 9.3l6-.7z"/>') : '') +
+          B('xf', 'Size and place (exact X, Y, width, height, angle)', '<path d="M3 21V9M3 21h12"/><path d="M8 4h12v12H8z" stroke-dasharray="2.5 2"/><path d="M6 12l-3-3-3 3" transform="translate(3 0)"/>') +
           (count > 1 ? B('align', 'Align', '<path d="M4 3v18M8 7h12M8 15h7"/>') : '') +
           (sel.items.length === 1 && !sel.boxes.length && sel.items[0].t === 'i' && (!sel.items[0].mk || sel.items[0].mk === 'pdf') ? B('crop', 'Crop', '<path d="M6 2v16h16M2 6h16v16"/>') : '') +
           (CV() && sel.items.some(function (it) { return it.t === 's' && !it.cv; }) ? B('tocurve', 'To curve (a ' + curveName() + ' fitted to the line: its points shape it, nudge moves them)', '<path d="M3 18C7 4 15 20 21 6"/><circle cx="3" cy="18" r="1.6" fill="currentColor"/><circle cx="12" cy="11" r="1.6" fill="currentColor"/><circle cx="21" cy="6" r="1.6" fill="currentColor"/>') : '') +
@@ -2913,6 +3360,7 @@
           (o.zoomTo ? B('zoom', 'Zoom to', '<circle cx="11" cy="11" r="6"/><path d="M20 20l-4.5-4.5M11 8v6M8 11h6"/>') : '') +
           ((sel.items.some(function (it) { return boxy(it) && it.r; }) || (sel.boxes.length && BX.turned(sel.boxes))) ? B('straight', 'Straighten', '<path d="M3 18h18"/><path d="M5 13l14-5" stroke-dasharray="2 2.5"/>') : '');
       }
+      bar.classList.toggle('vtall', mode === 'vstyle' || mode === 'vshape' || mode === 'xf'); // (3.66) a long part scrolls instead of running off the screen
       bar.innerHTML = h; bar.classList.remove('hidden'); placeBar();
     }
     function esc(s) { return String(s).replace(/[&<>"]/g, function (c) { return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]; }); }
@@ -3009,10 +3457,12 @@
       });
       patchSoon(sel.items); refreshBox();
     });
-    bar.addEventListener('change', function (e) { var ds = e.target.dataset; if (ds.op != null || ds.crop != null || ds.lw != null || ds.ps != null || ds.pd != null || ds.pr != null) commit(); if (ds.cop != null) commit(); });
+    bar.addEventListener('input', function (e) { var ds = e.target.dataset; if (ds.vk && sel && e.target.type !== 'number') self.vecSet(ds.vk, e.target.value, 'sel', 'input'); }); // (3.66) live while a slider moves
+    bar.addEventListener('change', function (e) { var ds = e.target.dataset; if (ds.vk && sel) { self.vecSet(ds.vk, e.target.value, 'sel', 'change'); return; } if (ds.op != null || ds.crop != null || ds.lw != null || ds.ps != null || ds.pd != null || ds.pr != null) commit(); if (ds.cop != null) commit(); });
     bar.addEventListener('click', function (e) {
       var b = e.target.closest('button'); if (!b || !sel) return;
       var act = b.dataset.act;
+      if (b.dataset.vk) { self.vecSet(b.dataset.vk, b.dataset.vv, 'sel', 'change'); return; } // (3.66) Stroke and fill, Shape, Size and place
       if (b.dataset.lk) {
         var on = b.dataset.lk === 's' || !sel.items.every(lockedE);
         sel.items.slice().forEach(function (it) {
@@ -3096,7 +3546,7 @@
       if (act === 'zoom') { o.zoomTo(sel.box); return; }
       if (act === 'copylink') { o.copyLink(sel.box); return; }
       if (act === 'cropreset') { setCrop(own(sel.items[0]), [0, 0, 0, 0]); commit(); return renderBar('crop'); }
-      if (act === 'color' || act === 'crop' || act === 'layer' || act === 'cop' || act === 'arrange' || act === 'flip' || act === 'align' || act === 'bool' || act === 'newnote' || act === 'lock' || act === 'mask') return renderBar(act);
+      if (act === 'color' || act === 'crop' || act === 'layer' || act === 'cop' || act === 'arrange' || act === 'flip' || act === 'align' || act === 'bool' || act === 'newnote' || act === 'lock' || act === 'mask' || act === 'vstyle' || act === 'vshape' || act === 'xf') return renderBar(act);
       if (b.dataset.mks || b.dataset.mkp || /^mk-/.test(act || '')) { maskAct(act, b.dataset); return; } // (3.65, #147/#148)
       if (act === 'nn-copy' || act === 'nn-move') {
         // What is picked, with the layers it is on (their look kept), its text boxes, and where it all sits.
@@ -3600,7 +4050,13 @@
           if (d.kind === 'rotate') it.r = (src.r || 0) + ang;
           if (d.kind === 'scale') { if (it.t === 'x') it.fs = Math.max(4, src.fs * s); else { it.w = Math.max(4, src.w * s); it.h = Math.max(4, src.h * s); } }
         }
-        else if (src.cv) { it.cv = JSON.parse(JSON.stringify(src.cv)); it.cv.c = src.cv.c.map(function (q) { var m = map(q); return [m[0], m[1]]; }); delete it.cva; cvApply(it); if (d.kind === 'scale') it.s = src.s * s; }
+        else if (src.cv && !H && shOf(src)) { // (3.66) a live shape: its frame moves, turns, mirrors or stretches; its corners keep their size (scaled with it at the corner)
+          var ns = shAfter(shOf(src), map);
+          if (ns && d.kind === 'scale' && ns.rc != null) ns.rc = Array.isArray(ns.rc) ? ns.rc.map(function (v) { return Math.round(v * s * 100) / 100; }) : Math.round(ns.rc * s * 100) / 100;
+          if (ns) { it.sh = ns; it.cv = shCv(ns, src.cv); } else { delete it.sh; it.cv = JSON.parse(JSON.stringify(src.cv)); it.cv.c = src.cv.c.map(function (q) { var m = map(q); return [m[0], m[1]]; }); }
+          delete it.cva; cvApply(it); if (d.kind === 'scale') it.s = src.s * s;
+        }
+        else if (src.cv) { if (H) delete it.sh; it.cv = JSON.parse(JSON.stringify(src.cv)); it.cv.c = src.cv.c.map(function (q) { var m = map(q); return [m[0], m[1]]; }); delete it.cva; cvApply(it); if (d.kind === 'scale') it.s = src.s * s; }
         else { it.p = src.p.map(function (q) { var m = map(q); var o2 = [m[0], m[1], q[2]]; if (q[3] != null) o2.push(q[3]); return o2; }); if (d.kind === 'scale') it.s = src.s * s; }
         invalidate(it);
       };
