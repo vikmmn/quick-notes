@@ -118,6 +118,18 @@ It asks Google only for the files it makes (`drive.file`), never the rest of Dri
   (curves and pen lines) and Edit its nodes. A path is saved as a Bézier curve with `pa: 1` and `nt` (one letter per node:
   `c` sharp, `s` smooth, `y` symmetric); versions before 3.64 draw and edit it as a Bézier curve and drop `pa`/`nt` when they
   save it (3.64 then works the types out from the handles). Look: the Pen's brush, colour and size (stroke and fill come later).
+  Masks (3.65, #147/#148): pick a line, vector path or fill with the things that should show through it, Select bar › Mask, and
+  tap the shape to clip by (Clip by). They show only inside its area (a line's area is its path closed back to its start), on
+  any layer, and stay ordinary items: a tap where one shows picks it alone (the mask's edge shows faintly) to move, recolour,
+  Replace (the new version goes inside too), erase (only where it shows) or bring forward and back; its Mask card (Inside a
+  mask) lists the others, with Take out and The whole mask. A tap on the shape picks it with everything it clips; its card shows
+  small pictures of what is inside (tap one to edit it), Show the shape (off: it only clips), Only the shape (move, resize or
+  turn it over what is inside) and Release. A mask can go inside another (pick the outer shape with the whole inner mask). When
+  made, a line is put just in front of what it clips and a fill just behind it, if they share a layer. Replacing the shape
+  passes what it clipped to the new version; Duplicate copies a whole mask as a mask. An artboard or paper picked in Select or
+  the Artboard tool has Clip contents: only what is on it and inside its edge shows (text boxes are not clipped). Saved: an
+  item inside a mask has `mi` (the shape's id), a shape that only clips `mh: 1`, an artboard that clips `cl: 1`; versions from
+  3.46 keep these fields untouched and draw everything whole. A shape that is gone (erased, sliced) clips nothing.
   Movable bars (3.51): every tool bar and card has a grip (the short line on its top, or on its left for a bar lying across) to
   move it, and a resize mark at its bottom where it makes sense: a tool bar flows into more columns or rows (every tool stays
   visible), a card (a tool's settings, Layers, History) gets wider or taller. Kept on the device for each layout and each screen
