@@ -620,7 +620,9 @@ try { (function () { var p = JSON.parse(localStorage.getItem('qn-pen') || '{}'),
   .tabbar .tab-add { flex: none; min-height: 32px; width: 36px; border-radius: 10px; background: transparent; color: var(--muted); font-size: 20px; }
   #listView .tabs-pill { position: fixed; left: 50%; transform: translateX(-50%); bottom: calc(18px + env(safe-area-inset-bottom)); z-index: 30; padding: 8px 16px; border-radius: 20px; background: var(--surface); color: var(--ink); box-shadow: var(--shadow); font-size: 14px; }
   #listView .tabs-pill.hidden { display: none; }
-  #tabsOver { position: fixed; inset: 0; z-index: 40; background: color-mix(in srgb, var(--paper) 55%, transparent); backdrop-filter: blur(2px); display: flex; align-items: flex-end; }
+  #tabsOver { position: fixed; inset: 0; z-index: 40; background: color-mix(in srgb, var(--paper) 55%, transparent); backdrop-filter: blur(2px); display: flex; flex-direction: column; justify-content: flex-end; align-items: stretch; }
+  #tabsOver .to-bar { display: flex; justify-content: flex-end; padding: 0 18px; margin-bottom: -6px; } /* (3.61, #228) */
+  #tabsOver .to-bar button { background: var(--surface); border: 1px solid var(--rule); border-radius: 18px; padding: 0 14px; min-height: 36px; color: var(--accent); font-size: 14px; box-shadow: var(--shadow); }
   #tabsOver.hidden { display: none; }
   #qnMeter { position: fixed; left: 50%; top: calc(4px + env(safe-area-inset-top)); transform: translateX(-50%); z-index: 9000; pointer-events: none; font: 600 11px/1 system-ui, sans-serif; color: #fff; background: rgba(20,20,20,.72); padding: 5px 9px; border-radius: 99px; white-space: nowrap; display: flex; gap: 6px; align-items: center; }
   #qnMeter.hidden { display: none; }
@@ -716,6 +718,9 @@ try { (function () { var p = JSON.parse(localStorage.getItem('qn-pen') || '{}'),
   .page-bg { position: absolute; left: -60000px; top: -60000px; width: 120000px; height: 120000px; pointer-events: none; z-index: 0;
     background-position: calc(60000px + var(--qn-m, 0px)) calc(60000px + var(--qn-m, 0px)); }
   .stage.on-paper .box, .stage.on-paper .ProseMirror { color: var(--ink); }
+  /* (3.61, #247) Words picked keep their own colour: the highlight is a see-through tint, so a changed text colour shows. */
+  .ProseMirror ::selection, .ProseMirror::selection { background: rgba(59, 130, 246, .28); color: inherit; }
+  .ProseMirror ::-moz-selection { background: rgba(59, 130, 246, .28); color: inherit; }
   #noteMenu .pagerow { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; padding: 6px 12px; }
   #noteMenu .pagerow > span { width: 100%; font: 500 12px/1 var(--font); color: var(--muted); }
   #noteMenu .pagerow button { min-height: 32px; padding: 4px 10px; border-radius: 10px; }
@@ -944,7 +949,8 @@ try { (function () { var p = JSON.parse(localStorage.getItem('qn-pen') || '{}'),
   #fmtBar .dot { display: inline-block; width: 16px; height: 16px; border-radius: 50%; vertical-align: middle; }
   .pop { position: fixed; z-index: 35; background: var(--surface); border: 1px solid var(--rule); border-radius: 12px; box-shadow: var(--shadow); padding: 8px; display: flex; flex-wrap: wrap; gap: 6px; max-width: 290px; }
   .pop button { min-height: 36px; }
-  .pop .swatch { width: 30px; height: 30px; }
+  .pop .swatch { width: 30px; height: 30px; min-width: 0; min-height: 0; } /* (3.61, #245) '.pop button' made them 36 px tall: ovals */
+  .pop .swatch.none { background: linear-gradient(to top right, transparent calc(50% - 1.5px), var(--muted) calc(50% - 1.5px), var(--muted) calc(50% + 1.5px), transparent calc(50% + 1.5px)), var(--surface); }
 
   /* The note menu: a round button in the bottom-left corner */
   #menuFab { left: 16px; width: 48px; height: 48px; border-radius: 16px; }

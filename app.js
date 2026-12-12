@@ -445,22 +445,23 @@
   // (3.40, #118) A note on a coloured or textured page shows that page behind its card (the grid is left out, so
   // the picture stays readable). One CSS rule per kind of page, made the first time it is needed.
   var BGK = {}, bgStyleEl = null; // (3.41.4) was named bgSheet, which overwrote the function that opens the Grid / Texture sheet
+  // (3.61, B1) A note's paper on its tile: the texture and colour as before, and now the grid too, faintly (a note with only a
+  // grid used to show a plain tile). The rule is made once per page setting; its name comes from the whole setting (it used to be a
+  // fingerprint of the picture's tail, the same for every texture of the same size).
+  var BGKP = {};
   function cardBg(n) {
     if (!n || !n.page || !window.QNBg) return '';
     try {
-      var o = window.QNBg.parse(n.page); o.gv = false;
-      var C = window.QNBg.css(window.QNBg.stringify(o), false); if (!C.color) return '';
-      var sig = C.color + '|' + C.image.length + '|' + C.image.slice(-40) + '|' + C.size, hsh = 0;
-      for (var i = 0; i < sig.length; i++) hsh = (hsh * 31 + sig.charCodeAt(i)) | 0;
-      var key = 'b' + (hsh >>> 0).toString(36);
-      if (!BGK[key]) {
-        BGK[key] = 1;
-        if (!bgStyleEl) { bgStyleEl = document.createElement('style'); document.head.appendChild(bgStyleEl); }
-        var mut = C.ink === '#1b1b1f' ? 'rgba(27,27,31,.62)' : 'rgba(241,236,227,.7)';
-        bgStyleEl.textContent += '[data-bgk="' + key + '"]{background-color:' + C.color + '!important;background-image:' + (C.image || 'none') + '!important;background-size:' + (C.size || 'auto') + '!important' +
-          ';--ink:' + C.ink + ';--muted:' + mut + ';color:' + C.ink + '}\n';
-      }
-      return ' data-bgk="' + key + '"';
+      var dk = document.documentElement.dataset.shade === 'grey', pk = n.page + '|' + dk;
+      if (BGKP[pk] != null) return BGKP[pk];
+      var o = window.QNBg.parse(n.page); o.go = Math.min(o.go == null ? 0.18 : o.go, 0.1);
+      var C = window.QNBg.css(window.QNBg.stringify(o), dk); if (!C.color && !C.image) return (BGKP[pk] = '');
+      var key = 'b' + (Object.keys(BGKP).length).toString(36) + Date.now().toString(36).slice(-3);
+      if (!bgStyleEl) { bgStyleEl = document.createElement('style'); document.head.appendChild(bgStyleEl); }
+      var mut = C.ink === '#1b1b1f' ? 'rgba(27,27,31,.62)' : 'rgba(241,236,227,.7)';
+      bgStyleEl.textContent += '[data-bgk="' + key + '"]{' + (C.color ? 'background-color:' + C.color + '!important;' : '') + 'background-image:' + (C.image || 'none') + '!important;background-size:' + (C.size || 'auto') + '!important' +
+        (C.color ? ';--ink:' + C.ink + ';--muted:' + mut + ';color:' + C.ink : '') + '}\n';
+      return (BGKP[pk] = ' data-bgk="' + key + '"');
     } catch (e) { return ''; }
   }
   function card(n, extra, where) {
@@ -482,7 +483,7 @@
   }
   function renderList() {
     var words = S.q.trim();
-    $('folderTitle').textContent = S.folder ? folderName(S.folder) : 'All notes';
+    $('folderTitle').textContent = S.recent ? 'Recent' : S.folder ? folderName(S.folder) : 'All notes';
     // breadcrumbs
     $('crumbs').innerHTML = S.folder ? '<a data-go="">All notes</a>' + pathOf(S.folder).slice(0, -1).map(function (f) {
       return ' / <a data-go="' + esc(f.id) + '">' + esc(f.name) + '</a>';
@@ -515,7 +516,7 @@
       if (S.labelFolders.length) pool = pool.filter(function (n) { return S.labelFolders.indexOf(folderOf(n) || '') > -1; });
     } else $('scopeChips').innerHTML = words && S.folder ? '<button type="button" data-scope="here" aria-pressed="' + !S.scopeAll + '">In ' + esc(folderName(S.folder)) + '</button>' +
       '<button type="button" data-scope="all" aria-pressed="' + S.scopeAll + '">All folders</button>' : '';
-    $('folderTitle').textContent = labelView ? S.label : S.folder ? folderName(S.folder) : 'All notes';
+    $('folderTitle').textContent = labelView ? S.label : S.recent ? 'Recent' : S.folder ? folderName(S.folder) : 'All notes';
     $('results').classList.toggle('hidden', !words);
     $('browse').classList.toggle('hidden', !!words);
     if (words) {
@@ -528,19 +529,22 @@
       return;
     }
     var shown = S.folder && !labelView ? pool.filter(function (n) { return folderOf(n) === S.folder; }) : pool;
-    var whereOf = function (n) { return labelView ? pathOf(folderOf(n)).map(function (f) { return f.name; }).join(' / ') : ''; };
+    var whereOf = function (n) { return labelView || S.recent ? pathOf(folderOf(n)).map(function (f) { return f.name; }).join(' / ') : ''; };
     shown.sort(function (a, b) { return listKey(b) - listKey(a); });
-    var pinned = shown.filter(function (n) { return n.pinned; }), others = shown.filter(function (n) { return !n.pinned; });
+    var recentNotes = [];
+    if (S.recent) { shown = shown.slice().sort(function (a, b) { return recentKey(b) - recentKey(a); }).slice(0, 60); recentNotes = shown; } // (3.61, #229) the notes opened or edited last
+    var pinned = S.recent ? [] : shown.filter(function (n) { return n.pinned; }), others = S.recent ? shown : shown.filter(function (n) { return !n.pinned; });
     // (3.46, #211) Opening a folder shows the folders inside it as well as its notes; a folder here opens like any other.
     // (The strip was built before but never shown.) Not at "All notes" (the drawer lists those), not in a label view,
     // and not the folders where the app keeps pictures and fonts.
     var subs = rootId() && S.folder && !S.label ? childrenOf(S.folder).filter(function (f) { return !(S.folder === rootId() && (f.name === 'Attachments' || f.name === 'Fonts')); }) : [];
     // (3.54.1, #213) The strip shows in any folder, so "New folder" is there even before it has folders inside.
-    var subOn = !!(rootId() && S.folder && !S.label);
+    var subOn = !!(rootId() && S.folder && !S.label), recFolders = S.recent ? recentFolders(recentNotes) : [];
+    if (S.recent) { subs = recFolders.map(function (id) { return tree()[id]; }).filter(Boolean); subOn = subs.length > 0; }
     $('subfolders').classList.toggle('hidden', !subOn);
     $('subfolders').innerHTML = subOn ? subs.map(function (f) {
       return '<div class="folder" data-folder="' + esc(f.id) + '">' + icon('folder') + '<span>' + esc(f.name) + '</span><small>' + countIn(f.id) + '</small></div>';
-    }).join('') + '<div class="folder" data-newfolder="1" style="color:var(--muted)">' + icon('plus') + '<span>New folder</span></div>' : '';
+    }).join('') + (S.recent ? '' : '<div class="folder" data-newfolder="1" style="color:var(--muted)">' + icon('plus') + '<span>New folder</span></div>') : '';
     var plimit = S.plimit || 100;
     $('pinned').innerHTML = pinned.slice(0, plimit).map(function (n) { return card(n, null, whereOf(n)); }).join('') +
       (pinned.length > plimit ? '<div style="column-span:all;text-align:center;padding:12px"><button type="button" id="morePinned">Show more pinned (' + (pinned.length - plimit) + ' left)</button></div>' : '');
@@ -554,7 +558,7 @@
     $('othersHead').classList.toggle('hidden', !pinned.length || !others.length);
     $('emptyMsg').classList.toggle('hidden', !!shown.length);
     resolveImagesIn($('browse'));
-    $('emptyMsg').textContent = S.label ? 'No notes with this label here.' : S.folder ? 'No notes in this folder yet. Tap + to write one here.' : 'No notes yet. Tap + to write one.';
+    $('emptyMsg').textContent = S.recent ? 'Nothing opened or edited yet.' : S.label ? 'No notes with this label here.' : S.folder ? 'No notes in this folder yet. Tap + to write one here.' : 'No notes yet. Tap + to write one.';
   }
   $('crumbs').addEventListener('click', function (e) { var a = e.target.closest('[data-go]'); if (a) goFolder(a.dataset.go || null); });
   $('labelChips').addEventListener('click', function (e) {
@@ -604,14 +608,31 @@
     if (e.target.closest('[data-newfolder]')) newFolderSheet(S.folder || rootId());
   });
   // ---------- Moving around: every step is a step in the back button's history ----------
-  function navState() { return { v: 'list', f: S.folder || null, l: S.label || null }; }
-  function nav(f, l, how) { // how: 'push' (a new step), 'replace' (this step), or nothing (the back button already moved)
-    S.limit = 200; S.folder = f || null; S.label = l || null; S.labelFolders = []; $('q').value = ''; S.q = '';
+  // (3.61, #229) Recent: when notes and folders were last opened, on this device only (a note edited anywhere counts by its own date).
+  var RECENT = (function () { try { return JSON.parse(localStorage.getItem('qn-recent') || '{}') || {}; } catch (e) { return {}; } })(), recentT = 0;
+  function recentSave() {
+    var ks = Object.keys(RECENT);
+    if (ks.length > 160) ks.sort(function (a, b) { return RECENT[b] - RECENT[a]; }).slice(120).forEach(function (k) { delete RECENT[k]; });
+    try { localStorage.setItem('qn-recent', JSON.stringify(RECENT)); } catch (e) {}
+  }
+  function recentMark(key) { if (!key) return; RECENT[key] = Date.now(); clearTimeout(recentT); recentT = setTimeout(recentSave, 800); }
+  function recentKey(n) { return Math.max(RECENT['n:' + n.id] || 0, Date.parse(n.updated) || 0); }
+  function recentFolders(recentNotes) { // folders opened lately, then the folders the recent notes are in
+    var out = [], seen = {};
+    function add(id) { var f = id && tree()[id]; if (!f || seen[id] || id === rootId() || (f.parentId === rootId() && (f.name === 'Attachments' || f.name === 'Fonts'))) return; seen[id] = 1; out.push(id); }
+    Object.keys(RECENT).filter(function (k) { return k.indexOf('f:') === 0; }).sort(function (a, b) { return RECENT[b] - RECENT[a]; }).forEach(function (k) { add(k.slice(2)); });
+    recentNotes.forEach(function (n) { add(folderOf(n)); });
+    return out.slice(0, 8);
+  }
+  function navState() { return { v: 'list', f: S.folder || null, l: S.label || null, r: S.recent ? 1 : 0 }; }
+  function nav(f, l, how, recent) { // how: 'push' (a new step), 'replace' (this step), or nothing (the back button already moved)
+    S.limit = 200; S.folder = f || null; S.label = l || null; S.recent = !!recent && !f && !l; S.labelFolders = []; $('q').value = ''; S.q = '';
+    if (S.folder && !S.label) recentMark('f:' + S.folder);
     if (!S.label) { PREF.lastFolder = S.folder || ''; savePref(); }
     try { if (how === 'push') history.pushState(navState(), ''); else if (how === 'replace') history.replaceState(navState(), ''); } catch (e) {}
     renderList(); window.scrollTo(0, 0);
   }
-  function goFolder(id) { if ((id || null) === S.folder && !S.label) return renderList(); nav(id, null, 'push'); }
+  function goFolder(id) { if ((id || null) === S.folder && !S.label && !S.recent) return renderList(); nav(id, null, 'push'); }
   function goLabel(l) { if (l === S.label) return; nav(null, l, 'push'); }
   function validFolder(id) { return id && (tree()[id] || id === rootId()) ? id : null; }
   function defaultFolder() { return validFolder(PREF.defaultFolder); }
@@ -892,7 +913,8 @@
   // ---------- Folders drawer ----------
   function renderTree() {
     var root = rootId();
-    var html = '<div class="tree-row' + (!S.folder ? ' on' : '') + '"><span class="tw"></span><div class="nm" data-open="">' + icon('notes') + '<span>All notes</span><small>' + live().length + '</small></div></div>';
+    var html = '<div class="tree-row' + (S.recent ? ' on' : '') + '"><span class="tw"></span><div class="nm" data-open="@recent">' + icon('history') + '<span>Recent</span></div></div>' + // (3.61, #229)
+      '<div class="tree-row' + (!S.folder && !S.recent ? ' on' : '') + '"><span class="tw"></span><div class="nm" data-open="">' + icon('notes') + '<span>All notes</span><small>' + live().length + '</small></div></div>';
     function rows(parent, depth) {
       childrenOf(parent).forEach(function (f) {
         if (parent === root && (f.name === 'Attachments' || f.name === 'Fonts')) return; // where the app keeps pictures and fonts; not notes folders
@@ -945,7 +967,7 @@
     var more = e.target.closest('[data-fmore]');
     if (more) { folderSheet(more.dataset.fmore); return; }
     var o = e.target.closest('[data-open]');
-    if (o) leaveDrawer(o.dataset.open || null, null);
+    if (o) leaveDrawer(o.dataset.open === '@recent' ? null : o.dataset.open || null, null, o.dataset.open === '@recent');
   });
   $('labelTree').addEventListener('click', function (e) {
     var m = e.target.closest('[data-lmore]');
@@ -954,10 +976,10 @@
     if (l) leaveDrawer(null, l.dataset.label);
   });
   // Picking a place in the drawer: the drawer's back step becomes the new place, so back returns to where you were.
-  function leaveDrawer(f, l) {
-    var same = (f || null) === S.folder && (l || null) === S.label;
+  function leaveDrawer(f, l, recent) {
+    var same = (f || null) === S.folder && (l || null) === S.label && !!recent === !!S.recent;
     closeDrawer(!same);
-    if (!same) nav(f, l, 'replace');
+    if (!same) nav(f, l, 'replace', recent);
   }
   $('addRootFolder').onclick = function () { newFolderSheet(rootId()); };
   $('labelsHead').onclick = function () { PREF.labelsOpen = !PREF.labelsOpen; savePref(); renderTree(); };
@@ -1136,7 +1158,7 @@
     if (!isNew && Date.now() - (sync.status().lastSynced || 0) > 5000) setTimeout(function () { sync.run({ pull: true }); }, 0); // (3.39) the newest from other devices
     if (S.cur) closeNote();
     if ((PREF.voiceNew || []).indexOf(n.id) > -1 && !(V.on && V.noteId === n.id)) { PREF.voiceNew = PREF.voiceNew.filter(function (x) { return x !== n.id; }); savePref(); } // (3.53) seen: no more highlight
-    S.cur = n; S.lastOpened = n.id;
+    S.cur = n; S.lastOpened = n.id; recentMark('n:' + n.id);
     S.view = 'note'; dockFeedback();
     $('listView').classList.add('hidden'); $('editorView').classList.remove('hidden');
     closeMenu();
@@ -1185,7 +1207,8 @@
       bar.innerHTML = shown.map(function (id) {
         var n = (S.cur && S.cur.id === id) ? S.cur : noteById(id), on = S.cur && S.cur.id === id;
         return '<button type="button" class="tab' + (on ? ' on' : '') + '" role="tab" aria-selected="' + !!on + '" data-tab="' + esc(id) + '"><span>' + esc(tabName(n)) + '</span><i data-tclose="' + esc(id) + '" role="button" aria-label="Close this tab" title="Close this tab">×</i></button>';
-      }).join('') + '<button type="button" class="tab-add" data-tadd aria-label="Open another note in a new tab" title="Open another note in a new tab">+</button>';
+      }).join('') + '<button type="button" class="tab-add" data-tadd aria-label="Open another note in a new tab" title="Open another note in a new tab">+</button>' +
+        '<button type="button" class="tab-add tab-all" data-tcloseall aria-label="Close all tabs" title="Close all tabs"><svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="7" width="13" height="12" rx="2"/><path d="M8 7V5a2 2 0 012-2h9a2 2 0 012 2v9a2 2 0 01-2 2h-3M7 11l5 5M12 11l-5 5"/></svg></button>'; // (3.61, #226)
       var on = bar.querySelector('.tab.on'); if (on && on.scrollIntoView) on.scrollIntoView({ block: 'nearest', inline: 'nearest' });
     }
     var pill = $('tabsPill');
@@ -1238,6 +1261,15 @@
     S.tabSwitch = S.view === 'note' && !!S.cur; // from one note to another: no extra step for the back button
     try { return openNote2.apply(this, [n, isNew]); } finally { S.tabSwitch = false; renderTabs(); }
   };
+  // (3.61, #226, #228) Close all tabs: from the strip and from the Open tabs pictures. The notes stay as they are; Undo brings the tabs back.
+  function closeAllTabs() {
+    var prev = TABS.ids.slice(), cur = TABS.cur, n = prev.filter(function (id) { return noteById(id) || (S.cur && S.cur.id === id); }).length;
+    if (!n) return;
+    hideOverview();
+    TABS.ids = []; TABS.cur = null;
+    if (S.view === 'note') { if (history.state && history.state.v === 'note') history.back(); else { closeNote(); showList(); } } else renderTabs();
+    toast(n === 1 ? 'Closed the tab' : 'Closed ' + n + ' tabs', 'Undo', function () { TABS.ids = prev; TABS.cur = cur; renderTabs(); var m = cur && noteById(cur); if (m && S.view === 'note') openNote(m); }, 6000);
+  }
   function closeTab(id) {
     var i = TABS.ids.indexOf(id); if (i < 0) return;
     TABS.ids.splice(i, 1);
@@ -1256,6 +1288,8 @@
     var t = e.target.closest && e.target.closest('#tabBar [data-tab]');
     if (t) { var n = noteById(t.dataset.tab); if (n && (!S.cur || S.cur.id !== n.id)) { if (S.canvas) S.canvas.flush(); openNote(n); } return; }
     if (e.target.closest && e.target.closest('#tabBar [data-tadd]')) { newTabPick(); return; }
+    if (e.target.closest && e.target.closest('#tabBar [data-tcloseall]')) { closeAllTabs(); return; }
+    if (e.target.closest && e.target.closest('#tabsOver [data-toall]')) { e.stopPropagation(); closeAllTabs(); return; }
     if (e.target.closest && e.target.closest('#tabsPill')) { tabsOverview(); return; }
     var tc = e.target.closest && e.target.closest('#tabsOver [data-toclose]');
     if (tc) { e.stopPropagation(); closeTab(tc.dataset.toclose); if (TABS.ids.some(function (id) { return noteById(id); })) tabsOverview(true); else hideOverview(); return; }
@@ -1266,10 +1300,10 @@
   // (3.37) "Open tabs": the tabs spread out as pictures of their pages; tap one to go to it, × to close it.
   function tabsOverview(stay) {
     var ov = $('tabsOver');
-    if (!ov) { ov = document.createElement('div'); ov.id = 'tabsOver'; document.body.appendChild(ov); }
+    if (!ov) { ov = document.createElement('div'); ov.id = 'tabsOver'; ov.className = 'to-over'; document.body.appendChild(ov); } // (3.61, #227) 'to-over': the feedback button comes out of its bar and stays on top, as over a sheet
     var ids = TABS.ids.filter(function (id) { return noteById(id); });
     if (!ids.length) { hideOverview(); return; } // nothing to show: never leave the frost behind
-    ov.innerHTML = '<div class="to-row">' + ids.map(function (id, i) {
+    ov.innerHTML = '<div class="to-bar"><button type="button" data-toall>Close all tabs</button></div><div class="to-row">' + ids.map(function (id, i) {
       var n = noteById(id), mini = N.hasInk(n) ? pagePreview(n) : (n.body ? preview(n) : '<p class="where">Empty note</p>');
       return '<div class="to-card' + (id === TABS.cur ? ' on' : '') + '" data-topen="' + esc(id) + '"' + cardBg(n) + ' style="--i:' + i + '"><div class="to-head"><b>' + esc(tabName(n)) + '</b><i data-toclose="' + esc(id) + '" role="button" aria-label="Close this tab">×</i></div><div class="to-pic">' + mini + '</div></div>';
     }).join('') + '</div>';
@@ -1318,7 +1352,7 @@
       return;
     }
     if (S.view === 'note') { closeNote(); showList(); }
-    if (st.v === 'list') { if ((st.f || null) !== S.folder || (st.l || null) !== S.label) nav(st.f, st.l); return; }
+    if (st.v === 'list') { if ((st.f || null) !== S.folder || (st.l || null) !== S.label || !!st.r !== !!S.recent) nav(st.f, st.l, undefined, st.r); return; }
     if (st.v === 'exit') { // at the start screen: back once more to leave
       if (Date.now() - (S.exitTry || 0) < 2500) { hideToast(); history.back(); return; }
       S.exitTry = Date.now();
@@ -2223,7 +2257,9 @@
   }
   function tlKey() { var t = PREF.tool; return INKOPT[t] && ('s' in INKOPT[t] || 'c' in INKOPT[t]) ? t : 'pen'; }
   function tlColour() { var k = tlKey(), c = INKOPT[k] && INKOPT[k].c; return !c || c === 'ink' ? 'var(--ink)' : c; }
-  function setQuickColour(c) { var k = INKOPT[PREF.tool] && 'c' in INKOPT[PREF.tool] ? PREF.tool : 'pen'; INKOPT[k].c = c; noteColour(c); applyInk(); savePref(); setTool(PREF.tool); }
+  // (3.61, #240) Text boxes picked with Select: the colour chosen goes on their whole text too (the pen colour follows as before).
+  function colourPicked(c) { try { var I = S.canvas && S.canvas.ink && S.canvas.ink(); if (I && I.recolourBoxes && hexOk(c)) return I.recolourBoxes(c); } catch (e) {} return false; }
+  function setQuickColour(c) { colourPicked(c); var k = INKOPT[PREF.tool] && 'c' in INKOPT[PREF.tool] ? PREF.tool : 'pen'; INKOPT[k].c = c; noteColour(c); applyInk(); savePref(); setTool(PREF.tool); }
   function tlRange(k, f) { // what a puck or an arc changes, and its range
     if (f === 'o') return [0.05, 1];
     if (k === 'erase') return [4, 80];
@@ -2514,7 +2550,7 @@
     var hi = p.querySelector('[data-cphex]'); if (hi && document.activeElement !== hi) hi.value = hx;
     cpDraw(p);
     if (!S.cpRaf) S.cpRaf = requestAnimationFrame(function () { S.cpRaf = 0; applyInk(); if (typeof tlRefresh === 'function') tlRefresh(); });
-    if (done) { noteColour(hx); savePref(); var keep = p.querySelector('[data-cp]').dataset.cp; fillColourPop(p); if (keep === 'sliders') { /* rebuilt with the new gradients */ } }
+    if (done) { colourPicked(hx); noteColour(hx); savePref(); var keep = p.querySelector('[data-cp]').dataset.cp; fillColourPop(p); if (keep === 'sliders') { /* rebuilt with the new gradients */ } }
   }
   function cpWire(p) {
     var drag = null;
@@ -3568,14 +3604,14 @@
       case 'clear': c.unsetAllMarks().clearNodes().run(); break;
       case 'highlight':
         popAt(b, ['#fde68a', '#bbf7d0', '#bfdbfe', '#fbcfe8'].map(function (x) { return '<button class="swatch" data-v="' + x + '" style="background:' + x + '" aria-label="Highlight colour"></button>'; }).join('') +
-          '<button data-v="">None</button>', function (p) {
+          '<button class="swatch none" data-v="" aria-label="No highlight" title="No highlight"></button>', function (p) {
           if (p.dataset.v) chain().setHighlight({ color: p.dataset.v }).run(); else chain().unsetHighlight().run();
           $('pop').classList.add('hidden');
         });
         return;
       case 'color':
         popAt(b, ['#c0392b', '#d9822b', '#2f855a', '#2b6cb0', '#7e57c2', '#8a8a8a'].map(function (x) { return '<button class="swatch" data-v="' + x + '" style="background:' + x + '" aria-label="Text colour"></button>'; }).join('') +
-          '<button data-v="">Default</button>', function (p) {
+          '<button class="swatch none" data-v="" aria-label="Default colour" title="Default colour"></button>', function (p) {
           if (p.dataset.v) chain().setColor(p.dataset.v).run(); else chain().unsetColor().run();
           $('pop').classList.add('hidden');
         });
@@ -5418,6 +5454,11 @@
   var A = 'var(--accent)', Y = '#f2c94c', INKC = 'var(--ink)', MUT = 'var(--muted)', SOFT = 'var(--accent-soft)', SURF = 'var(--surface)', RULE = 'var(--rule)';
   function art(inner) { return '<svg viewBox="0 0 240 140" class="wn-art" aria-hidden="true">' + inner + '</svg>'; }
   var SLIDES = [
+    { t: 'Recent, Close all tabs and feedback fixes', d: 'The folder drawer has Recent, above All notes: the notes you opened or edited last, with the folders you were in. Close all tabs is on the tab strip and in the Open tabs pictures (Undo brings them back), and the feedback button now stays on top there. Picking a text box with Select and choosing a colour recolours all its text. The highlight and colour pop-ups show round swatches. Picked words no longer hide their own colour, and the line you type stays above the formatting bar. The feedback picture drops picked words, keyboard and pop-ups first (and its bar can move to the bottom). A note with only a grid, or a texture, shows it faintly on its tile.',
+      a: art('<rect x="0" y="0" width="240" height="140" fill="' + SOFT + '" opacity=".35"/>' +
+        '<rect x="16" y="18" width="70" height="104" rx="8" fill="' + SURF + '" stroke="' + RULE + '"/><path d="M28 40h46M28 58h46M28 76h30" stroke="' + INKC + '" stroke-width="3" stroke-linecap="round"/><circle cx="40" cy="100" r="8" fill="none" stroke="' + A + '" stroke-width="2.4"/><path d="M40 95v5l3 2" stroke="' + A + '" stroke-width="2" fill="none" stroke-linecap="round"/>' +
+        '<rect x="100" y="24" width="52" height="22" rx="6" fill="' + SURF + '" stroke="' + RULE + '"/><rect x="156" y="24" width="52" height="22" rx="6" fill="' + SURF + '" stroke="' + RULE + '"/><path d="M190 30l10 10m0-10l-10 10" stroke="' + A + '" stroke-width="2.4" stroke-linecap="round"/>' +
+        '<circle cx="120" cy="92" r="9" fill="' + Y + '"/><circle cx="148" cy="92" r="9" fill="' + SOFT + '"/><circle cx="176" cy="92" r="9" fill="' + A + '"/>') },
     { t: 'Paper, cards and Select: fixes', d: 'Stickies, cards, sheets and cardboard now get taller and shorter by the bottom, top and corner handles (not just wider), and can be picked with Select, tap or lasso, even when empty. Duplicate copies the whole card (kind, colour, size). A long press on a card with Text, Paper or Hand starts typing there; double tap still works. Cards can go above the title. A lone Curve point goes when you leave the tool, and its end markers go with it. Flip and Turn 90° have their own button beside Arrange.',
       a: art('<rect x="0" y="0" width="240" height="140" fill="' + SOFT + '" opacity=".35"/>' +
         '<rect x="70" y="26" width="100" height="88" rx="4" fill="' + Y + '"/><rect x="66" y="22" width="108" height="96" rx="3" fill="none" stroke="' + A + '" stroke-width="2" stroke-dasharray="5 3"/>' +

@@ -3519,6 +3519,8 @@
     self.selectAt = function (p) { tapPick(p); };
     self.selBox = function () { return sel && sel.box ? { x: sel.box.x, y: sel.box.y, w: sel.box.w, h: sel.box.h } : null; };
     self.selection = function () { return sel ? { items: sel.items.length, boxes: sel.boxes.length } : null; };
+    // (3.61, #240) A colour chosen while text boxes are picked (Select): the whole text of each box takes it. true = something changed.
+    self.recolourBoxes = function (hx) { var n = 0; if (sel && sel.boxes.length && BX.recolour) sel.boxes.forEach(function (id) { if (BX.recolour(id, hx)) n++; }); return n > 0; };
     self.clips = function () { // (3.57) the sound clips on the page (Transcribe), the picked one first
       var out = []; layers.forEach(function (l) { l.items.forEach(function (it) { if (it.t === 'i' && it.mk === 'audio' && it.src) out.push({ id: it.id, src: it.src, ttl: it.ttl || 'Sound', x: it.x, y: it.y, w: it.w, h: it.h, sel: !!(sel && sel.items.indexOf(it) > -1) }); }); });
       return out.sort(function (a, b) { return b.sel - a.sel; });

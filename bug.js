@@ -60,6 +60,7 @@
     '.qn-bugview .kbgap{position:absolute;left:0;right:0;bottom:0;display:none;place-items:center;text-align:center;padding:16px;box-sizing:border-box;color:rgba(255,255,255,.6);font:13px var(--font,system-ui);background:repeating-linear-gradient(135deg,#1b1c1f 0 10px,#222327 10px 20px);pointer-events:none}' +
     '.qn-bugview .bt{position:absolute;top:calc(8px + env(safe-area-inset-top));left:50%;transform:translateX(-50%);display:flex;align-items:center;gap:6px;padding:6px 8px;' +
     'background:rgba(32,33,36,.94);border-radius:16px;box-shadow:0 4px 16px rgba(0,0,0,.4);white-space:nowrap;width:max-content;max-width:calc(100vw - 16px);box-sizing:border-box;flex-wrap:wrap;justify-content:center;row-gap:6px}' +
+    '.qn-bugview.low .bt{top:auto;bottom:calc(8px + env(safe-area-inset-bottom))}' + // (3.61, #246)
     '.qn-bugview .bt>*{flex:none}' + // (3.39) never squashed: on a narrow screen the bar takes a second row instead
     '.qn-bugview .bt button{min-height:34px;padding:5px 12px;font-size:14px;border-radius:10px;color:#fff;background:transparent;border:1px solid rgba(255,255,255,.18)}' +
     '.qn-bugview .bt button[aria-pressed=true]{background:rgba(242,177,52,.3);border-color:#f2b134}' +
@@ -76,14 +77,14 @@
     '.qn-bugview .tn{position:absolute;min-width:160px;max-width:min(320px,70vw);background:#fff8c4;color:#202124;border-radius:10px;box-shadow:0 3px 12px rgba(0,0,0,.45);padding:2px}' +
     '.qn-bugview .tn:not(:focus-within) textarea{-webkit-user-select:none;user-select:none}' +
     '.qn-bugview .tn{touch-action:none}.qn-bugview .tn.lifting{transform:scale(1.04);box-shadow:0 10px 24px rgba(0,0,0,.5);cursor:move}' +
-    '.qn-bugbtn.floating:not(.send){z-index:90}' +
+    '.qn-bugbtn.floating:not(.send){z-index:90;opacity:.95}' +
     '.qn-bugview .tn textarea{display:block;width:100%;box-sizing:border-box;border:0;outline:0;background:transparent;color:#202124;font:15px/1.35 var(--font,system-ui);padding:6px 8px;resize:none;overflow:hidden;min-height:34px}';
   document.head.appendChild(css);
 
   var ICON_FB = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 5h16v11H9l-5 4z" fill="currentColor" fill-opacity=".2"/><path d="M12 8v4M12 14.5v.01"/></svg>';
   var ICON_SEND = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 12l16-8-6 16-3-7z" fill="currentColor" fill-opacity=".25"/><path d="M11 13l9-9"/></svg>';
   var ICON_OK = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"><path d="M5 12.5l4.5 4.5L19 7.5"/></svg>';
-  var btn = null, shotP = null, dockEl = null, place = null, guardBack = 0, sayFn = null;
+  var btn = null, shotP = null, calmP = null, dockEl = null, place = null, guardBack = 0, sayFn = null;
   function setLook(kind) {
     if (!btn) return;
     btn.innerHTML = kind === 'send' ? ICON_SEND : kind === 'ok' ? ICON_OK : ICON_FB;
@@ -111,7 +112,7 @@
       btn.classList.add('held', 'press');
       try { btn.setPointerCapture(e.pointerId); } catch (x) {}
       // One frame first, so the button visibly reacts before the (busy) picture-taking starts.
-      if (!view) { shotP = new Promise(function (ok) { requestAnimationFrame(function () { setTimeout(ok, 0); }); }).then(capture); shotP.catch(function () {}); btn.classList.add('busy'); }
+      if (!view) { calmP = calm(); shotP = calmP.then(function () { return new Promise(function (ok) { requestAnimationFrame(function () { setTimeout(ok, 0); }); }); }).then(capture); shotP.catch(function () {}); btn.classList.add('busy'); }
     }, true);
     btn.addEventListener('pointermove', function (e) {
       if (!d || view || dockEl) return; // a button in a bar stays put
@@ -146,7 +147,7 @@
   }
   // A sheet, a menu or What's new over the bar: the button comes out of the bar to stay on top and usable (3.21).
   // (3.38) Live lists of the few covers, instead of searching the whole page every few moments.
-  var OVERS = ['sheet-back', 'wn', 'drawer-back'].map(function (c) { return document.getElementsByClassName(c); });
+  var OVERS = ['sheet-back', 'wn', 'drawer-back', 'to-over'].map(function (c) { return document.getElementsByClassName(c); });
   function firstShown(lists) { for (var i = 0; i < lists.length; i++) for (var j = 0; j < lists[i].length; j++) if (!lists[i][j].classList.contains('hidden')) return lists[i][j]; return null; }
   setInterval(function () {
     if (!btn || view || !dockEl || btn.style.display === 'none') return;
@@ -210,8 +211,20 @@
   // ---- The feedback screen: the picture lies exactly over the app. Draw on it (pen or finger), Text or a
   // finger double-tap writes a note there; two fingers double-tap to undo, three to redo; the button sends. ----
   var view = null, sendFn = null;
+  // (3.61, #246) Before the picture: words picked, the keyboard, the little menus (highlight and colour pop-ups, the phone's
+  // Cut/Copy bar and selection handles) all go, so the picture shows the page, not what was on top of it.
+  async function calm() {
+    var had = false;
+    try {
+      var ae = document.activeElement; if (ae && ae !== document.body && ae.blur && (/^(TEXTAREA|INPUT)$/.test(ae.tagName) || ae.isContentEditable || (ae.closest && ae.closest('[contenteditable]')))) { had = true; ae.blur(); }
+      var sl = window.getSelection && window.getSelection(); if (sl && sl.rangeCount && !sl.isCollapsed) { had = true; sl.removeAllRanges(); } else if (sl && sl.rangeCount) sl.removeAllRanges();
+      var pop = document.getElementById('pop'); if (pop && !pop.classList.contains('hidden')) { had = true; pop.classList.add('hidden'); }
+    } catch (x) {}
+    if (had) await new Promise(function (ok) { setTimeout(ok, 260); }); // the keyboard takes a moment to go down and the page to settle
+  }
   async function open(p) {
     if (view) return;
+    await (calmP || calm()); calmP = null; // (3.61, #246) the screen is calm (and its size settled) before the app's size is taken
     var ctx = (QNBug.context && QNBug.context()) || {};
     view = document.createElement('div'); view.className = 'qn-bugview qn-bug-ui';
     var COLORS = ['#d93025', '#f9ab00', '#1a73e8', '#ffffff'], SIZES = [2, 4, 8];
@@ -219,7 +232,7 @@
       '<div class="bt"><button type="button" data-t="pen" aria-pressed="true">Pen</button><button type="button" data-t="box" aria-pressed="false">Box</button><button type="button" data-t="text" aria-pressed="false">Text</button><b></b>' +
       COLORS.map(function (c, i) { return '<button type="button" class="c" data-c="' + c + '" style="background:' + c + '" aria-pressed="' + !i + '" aria-label="Colour"></button>'; }).join('') + '<b></b>' +
       SIZES.map(function (s, i) { return '<button type="button" class="sz" data-s="' + s + '" aria-pressed="' + (i === 0) + '" aria-label="Pen size"><i style="width:' + (s + 3) + 'px;height:' + (s + 3) + 'px"></i></button>'; }).join('') + '<b></b>' +
-      '<button type="button" data-b="undo">Undo</button><button type="button" data-b="clear">Clear</button><button type="button" data-b="cancel">Cancel</button></div>' +
+      '<button type="button" data-b="undo">Undo</button><button type="button" data-b="clear">Clear</button><button type="button" data-b="flip" aria-label="Move this bar to the other edge" title="Move this bar to the other edge (it can cover the tabs)">⇅</button><button type="button" data-b="cancel">Cancel</button></div>' +
       '<div class="wait"><span>Taking a picture of the screen…</span></div>' +
       '<div class="hint" style="opacity:0"></div>';
     document.body.appendChild(view); view._w0 = innerWidth; view._h0 = innerHeight; // the size of the app the picture is of
@@ -249,13 +262,20 @@
     var gap = document.createElement('div'); gap.className = 'kbgap'; gap.textContent = 'The keyboard was here (a screen picture can\u2019t include it).';
     view.appendChild(gap);
     function showGap() { var bot = oy + H0 * sc, rest = innerHeight - bot; gap.style.display = rest > 80 ? 'grid' : 'none'; gap.style.height = Math.max(0, rest) + 'px'; }
+    var rise = 0, typing = null; // (3.61, #244) the note being typed in rises above the keyboard (the picture moves up with it)
+    function keepNote(n) {
+      var vh = (window.visualViewport ? window.visualViewport.height : innerHeight) - 14, bot = oy + (n.y + n.el.offsetHeight) * sc, want = bot > vh ? Math.ceil(bot - vh) : 0;
+      rise = Math.max(0, Math.min(want, oy + n.y * sc - 8)); fit();
+    }
+    var low = false; try { low = !!localStorage.getItem('qn-bug-low'); } catch (x) {}
     function fit() {
-      var bar = view.querySelector('.bt'); if (bar) document.documentElement.style.setProperty('--qn-bth', bar.offsetHeight + 'px'); // (3.39) Send and hints sit under the bar, one row or two
+      view.classList.toggle('low', low);
+      var bar = view.querySelector('.bt'); if (bar) document.documentElement.style.setProperty('--qn-bth', low ? '0px' : bar.offsetHeight + 'px'); // (3.39) Send and hints sit under the bar, one row or two
       sc = Math.min(innerWidth / W0, innerHeight / H0); ox = (innerWidth - W0 * sc) / 2; oy = (innerHeight - H0 * sc) / 2;
-      stg.style.transform = 'translate(' + ox + 'px,' + oy + 'px) scale(' + sc + ')';
+      stg.style.transform = 'translate(' + ox + 'px,' + (oy - rise) + 'px) scale(' + sc + ')';
       showGap();
     }
-    var onTurn = function () { if (Math.abs(innerWidth - lastW) > 40) { lastW = innerWidth; fit(); } else showGap(); }; // (the keyboard changes only the height)
+    var onTurn = function () { if (Math.abs(innerWidth - lastW) > 40) { lastW = innerWidth; fit(); } else showGap(); if (typing) keepNote(typing); }; // (the keyboard changes only the height)
     fit(); window.addEventListener('resize', onTurn); view._off = function () { window.removeEventListener('resize', onTurn); };
     var marks = [], notes = [], done = [], undone = [], cur = null, tool = 'pen', color = COLORS[0], size = 2, lastTap = null, lastMulti = null;
     function paint(withNotes) {
@@ -343,7 +363,9 @@
         gs = null;
       };
       n.el.addEventListener('pointerup', endMove); n.el.addEventListener('pointercancel', endMove);
-      n.ta.addEventListener('input', function () { n.ta.style.height = 'auto'; n.ta.style.height = n.ta.scrollHeight + 'px'; });
+      n.ta.addEventListener('input', function () { n.ta.style.height = 'auto'; n.ta.style.height = n.ta.scrollHeight + 'px'; if (typing === n) keepNote(n); });
+      n.ta.addEventListener('focus', function () { typing = n; setTimeout(function () { if (typing === n) keepNote(n); }, 320); }); // after the keyboard has come up
+      n.ta.addEventListener('blur', function () { if (typing === n) { typing = null; rise = 0; fit(); } });
       n.ta.addEventListener('blur', function () { setTimeout(function () { if (view && !n.ta.value.trim() && notes.indexOf(n) > -1) { n.el.remove(); notes.splice(notes.indexOf(n), 1); done.splice(done.indexOf(n), 1); } }, 150); });
       n.el.addEventListener('pointerdown', function (e) { e.stopPropagation(); });
     }
@@ -422,6 +444,7 @@
       if (act === 'undo') undo();
       if (act === 'clear') { marks = []; notes.forEach(function (n) { n.el.remove(); }); notes = []; done = []; undone = []; paint(); }
       if (act === 'cancel') close();
+      if (act === 'flip') { low = !low; try { localStorage.setItem('qn-bug-low', low ? '1' : ''); } catch (x) {} fit(); } // (3.61, #246) the bar covered the tabs
     });
     view.querySelector('.bt').addEventListener('pointerdown', function (e) { e.stopPropagation(); });
     sendFn = async function () {
