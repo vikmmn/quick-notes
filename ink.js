@@ -3521,6 +3521,12 @@
     self.selection = function () { return sel ? { items: sel.items.length, boxes: sel.boxes.length } : null; };
     // (3.61, #240) A colour chosen while text boxes are picked (Select): the whole text of each box takes it. true = something changed.
     self.recolourBoxes = function (hx) { var n = 0; if (sel && sel.boxes.length && BX.recolour) sel.boxes.forEach(function (id) { if (BX.recolour(id, hx)) n++; }); return n > 0; };
+    // (3.62, #242) What a page holds, as counts only (usage analytics): lines, fills, pictures, clips, text art, shapes, artboards, layers.
+    self.shape = function () {
+      var o = { layers: layers.length, artboards: abList().length }, nm = { b: 'strokes', f: 'fills', x: 'textart', s: 'shapes' }, mk = { audio: 'clips', video: 'videos', link: 'links', web: 'links', thumb: 'links', note: 'links', notecard: 'links', pdf: 'pdfpages', file: 'files' };
+      layers.forEach(function (l) { l.items.forEach(function (it) { var k = it.t === 'i' ? (mk[it.mk] || 'pictures') : (nm[it.t] || 'other'); o[k] = (o[k] || 0) + 1; }); });
+      return o;
+    };
     self.clips = function () { // (3.57) the sound clips on the page (Transcribe), the picked one first
       var out = []; layers.forEach(function (l) { l.items.forEach(function (it) { if (it.t === 'i' && it.mk === 'audio' && it.src) out.push({ id: it.id, src: it.src, ttl: it.ttl || 'Sound', x: it.x, y: it.y, w: it.w, h: it.h, sel: !!(sel && sel.items.indexOf(it) > -1) }); }); });
       return out.sort(function (a, b) { return b.sel - a.sel; });

@@ -10,7 +10,7 @@
   var NK = 11, KEY = 'qn-perf';
   var buf = [], pos = new Int32Array(NK), filled = new Int32Array(NK), total = new Float64Array(NK);
   for (var i = 0; i < NK; i++) buf.push(new Float32Array(CAP));
-  var ctr = { redrawAll: 0, hoverPen: 0, hoverMouse: 0, tipShown: 0, penEv: 0, penFrac: 0, penGapMs: 0, penGapN: 0 }; // plain counters
+  var ctr = { redrawAll: 0, hoverPen: 0, hoverMouse: 0, tipShown: 0, tapName: 0, penEv: 0, penFrac: 0, penGapMs: 0, penGapN: 0 }; // plain counters
   var dirty = false, since = '', dev = {};
   // (3.44.4, #175) The log starts again when the app version changes, so a report only holds numbers from the version it names.
   var ver = String((window.APP_CONFIG || {}).VERSION || '?');
@@ -136,7 +136,7 @@
       line('Syncing with Drive', K.sync, ' ms', 0),
       // (3.45.2, #210) Pen input as the browser delivers it: how many pen points, how many had a fraction of a pixel in their position (all whole numbers means the position is rounded to screen pixels), and the average time between points
       'Pen input while drawing: ' + Math.round(ctr.penEv) + ' points, ' + Math.round(ctr.penFrac) + ' with a fraction of a pixel in the position, ' + (ctr.penGapN ? (ctr.penGapMs / ctr.penGapN).toFixed(1) : 0) + ' ms between points on average',
-      'Tool names on hover: pen hover seen ' + Math.round(ctr.hoverPen) + ' times, mouse ' + Math.round(ctr.hoverMouse) + ', names shown ' + Math.round(ctr.tipShown)
+      'Tool names on hover: pen hover seen ' + Math.round(ctr.hoverPen) + ' times, mouse ' + Math.round(ctr.hoverMouse) + ', names shown ' + Math.round(ctr.tipShown) + ', names on tap ' + Math.round(ctr.tapName)
     ];
     var names = Object.keys(who).sort(function (a, b) { return who[b][1] - who[a][1]; }).slice(0, 10);
     if (names.length) lines.push('Where long frames came from (code names only; times, total ms, longest ms):');

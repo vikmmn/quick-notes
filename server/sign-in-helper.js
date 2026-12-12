@@ -102,6 +102,7 @@ async function feedback(path, body, env, reply) {
       const text = clip(body.text, 8000).trim();
       const issue = await gh(env, 'POST', '/issues', {
         title: clip(body.title || 'Feedback', 120),
+        labels: body.label === 'usage' ? ['usage'] : undefined, // (3.62, #242) usage summaries only; any other label is ignored
         body: (text || '_(only a drawing)_') + '\n\n' + img + '<details><summary>Details</summary>\n\n```\n' + clip(body.details, 6000) + '\n```\n</details>\n\n<sub>qnid:' + fp + '</sub>'
       });
       return reply(200, { issue: issue.number });
