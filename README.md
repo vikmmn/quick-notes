@@ -134,6 +134,30 @@ It asks Google only for the files it makes (`drive.file`), never the rest of Dri
   even when the screen picture fails. The smoothness meter and speed log leave out the time the picture takes. A note is no
   longer reopened when this device's own save reaches Drive (that dropped the selection and the Vector path being placed).
   (3.67, #224) Pictures added to a note keep up to 4000 px on the long side (was 2000).
+  (3.68) Booleans on real outlines: Select › Combine shapes › **As a path** (the default; **Keep parts** makes the live shapes,
+  as before) with Join, Cut out (the bottom one minus the others), Overlap, Exclude. Each picked thing counts by its outline: a
+  fill's own area, a vector path or curve's area (an open one closed back to its start, as for masks), a pen line's path closed
+  back to its start, a live shape's result; pictures and Text art only combine as a live shape. The result is one vector path
+  (polygon booleans on the sampled outlines, then fitted back to as few Bézier pieces as stay within 0.4 units, corners kept
+  sharp) in the bottom one's place, layer, mask and look (a fill gives a filled path with no stroke). Its holes, and pieces apart
+  from it, are its other outlines (a compound path, filled even-odd): a tap in a hole picks nothing, moving, turning or scaling
+  it takes them along, Nodes edits the main outline (the card says how many more there are), **Separate** (selection bar and
+  Vector card) makes each outline a path of its own; Break and the slicer do the same for them. A live shape picked alone has
+  **Make it a path**. Saved (OK given for the vector path object): `sp` on the path ({ h: the other outlines as closed Bézier
+  forms, r: three of its own node numbers, q: where those nodes were, n: its cv's length }), written last; the outlines follow
+  those three nodes, so a move, turn, scale or mirror by 3.46–3.67 (which keep `sp` untouched and draw only the main outline)
+  brings them along when 3.68 opens it again. Polygon booleans: polygon-clipping 0.15.7 (MIT), added to `vendor.js`.
+  (3.68, #150) The slicer on a fill: while rubbing it still cuts pieces as before; when the pen lifts, each fill it cut becomes
+  the fill as it was minus every spot the eraser touched, one clean outline (the pieces' shared edges showed as hairlines).
+  (3.68) Snapping: one switch (Snap in the Vector and Select quick panels, Snapping in their cards) and five kinds, each on
+  unless turned off: Nodes (path nodes, curve points, line ends, corners of pictures, text, cards and artboards), Edges (anywhere
+  on an outline or box edge), Centres, Grid (the page's grid from Page settings), Guides (ruler, set squares, protractor). The
+  Vector tool's placed points and nodes, dragged nodes, handles and points, and a shape's corners land on what is within 10 px
+  on screen (a pink square shows it); otherwise their x and y each line up with a node, a centre or a grid line (dashed guide
+  line). Select's move lines the selection's outline (left, middle, right; top, middle, bottom) up with others' outlines and
+  middles, nodes and the grid. Vector › Nodes: **Line up the picked nodes** (left, centre, right, top, middle, bottom; three or
+  more: spread across or down), also for other curve kinds' points. Select › Align › **To its artboard** (the artboard or paper
+  the things are on; one thing alone can be aligned there) or **To each other** (as before).
   (3.66) Stroke and fill: a vector path has an exact look (new ones by default; the card's Look › Pen brush brings back the
   brush): stroke on or off, colour, width, opacity, ends (round, flat, square), corners (round, mitre, bevel), dashes (solid,
   dashed, dotted, dash-dot; dash and gap lengths), width along the path (even, taper, thin start, thin end, swell, pinch, or its

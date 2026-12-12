@@ -1648,7 +1648,7 @@
   }
   function eyeBtn(attr) { return window.EyeDropper ? '<button type="button" class="swatch eyed" ' + attr + ' aria-label="Pick a colour from the screen" title="Pick a colour from the screen">' + icon('pipette') + '</button>' : ''; }
   var INKOPT = { guide: { snap: true }, pen: { b: 'pen', c: 'ink', s: 3, o: 1 }, erase: { m: 'stroke', s: 14 }, nudge: { m: 'nudge', r: 48, k: 0.8 }, fill: { m: 'lasso', c: '#f2c94c', o: 1 },
-    lasso: { m: 'most', how: 'loop', sc: 'all' }, curve: { k: 'bspline', how: 'points' }, vector: { m: 'curve', k: 'bezier', how: 'points' }, artboard: { m: 'mid' }, text: { font: '"Google Sans", Roboto, system-ui, sans-serif', fs: 32, c: 'ink', o: 1 } };
+    lasso: { m: 'most', how: 'loop', sc: 'all' }, curve: { k: 'bspline', how: 'points' }, vector: { m: 'curve', k: 'bezier', how: 'points' }, artboard: { m: 'mid' }, snap: { on: false, n: true, e: true, c: true, g: true, gd: true }, text: { font: '"Google Sans", Roboto, system-ui, sans-serif', fs: 32, c: 'ink', o: 1 } };
   (function migrate() { // settings saved by earlier versions
     if (PREF.ink) { Object.keys(INKOPT).forEach(function (k) { Object.assign(INKOPT[k], PREF.ink[k] || {}); }); }
     else if (PREF.pen) { INKOPT.pen.c = PREF.pen.c || 'ink'; INKOPT.pen.s = PREF.pen.s || 3; }
@@ -1839,6 +1839,13 @@
     if (S.canvas) { applyInk(); S.canvas.setTool(cvTool(t)); }
     Array.prototype.forEach.call($('tools').querySelectorAll('[data-tool]'), function (b) { b.setAttribute('aria-pressed', b.dataset.tool === t ? 'true' : 'false'); });
     var o = INKOPT, html = '', G = function (x, half) { return '<div class="grp' + (half ? ' half' : '') + '">' + x + '</div>'; };
+    var SNAPG = function () { // (3.68) snapping: one switch, and what it snaps to
+      var sn = INKOPT.snap, on = !!sn.on, K = function (k, label, tip) { return chip(label, 'data-vsnap="' + k + '" title="' + tip + '"', on && sn[k] !== false); };
+      return '<div class="olabel">Snapping</div>' + G(chip(on ? 'Snapping on' : 'Snapping off', 'data-vsnap="on" title="Points you place or drag, shapes you draw and things you move land on what is near"', on) +
+        K('n', 'Nodes', 'Nodes and points of paths and curves, ends of lines, corners') + K('e', 'Edges', 'Anywhere on an outline or a box edge') + K('c', 'Centres', 'The middle of each thing (and lining up with it)') +
+        K('g', 'Grid', 'The page\'s grid lines (Page settings › Grid)') + K('gd', 'Guides', 'The ruler, set squares and protractor')) +
+        G(HINT('A pink square shows what a point snapped to; dashed lines show what it lines up with.'));
+    };
     if (t === 'pen') {
       var fm = PREF.finger || 'auto';
       html = G(Object.keys(window.QNInk.BRUSH).map(function (k) { return chip(window.QNInk.BRUSH[k].label, 'data-brush="' + k + '"', o.pen.b === k); }).join('')) +
@@ -1912,7 +1919,10 @@
             VA('del', 'Delete', 'Takes the picked nodes away', none)) +
           G(VA('break', 'Break', 'Opens the path at the picked node (an open one becomes two)', !vs.canBreak) +
             VA('join', 'Join', 'Tap an end node, then an end node of another path or curve (or the other end of this one), then Join', !vs.canJoin) +
-            VA('close', 'Close', 'Joins this path\'s two ends', vs.closed || vs.n < 2)) : '') +
+            VA('close', 'Close', 'Joins this path\'s two ends', vs.closed || vs.n < 2)) +
+          (vs.more ? G(HINT('This path has ' + vs.more + ' more outline' + (vs.more > 1 ? 's' : '') + ' (holes or pieces); Nodes edits the main one') + VA('separate', 'Separate', 'Each outline becomes a path of its own, so you can edit its nodes')) : '') : '') +
+        ((vs && vs.picks > 1) || (cs2 && cs2.picks > 1) ? '<div class="olabel">Line up the picked ' + (vs ? 'nodes' : 'points') + '</div>' + G(['l', 'cx', 'r', 't', 'cy', 'b'].map(function (a) { return VA('nalign', { l: 'Left', cx: 'Centre', r: 'Right', t: 'Top', cy: 'Middle', b: 'Bottom' }[a], 'Line them up: ' + { l: 'left', cx: 'centres', r: 'right', t: 'top', cy: 'middles', b: 'bottom' }[a], false, a); }).join('') +
+          ((vs ? vs.picks : cs2.picks) > 2 ? VA('nalign', 'Spread across', 'Even spaces from left to right', false, 'dx') + VA('nalign', 'Spread down', 'Even spaces from top to bottom', false, 'dy') : '')) : '') +
         (cs2 && (vm === 'node' || vm === 'curve') ? '<div class="olabel">This ' + esc(kName) + (cs2.building ? ' (placing points)' : '') + ': ' + cs2.n + ' points' + (cs2.closed ? ', closed' : '') + (cs2.picks ? ' · ' + cs2.picks + ' picked' : '') + '</div>' +
           G(VA('done', cs2.building ? 'Finish' : 'Done', 'Stop editing this curve') + VA('all', 'All points', 'Pick every point') + VA('del', 'Delete', 'Takes the picked points away', !cs2.picks)) +
           G(VA('break', 'Break', 'Splits the curve at the picked point (a loop opens there)', !cs2.canBreak) +
@@ -1920,7 +1930,7 @@
             VA('close', 'Close', 'Joins this curve\'s two ends', cs2.closed) + VA('topen', 'To pen line', 'Free again: Nudge and Smooth bend it')) +
           (cs2.w != null ? G('<label class="oslider">Pull of this point<input type="range" data-cw min="-100" max="100" value="' + Math.round(Math.log(cs2.w) / Math.LN10 * 50) + '"></label>' + HINT('×' + (Math.round(cs2.w * 100) / 100))) : '') : '') +
         (editing ? G(HINT('<b>' + (vs && vs.shape ? 'This ' + shapeName[vs.shape].toLowerCase() : vs ? 'This path' : 'This ' + esc(kName)) + '</b>')) : G(HINT('<b>New ' + (shapeName[vm] ? shapeName[vm].toLowerCase() + 's' : 'curves and paths') + '</b> · colour, width and opacity are the Pen\'s'))) +
-        VP('shape', editing ? 'Its settings' : 'Settings') + VP('style', 'Stroke and fill') + (editing ? VP('xf', 'Size and place') : '') +
+        VP('shape', editing ? 'Its settings' : 'Settings') + VP('style', 'Stroke and fill') + (editing ? VP('xf', 'Size and place') : '') + SNAPG() +
         G(HINT(shapeName[vm] ? 'Drag to draw a ' + shapeName[vm].toLowerCase() + ' (a tap: a standard size). Tap one to change it here; tap empty space to let go. Moving its nodes with Nodes makes it an ordinary path.' :
           vm === 'curve' ? (how === 'trace' ? 'Draw over a sketch: it becomes a ' + esc(kName) + ' you can edit with Nodes.' : kNow === 'bezier' ? 'Tap for a sharp node, drag for a smooth one (the drag pulls out its handles). Tap the first node to close the path, the last one (or Finish) to stop. Tap an open end of a path or curve to go on drawing from it.' :
             'Tap to place points; tap the last one again to finish, the first one to close. Drag a point to move it.') :
@@ -1941,7 +1951,7 @@
           chip('Fully in', 'data-k="lasso" data-m="full" title="Only what is completely inside"', lm === 'full')) +
         (how === 'tap' ? '' : G(HINT('A new loop') + chip('Picks new', 'data-set="lasso.op" data-v="new" title="A new selection"', (o.lasso.op || 'new') === 'new') + chip('+ Adds', 'data-set="lasso.op" data-v="add" title="Add to what is picked"', o.lasso.op === 'add') +
           chip('− Takes out', 'data-set="lasso.op" data-v="sub" title="Take away from what is picked"', o.lasso.op === 'sub'))) +
-        G(HINT(how === 'tap' ? 'Tap picks one. Tap and hold adds it, or takes it out. Tap empty space to clear. Drag to move, corner to resize, knob to rotate.' : 'Circle to select, or tap one. Tap empty space to clear. Drag to move, corner to resize, knob to rotate.'));
+        G(HINT(how === 'tap' ? 'Tap picks one. Tap and hold adds it, or takes it out. Tap empty space to clear. Drag to move, corner to resize, knob to rotate.' : 'Circle to select, or tap one. Tap empty space to clear. Drag to move, corner to resize, knob to rotate.')) + SNAPG();
     } else if (t === 'nudge') {
       html = G(chip('Nudge', 'data-k="nudge" data-m="nudge"', o.nudge.m === 'nudge') + chip('Smooth', 'data-k="nudge" data-m="smooth"', o.nudge.m === 'smooth')) +
         G(slider('Reach', 'nudge', 'r', 10, 160, o.nudge.r) + slider('Strength', 'nudge', 'k', 5, 100, o.nudge.k, 100)) +
@@ -2026,6 +2036,12 @@
     curve: ['curve', 'how', [['points', 'Points', 'Tap to place points'], ['trace', 'Trace', 'Draw over a sketch: a curve is fitted to it']]],
     lasso: ['lasso', 'm', [['part', 'Partly', 'Anything the loop touches'], ['most', 'Mostly', 'At least half inside the loop'], ['full', 'Fully', 'Only what is completely inside']]]
   };
+  function snapToggle(k) { // (3.68) the snapping switch, or one kind (turning a kind on also turns snapping on)
+    var sn = INKOPT.snap;
+    if (k === 'on') sn.on = !sn.on; else if (!sn.on) { sn.on = true; sn[k] = true; } else sn[k] = sn[k] === false;
+    applyInk(); savePref(); if (window.QNUsage) try { QNUsage.act('snap-' + k + (k === 'on' ? (sn.on ? '-on' : '-off') : '')); } catch (e) { /* analytics never get in the way */ }
+    toast(k === 'on' ? (sn.on ? 'Snapping on' : 'Snapping off') : ({ n: 'Nodes', e: 'Edges', c: 'Centres', g: 'Grid', gd: 'Guides' }[k] + (sn.on && sn[k] !== false ? ': snaps' : ': off')));
+  }
   function updatePenQuick() {
     var on = S.view === 'note' && !!S.cur && !!PREF.showTools, t = PREF.tool;
     var q = $('penQuick'), sized = on && (t === 'pen' || t === 'text');
@@ -2042,6 +2058,7 @@
       if (t === 'lasso' && INKOPT.lasso.how === 'tap') { Q2 = null; tq.innerHTML += '<hr><span class="qhint">Tap picks one.<br>Hold adds it or takes it out.<br>Tap empty space: clear.</span>'; }
       if (Q2) { var c2 = INKOPT[Q2[0]][Q2[1]] || Q2[2][0][0]; tq.innerHTML += '<hr>' + Q2[2].map(function (v) { return '<button type="button" data-q2="' + v[0] + '" aria-label="' + v[2] + '" aria-pressed="' + (c2 === v[0]) + '">' + v[1] + '</button>'; }).join(''); }
       if (t === 'curve' && S.curveSt && S.curveSt.editing) tq.innerHTML += '<hr><button type="button" data-qc="done">' + (S.curveSt.building ? 'Finish' : 'Done') + '</button>';
+      if (t === 'vector' || t === 'lasso') tq.innerHTML += '<hr><button type="button" data-qsnap aria-pressed="' + !!INKOPT.snap.on + '" title="Snapping: points, shapes and moved things land on nodes, edges, centres, the grid and guides (the card chooses which)">Snap</button>'; // (3.68)
       if (t === 'vector' && S.vecSt && S.vecSt.editing) tq.innerHTML += '<hr><button type="button" data-qv="done">' + (S.vecSt.build ? 'Finish' : 'Done') + '</button>';
       else if (t === 'vector' && S.curveSt && S.curveSt.editing) tq.innerHTML += '<hr><button type="button" data-qv="done">' + (S.curveSt.building ? 'Finish' : 'Done') + '</button>'; // (3.67) a curve of another kind
     }
@@ -2117,6 +2134,7 @@
     var bk = e.target.closest('[data-qk]'); if (bk) { INKOPT.vector.k = bk.dataset.qk; applyInk(); savePref(); if (S.canvas) S.canvas.ink().vectorAct('kind', bk.dataset.qk); if (!$('penOpts').classList.contains('hidden')) setTool(PREF.tool); else updatePenQuick(); return; } // (3.67)
     var bc = e.target.closest('[data-qc]'); if (bc && S.canvas) { S.canvas.ink().curveAct(bc.dataset.qc); return; }
     var bv = e.target.closest('[data-qv]'); if (bv && S.canvas) { S.canvas.ink().vectorAct(bv.dataset.qv); return; }
+    if (e.target.closest('[data-qsnap]')) { snapToggle('on'); if (!$('penOpts').classList.contains('hidden')) setTool(PREF.tool); else updatePenQuick(); return; } // (3.68)
     var b = e.target.closest('[data-q]'), Q = QUICK[PREF.tool]; if (!b || !Q) return;
     INKOPT[Q[0]][Q[1]] = b.dataset.q; applyInk(); savePref();
     if (PREF.tool === 'curve' && Q[1] === 'k' && S.canvas) S.canvas.ink().curveAct('kind', b.dataset.q);
@@ -2903,6 +2921,7 @@
     if (b.dataset.gsnap != null) { INKOPT.guide.snap = INKOPT.guide.snap === false; applyInk(); savePref(); return setTool('guide'); }
     if (b.dataset.gclear != null) { if (S.canvas) S.canvas.ink().guideClear(); return setTool('guide'); }
     if (b.dataset.snap != null) { INKOPT.pen.snap = INKOPT.pen.snap === false; applyInk(); savePref(); return setTool('pen'); }
+    if (b.dataset.vsnap) { snapToggle(b.dataset.vsnap); return setTool(PREF.tool); } // (3.68)
     if (b.dataset.abm) { INKOPT.artboard.m = b.dataset.abm; applyInk(); savePref(); return setTool('artboard'); } // (3.52, #145)
     if (b.dataset.abgo) { if (S.canvas) S.canvas.goArtboard(b.dataset.abgo); showOpts(false); return; }
     if (b.dataset.cs != null) { switchPen(function () { if (b.dataset.cs) INKOPT.pen.cs = b.dataset.cs; else delete INKOPT.pen.cs; }); return setTool('pen'); }
@@ -5639,6 +5658,9 @@
   var A = 'var(--accent)', Y = '#f2c94c', INKC = 'var(--ink)', MUT = 'var(--muted)', SOFT = 'var(--accent-soft)', SURF = 'var(--surface)', RULE = 'var(--rule)';
   function art(inner) { return '<svg viewBox="0 0 240 140" class="wn-art" aria-hidden="true">' + inner + '</svg>'; }
   var SLIDES = [
+    { t: 'Join, Cut out, Overlap, Exclude as paths; snapping; line up nodes', d: 'Select two or more lines, vector paths or fills, then Combine shapes › As a path: Join, Cut out, Overlap or Exclude make one vector path from their real outlines (its nodes edit like any path; holes and pieces stay part of it, Separate splits them). Keep parts makes the live shapes as before, and a live shape has Make it a path. Snapping (the Snap button beside the Vector and Select tools, and in their cards): points, shapes and moved things land on nodes, edges, centres, the page\'s grid and the guides. Vector › Nodes: line up or spread the picked nodes; Align › To its artboard. Rubbing out part of a fill leaves one clean outline (no hairlines).',
+      a: art('<rect x="40" y="30" width="90" height="80" rx="4" fill="' + A + '" fill-opacity=".35" stroke="' + A + '" stroke-width="4"/><circle cx="85" cy="70" r="22" fill="#fff" stroke="' + A + '" stroke-width="4"/>' +
+        '<path d="M150 40h50M150 70h50M150 100h50" stroke="' + INKC + '" stroke-width="3" stroke-dasharray="5 5"/><rect x="170" y="60" width="20" height="20" fill="none" stroke="#e0457b" stroke-width="3"/>') },
     { t: 'One tool for curves and nodes', d: 'The Curve tool is now part of the Vector tool. Vector › Curve makes every kind (Line, Catmull-Rom, Bézier, B-spline, NURBS, T-spline) by placing points or tracing over a sketch; Bézier places nodes as the Pen did (tap for a sharp node, drag for a smooth one). Vector › Nodes edits every kind: Bézier by its nodes and handles, the others by their points, keeping their kind (pick several, box them, move, delete, add, Break, Join, Close, change the kind, a point\'s pull). Stroke and fill works on every kind. Settings › Tools › Separate Curve tool brings the old one back. Also: feedback pictures arrive again from slower tablets, a note no longer reopens after it is saved (the selection stays), and pictures keep up to 4000 px.',
       a: art('<path d="M30 110 C60 40 100 40 120 80 S170 120 200 40" fill="none" stroke="' + INKC + '" stroke-width="6" stroke-linecap="round"/>' +
         '<path d="M60 58 L30 110 M120 80 L100 40 M170 120 L120 80" stroke="' + A + '" stroke-width="2.5" stroke-dasharray="6 5" fill="none"/>' +
