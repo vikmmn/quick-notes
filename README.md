@@ -118,6 +118,22 @@ It asks Google only for the files it makes (`drive.file`), never the rest of Dri
   (curves and pen lines) and Edit its nodes. A path is saved as a Bézier curve with `pa: 1` and `nt` (one letter per node:
   `c` sharp, `s` smooth, `y` symmetric); versions before 3.64 draw and edit it as a Bézier curve and drop `pa`/`nt` when they
   save it (3.64 then works the types out from the handles). New paths take the Pen's colour, size and opacity.
+  (3.67) The Curve tool is folded into the Vector tool. **Curve** (replaces the Pen) makes every kind: Line, Catmull-Rom,
+  Bézier, B-spline, NURBS, T-spline, by Place points or Trace over (Bézier places nodes as the Pen did: tap a sharp node, drag a
+  smooth one, tap the first to close, the last to finish, an open end to go on); a finished curve is let go, so the next tap
+  starts another; the kinds set the kind of new ones (and of the one being placed). **Nodes** edits every kind: Bézier curves
+  and paths by nodes and handles as before; the other kinds by their control points, each keeping its kind (tap or hold to
+  pick several, box pick, drag them, Delete, tap the curve to add a point, Break, Join an end to another curve's end, Close,
+  All points, a NURBS/T-spline point's pull, To pen line, and Kind: a curve becomes another kind of the same shape, Bézier
+  becoming a path; earlier forms are kept until it is edited). Stroke and fill works on every kind (a curve that is not
+  Bézier is drawn from its sampled points; its `vs` is saved as for paths, which 3.66 keeps and draws with the pen brush).
+  Select › Edit its points opens the Vector tool's Nodes. The Curve button leaves the rail; Settings › Tools › Separate Curve
+  tool brings it back beside Vector (its old card and ways unchanged). Nothing in how curves are saved changes.
+  (3.67, #249) Feedback pictures leave out what isn't drawn (the notes screen and closed panels stayed in the page and were
+  copied with their styles: 50 s on a Tab S6 Lite, past the limit, so no picture went); the limit is 45 s and your drawing goes
+  even when the screen picture fails. The smoothness meter and speed log leave out the time the picture takes. A note is no
+  longer reopened when this device's own save reaches Drive (that dropped the selection and the Vector path being placed).
+  (3.67, #224) Pictures added to a note keep up to 4000 px on the long side (was 2000).
   (3.66) Stroke and fill: a vector path has an exact look (new ones by default; the card's Look › Pen brush brings back the
   brush): stroke on or off, colour, width, opacity, ends (round, flat, square), corners (round, mitre, bevel), dashes (solid,
   dashed, dotted, dash-dot; dash and gap lengths), width along the path (even, taper, thin start, thin end, swell, pinch, or its

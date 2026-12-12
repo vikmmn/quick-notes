@@ -670,7 +670,17 @@
   //   a0, a1: an ellipse's start and end (degrees, 0 = right, clockwise), ek: 'pie' | 'chord' | 'arc' }.
   // Its nodes are made from sh. When something (an older version, Nodes, a distortion) leaves nodes that sh doesn't make,
   // tried again with the frame moved, turned or mirrored to match, it is an ordinary path and sh is no longer written.
-  function vsOf(it) { return it && it.t === 's' && it.vs && typeof it.vs === 'object' && !Array.isArray(it.vs) && it.cv && it.cv.pa ? it.vs : null; }
+  // (3.67) Every curve kind may have vs (the Vector tool makes them all): a Bézier curve or path is drawn from its own
+  // nodes; the other kinds (Line, Catmull-Rom, B-spline, NURBS, T-spline) from their sampled points, so each stays
+  // editable as its kind. 3.66 keeps vs on those untouched and draws them with the pen brush.
+  function vsOf(it) { return it && it.t === 's' && it.vs && typeof it.vs === 'object' && !Array.isArray(it.vs) && it.cv && it.cv.c && it.cv.c.length > 1 ? it.vs : null; }
+  function vecD(it) {
+    var cv = it.cv; if (cv.k === 'bezier') return bezD(cv.c, !!cv.cl);
+    var p = it.p || []; if (!p.length) return '';
+    var f = function (q) { return q[0].toFixed(2) + ' ' + q[1].toFixed(2); }, d = 'M' + f(p[0]);
+    for (var i = 1; i < p.length; i++) d += 'L' + f(p[i]);
+    return cv.cl && p.length > 2 ? d + 'Z' : d;
+  }
   function bezD(c, cl) {
     var f = function (q) { return q[0].toFixed(2) + ' ' + q[1].toFixed(2); };
     if (!c || !c.length) return '';
@@ -746,7 +756,7 @@
     vecC.set(it, dd); return dd;
   }
   function vecSvg(it) {
-    var vs = it.vs, d = bezD(it.cv.c, !!it.cv.cl), w = widthOf(it), o = it.o == null ? 1 : it.o, co = it.co || 1, h = '';
+    var vs = it.vs, d = vecD(it), w = widthOf(it), o = it.o == null ? 1 : it.o, co = it.co || 1, h = '';
     var fo = vs.fo == null ? 1 : +vs.fo;
     if (vs.fc) h += '<path d="' + d + '" fill="' + colorOf(vs.fc) + '"' + (fo !== 1 ? ' fill-opacity="' + fo + '"' : '') + '/>';
     if (!vs.n && d) {
@@ -758,7 +768,7 @@
     return '<g data-i="' + it.id + '"' + (co !== 1 ? ' opacity="' + co + '"' : '') + '>' + h + '</g>';
   }
   function vecCanvas(ctx, it, col, fcol, alpha) { // the same on a canvas (the page picture, the fill tool's walls)
-    var vs = it.vs, P = new Path2D(bezD(it.cv.c, !!it.cv.cl));
+    var vs = it.vs, P = new Path2D(vecD(it));
     if (vs.fc) { ctx.globalAlpha = alpha * (vs.fo == null ? 1 : +vs.fo); ctx.fillStyle = fcol; ctx.fill(P, 'nonzero'); }
     if (vs.n) return;
     ctx.globalAlpha = alpha * (it.o == null ? 1 : it.o);
@@ -2545,6 +2555,13 @@
         end: cedit.pi >= 0 ? endOf(cv, cedit.pi) : -1, anchor: cedit.pi >= 0 && CV().isAnchor(cv, cedit.pi),
         w: cedit.pi >= 0 && cv.w ? cv.w[cedit.pi] : null, ends: (cedit.ends || []).length,
         canJoin: (cedit.ends || []).length === 2 };
+      if (cv) { // (3.67) the Vector tool's Nodes on a curve of any kind but Bézier: its control points
+        var pk = cedit.picks || []; st.picks = pk.length; st.other = !!cedit.other;
+        var one = pk.length === 1 ? pk[0] : -1, isEnd = function (i) { return !cv.cl && (i === 0 || i === cv.c.length - 1); };
+        st.canBreak = one > -1 && (cv.cl || (one > 0 && one < cv.c.length - 1));
+        st.canJoinN = !!(cedit.other && one > -1 && isEnd(one)) || (!cv.cl && pk.length === 2 && isEnd(pk[0]) && isEnd(pk[1]));
+        if (one > -1 && cv.w) st.w = cv.w[one];
+      }
       if (o.curveInfo) o.curveInfo(st);
       return st;
     }
@@ -2565,9 +2582,10 @@
       list.forEach(function (it) { var i = CV().nearest(it.cv, p[0], p[1], R); if (i >= 0 && (!best || (cedit && it.id === cedit.id && best.it.id !== cedit.id))) best = { it: it, i: i }; });
       return best;
     }
-    function curveDown(p) {
+    function curveDown(p, vk) { // vk: called by the Vector tool's Curve (3.67): its kind and way of making, the look for new paths
       if (!CV()) return false;
       var R = 18 / Z(), e = cedit && byId(cedit.id);
+      var K = vk ? vKind() : (opt.curve.k || 'bspline'), HOW = vk ? vHow() : opt.curve.how;
       if (cedit && !e) cedit = null;
       if (e && cedit.building) {
         var cv = e.it.cv, i = CV().nearest(cv, p[0], p[1], R), la = lastAnchor(cv);
@@ -2591,11 +2609,11 @@
       if (cedit) { curveEnd(); drag = { curve: 'none' }; return true; } // a tap on empty space lets go
       var L = active();
       if (!editable(L)) { o.notice(L.vis ? 'This layer is locked.' : 'This layer is hidden.'); return false; }
-      if (opt.curve.how === 'trace') { drag = { curve: 'trace', pts: [p], layer: L }; return true; }
-      var k = opt.curve.k || 'bspline', nc = { k: k, c: [[p[0], p[1]]] };
+      if (HOW === 'trace') { drag = { curve: 'trace', pts: [p], layer: L, k: K, vk: !!vk }; return true; }
+      var k = K, nc = { k: k, c: [[p[0], p[1]]] };
       if (k === 'nurbs' || k === 'tspline') nc.w = [1];
-      var it = newCurve(nc); L.items.push(it); addEl(L, it);
-      cedit = { id: it.id, pi: 0, building: true, ends: [] };
+      var it = newCurve(nc); if (vk) vLookNew(it); L.items.push(it); addEl(L, it);
+      cedit = { id: it.id, pi: 0, building: true, ends: [], picks: [] };
       drag = { curve: 'pt', id: it.id, i: 0, start: p, last: p, far: false, adding: true };
       curveInfo(); drawUi(); return true;
     }
@@ -2624,6 +2642,7 @@
         if (e && d.curve === 'close') { var cl = CV().close(e.it.cv); if (cl) { var t0 = own(e.it); t0.cv = cl; cvRedraw(t0); } }
         if (cedit) { cedit.building = false; cedit.pi = -1; cedit.ends = []; }
         if (e && e.it.cv.c.length < 2) curveEnd(); else { flushPatch(); commit(); }
+        if (tool === 'vector') cedit = null; // (3.67) the Vector tool's Curve lets go of a finished curve: the next tap starts another (Nodes edits it)
         curveInfo(); drawUi(); return;
       }
       if (d.curve === 'trace') {
@@ -2631,8 +2650,9 @@
         for (var i = 1; i < pts.length; i++) len += Math.hypot(pts[i][0] - pts[i - 1][0], pts[i][1] - pts[i - 1][1]);
         if (len < 12 / Z()) { drawUi(); return; }
         var bx = boundsOfPts(pts), closed = Math.hypot(pts[0][0] - pts[pts.length - 1][0], pts[0][1] - pts[pts.length - 1][1]) < Math.max(14 / Z(), 0.08 * Math.hypot(bx.w, bx.h));
-        var it = newCurve(CV().fit(pts, opt.curve.k || 'bspline', Math.max(cvTol(), widthOf({ b: opt.pen.b, s: opt.pen.s }) * 0.12), closed));
-        d.layer.items.push(it); addEl(d.layer, it); cedit = { id: it.id, pi: -1, ends: [] };
+        var it = newCurve(CV().fit(pts, d.k || opt.curve.k || 'bspline', Math.max(cvTol(), widthOf({ b: opt.pen.b, s: opt.pen.s }) * 0.12), closed));
+        if (d.vk) vLookNew(it); // (3.67) the Vector tool's settings for new ones
+        d.layer.items.push(it); addEl(d.layer, it); cedit = d.vk ? null : { id: it.id, pi: -1, ends: [], picks: [] };
         commit(); curveInfo(); drawUi(); return;
       }
       if (d.curve === 'ins') {
@@ -2651,7 +2671,8 @@
     function joinCurves(a, ea, b, eb) {
       var j = CV().join(a.cv, b.cv, ea, eb), t = own(a); t.cv = j; delete t.cva; cvApply(t); invalidate(t);
       var lb = layerOf(b); if (lb) lb.items.splice(lb.items.indexOf(b), 1);
-      cedit = j.pa ? null : { id: t.id, pi: -1, ends: [] }; render(); commit(); curveInfo(); drawUi();
+      cedit = j.pa ? null : { id: t.id, pi: -1, ends: [], picks: [] }; render(); commit(); curveInfo(); drawUi();
+      if (j.pa && tool === 'vector') { vStart(t); vInfo(); drawUi(); } // (3.67) two kinds joined: a path, edited by its nodes
       o.notice(j.pa ? 'Joined into one vector path: each part keeps its shape (the Vector tool edits its nodes).' : 'Joined into one curve.'); // (3.64) two kinds: a path
     }
     // The buttons in the Curve tool's card and quick panel.
@@ -2693,16 +2714,17 @@
     };
     self.curveState = curveInfo;
     self.curveStop = function () { if (cedit) curveEnd(); }; // (3.60, #235, #236) leaving the Curve tool for a tool the engine does not know (Hand, Text, Select…): a lone point goes, the end markers go
-    self.editCurve = function (id) { var e = byId(id); if (!e || !e.it.cv) return; cedit = { id: id, pi: -1, ends: [] }; curveInfo(); drawUi(); };
-    function curveUi() {
+    self.editCurve = function (id) { var e = byId(id); if (!e || !e.it.cv) return; if (tool === 'vector') { if (isSpline(e.it)) cStart(e.it); else vStart(e.it); vInfo('node'); curveInfo(); drawUi(); return; } cedit = { id: id, pi: -1, ends: [], picks: [] }; curveInfo(); drawUi(); };
+    function curveUi(inVec) {
       var h = '', k = 1 / Z(), P = function (q) { return (q[0] + M).toFixed(1) + ' ' + (q[1] + M).toFixed(1); };
       if (drag && drag.curve === 'trace' && drag.pts.length > 1) h += '<path d="M' + drag.pts.map(P).join('L') + '" fill="none" stroke="var(--accent)" stroke-width="' + 1.6 * k + '" stroke-dasharray="' + 5 * k + ' ' + 4 * k + '"/>';
       var e = cedit && byId(cedit.id);
       // Every other curve shows its two ends faintly, so they can be picked for Join.
-      curves().forEach(function (it) {
+      if (!inVec) curves().forEach(function (it) {
         if (e && it === e.it) return;
         it.cv.c.forEach(function (q, i) { if (!it.cv.cl && (i === 0 || i === it.cv.c.length - 1)) h += '<circle cx="' + (q[0] + M) + '" cy="' + (q[1] + M) + '" r="' + 3.2 * k + '" fill="var(--surface)" stroke="var(--muted)" stroke-width="' + k + '"/>'; });
       });
+      if (cedit && cedit.other) { var ob = byId(cedit.other.id); if (ob && ob.it.cv) { var c1 = ob.it.cv.c, oq = cedit.other.e ? c1[c1.length - 1] : c1[0]; h += '<circle cx="' + (oq[0] + M) + '" cy="' + (oq[1] + M) + '" r="' + 11 * k + '" fill="none" stroke="#e67e22" stroke-width="' + 2.2 * k + '"/>'; } } // (3.67) Nodes: the other end for Join
       (cedit && cedit.ends || []).forEach(function (x) { var b = byId(x.id); if (!b || !b.it.cv) return; var c0 = b.it.cv.c, q = x.e ? c0[c0.length - 1] : c0[0]; if (q) h += '<circle cx="' + (q[0] + M) + '" cy="' + (q[1] + M) + '" r="' + 11 * k + '" fill="none" stroke="#e67e22" stroke-width="' + 2.2 * k + '"/>'; });
       if (!e || !e.it.cv) return h;
       var cv = e.it.cv, c = cv.c, dash = ' stroke-dasharray="' + 4 * k + ' ' + 3 * k + '"';
@@ -2710,7 +2732,7 @@
         for (var i = 0; i < c.length; i++) if (i % 3 === 1 && c[i - 1]) h += '<path d="M' + P(c[i - 1]) + 'L' + P(c[i]) + '" stroke="var(--accent)" stroke-width="' + k + '" fill="none"/>'; else if (i % 3 === 2 && c[i + 1]) h += '<path d="M' + P(c[i]) + 'L' + P(c[i + 1]) + '" stroke="var(--accent)" stroke-width="' + k + '" fill="none"/>';
       } else if (cv.k !== 'line' && cv.k !== 'catmull' && c.length > 1) h += '<path d="M' + c.map(P).join('L') + (cv.cl ? 'Z' : '') + '" fill="none" stroke="var(--accent)" stroke-opacity=".6" stroke-width="' + k + '"' + dash + '/>';
       c.forEach(function (q, i) {
-        var on = i === cedit.pi, x = q[0] + M, y = q[1] + M, fill = on ? 'var(--accent)' : 'var(--surface)';
+        var on = i === cedit.pi || (cedit.picks && cedit.picks.indexOf(i) > -1), x = q[0] + M, y = q[1] + M, fill = on ? 'var(--accent)' : 'var(--surface)';
         if (!CV().isAnchor(cv, i)) h += '<rect x="' + (x - 4.5 * k) + '" y="' + (y - 4.5 * k) + '" width="' + 9 * k + '" height="' + 9 * k + '" fill="' + fill + '" stroke="var(--accent)" stroke-width="' + 1.6 * k + '"/>';
         else {
           var end = !cv.cl && (i === 0 || i === c.length - 1);
@@ -2759,7 +2781,39 @@
       commit();
     }
     function vEnd() { if (vedit && vedit.build) vFinish(); vedit = null; vInfo(); drawUi(); }
-    function vStart(it, picks) { vedit = { id: it.id, picks: picks || [], build: false, out: null, other: null }; }
+    function vStart(it, picks) { if (cedit) cStop(); vedit = { id: it.id, picks: picks || [], build: false, out: null, other: null }; }
+    // (3.67) The Vector tool edits every curve kind. A Bézier curve or path: by its nodes and handles (vedit). Line,
+    // Catmull-Rom, B-spline, NURBS, T-spline: by their control points (cedit, as the Curve tool did), so each stays its kind.
+    function isSpline(it) { return !!it && !!it.cv && !it.cv.pa && it.cv.k !== 'bezier'; }
+    function cAct() { var e = cedit && byId(cedit.id); if (cedit && (!e || !e.it.cv)) { cedit = null; return null; } return e; }
+    function cStart(it, picks) { if (vedit) { if (vedit.build) vFinish(); vedit = null; } cedit = { id: it.id, pi: picks && picks.length === 1 ? picks[0] : -1, ends: [], picks: picks || [] }; }
+    function cStop() { // stop placing points (a curve left with one point goes) and let go of the curve
+      var e = cAct(); cedit = null;
+      if (e && e.it.cv.c.length < 2) { e.l.items.splice(e.l.items.indexOf(e.it), 1); render(); commit(); }
+    }
+    function cFinishBuild() { var e = cAct(); if (!e || !cedit.building) return; if (e.it.cv.c.length < 2) { cStop(); return; } cedit.building = false; cedit.pi = -1; cedit.picks = []; commit(); }
+    function cPick(k) { cedit.picks = [k]; cedit.pi = k; }
+    function cnDown(p, R) { // Nodes on a spline: its control points
+      var e = cAct(); if (!e) return false;
+      var cv = e.it.cv, k = CV().nearest(cv, p[0], p[1], R);
+      if (k > -1) {
+        var pk = cedit.picks || (cedit.picks = []), was = pk.indexOf(k) > -1, prev = pk.slice();
+        if (!was) cPick(k);
+        var dn = drag = { vec: 'cp', k: k, start: p, last: p, far: false, was: was };
+        dn.holdT = setTimeout(function () { // hold: adds this point to the picked ones, or takes it out
+          if (drag !== dn || dn.far) return; dn.held = true;
+          cedit.picks = was ? prev.filter(function (x) { return x !== k; }) : prev.concat([k]); cedit.pi = cedit.picks.length === 1 ? cedit.picks[0] : -1;
+          if (navigator.vibrate) navigator.vibrate(15); curveInfo(); drawUi();
+        }, 450);
+        curveInfo(); drawUi(); return true;
+      }
+      var one = (cedit.picks || []).length === 1 ? cedit.picks[0] : -1;
+      if (one > -1 && !cv.cl && (one === 0 || one === cv.c.length - 1)) { // an end picked + an open end of another: for Join
+        var oe = vEndAt(p, R, e.it.id); if (oe) { cedit.other = { id: oe.it.id, e: oe.e }; drag = { vec: 'none' }; curveInfo(); drawUi(); return true; }
+      }
+      if (hits(e.it, p[0], p[1], 10 / Z())) { drag = { vec: 'cins', start: p }; return true; } // a tap on the curve: a new point there
+      return false;
+    }
     function vNodeAt(s, p, R) { var b = -1, bd = R; s.n.forEach(function (nd, k) { var d = Math.hypot(nd.a[0] - p[0], nd.a[1] - p[1]); if (d < bd) { bd = d; b = k; } }); return b; }
     function vEndAt(p, R, skip) { // an open end of any path or curve near p: { it, e: 0 first | 1 last }
       var best = null, bd = R;
@@ -2774,12 +2828,18 @@
       if (!CV()) return false;
       var R = (ev && ev.pointerType === 'mouse' ? 12 : 18) / Z(), e = vAct(), s = e && nodesFor(e.it), Pt = PT();
       var mode = vMode();
-      if (mode !== 'pen' && vedit && vedit.build) vFinish();
+      if (mode !== 'curve' && vedit && vedit.build) vFinish();
+      if (mode !== 'curve' && cedit && cedit.building) cFinishBuild();
+      if (mode === 'curve' && (vHow() === 'trace' || vKind() !== 'bezier')) { // (3.67) the Curve tool's way, in its kinds
+        if (vedit) { if (vedit.build) vFinish(); vedit = null; vInfo(); }
+        return curveDown(p, true);
+      }
       if (SHAPE_M[mode]) { // (3.66) Rectangle, Ellipse, Polygon, Star: drag to make one; a tap on a path or shape picks it for the card
         var un = null; vItems().forEach(function (it) { if (hits(it, p[0], p[1], 10 / Z())) un = it; });
         drag = { vec: 'shape', start: p, cur: p, under: un, far: false }; return true;
       }
-      if (mode === 'pen') {
+      if (mode === 'curve') { // Bézier: placed as the 3.64 Pen did
+        if (cedit) { cStop(); curveInfo(); }
         if (vedit && vedit.build && e) {
           var N = vBuildN(), last = N.length - 1;
           if (N.length >= 2 && Math.hypot(p[0] - N[0].a[0], p[1] - N[0].a[1]) < R) { drag = { vec: 'close' }; return true; } // the first node: a closed path
@@ -2803,6 +2863,7 @@
         drag = { vec: 'pnode', k: 0, start: p, far: false }; vInfo(); drawUi(); return true;
       }
       // Nodes
+      if (cedit && cnDown(p, R)) return true; // (3.67) a spline's control points
       if (e) {
         for (var q = 0; q < vedit.picks.length; q++) { // a handle of a picked node
           var k = vedit.picks[q], nd = s.n[k]; if (!nd) continue;
@@ -2822,19 +2883,27 @@
           vInfo(); drawUi(); return true;
         }
       }
-      var other = null, oR = R; // a node of another path or curve
+      var other = null, oR = R, ce = cAct(); // a node of another path or curve (a spline: one of its control points)
       vItems().forEach(function (it) {
-        if (e && it.id === e.it.id) return;
-        var c = it.cv.c, bb = itemBox(it); if (p[0] < bb.x - oR || p[0] > bb.x + bb.w + oR || p[1] < bb.y - oR || p[1] > bb.y + bb.h + oR) return;
+        if ((e && it.id === e.it.id) || (ce && it.id === ce.it.id)) return;
+        var c = it.cv.c;
+        if (!isSpline(it)) { var bb = itemBox(it); if (p[0] < bb.x - oR || p[0] > bb.x + bb.w + oR || p[1] < bb.y - oR || p[1] > bb.y + bb.h + oR) return; }
+        if (isSpline(it)) { /* its control points can lie off the line (outside its box) */ var ci = CV().nearest(it.cv, p[0], p[1], oR); if (ci > -1) { oR = Math.hypot(c[ci][0] - p[0], c[ci][1] - p[1]); other = { it: it, k: ci, sp: true }; } return; }
         var ss = nodesFor(it), j = vNodeAt(ss, p, oR); if (j > -1) { oR = Math.hypot(ss.n[j].a[0] - p[0], ss.n[j].a[1] - p[1]); other = { it: it, k: j, s: ss }; }
       });
+      if (other && other.sp) { // a spline: edit its points
+        if (e && vedit.picks.length === 1 && vIsEnd(s, vedit.picks[0]) && !other.it.cv.cl && (other.k === 0 || other.k === other.it.cv.c.length - 1)) { vedit.other = { id: other.it.id, e: other.k ? 1 : 0 }; drag = { vec: 'none' }; vInfo(); drawUi(); return true; }
+        cStart(other.it, [other.k]); vInfo(); drag = { vec: 'cp', k: other.k, start: p, last: p, far: false, was: true }; curveInfo(); drawUi(); return true;
+      }
       if (other) {
         if (e && vedit.picks.length === 1 && vIsEnd(s, vedit.picks[0]) && vIsEnd(other.s, other.k)) { vedit.other = { id: other.it.id, e: other.k ? 1 : 0 }; drag = { vec: 'none' }; vInfo(); drawUi(); return true; }
         vStart(other.it, [other.k]); drag = { vec: 'nodes', k: other.k, start: p, last: p, far: false, was: true }; vInfo(); drawUi(); return true;
       }
       if (e && hits(e.it, p[0], p[1], 10 / Z())) { var cs = Pt.closestSeg(s.n, s.cl, p[0], p[1]); if (cs.s != null) { drag = { vec: 'seg', s: cs.s, t: cs.t, start: p, last: p, far: false }; return true; } }
       var under = null; vItems().forEach(function (it) { if (hits(it, p[0], p[1], 10 / Z())) under = it; });
-      if (under) { vStart(under); drag = { vec: 'none' }; vInfo(); drawUi(); return true; }
+      if (under && ce && under.id === ce.it.id) under = null;
+      if (under && isSpline(under)) { cStart(under); vInfo(); drag = { vec: 'none' }; curveInfo(); drawUi(); return true; } // (3.67) stays its kind
+      if (under) { vStart(under); drag = { vec: 'none' }; vInfo(); curveInfo(); drawUi(); return true; }
       if (!e) { var pl = null; layers.forEach(function (l) { if (editable(l)) l.items.forEach(function (it) { if (it.t === 's' && !it.cv && hits(it, p[0], p[1], 10 / Z())) pl = it; }); }); if (pl) o.notice('A pen line: pick it with Select and tap To path to edit its nodes.'); }
       drag = { vec: 'box', start: p, cur: p }; return true;
     }
@@ -2856,6 +2925,10 @@
       if (!d.start) return; // finish, close, none: a tap
       if (!d.far && Math.hypot(p[0] - d.start[0], p[1] - d.start[1]) > 4 / Z()) { d.far = true; if (d.holdT) clearTimeout(d.holdT); }
       if (!d.far || d.held) return;
+      if (d.vec === 'cp') { // (3.67) the picked control points move together
+        var ec = cAct(); if (!ec) return; var tc = own(ec.it), mx = p[0] - d.last[0], my = p[1] - d.last[1]; d.last = p;
+        (cedit.picks.length ? cedit.picks : [d.k]).forEach(function (i) { CV().movePt(tc.cv, i, mx, my); }); cvRedraw(tc); drawUi(); return;
+      }
       var s = vN(); if (!s) return;
       var N = Pt.copy(s.n);
       if (d.vec === 'pnode') { // placing: the drag pulls out the node's handles (smooth)
@@ -2872,6 +2945,11 @@
     function vectorUp(d, p) {
       var Pt = PT(), s = vN();
       if (d.holdT) clearTimeout(d.holdT);
+      if (d.vec === 'cp') { if (d.far) { flushPatch(); commit(); } else if (!d.held && d.was) cPick(d.k); curveInfo(); drawUi(); return; }
+      if (d.vec === 'cins') {
+        var ei = cAct(); if (ei && Math.hypot(p[0] - d.start[0], p[1] - d.start[1]) <= 6 / Z()) { var ti = own(ei.it), ni = CV().insertAt(ti.cv, p[0], p[1]); if (ni >= 0) { cPick(ni); cvRedraw(ti); flushPatch(); commit(); } }
+        curveInfo(); drawUi(); return;
+      }
       if (d.vec === 'shape') {
         if (d.far && d.id) { flushPatch(); commit(); vInfo(); drawUi(); return; }
         if (d.far) return;
@@ -2890,6 +2968,12 @@
       if (d.vec === 'pnode') { flushPatch(); if (s && s.n.length >= 2) commit(); vInfo(); drawUi(); return; }
       if (d.vec === 'box') {
         var b = { x: Math.min(d.start[0], d.cur[0]), y: Math.min(d.start[1], d.cur[1]), w: Math.abs(d.cur[0] - d.start[0]), h: Math.abs(d.cur[1] - d.start[1]) };
+        var cb = cAct();
+        if (cb) { // (3.67) a spline's control points
+          if (b.w < 6 / Z() && b.h < 6 / Z()) { if ((cedit.picks || []).length || cedit.other) { cedit.picks = []; cedit.pi = -1; cedit.other = null; } else { cStop(); vInfo(); } }
+          else { cedit.picks = []; cb.it.cv.c.forEach(function (q, i) { if (q[0] >= b.x && q[0] <= b.x + b.w && q[1] >= b.y && q[1] <= b.y + b.h) cedit.picks.push(i); }); cedit.pi = cedit.picks.length === 1 ? cedit.picks[0] : -1; }
+          curveInfo(); drawUi(); return;
+        }
         if (b.w < 6 / Z() && b.h < 6 / Z()) { if (vedit && (vedit.picks.length || vedit.other)) { vedit.picks = []; vedit.other = null; } else if (vedit) { vEnd(); return; } }
         else if (s) { vedit.picks = []; s.n.forEach(function (nd, k) { if (nd.a[0] >= b.x && nd.a[0] <= b.x + b.w && nd.a[1] >= b.y && nd.a[1] <= b.y + b.h) vedit.picks.push(k); }); }
         vInfo(); drawUi(); return;
@@ -2902,8 +2986,21 @@
     // The buttons in the Vector tool's card and quick panel.
     self.vectorAct = function (a, v) {
       var Pt = PT();
-      if (a === 'done') { if (vedit && vedit.build) { vFinish(); vInfo(); drawUi(); return; } vEnd(); return; }
-      if (a === 'mode') { if (v !== 'pen' && vedit && vedit.build) vFinish(); vInfo(); drawUi(); return; } // Pen ↔ Nodes or a shape: placing stops
+      if (a === 'done') {
+        if (cAct()) { if (cedit.building) { cFinishBuild(); curveInfo(); drawUi(); return; } cStop(); curveInfo(); vInfo(); drawUi(); return; }
+        if (vedit && vedit.build) { vFinish(); vInfo(); drawUi(); return; } vEnd(); return;
+      }
+      if (a === 'mode') { // Curve ↔ Nodes or a shape: placing stops
+        if (v !== 'curve' && v !== 'pen' && vedit && vedit.build) vFinish();
+        if (v !== 'curve' && v !== 'pen' && cedit && cedit.building) cFinishBuild();
+        if (SHAPE_M[v] && cedit) cStop();
+        if ((v === 'curve' || v === 'pen') && cedit && !cedit.building) cStop(); // (3.67) Curve makes new ones: what Nodes was editing is let go
+        if ((v === 'curve' || v === 'pen') && vedit && !vedit.build) vedit = null;
+        curveInfo(); vInfo(); drawUi(); return;
+      }
+      if (a === 'how') { if (cedit && cedit.building) cFinishBuild(); if (vedit && vedit.build) vFinish(); curveInfo(); vInfo(); drawUi(); return; }
+      if (a === 'kind') return vKindTo(v);
+      if (cAct()) return cnAct(a, v);
       var e = vAct(); if (!e) return vInfo();
       var s = nodesFor(e.it), N = Pt.copy(s.n), pk = vedit.picks.filter(function (k) { return k < N.length; }), all = N.map(function (x, k) { return k; });
       if (vedit.build && a !== 'all') vFinish();
@@ -2935,8 +3032,51 @@
       else return vInfo();
       flushPatch(); commit(); vInfo(); drawUi();
     };
+    // (3.67) The kind of the curve or path being edited (Curve or Nodes), or of new ones. A Bézier curve is a path here; the
+    // earlier forms are kept until it is edited (cva), so flipping back gives exactly what it was.
+    function vKindTo(v) {
+      var ce = cAct(), ve = vAct(), e = ce || ve;
+      if (vMode() === 'curve' && !(ce && cedit.building) && !(ve && vedit.build)) e = null; // Curve: the kind of new ones (and of the one being placed)
+      if (!e || !v) { curveInfo(); vInfo(); drawUi(); return; }
+      if (ce && cedit.building) cFinishBuild(); if (ve && vedit.build) vFinish();
+      e = cAct() || vAct(); if (!e) { curveInfo(); vInfo(); drawUi(); return; }
+      var it = e.it, cv = it.cv, now = cv.pa || cv.k === 'bezier' ? 'bezier' : cv.k; if (now === v) return curveInfo();
+      if (shOf(it) && !confirmShape()) return;
+      var t = own(it), keep = cv.cl, alt = t.cva || {}; alt[now] = CV().clone(cv);
+      var nc = alt[v] ? CV().clone(alt[v]) : CV().convert(cv, v, Math.max(0.4, cvTol() * 0.6));
+      if (v === 'bezier' && !nc.pa) nc = PT().toPath(nc);
+      t.cv = nc; t.cva = alt; delete t.sh; if (v !== 'bezier') { delete t.cv.pa; delete t.cv.nt; }
+      if (keep && v === 'tspline' && !alt.tspline) o.notice('A T-spline stays open: its two ends meet.');
+      cvRedraw(t, true); flushPatch(); commit();
+      if (v === 'bezier') vStart(t); else cStart(t);
+      curveInfo(); vInfo(); drawUi();
+    }
+    function confirmShape() { o.notice('A live shape becomes an ordinary curve when its kind changes.'); return true; }
+    function cnAct(a, v) { // Nodes' buttons on a spline
+      var e = cAct(), it = e.it, cv = it.cv, pk = (cedit.picks || []).filter(function (i) { return i < cv.c.length; }), t;
+      if (cedit.building && a !== 'all') cFinishBuild();
+      if (a === 'all') { cedit.picks = cv.c.map(function (q, i) { return i; }); cedit.pi = -1; }
+      else if (a === 'del') {
+        if (!pk.length) return o.notice('Tap the points to delete first.');
+        t = own(it); var left = 0; pk.slice().sort(function (x, y) { return y - x; }).forEach(function (i) { if (CV().removePt(t.cv, i)) left++; });
+        if (!left) return o.notice('A curve keeps at least two points.');
+        cedit.picks = []; cedit.pi = -1; cvRedraw(t); flushPatch(); commit();
+      }
+      else if (a === 'type' || a === 'straight' || a === 'curved') return o.notice('Sharp, Smooth, Symmetric, Straight and Curved are for Bézier curves: change its kind to Bézier first.');
+      else if (a === 'break' || a === 'close' || a === 'topen') {
+        if (a === 'break') { if (pk.length !== 1) return o.notice('Tap the one point to break at first.'); cedit.pi = pk[0]; }
+        return self.curveAct(a);
+      }
+      else if (a === 'join') {
+        var one = pk.length === 1 ? pk[0] : -1;
+        if (cedit.other && one > -1) { var B = byId(cedit.other.id); if (!B || !B.it.cv) { cedit.other = null; return curveInfo(); } var eb = cedit.other.e; cedit.other = null; return joinCurves(it, one === 0 ? 0 : 1, B.it, eb); }
+        if (pk.length === 2 && !cv.cl) { var c2 = CV().close(cv); if (!c2) return o.notice('It needs at least three points to close.'); t = own(it); t.cv = c2; cedit.picks = []; cedit.pi = -1; cvRedraw(t); flushPatch(); commit(); o.notice('The two ends are joined: a loop.'); }
+        else return o.notice('Tap an end point, then an end of another curve or path (or the other end of this one), then Join.');
+      }
+      curveInfo(); drawUi();
+    }
     self.vectorState = vInfo;
-    self.vectorStop = function () { if (vedit) vEnd(); };
+    self.vectorStop = function () { if (vedit) vEnd(); if (cedit && tool === 'vector') { cStop(); curveInfo(); } };
     self.editPath = function (id) { var e = byId(id); if (!e || !e.it.cv) return; vStart(e.it); vInfo('node'); drawUi(); };
     function vectorUi() {
       var h = '', k = 1 / Z(), P = function (q) { return (q[0] + M).toFixed(1) + ' ' + (q[1] + M).toFixed(1); };
@@ -2946,6 +3086,8 @@
         [c[0], c[c.length - 1]].forEach(function (q) { h += '<circle cx="' + (q[0] + M) + '" cy="' + (q[1] + M) + '" r="' + 3.2 * k + '" fill="var(--surface)" stroke="var(--muted)" stroke-width="' + k + '"/>'; });
       });
       if (vedit && vedit.other) { var ob = byId(vedit.other.id); if (ob && ob.it.cv) { var c0 = ob.it.cv.c, oq = vedit.other.e ? c0[c0.length - 1] : c0[0]; h += '<circle cx="' + (oq[0] + M) + '" cy="' + (oq[1] + M) + '" r="' + 11 * k + '" fill="none" stroke="#e67e22" stroke-width="' + 2.2 * k + '"/>'; } }
+      if (cAct()) { if (drag && drag.vec === 'box' && drag.cur) { var cx0 = Math.min(drag.start[0], drag.cur[0]) + M, cy0 = Math.min(drag.start[1], drag.cur[1]) + M; h += '<rect x="' + cx0 + '" y="' + cy0 + '" width="' + Math.abs(drag.cur[0] - drag.start[0]) + '" height="' + Math.abs(drag.cur[1] - drag.start[1]) + '" fill="var(--accent)" fill-opacity=".06" stroke="var(--accent)" stroke-width="' + k + '" stroke-dasharray="' + 4 * k + ' ' + 3 * k + '"/>'; } return h + curveUi(true); } // (3.67)
+      if (drag && drag.curve === 'trace') return h + curveUi(true);
       if (drag && drag.vec === 'box' && drag.cur) { var bx = Math.min(drag.start[0], drag.cur[0]) + M, by = Math.min(drag.start[1], drag.cur[1]) + M; h += '<rect x="' + bx + '" y="' + by + '" width="' + Math.abs(drag.cur[0] - drag.start[0]) + '" height="' + Math.abs(drag.cur[1] - drag.start[1]) + '" fill="var(--accent)" fill-opacity=".06" stroke="var(--accent)" stroke-width="' + k + '" stroke-dasharray="' + 4 * k + ' ' + 3 * k + '"/>'; }
       if (!s) return h;
       var shv = SHAPE_M[vMode()] && shOf(e.it); // (3.66) a live shape picked with a shape tool: its frame, no nodes
@@ -2977,9 +3119,11 @@
     // { look: 'brush' for the Pen brush look, vs: the exact look, rect / ell / poly / star: each shape's settings }, kept by the
     // app; new paths and shapes take the Pen's colour, size and opacity). The selection bar works on what is picked.
     var SHAPE_M = { rect: 1, ell: 1, poly: 1, star: 1 }, SHAPE_N = { rect: 'Rectangle', ell: 'Ellipse', poly: 'Polygon', star: 'Star' };
-    function vMode() { var m = opt.vector.m; return m === 'node' || SHAPE_M[m] ? m : 'pen'; }
+    function vMode() { var m = opt.vector.m; return m === 'node' || SHAPE_M[m] ? m : 'curve'; } // (3.67) 'pen' (3.64–3.66) is Curve with Bézier
+    function vKind() { var k = opt.vector.k; return CV() && CV().KINDS.some(function (x) { return x[0] === k; }) ? k : 'bezier'; }
+    function vHow() { return opt.vector.how === 'trace' ? 'trace' : 'points'; }
     function vTpl() { var t = opt.vector.tpl; return t && typeof t === 'object' ? t : {}; }
-    function isVec(it) { return !!it && it.t === 's' && !!it.cv && !!it.cv.pa; }
+    function isVec(it) { return !!it && it.t === 's' && !!it.cv && !!it.cv.c; } // (3.67) every curve kind: Stroke and fill works on all of them
     function vLookNew(it) { var t = vTpl(); if (t.look !== 'brush') it.vs = JSON.parse(JSON.stringify(t.vs || {})); return it; }
     function shNew(k, x, y, w, h) {
       var P = vTpl()[k] || {}, sh = { k: k, x: x, y: y, w: Math.max(1, w), h: Math.max(1, h) };
@@ -2999,7 +3143,7 @@
     }
     function vTargets(where) { // the items a change goes to; null: the settings for new ones
       if (where === 'sel') return sel ? sel.items.slice() : [];
-      var e = vAct(); return e ? [e.it] : null;
+      var e = vAct() || cAct(); return e ? [e.it] : null; // (3.67) any curve kind
     }
     function vFake() { // the settings for new ones, as an item the same code can change
       var t = vTpl(), pen = opt.pen, k = SHAPE_M[vMode()] ? vMode() : '';
@@ -3338,7 +3482,7 @@
           (sel.items.some(function (it) { return it.cv; }) ? B('topen', 'To pen line (free again: Nudge and Smooth bend it)', '<path d="M3 17c3-5 5 3 8-2s5-7 10-3"/><path d="M15 4l5 5"/>') : '') +
           (CV() && sel.items.some(function (it) { return it.t === 's' && !(it.cv && it.cv.pa); }) ? B('topath', 'To vector path (its nodes and handles: the Vector tool edits them)', '<path d="M4 19C6 9 12 6 20 5"/><path d="M12 6l8-1-4 6"/><rect x="2.5" y="17.5" width="3.5" height="3.5" fill="currentColor"/>') : '') + // (3.64)
           (sel.items.length === 1 && sel.items[0].cv && sel.items[0].cv.pa && o.toTool ? B('editpath', 'Edit its nodes (Vector tool)', '<path d="M4 18C8 6 16 18 20 6"/><path d="M12 9.5l2.5 2.5-2.5 2.5-2.5-2.5z" fill="currentColor"/><rect x="2.5" y="16.5" width="3" height="3" fill="currentColor"/><rect x="18.5" y="4.5" width="3" height="3" fill="currentColor"/>') : '') +
-          (sel.items.length === 1 && sel.items[0].cv && !sel.items[0].cv.pa && o.toTool ? B('editcurve', 'Edit its points (Curve tool)', '<path d="M4 18C8 6 16 18 20 6"/><rect x="2.5" y="16.5" width="3" height="3" fill="currentColor"/><rect x="18.5" y="4.5" width="3" height="3" fill="currentColor"/>') : '') +
+          (sel.items.length === 1 && sel.items[0].cv && !sel.items[0].cv.pa && o.toTool ? B('editcurve', 'Edit its points (Vector tool, Nodes)', '<path d="M4 18C8 6 16 18 20 6"/><rect x="2.5" y="16.5" width="3" height="3" fill="currentColor"/><rect x="18.5" y="4.5" width="3" height="3" fill="currentColor"/>') : '') +
           (inkSel || sel.boxes.length ? B('arrange', 'Arrange (to the front, to the back)', '<rect x="9" y="9" width="11" height="11" rx="1" fill="currentColor"/><path d="M5 15V5h10"/>') : '') +
           (inkSel || sel.boxes.length ? B('flip', 'Flip, turn 90° (mirror it, or turn it a quarter)', '<path d="M12 3v18" stroke-dasharray="2 2"/><path d="M9 7L4 17h5zM15 7l5 10h-5z"/>') : '') + // (3.60, B3)
           (sel.items.length > 1 || maskState().any ? B('mask', maskState().any ? 'Mask: what is inside, its shape, release' : 'Mask (the others show only inside one of them)', '<circle cx="12" cy="12" r="8.5"/><path d="M5 15.5l4.5-4.5 3.5 3.5 2.5-2.5 3.5 3.5"/><circle cx="14.5" cy="8.5" r="1.3" fill="currentColor"/>') : '') + // (3.65, #147)
@@ -3542,7 +3686,7 @@
       if (act === 'combine') return renderBar('combine');
       if (act === 'cmb-keep' || act === 'cmb-move') { var cids = sel.boxes.slice(); setSel(null); var nid = BX.combine(cids, act === 'cmb-keep'); if (nid && o.notice) o.notice(act === 'cmb-keep' ? 'Combined into a new card beside them.' : 'Combined into one card.'); return; }
       if (act === 'fliph' || act === 'flipv' || act === 'rot90' || act === 'rot-90') { quickXf(act); return renderBar('flip'); }
-      if (act === 'editcurve') { var cid = sel.items[0].id; o.toTool('curve'); self.editCurve(cid); return; }
+      if (act === 'editcurve') { var cid = sel.items[0].id; o.toTool('vector'); self.editCurve(cid); return; } // (3.67) the Vector tool's Nodes
       if (act === 'zoom') { o.zoomTo(sel.box); return; }
       if (act === 'copylink') { o.copyLink(sel.box); return; }
       if (act === 'cropreset') { setCrop(own(sel.items[0]), [0, 0, 0, 0]); commit(); return renderBar('crop'); }
@@ -4515,7 +4659,7 @@
     };
     var nudgeSel = null; // (3.50.0, #140) what was picked when Nudge / Smooth was chosen: ids
     self.setTool = function (t) {
-      if (t !== 'text') finishText(); if (t !== 'curve' && cedit) curveEnd(); if (t !== 'vector' && vedit) vEnd();
+      if (t !== 'text') finishText(); if (t !== 'curve' && t !== 'vector' && cedit) curveEnd(); if (t !== 'vector' && vedit) vEnd(); if (t === 'curve' && tool === 'vector' && cedit && (cedit.picks || []).length > 1) cedit.picks = []; // (3.67) the Vector tool edits curves too
       if (t === 'nudge' && tool !== 'nudge') { nudgeSel = null; if (sel && sel.items.length) { nudgeSel = {}; sel.items.forEach(function (it) { nudgeSel[it.id] = 1; }); } }
       tool = t; if (t !== 'lasso') setSel(null); if (t !== 'artboard' && t !== 'lasso') abSel = null; cursor = null; drawUi();
     };
