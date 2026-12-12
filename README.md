@@ -4,7 +4,7 @@ A quick-capture notes app (a Google Keep replacement) that saves every note as a
 Google Drive › Serendipity (made on first sign-in). Installable on phone, tablet and laptop; works offline.
 It asks Google only for the files it makes (`drive.file`), never the rest of Drive.
 
-- Opens on the notes grid. Folders (nested, real Drive folders inside Notes) and labels. Opening a folder shows the folders inside it above its notes (3.46); tap one to open it. A New folder tile is always in that row, even in a folder with none yet (3.54.1).
+- Opens on the notes grid. Folders (nested, real Drive folders inside Notes) and labels. Opening a folder shows the folders inside it above its notes (3.46); tap one to open it. The drawer's Recent row (3.61) lists the notes you opened or edited last (and the folders you were in, kept on this device). A New folder tile is always in that row, even in a folder with none yet (3.54.1).
 - Each note is an endless page: pinch to zoom, two fingers to move, twist to turn (snaps straight; the compass
   straightens it), two-finger tap to undo, three-finger tap to redo (a quick tap with all fingers down together; not after a pinch or move, nor next to a pen stroke); Fit everything, Zoom into an area, zoom to a
   lasso selection, and a Navigator map (the Map button, bottom right; double tap to jump, arrows at its edges
@@ -147,7 +147,7 @@ It asks Google only for the files it makes (`drive.file`), never the rest of Dri
 - Labels work across folders: tap one to see every note with it, narrow by folder, rename it everywhere.
 - Android "Share to Serendipity" for links and text (once installed).
 - Keeps sending changes while the phone sleeps (Background Sync in the service worker, Android Chrome).
-- A feedback button (drag it anywhere; hide it in Settings): takes a picture of the whole app to draw on, asks for a
+- A feedback button (drag it anywhere; hide it in Settings; since 3.61 it drops picked words, the keyboard and pop-ups before the picture, stays above the Open tabs pictures, the note you write rises above the keyboard, and the ⇅ button moves the drawing bar to the bottom): takes a picture of the whole app to draw on, asks for a
   problem, idea or question, and saves a note in "Feedback" (or an existing "Bug reports" folder) with the picture and
   the details (version, device, what was on screen, the last taps and any errors) and a short speed summary (`perf.js`: frame
   times, pen delay, redraws, saves and syncs as averages, the worst 5% and counts, and for slow frames how long scripts ran versus drawing the page and which function and where in the file was running and what started it (Chrome's long-animation-frame, by code name; the time the feedback picture takes is kept apart); kept on the device in localStorage, numbers

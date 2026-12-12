@@ -168,6 +168,7 @@
         var r = s.getRangeAt(0).getBoundingClientRect(); if (!r || (!r.height && !r.top)) return;
         var vv = window.visualViewport, top = (vv ? vv.offsetTop : 0), hgt = vv ? vv.height : innerHeight, hr = host.getBoundingClientRect();
         var lo = Math.max(hr.top + topIn(), top) + 40, hi = Math.min(hr.bottom, top + hgt) - 60;
+        var fb = document.getElementById('fmtBar'); if (fb && fb.offsetHeight) { var ft = fb.getBoundingClientRect().top; if (ft > top) hi = Math.min(hi, ft - 28); } // (3.61, #244) the formatting bar (two rows) is part of what covers the page
         if (hi - lo < 80) return;
         var want = null;
         if (r.bottom > hi) want = lo + (hi - lo) * 0.38; else if (r.top < lo) want = lo + (hi - lo) * 0.25;
@@ -484,6 +485,11 @@
         // (3.58) Several cards picked: their text in reading order (each column top to bottom, then the next column),
         // copied as one piece, or combined into one new card (with all their recording parts, in the same order).
         readOrder: function (ids) { return cardOrder(ids); },
+        // (3.61, #240) The whole text of a picked box in one colour, with no keyboard and the caret kept where it was.
+        recolour: function (id, hx) {
+          var e = editors[id]; if (!e || !e.ed) return false; var ed = e.ed;
+          try { var sl = ed.state.selection, f = sl.from, t = sl.to, n = ed.state.doc.content.size; ed.chain().selectAll().setColor(hx).setTextSelection({ from: Math.min(f, n), to: Math.min(t, n) }).run(); return true; } catch (x) { return false; }
+        },
         copyText: function (ids) {
           var t = cardOrder(ids).map(function (b) { flushText(b.id); return String(b.md || '').trim(); }).filter(Boolean).join('\n\n');
           if (!t) { if (hooks.notice) hooks.notice('These have no text.'); return; }
