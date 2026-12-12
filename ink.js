@@ -2154,6 +2154,7 @@
       if (done) { flushPatch(); commit(); }
     };
     self.curveState = curveInfo;
+    self.curveStop = function () { if (cedit) curveEnd(); }; // (3.60, #235, #236) leaving the Curve tool for a tool the engine does not know (Hand, Text, Select…): a lone point goes, the end markers go
     self.editCurve = function (id) { var e = byId(id); if (!e || !e.it.cv) return; cedit = { id: id, pi: -1, ends: [] }; curveInfo(); drawUi(); };
     function curveUi() {
       var h = '', k = 1 / Z(), P = function (q) { return (q[0] + M).toFixed(1) + ' ' + (q[1] + M).toFixed(1); };
@@ -2277,12 +2278,13 @@
           (count > 2 ? I('dx', 'Spread evenly across', '<path d="M4 4v16M20 4v16M10 8v8M14 8v8"/>') + I('dy', 'Spread evenly down', '<path d="M4 4h16M4 20h16M8 10h8M8 14h8"/>') : '') +
           '<button type="button" data-act="back">Done</button>';
       } else if (mode === 'arrange') { // in front of or behind other things
-        var I3 = function (act, label, d) { return '<button type="button" class="ic" data-act="' + act + '" data-tip="' + label + '" aria-label="' + label + '"><svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">' + d + '</svg></button>'; };
         var I2 = function (act, label, d) { return '<button type="button" class="ic" data-arr="' + act + '" data-tip="' + label + '" aria-label="' + label + '"><svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round">' + d + '</svg></button>'; };
         h = T('Arrange') + I2('front', 'To the front', '<rect x="8" y="8" width="10" height="10" rx="1" fill="currentColor"/><path d="M5 15V5h10"/>') + I2('fwd', 'Forward', '<rect x="8" y="8" width="10" height="10" rx="1"/><path d="M13 11v4M11 13h4"/><path d="M5 15V5h10"/>') +
           I2('bwd', 'Backward', '<rect x="8" y="8" width="10" height="10" rx="1"/><path d="M11 13h4"/><path d="M5 15V5h10"/>') + I2('back', 'To the back', '<rect x="5" y="5" width="10" height="10" rx="1" fill="currentColor"/><path d="M18 9v9H9"/>') +
-          // (3.50.0, #138) Flip (mirror) and quarter turns
-          '<span class="bt">Flip, turn</span>' + I3('fliph', 'Flip left to right', '<path d="M12 3v18" stroke-dasharray="2 2"/><path d="M9 7L4 17h5zM15 7l5 10h-5z"/>') + I3('flipv', 'Flip upside down', '<path d="M3 12h18" stroke-dasharray="2 2"/><path d="M7 9L17 4v5zM7 15l10 5v-5z"/>') +
+          '<button type="button" data-act="back">Done</button>';
+      } else if (mode === 'flip') { // (3.60, B3) Flip (mirror) and quarter turns: a button of their own beside Arrange (3.50.0, #138 had put them inside Arrange)
+        var I3 = function (act, label, d) { return '<button type="button" class="ic" data-act="' + act + '" data-tip="' + label + '" aria-label="' + label + '"><svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">' + d + '</svg></button>'; };
+        h = T('Flip, turn') + I3('fliph', 'Flip left to right', '<path d="M12 3v18" stroke-dasharray="2 2"/><path d="M9 7L4 17h5zM15 7l5 10h-5z"/>') + I3('flipv', 'Flip upside down', '<path d="M3 12h18" stroke-dasharray="2 2"/><path d="M7 9L17 4v5zM7 15l10 5v-5z"/>') +
           I3('rot-90', 'Turn 90° left', '<path d="M9 4H4v5"/><path d="M4 9a8 8 0 1 1 2 7"/>') + I3('rot90', 'Turn 90° right', '<path d="M15 4h5v5"/><path d="M20 9a8 8 0 1 0-2 7"/>') +
           '<button type="button" data-act="back">Done</button>';
       } else if (mode === 'lock') { // two locks: can't be rubbed out, can't be selected (a small sign shows on each)
@@ -2308,6 +2310,7 @@
           (sel.items.some(function (it) { return it.cv; }) ? B('topen', 'To pen line (free again: Nudge and Smooth bend it)', '<path d="M3 17c3-5 5 3 8-2s5-7 10-3"/><path d="M15 4l5 5"/>') : '') +
           (sel.items.length === 1 && sel.items[0].cv && o.toTool ? B('editcurve', 'Edit its points (Curve tool)', '<path d="M4 18C8 6 16 18 20 6"/><rect x="2.5" y="16.5" width="3" height="3" fill="currentColor"/><rect x="18.5" y="4.5" width="3" height="3" fill="currentColor"/>') : '') +
           (inkSel || sel.boxes.length ? B('arrange', 'Arrange (to the front, to the back)', '<rect x="9" y="9" width="11" height="11" rx="1" fill="currentColor"/><path d="M5 15V5h10"/>') : '') +
+          (inkSel || sel.boxes.length ? B('flip', 'Flip, turn 90° (mirror it, or turn it a quarter)', '<path d="M12 3v18" stroke-dasharray="2 2"/><path d="M9 7L4 17h5zM15 7l5 10h-5z"/>') : '') + // (3.60, B3)
           (sel.items.length > 1 || isShape ? B('bool', isShape ? 'Shape: join, cut out, overlap, exclude' : 'Combine shapes: join, cut out, overlap, exclude', '<path d="M3 6h11v11H3z"/><path d="M9 9h12v12H9z"/>') : '') +
           (sel.boxes.length && BX.hasImages(sel.boxes) ? B('imgout', 'Take images out (each becomes its own object)', '<rect x="3" y="6" width="13" height="12" rx="2"/><path d="M3 15l4-4 4 4M15 3h6v6M21 3l-7 7"/>') : '') +
           (sel.items.length ? B('warp', sel.warp ? 'Done distorting' : 'Distort (corners: perspective, sides: skew)', sel.warp ? '<path d="M5 12l5 5 9-10"/>' : '<path d="M4 6l16-2-2 16-14-3z"/><path d="M4 6l6 6M20 4l-8 8"/>') : '') +
@@ -2486,12 +2489,12 @@
       if (act === 'copytext') { BX.copyText(sel.boxes.slice()); return; } // (3.58)
       if (act === 'combine') return renderBar('combine');
       if (act === 'cmb-keep' || act === 'cmb-move') { var cids = sel.boxes.slice(); setSel(null); var nid = BX.combine(cids, act === 'cmb-keep'); if (nid && o.notice) o.notice(act === 'cmb-keep' ? 'Combined into a new card beside them.' : 'Combined into one card.'); return; }
-      if (act === 'fliph' || act === 'flipv' || act === 'rot90' || act === 'rot-90') { quickXf(act); return renderBar('arrange'); }
+      if (act === 'fliph' || act === 'flipv' || act === 'rot90' || act === 'rot-90') { quickXf(act); return renderBar('flip'); }
       if (act === 'editcurve') { var cid = sel.items[0].id; o.toTool('curve'); self.editCurve(cid); return; }
       if (act === 'zoom') { o.zoomTo(sel.box); return; }
       if (act === 'copylink') { o.copyLink(sel.box); return; }
       if (act === 'cropreset') { setCrop(own(sel.items[0]), [0, 0, 0, 0]); commit(); return renderBar('crop'); }
-      if (act === 'color' || act === 'crop' || act === 'layer' || act === 'cop' || act === 'arrange' || act === 'align' || act === 'bool' || act === 'newnote' || act === 'lock') return renderBar(act);
+      if (act === 'color' || act === 'crop' || act === 'layer' || act === 'cop' || act === 'arrange' || act === 'flip' || act === 'align' || act === 'bool' || act === 'newnote' || act === 'lock') return renderBar(act);
       if (act === 'nn-copy' || act === 'nn-move') {
         // What is picked, with the layers it is on (their look kept), its text boxes, and where it all sits.
         var out = [], bb = selBox(sel.items, sel.boxes);
@@ -2937,9 +2940,10 @@
         else if (side) { // a text box gets wider or narrower (its height follows its text); up and down it just moves
           var e1 = map([r0.x, r0.y]), e2 = map([r0.x + r0.w, r0.y + r0.h]);
           if (sx !== 1) BX.place(id, Math.min(e1[0], e2[0]), r0.y, Math.max(60, Math.abs(e2[0] - e1[0])));
+          else if (BX.isPaper && BX.isPaper(id)) BX.place(id, r0.x, Math.min(e1[1], e2[1]), null, Math.max(60, Math.abs(e2[1] - e1[1]))); // (3.60, #230, #233) paper gets taller or shorter
           else { var cy1 = map([0, r0.y + r0.h / 2])[1]; BX.place(id, r0.x, cy1 - r0.h / 2); }
         }
-        else { var q = map([r0.x, r0.y]); BX.place(id, q[0], q[1], d.kind === 'scale' ? Math.max(60, r0.w * s) : null); }
+        else { var q = map([r0.x, r0.y]); BX.place(id, q[0], q[1], d.kind === 'scale' ? Math.max(60, r0.w * s) : null, d.kind === 'scale' && BX.isPaper && BX.isPaper(id) ? r0.h * s : null); }
       });
       refreshBox(); patch(sel.items); if (H) drawUi();
     }
