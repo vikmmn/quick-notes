@@ -604,9 +604,96 @@
     }
     ks.forEach(function (k) { if (N[k]) setType(N, cl, k, 's'); });
   }
+  // ---- (3.68) A closed outline of points (a boolean's result) → path nodes. Corners (a turn over 35°) stay sharp; a run
+  // between them that lies within tol of its chord is one straight segment; any other run gets as few cubic pieces as fit
+  // within tol (Schneider's fitting: least squares for the handles, Newton steps for the parameters, split where the
+  // error is largest, with the curve smooth across the split). A run with no corner at all goes round from point 0.
+  function fitRing(R, tol) {
+    tol = tol || 0.5;
+    var P = [];
+    R.forEach(function (q) { if (!P.length || hyp(P[P.length - 1], q) > 1e-6) P.push([q[0], q[1]]); });
+    if (P.length > 1 && hyp(P[0], P[P.length - 1]) < 1e-6) P.pop();
+    var n = P.length; if (n < 3) return null;
+    var corner = [], any = false;
+    for (var i = 0; i < n; i++) {
+      var u = unit(P[(i - 1 + n) % n], P[i]), v = unit(P[i], P[(i + 1) % n]);
+      var c = u && v ? u[0] * v[0] + u[1] * v[1] : 1;
+      corner[i] = c < Math.cos(35 * Math.PI / 180); if (corner[i]) any = true;
+    }
+    var starts = []; for (i = 0; i < n; i++) if (corner[i]) starts.push(i);
+    if (!any) starts = [0];
+    var N = [];
+    starts.forEach(function (s0, si) {
+      var e0 = si + 1 < starts.length ? starts[si + 1] : starts[0] + n, run = [];
+      for (var j = s0; j <= e0; j++) run.push(P[j % n]);
+      var nd0 = { a: P2(run[0]), i: P2(run[0]), o: P2(run[0]), t: any ? 'c' : 's' };
+      if (!N.length || !near(N[N.length - 1].a, nd0.a, 1e-6)) N.push(nd0);
+      var lead = N[N.length - 1], pieces = [];
+      var flat = true, A = run[0], B = run[run.length - 1];
+      for (j = 1; j < run.length - 1 && flat; j++) if (segPt(run[j], A, B) > tol) flat = false;
+      if (flat && run.length > 1 && hyp(A, B) > 1e-6) pieces.push([A, A, B, B]);
+      else {
+        var t1, t2;
+        if (any) { t1 = unit(run[0], run[1]); t2 = unit(run[run.length - 1], run[run.length - 2]); }
+        else { t1 = unit(P[n - 1], P[1]); t2 = t1 && [-t1[0], -t1[1]]; }
+        fitCubic(run, t1 || [1, 0], t2 || [-1, 0], tol, pieces);
+      }
+      pieces.forEach(function (bz, pi) {
+        lead.o = P2(bz[1]);
+        var last = si === starts.length - 1 && pi === pieces.length - 1;
+        if (last) { N[0].i = P2(bz[2]); return; }
+        var nd = { a: P2(bz[3]), i: P2(bz[2]), o: P2(bz[3]), t: pi === pieces.length - 1 ? 'c' : 's' };
+        N.push(nd); lead = nd;
+      });
+    });
+    if (N.length < 2) return null;
+    N.forEach(function (nd) { nd.t = nd.t === 'c' ? 'c' : inferType(nd); });
+    return N;
+  }
+  function segPt(p, a, b) { var dx = b[0] - a[0], dy = b[1] - a[1], L = dx * dx + dy * dy; if (L < 1e-12) return hyp(p, a); var t = Math.max(0, Math.min(1, ((p[0] - a[0]) * dx + (p[1] - a[1]) * dy) / L)); return hyp(p, [a[0] + dx * t, a[1] + dy * t]); }
+  function fitCubic(pts, t1, t2, tol, out, depth) {
+    var p0 = pts[0], p3 = pts[pts.length - 1], L = hyp(p0, p3);
+    if (pts.length === 2 || (depth || 0) > 24) { out.push([p0, [p0[0] + t1[0] * L / 3, p0[1] + t1[1] * L / 3], [p3[0] + t2[0] * L / 3, p3[1] + t2[1] * L / 3], p3]); return; }
+    var u = [0]; for (var i = 1; i < pts.length; i++) u.push(u[i - 1] + hyp(pts[i - 1], pts[i]));
+    var tot = u[u.length - 1] || 1; u = u.map(function (x) { return x / tot; });
+    var bz = genBez(pts, u, t1, t2), e = bzErr(pts, bz, u);
+    if (e.d < tol) { out.push(bz); return; }
+    if (e.d < tol * 4) for (var it = 0; it < 4; it++) {
+      u = u.map(function (t, k) { return newton(bz, pts[k], t); });
+      bz = genBez(pts, u, t1, t2); e = bzErr(pts, bz, u);
+      if (e.d < tol) { out.push(bz); return; }
+    }
+    var sp = Math.max(1, Math.min(pts.length - 2, e.i)), tc = unit(pts[sp + 1], pts[sp - 1]) || unit(pts[sp], pts[sp - 1]) || [1, 0];
+    fitCubic(pts.slice(0, sp + 1), t1, tc, tol, out, (depth || 0) + 1);
+    fitCubic(pts.slice(sp), [-tc[0], -tc[1]], t2, tol, out, (depth || 0) + 1);
+  }
+  function genBez(pts, u, t1, t2) {
+    var p0 = pts[0], p3 = pts[pts.length - 1], c00 = 0, c01 = 0, c11 = 0, x0 = 0, x1 = 0;
+    for (var i = 0; i < pts.length; i++) {
+      var t = u[i], m = 1 - t, b0 = m * m * m, b1 = 3 * m * m * t, b2 = 3 * m * t * t, b3 = t * t * t;
+      var a0 = [t1[0] * b1, t1[1] * b1], a1 = [t2[0] * b2, t2[1] * b2];
+      c00 += a0[0] * a0[0] + a0[1] * a0[1]; c01 += a0[0] * a1[0] + a0[1] * a1[1]; c11 += a1[0] * a1[0] + a1[1] * a1[1];
+      var tx = pts[i][0] - (p0[0] * (b0 + b1) + p3[0] * (b2 + b3)), ty = pts[i][1] - (p0[1] * (b0 + b1) + p3[1] * (b2 + b3));
+      x0 += a0[0] * tx + a0[1] * ty; x1 += a1[0] * tx + a1[1] * ty;
+    }
+    var det = c00 * c11 - c01 * c01, L = hyp(p0, p3), al = L / 3, ar = L / 3;
+    if (Math.abs(det) > 1e-12) { var l = (x0 * c11 - x1 * c01) / det, r = (c00 * x1 - c01 * x0) / det; if (l > 1e-6 * L && r > 1e-6 * L) { al = l; ar = r; } }
+    return [p0, [p0[0] + t1[0] * al, p0[1] + t1[1] * al], [p3[0] + t2[0] * ar, p3[1] + t2[1] * ar], p3];
+  }
+  function bzErr(pts, bz, u) { var d = 0, at = 0; for (var i = 1; i < pts.length - 1; i++) { var e = hyp(bez(bz[0], bz[1], bz[2], bz[3], u[i]), pts[i]); if (e > d) { d = e; at = i; } } return { d: d, i: at }; }
+  function newton(bz, p, t) {
+    var q = bez(bz[0], bz[1], bz[2], bz[3], t), m = 1 - t, d1 = [], d2 = [];
+    for (var k = 0; k < 2; k++) {
+      d1[k] = 3 * (m * m * (bz[1][k] - bz[0][k]) + 2 * m * t * (bz[2][k] - bz[1][k]) + t * t * (bz[3][k] - bz[2][k]));
+      d2[k] = 6 * (m * (bz[2][k] - 2 * bz[1][k] + bz[0][k]) + t * (bz[3][k] - 2 * bz[2][k] + bz[1][k]));
+    }
+    var num = (q[0] - p[0]) * d1[0] + (q[1] - p[1]) * d1[1], den = d1[0] * d1[0] + d1[1] * d1[1] + (q[0] - p[0]) * d2[0] + (q[1] - p[1]) * d2[1];
+    if (Math.abs(den) < 1e-12) return t;
+    return Math.max(0, Math.min(1, t - num / den));
+  }
   var path = { nodesOf: nodesOf, cv: pathCv, toPath: toPath, inferType: inferType, setType: setType, keepType: keepType, closestSeg: closestSeg,
     splitSeg: splitSeg, bend: bend, moveNodes: moveNodes, moveHandle: moveHandle, reverse: revNodes, copy: copyNodes, del: delNodes,
-    breakAt: breakNode, join: joinPaths, close: closeNodes, straighten: straighten, curve: curveSegs, isStraight: isStraight, segCount: segCount };
+    breakAt: breakNode, join: joinPaths, close: closeNodes, straighten: straighten, curve: curveSegs, isStraight: isStraight, segCount: segCount, fitRing: fitRing };
   window.QNCurves = { KINDS: KINDS, path: path, sample: sample, sampleT: sampleT, apply: apply, fit: fit, convert: convert, nearest: nearest, movePt: movePt,
     insertAt: insertAt, removePt: removePt, addPt: addPt, breakAt: breakAt, join: join, close: close, closestOn: closestOn, isAnchor: isAnchor, spline: spline, clone: clone };
 })();

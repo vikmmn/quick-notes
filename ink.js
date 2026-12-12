@@ -134,7 +134,7 @@
   function validAb(a) { return !!a && typeof a === 'object' && !Array.isArray(a) && typeof a.id === 'string' && a.id && [a.x, a.y, a.w, a.h].every(function (v) { return typeof v === 'number' && isFinite(v); }) && a.w > 0 && a.h > 0; }
   function abFrom(list, into) { (Array.isArray(list) ? list : []).forEach(function (a) { if (validAb(a) && !into.some(function (b) { return b.id === a.id; })) into.push(a); }); return into; }
   // Every key this version puts on an item. pc and cva stay on this device (they are not written to Drive); the rest is what toJSON writes.
-  var ITEM_KEYS = { id: 1, t: 1, c: 1, L: 1, cs: 1, pt: 1, o: 1, g: 1, co: 1, lk: 1, d: 1, ps: 1, pd: 1, pr: 1, pc: 1, op: 1, k: 1, src: 1, x: 1, y: 1, w: 1, h: 1, r: 1, cp: 1, mk: 1, ttl: 1, pg: 1, of: 1, txt: 1, fs: 1, font: 1, b: 1, s: 1, f: 1, st: 1, th: 1, cv: 1, cva: 1, p: 1, dk: 1, ab: 1, mi: 1, mh: 1, vs: 1, sh: 1 };
+  var ITEM_KEYS = { id: 1, t: 1, c: 1, L: 1, cs: 1, pt: 1, o: 1, g: 1, co: 1, lk: 1, d: 1, ps: 1, pd: 1, pr: 1, pc: 1, op: 1, k: 1, src: 1, x: 1, y: 1, w: 1, h: 1, r: 1, cp: 1, mk: 1, ttl: 1, pg: 1, of: 1, txt: 1, fs: 1, font: 1, b: 1, s: 1, f: 1, st: 1, th: 1, cv: 1, cva: 1, p: 1, dk: 1, ab: 1, mi: 1, mh: 1, vs: 1, sh: 1, sp: 1 };
   function has(o, k) { return Object.prototype.hasOwnProperty.call(o, k); }
   function setKey(o, k, v) { Object.defineProperty(o, k, { value: v, writable: true, enumerable: true, configurable: true }); } // also safe for a key named __proto__
   function unknownType(it) { return !!it && typeof it === 'object' && !Array.isArray(it) && ((it.t != null && !has(KNOWN_T, it.t)) || (it.t === 'b' && Array.isArray(it.k) && it.k.some(unknownType))); }
@@ -227,6 +227,7 @@
           // (3.66) a vector path's exact stroke and fill, and a live shape's settings: last, where 3.46–3.65 write them back unchanged
           if (it.vs && typeof it.vs === 'object') x.vs = shSave(it.vs);
           var shv = shOf(it); if (shv) x.sh = shSave(shv);
+          var spv = spSave(it); if (spv) x.sp = spv; // (3.68) a compound path's other outlines (holes, pieces), with the three nodes they follow
         }
         for (var uk in it) if (has(it, uk) && !has(ITEM_KEYS, uk) && !has(x, uk)) setKey(x, uk, it[uk]); // (3.46) fields from a newer version, unchanged
         return x;
@@ -586,6 +587,7 @@
   function canMask(it) { return !!it && ((it.t === 'f' && it.d && it.d.length) || (it.t === 's' && it.p && it.p.length > 2)); }
   function maskGeo(it) { // the area a shape clips to: a fill's own outline, or a line's path closed back to its start
     if (it.t === 'f') return itemD(it);
+    if (it.sp && spOf(it)) return vecD(it); // (3.68) a compound path: all its outlines (even-odd)
     return 'M' + it.p.map(function (q) { return q[0].toFixed(1) + ' ' + q[1].toFixed(1); }).join('L') + 'Z';
   }
   function itemSvg(it, plain) {
@@ -608,7 +610,7 @@
       var s = byId[id], up = s.mi && sh[s.mi] ? s.mi : null, seen = {}, c = up; seen[id] = 1;
       while (c && !seen[c]) { seen[c] = 1; c = byId[c].mi && sh[byId[c].mi] ? byId[c].mi : null; }
       if (c) up = null; // (a loop of masks: none of them clips the other)
-      h += '<clipPath id="qmk-' + id + '" clipPathUnits="userSpaceOnUse"' + (up ? ' clip-path="url(#qmk-' + up + ')"' : '') + '><path d="' + maskGeo(s) + '" clip-rule="' + (s.t === 'f' ? 'evenodd' : 'nonzero') + '"/></clipPath>';
+      h += '<clipPath id="qmk-' + id + '" clipPathUnits="userSpaceOnUse"' + (up ? ' clip-path="url(#qmk-' + up + ')"' : '') + '><path d="' + maskGeo(s) + '" clip-rule="' + (s.t === 'f' || s.sp ? 'evenodd' : 'nonzero') + '"/></clipPath>';
     });
     var abm = {}; abs.forEach(function (a) { abm[a.id] = a; });
     abs.forEach(function (a) {
@@ -675,6 +677,11 @@
   // editable as its kind. 3.66 keeps vs on those untouched and draws them with the pen brush.
   function vsOf(it) { return it && it.t === 's' && it.vs && typeof it.vs === 'object' && !Array.isArray(it.vs) && it.cv && it.cv.c && it.cv.c.length > 1 ? it.vs : null; }
   function vecD(it) {
+    var cv = it.cv, hs = spOf(it);
+    if (hs) return (cv.k === 'bezier' ? bezD(cv.c, true) : vecD1(it)) + hs.map(function (h) { return bezD(h.c, true); }).join(''); // (3.68) a compound path
+    return vecD1(it);
+  }
+  function vecD1(it) {
     var cv = it.cv; if (cv.k === 'bezier') return bezD(cv.c, !!cv.cl);
     var p = it.p || []; if (!p.length) return '';
     var f = function (q) { return q[0].toFixed(2) + ' ' + q[1].toFixed(2); }, d = 'M' + f(p[0]);
@@ -758,7 +765,7 @@
   function vecSvg(it) {
     var vs = it.vs, d = vecD(it), w = widthOf(it), o = it.o == null ? 1 : it.o, co = it.co || 1, h = '';
     var fo = vs.fo == null ? 1 : +vs.fo;
-    if (vs.fc) h += '<path d="' + d + '" fill="' + colorOf(vs.fc) + '"' + (fo !== 1 ? ' fill-opacity="' + fo + '"' : '') + '/>';
+    if (vs.fc) h += '<path d="' + d + '" fill="' + colorOf(vs.fc) + '"' + (fo !== 1 ? ' fill-opacity="' + fo + '"' : '') + (it.sp ? ' fill-rule="evenodd"' : '') + '/>';
     if (!vs.n && d) {
       if (Array.isArray(vs.pp)) h += '<path d="' + vecRings(it) + '" fill="' + colorOf(it.c) + '"' + (o !== 1 ? ' fill-opacity="' + o + '"' : '') + '/>';
       else { var da = vDash(vs, w);
@@ -769,7 +776,7 @@
   }
   function vecCanvas(ctx, it, col, fcol, alpha) { // the same on a canvas (the page picture, the fill tool's walls)
     var vs = it.vs, P = new Path2D(vecD(it));
-    if (vs.fc) { ctx.globalAlpha = alpha * (vs.fo == null ? 1 : +vs.fo); ctx.fillStyle = fcol; ctx.fill(P, 'nonzero'); }
+    if (vs.fc) { ctx.globalAlpha = alpha * (vs.fo == null ? 1 : +vs.fo); ctx.fillStyle = fcol; ctx.fill(P, it.sp ? 'evenodd' : 'nonzero'); }
     if (vs.n) return;
     ctx.globalAlpha = alpha * (it.o == null ? 1 : it.o);
     if (Array.isArray(vs.pp)) { ctx.fillStyle = col; ctx.fill(new Path2D(vecRings(it)), 'nonzero'); return; }
@@ -777,6 +784,135 @@
     ctx.lineWidth = w; ctx.lineCap = VCAP[vs.cp] || 'round'; ctx.lineJoin = VJOIN[vs.j] || 'round'; ctx.miterLimit = 4; ctx.strokeStyle = col;
     if (ctx.setLineDash) ctx.setLineDash(da || []);
     ctx.stroke(P); if (ctx.setLineDash) ctx.setLineDash([]);
+  }
+
+  // ---- (3.68) Compound paths: a vector path with more outlines (holes, or pieces apart from it), the result of a boolean ----
+  // Saved on the path as sp = { h: [outline, …], r: [three node numbers of its own cv], q: [where those three nodes were],
+  // n: its cv's length then }. Each outline is a closed Bézier form (anchor, handle, handle, anchor, …, the first anchor
+  // again). The outlines follow the three nodes: whatever moves, turns, scales or mirrors the path (here, or an older
+  // version that keeps sp untouched and draws only the main outline) moves them the same way. Filled even-odd.
+  function spRefs(c) { // three anchors far apart: their triangle fixes a move, turn, scale or mirror
+    var A = []; for (var i = 0; i < c.length; i += 3) A.push(i);
+    if (!A.length) return null;
+    var i0 = A[0], i1 = i0, best = -1;
+    A.forEach(function (j) { var d = Math.hypot(c[j][0] - c[i0][0], c[j][1] - c[i0][1]); if (d > best) { best = d; i1 = j; } });
+    var i2 = i0; best = -1;
+    A.forEach(function (j) { var ar = Math.abs((c[i1][0] - c[i0][0]) * (c[j][1] - c[i0][1]) - (c[i1][1] - c[i0][1]) * (c[j][0] - c[i0][0])); if (ar > best) { best = ar; i2 = j; } });
+    return [i0, i1, i2];
+  }
+  function spMake(cv, holes) { // holes: closed Bézier forms, as they are now
+    if (!holes || !holes.length || !cv || !cv.c || cv.c.length < 4) return null;
+    var r = spRefs(cv.c); if (!r) return null;
+    var R2 = function (q) { return [Math.round(q[0] * 100) / 100, Math.round(q[1] * 100) / 100]; };
+    return { h: holes.map(function (c) { return c.map(R2); }), r: r, q: r.map(function (i) { return R2(cv.c[i]); }), n: cv.c.length };
+  }
+  var spCache = new WeakMap();
+  function spOk(sp) { return !!sp && typeof sp === 'object' && Array.isArray(sp.h) && sp.h.length > 0 && Array.isArray(sp.r) && sp.r.length === 3 && Array.isArray(sp.q) && sp.q.length === 3; }
+  function spOf(it) { // the other outlines where they are now: [{ c, p: sampled points }], or null
+    var sp = it && it.sp, cv = it && it.cv;
+    if (!spOk(sp) || !cv || !cv.c || !CV()) return null;
+    var c = cv.c, sig = c.length + ':' + sp.r.map(function (i) { var q = c[i]; return q ? q[0] + ',' + q[1] : '-'; }).join(';');
+    var hit = spCache.get(sp); if (hit && hit.k === sig) return hit.v;
+    var map = null;
+    if (c.length === sp.n && sp.r.every(function (i) { return c[i]; })) {
+      var P = sp.q, Q = sp.r.map(function (i) { return c[i]; });
+      var moved = P.some(function (q, k) { return Math.abs(q[0] - Q[k][0]) > 0.005 || Math.abs(q[1] - Q[k][1]) > 0.005; });
+      if (moved) {
+        var det = (P[1][0] - P[0][0]) * (P[2][1] - P[0][1]) - (P[2][0] - P[0][0]) * (P[1][1] - P[0][1]);
+        if (Math.abs(det) > 1e-3) { // the affine map that takes the three old places to the new ones
+          var sol = function (k) {
+            var a = ((Q[1][k] - Q[0][k]) * (P[2][1] - P[0][1]) - (Q[2][k] - Q[0][k]) * (P[1][1] - P[0][1])) / det;
+            var b = ((P[1][0] - P[0][0]) * (Q[2][k] - Q[0][k]) - (P[2][0] - P[0][0]) * (Q[1][k] - Q[0][k])) / det;
+            return [a, b, Q[0][k] - a * P[0][0] - b * P[0][1]];
+          };
+          var X = sol(0), Y = sol(1);
+          map = function (q) { return [X[0] * q[0] + X[1] * q[1] + X[2], Y[0] * q[0] + Y[1] * q[1] + Y[2]]; };
+        } else { var ddx = Q[0][0] - P[0][0], ddy = Q[0][1] - P[0][1]; map = function (q) { return [q[0] + ddx, q[1] + ddy]; }; }
+      }
+    }
+    var v = sp.h.filter(function (h) { return Array.isArray(h) && h.length >= 4; }).map(function (h) {
+      var hc = map ? h.map(map) : h.map(function (q) { return [q[0], q[1]]; });
+      return { c: hc, p: CV().sample({ k: 'bezier', c: hc, cl: 1 }) };
+    });
+    if (!v.length) v = null;
+    spCache.set(sp, { k: sig, v: v });
+    return v;
+  }
+  function spSave(it) { // as written: the outlines where they are now, with the three nodes they follow now
+    if (!it || !it.sp) return null;
+    var hs = spOf(it); if (!hs) return typeof it.sp === 'object' && !spOk(it.sp) ? it.sp : null;
+    var R1 = function (q) { return [r1(q[0]), r1(q[1])]; }, r = spRefs(it.cv.c); if (!r) return null;
+    return { h: hs.map(function (h) { return h.c.map(R1); }), r: r, q: r.map(function (i) { return R1(it.cv.c[i]); }), n: it.cv.c.length };
+  }
+  // ---- (3.68) True booleans on outlines: Join, Cut out, Overlap, Exclude give vector paths (polygon-clipping, in vendor.js) ----
+  // What counts as a thing's outline: a fill's own rings (even-odd), a curve or vector path's area (an open one closed back to
+  // its start, as a mask uses it; a compound path with all its outlines), a pen line's path closed back to its start, a live
+  // shape's own result. Pictures and Text art have none here (they still combine as a live shape).
+  function PCL() { return window.polygonClipping || null; }
+  function ringPts(pts) {
+    var out = [];
+    (pts || []).forEach(function (q) { var x = +q[0], y = +q[1]; if (!isFinite(x) || !isFinite(y)) return; if (!out.length || Math.abs(out[out.length - 1][0] - x) > 1e-7 || Math.abs(out[out.length - 1][1] - y) > 1e-7) out.push([x, y]); });
+    if (out.length > 1 && Math.abs(out[0][0] - out[out.length - 1][0]) < 1e-7 && Math.abs(out[0][1] - out[out.length - 1][1]) < 1e-7) out.pop();
+    return out.length >= 3 ? out : null;
+  }
+  function evenOdd(rings) { // rings filled even-odd → one clean multipolygon
+    var P = PCL(), rs = rings.map(ringPts).filter(Boolean);
+    if (!rs.length) return [];
+    if (rs.length === 1) return P.union([[rs[0]]]);
+    return P.xor.apply(P, rs.map(function (r) { return [[r]]; }));
+  }
+  var BOOL_FN = { union: 'union', subtract: 'difference', intersect: 'intersection', exclude: 'xor' };
+  function outlineGeo(it) {
+    if (!it || !PCL()) return null;
+    if (it.t === 'f') return it.d && it.d.length ? evenOdd(it.d) : null;
+    if (it.t === 'b') { var gs = (it.k || []).map(outlineGeo); if (gs.length < 2 || gs.some(function (g) { return !g; })) return null; return boolGeo(it.op, gs); }
+    if (it.t !== 's' || !it.p || it.p.length < 3) return null;
+    var outer = it.cv && CV() ? CV().sample(it.cv) : it.p, rings = [outer];
+    (spOf(it) || []).forEach(function (h) { rings.push(h.p); });
+    return evenOdd(rings);
+  }
+  function boolGeo(op, gs) { var P = PCL(); return P[BOOL_FN[op] || 'union'].apply(P, gs); }
+  function hull(P) { // convex hull (monotone chain)
+    var p = P.slice().sort(function (a, b) { return a[0] - b[0] || a[1] - b[1]; }), cr = function (o, a, b) { return (a[0] - o[0]) * (b[1] - o[1]) - (a[1] - o[1]) * (b[0] - o[0]); }, lo = [], up = [], i;
+    for (i = 0; i < p.length; i++) { while (lo.length >= 2 && cr(lo[lo.length - 2], lo[lo.length - 1], p[i]) <= 0) lo.pop(); lo.push(p[i]); }
+    for (i = p.length - 1; i >= 0; i--) { while (up.length >= 2 && cr(up[up.length - 2], up[up.length - 1], p[i]) <= 0) up.pop(); up.push(p[i]); }
+    return lo.slice(0, -1).concat(up.slice(0, -1));
+  }
+  function polyArea(r) { var a = 0; for (var i = 0; i < r.length; i++) { var u = r[i], w = r[(i + 1) % r.length]; a += u[0] * w[1] - w[0] * u[1]; } return a / 2; }
+  // A result (multipolygon) → { cv, holes }: the biggest outline is the path's own; every other outline (its holes, and
+  // pieces apart from it, with their holes) is one of its other outlines. Slivers (under half a square unit) are dropped.
+  function geoCurves(geo, tol) {
+    var rings = [];
+    (geo || []).forEach(function (poly) { poly.forEach(function (r, k) { var a = Math.abs(polyArea(r)); if (a > 0.5) rings.push({ r: r, a: a, outer: k === 0 ? 1 : 0 }); }); });
+    if (!rings.length || !CV()) return null;
+    rings.sort(function (x, y) { return (y.outer - x.outer) || (y.a - x.a); });
+    var Pt = CV().path, made = [];
+    rings.forEach(function (g) { var N = Pt.fitRing(g.r, tol || 0.4); if (N && N.length >= 2) made.push(Pt.cv(N, true)); });
+    if (!made.length) return null;
+    return { cv: made[0], holes: made.slice(1).map(function (cv) { return cv.c; }), parts: made };
+  }
+  function cleanFill(rings0, at, r) { // (3.68, #150) a fill as it was, minus the eraser at each spot: one clean outline, no pieces
+    if (!rings0 || !rings0.length || !PCL()) return null;
+    var g;
+    try {
+      g = evenOdd(rings0);
+      if (at && at.length) { // the slicer's own polygon at each spot; spots along a nearly straight stretch go as one (their hull): far fewer
+        var N = 16, ring = function (q) { var C = []; for (var i = 0; i < N; i++) C.push([q[0] + r * Math.cos(i * 2 * Math.PI / N), q[1] + r * Math.sin(i * 2 * Math.PI / N)]); return C; };
+        var off = function (q, a, b) { var dx = b[0] - a[0], dy = b[1] - a[1], L = Math.hypot(dx, dy); return L < 1e-9 ? Math.hypot(q[0] - a[0], q[1] - a[1]) : Math.abs((q[0] - a[0]) * dy - (q[1] - a[1]) * dx) / L; };
+        var polys = [], i0 = 0;
+        while (i0 < at.length) {
+          var j = i0 + 1;
+          while (j < at.length && j - i0 < 60) { var ok = true; for (var m = i0 + 1; m < j && ok; m++) if (off(at[m], at[i0], at[j]) > r * 0.12) ok = false; if (!ok) break; j++; }
+          var pts = []; for (var n = i0; n < j; n++) pts = pts.concat(ring(at[n]));
+          polys.push([[hull(pts)]]);
+          if (j >= at.length) break; i0 = j - 1;
+        }
+        for (var k = 0; k < polys.length; k += 100) g = PCL().difference.apply(PCL(), [g].concat(polys.slice(k, k + 100)));
+      }
+    } catch (e) { return null; }
+    var rings = [];
+    g.forEach(function (poly) { poly.forEach(function (r) { if (Math.abs(polyArea(r)) > 0.3) rings.push(r.slice(0, r.length - 1).map(function (q) { return [Math.round(q[0] * 10) / 10, Math.round(q[1] * 10) / 10]; })); }); });
+    return rings.length ? rings : null;
   }
 
   // Live shapes: their nodes, worked out from sh.
@@ -950,7 +1086,7 @@
     var x0 = Infinity, y0 = Infinity, x1 = -Infinity, y1 = -Infinity, pad = it.t === 'f' || boxy(it) || it.t === 'b' ? 0 : widthOf(it) / 2;
     if (it.t === 'b') { var ub = unionBox(it.k); boxCache.set(it, ub); return ub; }
     var each = function (q) { if (q[0] < x0) x0 = q[0]; if (q[1] < y0) y0 = q[1]; if (q[0] > x1) x1 = q[0]; if (q[1] > y1) y1 = q[1]; };
-    if (it.t === 'f') it.d.forEach(function (ring) { ring.forEach(each); }); else if (boxy(it)) textCorners(it).forEach(each); else it.p.forEach(each);
+    if (it.t === 'f') it.d.forEach(function (ring) { ring.forEach(each); }); else if (boxy(it)) textCorners(it).forEach(each); else { it.p.forEach(each); if (it.sp) (spOf(it) || []).forEach(function (hh) { hh.p.forEach(each); }); }
     var r = x0 === Infinity ? { x: 0, y: 0, w: 0, h: 0 } : { x: x0 - pad, y: y0 - pad, w: x1 - x0 + 2 * pad, h: y1 - y0 + 2 * pad };
     boxCache.set(it, r);
     return r;
@@ -984,7 +1120,14 @@
     if (it.t === 'b') return it.k.some(function (p) { return hits(p, x, y, r); });
     if (boxy(it)) return inPoly(x, y, textCorners(it)) || textCorners(it).some(function (q, i, a) { var n = a[(i + 1) % 4]; return segDist(x, y, q[0], q[1], n[0], n[1]) <= r; });
     var w = widthOf(it) / 2 + r, p = it.p, vs = vsOf(it);
-    if (vs) { if (vs.fc && p.length > 2 && inPoly(x, y, p)) return true; if (vs.n && vs.fc) w = r; } // (3.66) inside its fill; no stroke: only its edge
+    var hs = vs && spOf(it); // (3.68) a compound path: inside counts by even-odd over all its outlines, and every outline has an edge
+    if (hs) {
+      var inn = inPoly(x, y, p); hs.forEach(function (hh) { if (inPoly(x, y, hh.p)) inn = !inn; });
+      if (vs.fc && inn) return true;
+      var wh = vs.n && vs.fc ? r : w;
+      if (hs.some(function (hh) { var q = hh.p; for (var j = 1; j < q.length; j++) if (segDist(x, y, q[j - 1][0], q[j - 1][1], q[j][0], q[j][1]) <= wh) return true; return false; })) return true;
+    }
+    if (vs) { if (vs.fc && !hs && p.length > 2 && inPoly(x, y, p)) return true; if (vs.n && vs.fc) w = r; } // (3.66) inside its fill; no stroke: only its edge
     if (p.length === 1) return Math.hypot(p[0][0] - x, p[0][1] - y) <= w;
     for (var i = 1; i < p.length; i++) if (segDist(x, y, p[i - 1][0], p[i - 1][1], p[i][0], p[i][1]) <= w) return true;
     return false;
@@ -1031,15 +1174,26 @@
     }
     if (cur.length) pieces.push(cur);
     if (!cut) return null;
+    var rest = it.sp ? spSplit(it).slice(1) : []; // (3.68) a compound path: its other outlines become paths of their own
+    rest.forEach(function (q) { PIECE.add(q); });
     return pieces.filter(function (pp) { return pp.length > 1; }).map(function (pp) {
-      var c = JSON.parse(JSON.stringify(it)); c.id = uid('s'); c.p = pp; PIECE.add(c); delete c.sh; // (3.66) a piece of a shape is a path
+      var c = JSON.parse(JSON.stringify(it)); c.id = uid('s'); c.p = pp; PIECE.add(c); delete c.sh; delete c.sp; // (3.66) a piece of a shape is a path
       if (it.cv && CV()) { // (3.42) a curve sliced leaves curves of the same kind, each with its own points
         var nc = CV().fit(pp, it.cv.k, Math.max(0.6, widthOf(it) * 0.15), false); ['pr', 'q3'].forEach(function (f) { if (it.cv[f] != null) nc[f] = it.cv[f]; });
         if (it.cv.pa) nc = CV().path.toPath(nc); // (3.64) a vector path sliced leaves paths
         c.cv = nc; cvApply(c);
       }
       return c;
+    }).concat(rest);
+  }
+  function spSplit(it) { // (3.68) a compound path → its main outline and one path for each other outline, all with its look
+    var hs = spOf(it), main = JSON.parse(JSON.stringify(it)); delete main.sp; delete main.cva;
+    var out = [main];
+    (hs || []).forEach(function (h) {
+      var c = JSON.parse(JSON.stringify(main)); c.id = uid('s');
+      var nd = CV().path.nodesOf({ k: 'bezier', c: h.c, cl: 1 }); c.cv = CV().path.cv(nd.n, true, it.cv); cvApply(c); out.push(c);
     });
+    return out;
   }
 
   // (3.41.3, #131) The slicer for colour fills: cuts the part under the eraser out of every ring of the fill and keeps the
@@ -1425,7 +1579,7 @@
     // Handles, tool circles and tap distances stay the same size on screen at any zoom.
     function Z() { return o.zoom ? o.zoom() : 1; }
     var tool = 'pen', opt = { pen: { b: 'pen', c: 'ink', s: 3, o: 1 }, erase: { m: 'stroke', s: 14 }, nudge: { m: 'nudge', r: 48, k: 0.8 }, fill: { m: 'tap', c: '#f2c94c', o: 1 },
-      lasso: { m: 'most', how: 'loop', sc: 'all' }, guide: { snap: true }, curve: { k: 'bspline', how: 'points' }, vector: { m: 'pen' }, artboard: { m: 'mid' },
+      lasso: { m: 'most', how: 'loop', sc: 'all' }, guide: { snap: true }, curve: { k: 'bspline', how: 'points' }, vector: { m: 'pen' }, artboard: { m: 'mid' }, snap: { on: false },
       text: { font: '"Google Sans", Roboto, system-ui, sans-serif', fs: 32, c: 'ink', o: 1 } };
     var activeId = layers[layers.length - 1].id;
     var drag = null, sel = null, raf = 0;
@@ -1627,7 +1781,7 @@
       var d = maskGeo(s), c = maskP2.get(s);
       if (!c || c.d !== d) { c = { d: d, P: new Path2D(d) }; maskP2.set(s, c); }
       if (!mctx) mctx = document.createElement('canvas').getContext('2d');
-      return mctx.isPointInPath(c.P, x, y, s.t === 'f' ? 'evenodd' : 'nonzero');
+      return mctx.isPointInPath(c.P, x, y, s.t === 'f' || s.sp ? 'evenodd' : 'nonzero');
     }
     // Is this thing seen at this point (a tap, the eraser)? Not where a mask or a clipping artboard cuts it off, nor a shape
     // that only clips.
@@ -2060,6 +2214,7 @@
       }
       if (tool === 'curve') h += curveUi();
       if (tool === 'vector') h += vectorUi(); // (3.64)
+      h += snapSvg(); // (3.68)
       if (G) h += G.svg(Z(), M);
       h = abSvg() + h; // (3.52, #145) artboard edges under the rest of the overlay
       if (h !== uiLast) { ui.innerHTML = h; uiLast = h; } // (3.44.4, #175) unchanged: not written again (this runs on every frame the view moves)
@@ -2743,6 +2898,134 @@
       return h;
     }
 
+    // ---- (3.68) Snapping: a switch (opt.snap.on) with five kinds (n nodes, e edges, c centres, g the page's grid, gd the
+    // drawing guides), each on unless turned off. What is placed or dragged by the Vector tool (nodes, handles, control
+    // points, a shape's corners) lands on a node, a centre or an edge near it, or on a guide's edge; otherwise its x and y
+    // each line up with a node or centre (a guide line shows) or a grid line. The selection moved by Select lines its
+    // edges and middle up with other things' edges and middles (and the grid). Targets are gathered once per drag, from
+    // what is on screen (and a margin); the tolerance is 10 px on screen.
+    var snapHit = null;
+    function snapOn() { return !!(opt.snap && opt.snap.on && opt.snap.on !== '0'); }
+    function snapK(k) { var s = opt.snap || {}; return s[k] !== false && s[k] !== '0' && s[k] !== 0; }
+    function snapBegin(skipIds, skipPts) {
+      var V = o.view ? o.view() : null, m = V ? Math.max(V.w, V.h) * 0.25 : 0, T = { pts: [], cen: [], items: [], bx: [], n: 0 };
+      var inView = function (b) { return !V || !(b.x > V.x + V.w + m || b.x + b.w < V.x - m || b.y > V.y + V.h + m || b.y + b.h < V.y - m); };
+      var addBox = function (b) { if (!b || !(b.w >= 0)) return; T.bx.push(b); T.cen.push([b.x + b.w / 2, b.y + b.h / 2]); };
+      layers.forEach(function (l) {
+        if (!l.vis) return;
+        l.items.forEach(function (it) {
+          if ((skipIds && skipIds[it.id]) || T.n > 2500) return;
+          var b = itemBox(it); if (!b || !inView(b)) return;
+          T.n++; T.items.push({ it: it, b: b }); addBox(it.t === 's' || it.t === 'f' ? geoBox([it]) || b : b); // edges and middles of the outline itself (no line width)
+          if (it.t === 's' && it.cv && it.cv.c) {
+            if (isSpline(it)) it.cv.c.forEach(function (q) { T.pts.push([q[0], q[1]]); });
+            else nodesFor(it).n.forEach(function (nd) { T.pts.push(nd.a); });
+            (spOf(it) || []).forEach(function (h) { for (var i = 0; i < h.c.length; i += 3) T.pts.push(h.c[i]); });
+          } else if (it.t === 's' && it.p && it.p.length) { T.pts.push(it.p[0], it.p[it.p.length - 1]); }
+          else if (boxy(it)) textCorners(it).forEach(function (q) { T.pts.push(q); });
+          else if (it.t === 'f') it.d.forEach(function (r) { if (r.length <= 48) r.forEach(function (q) { T.pts.push(q); }); });
+        });
+      });
+      if (BX && BX.list) BX.list().forEach(function (bi) { if (skipIds && skipIds['box:' + bi.id]) return; var r = BX.rect(bi.id); if (r && !r.r && inView(r)) { addBox(r); [[r.x, r.y], [r.x + r.w, r.y], [r.x + r.w, r.y + r.h], [r.x, r.y + r.h]].forEach(function (q) { T.pts.push(q); }); } });
+      abList().forEach(function (a) { if (!a || a.tb || !(a.w > 0) || (skipIds && skipIds['ab:' + a.id])) return; var r = { x: a.x, y: a.y, w: a.w, h: a.h }; if (inView(r)) { addBox(r); [[r.x, r.y], [r.x + r.w, r.y], [r.x + r.w, r.y + r.h], [r.x, r.y + r.h]].forEach(function (q) { T.pts.push(q); }); } });
+      if (skipPts && skipPts.length) T.pts = T.pts.filter(function (q) { return !skipPts.some(function (s) { return Math.abs(s[0] - q[0]) < 1e-6 && Math.abs(s[1] - q[1]) < 1e-6; }); });
+      return T;
+    }
+    function snapEdge(T, p, tol) { // the nearest point on an outline within tol
+      var best = null, bd = tol;
+      var seg = function (a, b) {
+        var dx = b[0] - a[0], dy = b[1] - a[1], L = dx * dx + dy * dy, t = L > 1e-12 ? Math.max(0, Math.min(1, ((p[0] - a[0]) * dx + (p[1] - a[1]) * dy) / L)) : 0;
+        var q = [a[0] + dx * t, a[1] + dy * t], d = Math.hypot(q[0] - p[0], q[1] - p[1]); if (d < bd) { bd = d; best = q; }
+      };
+      var run = function (P, cl) { for (var i = 1; i < P.length; i++) seg(P[i - 1], P[i]); if (cl && P.length > 2) seg(P[P.length - 1], P[0]); };
+      T.items.forEach(function (e) {
+        var b = e.b; if (p[0] < b.x - tol || p[0] > b.x + b.w + tol || p[1] < b.y - tol || p[1] > b.y + b.h + tol) return;
+        var it = e.it;
+        if (it.t === 'f') it.d.forEach(function (r) { run(r, true); });
+        else if (boxy(it)) run(textCorners(it), true);
+        else if (it.t === 's' && it.p) { run(it.p, !!(it.cv && it.cv.cl)); (spOf(it) || []).forEach(function (h) { run(h.p, true); }); }
+      });
+      T.bx.forEach(function (r) { if (p[0] < r.x - tol || p[0] > r.x + r.w + tol || p[1] < r.y - tol || p[1] > r.y + r.h + tol) return; run([[r.x, r.y], [r.x + r.w, r.y], [r.x + r.w, r.y + r.h], [r.x, r.y + r.h]], true); });
+      return best;
+    }
+    function snapGrid() { var g = o.grid ? o.grid() : null; return g && g.w > 1 && g.h > 1 ? g : null; }
+    function snapPt(d, p) { // p (page units) moved onto something near, for this drag d; snapHit tells the overlay what
+      snapHit = null;
+      if (!snapOn() || !d) return p;
+      if (!d.snapT) d.snapT = snapBegin(d.snapSkip, d.snapPts);
+      var T = d.snapT, tol = 10 / Z(), best = null;
+      var cand = function (q, kind, dd) { var dist = dd != null ? dd : Math.hypot(q[0] - p[0], q[1] - p[1]); if (dist < tol && (!best || dist < best.d - 1e-9)) best = { q: [q[0], q[1]], d: dist, k: kind }; };
+      if (snapK('n')) T.pts.forEach(function (q) { cand(q, 'n'); });
+      if (snapK('c')) T.cen.forEach(function (q) { cand(q, 'c'); });
+      if (!best && snapK('e')) { var eq = snapEdge(T, p, tol); if (eq) cand(eq, 'e'); }
+      if (!best && snapK('gd') && G && G.count && G.count()) {
+        var gs = G.snap(p, tol);
+        if (gs && gs.t === 'l') { var dx = gs.b[0] - gs.a[0], dy = gs.b[1] - gs.a[1], L = dx * dx + dy * dy, t = L > 1e-12 ? Math.max(0, Math.min(1, ((p[0] - gs.a[0]) * dx + (p[1] - gs.a[1]) * dy) / L)) : 0; cand([gs.a[0] + dx * t, gs.a[1] + dy * t], 'gd'); }
+        else if (gs && gs.t === 'a') { var ux = p[0] - gs.c[0], uy = p[1] - gs.c[1], ul = Math.hypot(ux, uy) || 1; cand([gs.c[0] + ux / ul * gs.r, gs.c[1] + uy / ul * gs.r], 'gd'); }
+      }
+      if (best) { snapHit = { p: best.q, k: best.k }; return best.q; }
+      // Nothing near: x and y each line up on their own (with a node or a centre: a guide line shows; or a grid line).
+      var ax = null, ay = null, lines = [];
+      var tryA = function (q, kind) {
+        var dx2 = Math.abs(q[0] - p[0]), dy2 = Math.abs(q[1] - p[1]);
+        if (dx2 < tol && (!ax || dx2 < ax.d)) ax = { v: q[0], d: dx2, q: q, k: kind };
+        if (dy2 < tol && (!ay || dy2 < ay.d)) ay = { v: q[1], d: dy2, q: q, k: kind };
+      };
+      if (snapK('n')) T.pts.forEach(function (q) { tryA(q, 'n'); });
+      if (snapK('c')) T.cen.forEach(function (q) { tryA(q, 'c'); });
+      var gr = snapK('g') ? snapGrid() : null;
+      if (gr) {
+        var gx = Math.round(p[0] / gr.w) * gr.w, gy = Math.round(p[1] / gr.h) * gr.h;
+        if (Math.abs(gx - p[0]) < tol && (!ax || Math.abs(gx - p[0]) < ax.d)) ax = { v: gx, d: Math.abs(gx - p[0]), k: 'g' };
+        if (Math.abs(gy - p[1]) < tol && (!ay || Math.abs(gy - p[1]) < ay.d)) ay = { v: gy, d: Math.abs(gy - p[1]), k: 'g' };
+      }
+      if (!ax && !ay) return p;
+      var out = [ax ? ax.v : p[0], ay ? ay.v : p[1]];
+      if (ax && ax.q) lines.push([ax.q[0], ax.q[1], out[0], out[1]]);
+      if (ay && ay.q) lines.push([ay.q[0], ay.q[1], out[0], out[1]]);
+      snapHit = { p: out, k: (ax && ay && ax.k === 'g' && ay.k === 'g') ? 'g' : 'a', lines: lines };
+      return out;
+    }
+    function snapMove(d, p) { // Select's move: the moved box's left, middle and right (top, middle, bottom) line up with others'
+      snapHit = null;
+      if (!snapOn() || !d || !d.b) return p;
+      if (!d.snapT) {
+        var skip = {}; sel.items.forEach(function (it) { skip[it.id] = 1; }); sel.boxes.forEach(function (id) { skip['box:' + id] = 1; });
+        d.snapT = snapBegin(skip); d.snapB = geoBox(sel.items, sel.boxes) || d.b;
+      }
+      var T = d.snapT, tol = 10 / Z(), B = d.snapB, dx = p[0] - d.start[0], dy = p[1] - d.start[1];
+      var mx = [B.x + dx, B.x + B.w / 2 + dx, B.x + B.w + dx], my = [B.y + dy, B.y + B.h / 2 + dy, B.y + B.h + dy];
+      var tx = [], ty = [];
+      if (snapK('e')) T.bx.forEach(function (r) { tx.push({ v: r.x, r: r }, { v: r.x + r.w, r: r }); ty.push({ v: r.y, r: r }, { v: r.y + r.h, r: r }); });
+      if (snapK('c')) T.bx.forEach(function (r) { tx.push({ v: r.x + r.w / 2, r: r }); ty.push({ v: r.y + r.h / 2, r: r }); });
+      if (snapK('n')) T.pts.forEach(function (q) { tx.push({ v: q[0], q: q }); ty.push({ v: q[1], q: q }); });
+      var gr = snapK('g') ? snapGrid() : null;
+      var pick = function (vals, ts, step) {
+        var b = null;
+        vals.forEach(function (v, i) {
+          ts.forEach(function (t) { var dd = Math.abs(t.v - v); if (dd < tol && (!b || dd < b.d)) b = { d: dd, c: t.v - v, t: t, i: i }; });
+          if (step) { var gv = Math.round(v / step) * step, gd = Math.abs(gv - v); if (gd < tol && (!b || gd < b.d)) b = { d: gd, c: gv - v, t: null, i: i }; }
+        });
+        return b;
+      };
+      var bx = pick(mx, tx, gr && (gr.w)), by = pick(my, ty, gr && (gr.h));
+      if (!bx && !by) return p;
+      var cx = bx ? bx.c : 0, cy = by ? by.c : 0, lines = [];
+      var nb = { x: B.x + dx + cx, y: B.y + dy + cy, w: B.w, h: B.h };
+      if (bx && bx.t) { var X = mx[bx.i] + cx, ot = bx.t.r || { y: bx.t.q[1], h: 0 }; lines.push([X, Math.min(nb.y, ot.y), X, Math.max(nb.y + nb.h, ot.y + ot.h)]); }
+      if (by && by.t) { var Y = my[by.i] + cy, ou = by.t.r || { x: by.t.q[0], w: 0 }; lines.push([Math.min(nb.x, ou.x), Y, Math.max(nb.x + nb.w, ou.x + ou.w), Y]); }
+      snapHit = { lines: lines, k: 'a' };
+      return [p[0] + cx, p[1] + cy];
+    }
+    function snapSvg() { // what the last point or move snapped to: a small square on the point, thin guide lines
+      if (!snapHit || !drag) return '';
+      var k = 1 / Z(), h = '';
+      (snapHit.lines || []).forEach(function (l) { h += '<line x1="' + (l[0] + M) + '" y1="' + (l[1] + M) + '" x2="' + (l[2] + M) + '" y2="' + (l[3] + M) + '" stroke="#e0457b" stroke-width="' + k + '" stroke-dasharray="' + 4 * k + ' ' + 3 * k + '"/>'; });
+      if (snapHit.p) { var q = snapHit.p, r = 5 * k; h += '<rect x="' + (q[0] + M - r) + '" y="' + (q[1] + M - r) + '" width="' + 2 * r + '" height="' + 2 * r + '" fill="none" stroke="#e0457b" stroke-width="' + 1.6 * k + '"' + (snapHit.k === 'c' ? ' transform="rotate(45 ' + (q[0] + M) + ' ' + (q[1] + M) + ')"' : '') + '/>'; }
+      return h;
+    }
+    self.snapState = function () { return { on: snapOn(), grid: !!snapGrid(), guides: !!(G && G.count && G.count()) }; };
+
     // ---- Vector paths (3.64): the Vector tool's Pen (place nodes) and Nodes (edit them), on curves.js's path model ----
     // vedit: the path being drawn or edited { id, picks: node numbers, build: still placing nodes (Pen), out: the
     // handle pulled from the last node while placing, fromStart: placing goes on from the first node, other: an end
@@ -2760,7 +3043,8 @@
     function vN() { var e = vAct(); return e ? nodesFor(e.it) : null; }
     function vWrite(N, cl) { // the path being edited takes these nodes (a curve becomes a path here)
       var e = vAct(); if (!e) return null;
-      var t = own(e.it); t.cv = PT().cv(N, cl, t.cv); delete t.cva; delete t.sh; t.st = 0; cvApply(t); invalidate(t); patch([t]); // (3.66) a shape whose nodes are moved becomes a path
+      var hk = e.it.sp ? spOf(e.it) : null; // (3.68) a compound path's other outlines stay where they are
+      var t = own(e.it); t.cv = PT().cv(N, cl, t.cv); delete t.cva; delete t.sh; t.st = 0; if (hk) t.sp = spMake(t.cv, hk.map(function (h) { return h.c; })); cvApply(t); invalidate(t); patch([t]); // (3.66) a shape whose nodes are moved becomes a path
       vNodes.set(t.cv, { n: PT().copy(N), cl: !!cl && N.length > 1 }); return t;
     }
     function vIsEnd(s, k) { return !s.cl && (k === 0 || k === s.n.length - 1); }
@@ -2769,7 +3053,7 @@
       var st = !s ? { editing: false } : { editing: true, build: !!vedit.build, n: s.n.length, closed: s.cl, picks: pk.length, path: !!vAct().it.cv.pa, shape: (shOf(vAct().it) || {}).k || '',
         type: pk.length && pk.every(function (k) { return s.n[k] && s.n[k].t === s.n[pk[0]].t; }) ? s.n[pk[0]].t : '',
         canJoin: !!(vedit.other && pk.length === 1 && vIsEnd(s, pk[0])) || (!s.cl && s.n.length > 2 && pk.length === 2 && vIsEnd(s, pk[0]) && vIsEnd(s, pk[1])),
-        canBreak: pk.length === 1 && (s.cl || (pk[0] > 0 && pk[0] < s.n.length - 1)), other: !!vedit.other };
+        canBreak: pk.length === 1 && (s.cl || (pk[0] > 0 && pk[0] < s.n.length - 1)), other: !!vedit.other, more: (spOf(vAct().it) || []).length };
       if (want) st.want = want;
       if (o.vectorInfo) o.vectorInfo(st);
       return st;
@@ -2832,14 +3116,17 @@
       if (mode !== 'curve' && cedit && cedit.building) cFinishBuild();
       if (mode === 'curve' && (vHow() === 'trace' || vKind() !== 'bezier')) { // (3.67) the Curve tool's way, in its kinds
         if (vedit) { if (vedit.build) vFinish(); vedit = null; vInfo(); }
-        return curveDown(p, true);
+        var sd0 = {}; if (vHow() !== 'trace') p = snapPt(sd0, p); // (3.68) a point placed lands on what it snaps to
+        var cd = curveDown(p, true); if (drag && sd0.snapT) drag.snapT = sd0.snapT; return cd;
       }
       if (SHAPE_M[mode]) { // (3.66) Rectangle, Ellipse, Polygon, Star: drag to make one; a tap on a path or shape picks it for the card
         var un = null; vItems().forEach(function (it) { if (hits(it, p[0], p[1], 10 / Z())) un = it; });
-        drag = { vec: 'shape', start: p, cur: p, under: un, far: false }; return true;
+        var sd1 = { vec: 'shape' }, ps = snapPt(sd1, p); // (3.68) the corner where the drag starts snaps
+        drag = { vec: 'shape', start: ps, cur: ps, under: un, far: false, snapT: sd1.snapT }; return true;
       }
       if (mode === 'curve') { // Bézier: placed as the 3.64 Pen did
         if (cedit) { cStop(); curveInfo(); }
+        var sd2 = {}; p = snapPt(sd2, p); // (3.68) a node placed lands on what it snaps to (the first node too: closes)
         if (vedit && vedit.build && e) {
           var N = vBuildN(), last = N.length - 1;
           if (N.length >= 2 && Math.hypot(p[0] - N[0].a[0], p[1] - N[0].a[1]) < R) { drag = { vec: 'close' }; return true; } // the first node: a closed path
@@ -2911,6 +3198,7 @@
       var d = drag, Pt = PT();
       if (d.vec === 'box') { d.cur = p; uiSoon(); return; }
       if (d.vec === 'shape') { // (3.66) the shape follows the drag, from the corner where it started
+        p = snapPt(d, p); // (3.68)
         d.cur = p;
         if (!d.far && Math.hypot(p[0] - d.start[0], p[1] - d.start[1]) > 6 / Z()) d.far = true;
         if (!d.far) return;
@@ -2926,7 +3214,12 @@
       if (!d.far && Math.hypot(p[0] - d.start[0], p[1] - d.start[1]) > 4 / Z()) { d.far = true; if (d.holdT) clearTimeout(d.holdT); }
       if (!d.far || d.held) return;
       if (d.vec === 'cp') { // (3.67) the picked control points move together
-        var ec = cAct(); if (!ec) return; var tc = own(ec.it), mx = p[0] - d.last[0], my = p[1] - d.last[1]; d.last = p;
+        var ec = cAct(); if (!ec) return;
+        if (snapOn()) { // (3.68) the point dragged lands on what it snaps to; the others move with it
+          if (!d.a0) { var cc0 = ec.it.cv.c; d.a0 = (cc0[d.k] || d.start).slice(0, 2); d.snapPts = (cedit.picks.length ? cedit.picks : [d.k]).map(function (i) { return cc0[i]; }).filter(Boolean); }
+          var wc = snapPt(d, [d.a0[0] + p[0] - d.start[0], d.a0[1] + p[1] - d.start[1]]); p = [wc[0] - d.a0[0] + d.start[0], wc[1] - d.a0[1] + d.start[1]];
+        }
+        var tc = own(ec.it), mx = p[0] - d.last[0], my = p[1] - d.last[1]; d.last = p;
         (cedit.picks.length ? cedit.picks : [d.k]).forEach(function (i) { CV().movePt(tc.cv, i, mx, my); }); cvRedraw(tc); drawUi(); return;
       }
       var s = vN(); if (!s) return;
@@ -2937,13 +3230,17 @@
         if (d.k === 0 && N.length === 1) { vNodes.delete(vAct().it.cv); var t1 = own(vAct().it); t1.cv.nt = 's'; drawUi(); return; }
         vWrite(N, false); drawUi(); return;
       }
-      if (d.vec === 'h') { Pt.moveHandle(N, d.k, d.side, p[0], p[1]); vWrite(N, s.cl); drawUi(); return; }
+      if (d.vec === 'h') { p = snapPt(d, p); Pt.moveHandle(N, d.k, d.side, p[0], p[1]); vWrite(N, s.cl); drawUi(); return; }
+      if (d.vec === 'nodes' && snapOn()) { // (3.68) the node dragged lands on what it snaps to; the other picked ones move with it
+        if (!d.a0) { d.a0 = (N[d.k] ? N[d.k].a : d.start).slice(0, 2); d.snapPts = vedit.picks.map(function (k2) { return N[k2] && N[k2].a; }).filter(Boolean); }
+        var wn = snapPt(d, [d.a0[0] + p[0] - d.start[0], d.a0[1] + p[1] - d.start[1]]); p = [wn[0] - d.a0[0] + d.start[0], wn[1] - d.a0[1] + d.start[1]];
+      }
       var dx = p[0] - d.last[0], dy = p[1] - d.last[1]; d.last = p;
       if (d.vec === 'nodes') { Pt.moveNodes(N, vedit.picks, dx, dy); vWrite(N, s.cl); drawUi(); return; }
       if (d.vec === 'seg') { Pt.bend(N, s.cl, d.s, d.t, dx, dy); vWrite(N, s.cl); drawUi(); return; }
     }
     function vectorUp(d, p) {
-      var Pt = PT(), s = vN();
+      var Pt = PT(), s = vN(); snapHit = null;
       if (d.holdT) clearTimeout(d.holdT);
       if (d.vec === 'cp') { if (d.far) { flushPatch(); commit(); } else if (!d.held && d.was) cPick(d.k); curveInfo(); drawUi(); return; }
       if (d.vec === 'cins') {
@@ -3000,6 +3297,8 @@
       }
       if (a === 'how') { if (cedit && cedit.building) cFinishBuild(); if (vedit && vedit.build) vFinish(); curveInfo(); vInfo(); drawUi(); return; }
       if (a === 'kind') return vKindTo(v);
+      if (a === 'nalign') return nodeAlign(v); // (3.68)
+      if (a === 'separate') { var es = vAct(); if (es && es.it.sp) { var sid = es.it.id; vEnd(); self.separatePath(sid); } return; }
       if (cAct()) return cnAct(a, v);
       var e = vAct(); if (!e) return vInfo();
       var s = nodesFor(e.it), N = Pt.copy(s.n), pk = vedit.picks.filter(function (k) { return k < N.length; }), all = N.map(function (x, k) { return k; });
@@ -3017,7 +3316,8 @@
       else if (a === 'break') {
         if (pk.length !== 1) return o.notice('Tap the one node to break at first.');
         var parts = Pt.breakAt(N, s.cl, pk[0]); if (!parts) return o.notice('Pick a node between the ends to break there.');
-        var made = parts.map(function (pc, i) { var c = JSON.parse(JSON.stringify(e.it)); c.id = i ? uid('s') : e.it.id; c.cv = Pt.cv(pc.n, pc.cl, e.it.cv); delete c.cva; return cvApply(c); });
+        var made = parts.map(function (pc, i) { var c = JSON.parse(JSON.stringify(e.it)); c.id = i ? uid('s') : e.it.id; c.cv = Pt.cv(pc.n, pc.cl, e.it.cv); delete c.cva; delete c.sp; return cvApply(c); });
+        if (e.it.sp) made = made.concat(spSplit(e.it).slice(1)); // (3.68) a compound path's other outlines become paths of their own
         replaceItems(e.it, made); vedit.picks = []; render(); commit(); o.notice(made.length > 1 ? 'Broken into two paths.' : 'The closed path is open there now.'); vInfo(); drawUi(); return;
       }
       else if (a === 'join') {
@@ -3050,6 +3350,30 @@
       cvRedraw(t, true); flushPatch(); commit();
       if (v === 'bezier') vStart(t); else cStart(t);
       curveInfo(); vInfo(); drawUi();
+    }
+    // (3.68) Align and spread the picked nodes (a path's anchors, their handles with them) or control points (other kinds).
+    function nodeAlign(v) {
+      var ce = cAct(), ve = vAct(), pts, ks, N, s0;
+      if (ce) { ks = (cedit.picks || []).filter(function (i) { return i < ce.it.cv.c.length; }); pts = ks.map(function (i) { return ce.it.cv.c[i]; }); }
+      else if (ve) { s0 = nodesFor(ve.it); N = PT().copy(s0.n); ks = vedit.picks.filter(function (k) { return k < N.length; }); pts = ks.map(function (k) { return N[k].a; }); }
+      else return;
+      if (ks.length < 2 || ((v === 'dx' || v === 'dy') && ks.length < 3)) { o.notice(v === 'dx' || v === 'dy' ? 'Pick three or more nodes to spread them.' : 'Pick two or more nodes to line them up.'); return; }
+      var xs = pts.map(function (q) { return q[0]; }), ys = pts.map(function (q) { return q[1]; });
+      var x0 = Math.min.apply(null, xs), x1 = Math.max.apply(null, xs), y0 = Math.min.apply(null, ys), y1 = Math.max.apply(null, ys), mv = {};
+      ks.forEach(function (k, i) {
+        var q = pts[i], tx = q[0], ty = q[1];
+        if (v === 'l') tx = x0; if (v === 'r') tx = x1; if (v === 'cx') tx = (x0 + x1) / 2;
+        if (v === 't') ty = y0; if (v === 'b') ty = y1; if (v === 'cy') ty = (y0 + y1) / 2;
+        mv[k] = [tx - q[0], ty - q[1]];
+      });
+      if (v === 'dx' || v === 'dy') {
+        var X = v === 'dx', order = ks.map(function (k, i) { return { k: k, v: X ? pts[i][0] : pts[i][1] }; }).sort(function (a2, b2) { return a2.v - b2.v; });
+        var lo = order[0].v, step = (order[order.length - 1].v - lo) / (order.length - 1);
+        order.forEach(function (e, i) { var want = lo + step * i; mv[e.k] = X ? [want - e.v, 0] : [0, want - e.v]; });
+      }
+      if (ce) { var t = own(ce.it); ks.forEach(function (k) { var m = mv[k]; if (m && (m[0] || m[1])) CV().movePt(t.cv, k, m[0], m[1]); }); cvRedraw(t); flushPatch(); commit(); curveInfo(); drawUi(); return; }
+      ks.forEach(function (k) { var m = mv[k]; if (m && (m[0] || m[1])) PT().moveNodes(N, [k], m[0], m[1]); });
+      vWrite(N, s0.cl); flushPatch(); commit(); vInfo(); drawUi();
     }
     function confirmShape() { o.notice('A live shape becomes an ordinary curve when its kind changes.'); return true; }
     function cnAct(a, v) { // Nodes' buttons on a spline
@@ -3408,10 +3732,13 @@
           return '<button type="button" class="bop" data-bop="' + op + '"' + (cur === op ? ' aria-pressed="true"' : '') + '><svg viewBox="0 0 24 24" width="22" height="22">' + d + '</svg>' + label + '</button>';
         };
         var A1 = 'M3 6h11v11H3z', A2 = 'M9 9h12v12H9z', S = 'fill="currentColor"', E = 'fill="none" stroke="currentColor" stroke-width="1.5"';
-        h = T('Combine shapes') + BI('union', 'Join', '<path d="' + A1 + 'M9 9h12v12H9z" ' + S + '/>') +
+        var BA = function (v, label, tip) { return '<button type="button" class="mkt" data-act="bas-' + v + '" aria-pressed="' + (boolAs === v) + '" title="' + tip + '">' + label + '</button>'; }; // (3.68)
+        h = T('Combine shapes') + BA('path', 'As a path', 'The result is one vector path made from the real outlines: edit its nodes, fill it, combine it again') +
+          BA('live', 'Keep parts', 'A live shape: the parts stay as they are and can be switched or released any time') + BI('union', 'Join', '<path d="' + A1 + 'M9 9h12v12H9z" ' + S + '/>') +
           BI('subtract', 'Cut out', '<path d="M3 6h11v3H9v8H3z" ' + S + '/><path d="' + A2 + '" ' + E + ' stroke-dasharray="2 2"/>') +
           BI('intersect', 'Overlap', '<path d="' + A1 + '" ' + E + '/><path d="' + A2 + '" ' + E + '/><path d="M9 9h5v8H9z" ' + S + '/>') +
           BI('exclude', 'Exclude', '<path d="M3 6h11v3H9v8H3z" ' + S + '/><path d="M14 9h7v12H9v-4h5z" ' + S + '/>') +
+          (isShape ? '<button type="button" data-act="bakeshape" title="This shape as it is now, as one vector path (its parts are replaced)">Make it a path</button>' : '') +
           (isShape ? '<button type="button" data-act="release" title="Back to separate parts, each in its own layer">Release</button>' : '') +
           '<button type="button" data-act="back">Done</button>';
       } else if (mode === 'mask') { // (3.65, #147/#148) make a mask, see and pick what is inside it, show or hide its shape, release
@@ -3442,9 +3769,10 @@
           self.vecPanel(mode === 'vstyle' ? 'style' : mode === 'xf' ? 'xf' : 'shape', 'sel') + '<button type="button" data-act="back">Done</button>';
       } else if (mode === 'align') { // where things sit, next to each other
         var I = function (act, label, d) { return '<button type="button" class="ic" data-arr="' + act + '" data-tip="' + label + '" aria-label="' + label + '"><svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round">' + d + '</svg></button>'; };
-        h = T('Align') + I('l', 'Align left', '<path d="M4 3v18M8 7h10M8 15h6"/>') + I('cx', 'Align centres', '<path d="M12 3v18M6 7h12M8 15h8"/>') + I('r', 'Align right', '<path d="M20 3v18M6 7h10M10 15h6"/>') +
+        var AT = function (v, label, tip) { return '<button type="button" class="mkt" data-act="alto-' + v + '" aria-pressed="' + (alignTo === v) + '" title="' + tip + '">' + label + '</button>'; }; // (3.68)
+        h = T('Align') + AT('sel', 'To each other', 'Line them up with the edges and middle of the whole selection') + AT('ab', 'To its artboard', 'Line them up with the edges and middle of the artboard (or paper) they are on') + I('l', 'Align left', '<path d="M4 3v18M8 7h10M8 15h6"/>') + I('cx', 'Align centres', '<path d="M12 3v18M6 7h12M8 15h8"/>') + I('r', 'Align right', '<path d="M20 3v18M6 7h10M10 15h6"/>') +
           I('t', 'Align top', '<path d="M3 4h18M7 8v10M15 8v6"/>') + I('cy', 'Align middles', '<path d="M3 12h18M7 6v12M15 8v8"/>') + I('b', 'Align bottom', '<path d="M3 20h18M7 6v10M15 10v6"/>') +
-          (count > 2 ? I('dx', 'Spread evenly across', '<path d="M4 4v16M20 4v16M10 8v8M14 8v8"/>') + I('dy', 'Spread evenly down', '<path d="M4 4h16M4 20h16M8 10h8M8 14h8"/>') : '') +
+          (count > 2 || (alignTo === 'ab' && count > 1) ? I('dx', 'Spread evenly across', '<path d="M4 4v16M20 4v16M10 8v8M14 8v8"/>') + I('dy', 'Spread evenly down', '<path d="M4 4h16M4 20h16M8 10h8M8 14h8"/>') : '') +
           '<button type="button" data-act="back">Done</button>';
       } else if (mode === 'arrange') { // in front of or behind other things
         var I2 = function (act, label, d) { return '<button type="button" class="ic" data-arr="' + act + '" data-tip="' + label + '" aria-label="' + label + '"><svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round">' + d + '</svg></button>'; };
@@ -3476,7 +3804,7 @@
           (sel.items.some(isVec) ? B('vstyle', 'Stroke and fill (width, ends, corners, dashes, width along the path, fill)', '<rect x="4" y="4" width="16" height="16" rx="3" fill="currentColor" fill-opacity=".25" stroke-width="3"/>') : '') + // (3.66)
           (sel.items.length === 1 && !sel.boxes.length && shOf(sel.items[0]) ? B('vshape', SHAPE_N[shOf(sel.items[0]).k] + ' settings (corners, sides, points, arc)', '<path d="M12 3l2.6 5.6 6 .7-4.5 4.1 1.2 6L12 16.4 6.7 19.4l1.2-6L3.4 9.3l6-.7z"/>') : '') +
           B('xf', 'Size and place (exact X, Y, width, height, angle)', '<path d="M3 21V9M3 21h12"/><path d="M8 4h12v12H8z" stroke-dasharray="2.5 2"/><path d="M6 12l-3-3-3 3" transform="translate(3 0)"/>') +
-          (count > 1 ? B('align', 'Align', '<path d="M4 3v18M8 7h12M8 15h7"/>') : '') +
+          (count > 1 || selAbR() ? B('align', 'Align', '<path d="M4 3v18M8 7h12M8 15h7"/>') : '') +
           (sel.items.length === 1 && !sel.boxes.length && sel.items[0].t === 'i' && (!sel.items[0].mk || sel.items[0].mk === 'pdf') ? B('crop', 'Crop', '<path d="M6 2v16h16M2 6h16v16"/>') : '') +
           (CV() && sel.items.some(function (it) { return it.t === 's' && !it.cv; }) ? B('tocurve', 'To curve (a ' + curveName() + ' fitted to the line: its points shape it, nudge moves them)', '<path d="M3 18C7 4 15 20 21 6"/><circle cx="3" cy="18" r="1.6" fill="currentColor"/><circle cx="12" cy="11" r="1.6" fill="currentColor"/><circle cx="21" cy="6" r="1.6" fill="currentColor"/>') : '') +
           (sel.items.some(function (it) { return it.cv; }) ? B('topen', 'To pen line (free again: Nudge and Smooth bend it)', '<path d="M3 17c3-5 5 3 8-2s5-7 10-3"/><path d="M15 4l5 5"/>') : '') +
@@ -3486,6 +3814,7 @@
           (inkSel || sel.boxes.length ? B('arrange', 'Arrange (to the front, to the back)', '<rect x="9" y="9" width="11" height="11" rx="1" fill="currentColor"/><path d="M5 15V5h10"/>') : '') +
           (inkSel || sel.boxes.length ? B('flip', 'Flip, turn 90° (mirror it, or turn it a quarter)', '<path d="M12 3v18" stroke-dasharray="2 2"/><path d="M9 7L4 17h5zM15 7l5 10h-5z"/>') : '') + // (3.60, B3)
           (sel.items.length > 1 || maskState().any ? B('mask', maskState().any ? 'Mask: what is inside, its shape, release' : 'Mask (the others show only inside one of them)', '<circle cx="12" cy="12" r="8.5"/><path d="M5 15.5l4.5-4.5 3.5 3.5 2.5-2.5 3.5 3.5"/><circle cx="14.5" cy="8.5" r="1.3" fill="currentColor"/>') : '') + // (3.65, #147)
+          (sel.items.some(function (it) { return it.sp && spOf(it); }) ? B('separate', 'Separate (each outline of this path becomes a path of its own)', '<circle cx="8" cy="12" r="5"/><circle cx="17" cy="12" r="4" stroke-dasharray="2 2"/>') : '') + // (3.68)
           (sel.items.length > 1 || isShape ? B('bool', isShape ? 'Shape: join, cut out, overlap, exclude' : 'Combine shapes: join, cut out, overlap, exclude', '<path d="M3 6h11v11H3z"/><path d="M9 9h12v12H9z"/>') : '') +
           (sel.boxes.length && BX.hasImages(sel.boxes) ? B('imgout', 'Take images out (each becomes its own object)', '<rect x="3" y="6" width="13" height="12" rx="2"/><path d="M3 15l4-4 4 4M15 3h6v6M21 3l-7 7"/>') : '') +
           (sel.items.length ? B('warp', sel.warp ? 'Done distorting' : 'Distort (corners: perspective, sides: skew)', sel.warp ? '<path d="M5 12l5 5 9-10"/>' : '<path d="M4 6l16-2-2 16-14-3z"/><path d="M4 6l6 6M20 4l-8 8"/>') : '') +
@@ -3708,7 +4037,11 @@
         }
         renderBar(); return;
       }
-      if (b.dataset.bop) { makeShape(b.dataset.bop); return; }
+      if (b.dataset.bop) { if (boolAs === 'path') pathBool(b.dataset.bop); else makeShape(b.dataset.bop); return; } // (3.68) as a path, or live with the parts kept
+      if (act === 'bas-path' || act === 'bas-live') { boolAs = act === 'bas-path' ? 'path' : 'live'; try { localStorage.setItem('qn-boolAs', boolAs); } catch (e2) { /* private mode */ } renderBar('bool'); return; }
+      if (act === 'bakeshape') { var bk = sel.items[0]; if (bk && bk.t === 'b') pathBool(bk.op); return; }
+      if (act === 'separate') { spSeparate(); return; }
+      if (act === 'alto-sel' || act === 'alto-ab') { alignTo = act === 'alto-ab' ? 'ab' : 'sel'; try { localStorage.setItem('qn-alignTo', alignTo); } catch (e3) { /* private mode */ } renderBar('align'); return; }
       if (act === 'warp') { if (sel.warp) { sel.warp = false; sel.quad = null; refreshBox(); drawUi(); } else startWarp(); renderBar(); return; }
       if (act === 'release') { releaseShape(); return; }
       if (b.dataset.arr) { arrange(b.dataset.arr); return; }
@@ -3860,6 +4193,56 @@
       home.items.splice(Math.min(at, home.items.length), 0, shape);
       render(); commit(); setSel([shape], sel.boxes.slice()); renderBar('bool');
     }
+    // (3.68) Join, Cut out, Overlap, Exclude on the real outlines: the result is one vector path (holes and pieces apart from
+    // it are its other outlines), in the bottom part's place, layer and look. A live shape picked alone: its own parts.
+    var boolAs = (function () { try { return localStorage.getItem('qn-boolAs') === 'live' ? 'live' : 'path'; } catch (e) { return 'path'; } })();
+    function boolLook(it) {
+      if (it && it.t === 'b') { var lead = it.k.filter(function (p) { return p.t === 's' || p.t === 'f'; })[0]; return boolLook(lead || it.k[0]); }
+      var L = { b: 'pen', c: (it && it.c) || 'ink', s: 3, o: it && it.o != null ? it.o : 1, vs: {} };
+      if (!it) return L;
+      if (it.t === 'f') { L.vs = { n: 1, fc: it.c || 'ink' }; if (it.o != null && it.o !== 1) L.vs.fo = it.o; L.o = 1; }
+      else if (it.t === 's') { L.b = it.b || 'pen'; L.s = it.s || 3; if (it.cs) L.cs = it.cs; L.vs = vsOf(it) ? JSON.parse(JSON.stringify(it.vs)) : {}; }
+      return L;
+    }
+    function pathBool(op) {
+      if (!sel) return;
+      if (!PCL()) { o.notice('Booleans on outlines need the app to finish loading: try again in a moment.'); return; }
+      var parts = [], one = sel.items.length === 1 && sel.items[0].t === 'b' ? sel.items[0] : null;
+      if (one) { var l1 = layerOf(one); if (!l1) return; parts = one.k.map(function (p) { return { it: p, l: l1, li: 0, ii: l1.items.indexOf(one) }; }); }
+      else layers.forEach(function (l, li) { l.items.forEach(function (it, ii) { if (sel.items.indexOf(it) > -1) parts.push({ it: it, l: l, li: li, ii: ii }); }); });
+      if (parts.length < 2) { o.notice('Pick two or more lines, vector paths or fills.'); return; }
+      var geos = parts.map(function (p) { try { return outlineGeo(p.it); } catch (e) { return null; } });
+      if (geos.some(function (g) { return !g; })) { o.notice('Pictures and Text art have no outline to cut: tap Keep parts to combine them as a live shape.'); return; }
+      if (sel.boxes.length && !one) o.notice('Text boxes stay as they are.');
+      var res; try { res = boolGeo(op, geos); } catch (e) { o.notice('These outlines could not be combined.'); return; }
+      var gc = geoCurves(res, 0.4);
+      if (!gc) { o.notice(op === 'intersect' ? 'They don\'t overlap: nothing would be left.' : 'Nothing would be left.'); return; }
+      var base = parts[0].it, look = boolLook(base);
+      var it = { id: uid('s'), t: 's', b: look.b, c: look.c, s: look.s, o: look.o, f: 1, th: 0, st: 0, cv: gc.cv, p: [], vs: look.vs };
+      if (look.cs) it.cs = look.cs;
+      var sp = spMake(gc.cv, gc.holes); if (sp) it.sp = sp;
+      var src = one || base;
+      if (src.mi) it.mi = src.mi; // stays inside the mask the bottom part was in
+      var g0 = one ? one.g : parts[0].it.g; if (g0 && (one || parts.every(function (p) { return p.it.g === g0; }))) it.g = g0;
+      cvApply(it);
+      var home = parts[0].l, at = parts[0].ii;
+      if (one) home.items.splice(home.items.indexOf(one), 1, it);
+      else { parts.slice().reverse().forEach(function (p) { p.l.items.splice(p.l.items.indexOf(p.it), 1); }); home.items.splice(Math.min(at, home.items.length), 0, it); }
+      render(); commit(); setSel([it], one ? sel.boxes.slice() : []); renderBar();
+      var nOut = gc.parts.length;
+      o.notice({ union: 'Joined', subtract: 'Cut out', intersect: 'Overlap kept', exclude: 'Excluded' }[op] + ': one vector path' + (nOut > 1 ? ' with ' + (nOut - 1) + ' more outline' + (nOut > 2 ? 's' : '') + ' (Separate splits them)' : '') + '.');
+    }
+    function spSeparate() { // a compound path → one path for each of its outlines (holes become paths of their own)
+      if (!sel) return;
+      var out = [], any = false;
+      sel.items.slice().forEach(function (it) {
+        if (!it.sp || !spOf(it)) { out.push(it); return; }
+        var ps = spSplit(it); replaceItems(it, ps); out = out.concat(ps); any = true;
+      });
+      if (!any) return;
+      render(); commit(); setSel(out, sel.boxes.slice()); o.notice('Each outline is a path of its own now.');
+    }
+    self.separatePath = function (id) { var e = byId(id); if (!e || !e.it.sp) return; if (vedit) vEnd(); setSel([e.it], []); spSeparate(); };
     function releaseShape() {
       if (!sel || sel.items.length !== 1 || sel.items[0].t !== 'b') return;
       var sh = sel.items[0], home = layerOf(sh); if (!home) return;
@@ -3931,8 +4314,12 @@
       }
       units.forEach(function (u) { u.r = selBox(u.items, u.boxes); });
       units = units.filter(function (u) { return u.r; });
-      if (units.length < 2) { o.notice('Pick two or more things to line up.'); return; }
-      var B = sel.box, move = function (u, dx, dy) {
+      if (units.length < (alignTo === 'ab' && selAbR() ? 1 : 2)) { o.notice('Pick two or more things to line up.'); return; }
+      var B = sel.box;
+      if (alignTo === 'ab') { // (3.68) line up with the artboard (or paper) they are on, instead of with each other
+        var ar = selAbR(); if (!ar) { o.notice('These are not on an artboard: aligning to each other.'); } else { B = ar; if (units.length === 1 && (a === 'dx' || a === 'dy')) { o.notice('Pick two or more to spread them.'); return; } }
+      }
+      var move = function (u, dx, dy) {
         if (!dx && !dy) return;
         u.items.forEach(function (it) { var t = own(it); shiftItem(t, dx, dy); invalidate(t); });
         u.boxes.forEach(function (id) { var r0 = BX.rect(id); BX.place(id, r0.x + dx, r0.y + dy); });
@@ -3955,6 +4342,16 @@
       refreshBox(); render(); commit(); renderBar('align');
     }
 
+    // (3.68) Align › To: the selection itself, or the artboard (or paper) the picked things are on.
+    var alignTo = (function () { try { return localStorage.getItem('qn-alignTo') === 'ab' ? 'ab' : 'sel'; } catch (e) { return 'sel'; } })();
+    function selAbR() {
+      if (!sel) return null;
+      var id = null, bl = BX && BX.list ? BX.list() : [];
+      sel.items.some(function (it) { if (it.ab) { id = it.ab; return true; } return false; });
+      if (!id) sel.boxes.some(function (bid) { var e = bl.filter(function (x) { return x.id === bid; })[0]; if (e && e.ab) { id = e.ab; return true; } return false; });
+      if (!id) return null;
+      var r = self.abRect(id); return r && r.w > 0 ? { x: r.x, y: r.y, w: r.w, h: r.h } : null;
+    }
     // ---- What the selection tools reach: all layers, the layer being worked on, or its group ----
     function inScope(l) {
       if (!editable(l)) return false;
@@ -4151,6 +4548,7 @@
     }
     function applyTransform(p) {
       var d = drag, ang = 0, s = 1;
+      if (d.kind === 'move') p = snapMove(d, p); // (3.68) lines up with other things' edges and middles, nodes, the grid
       if (d.kind === 'rotate') ang = Math.atan2(p[1] - d.c[1], p[0] - d.c[0]) - Math.atan2(d.start[1] - d.c[1], d.start[0] - d.c[0]);
       if (d.kind === 'scale') {
         var a0 = (d.start[0] - d.tl[0]) + (d.start[1] - d.tl[1]), a1 = (p[0] - d.tl[0]) + (p[1] - d.tl[1]);
@@ -4536,7 +4934,7 @@
         requestAnimationFrame(function () { requestAnimationFrame(function () { if (!drag || !drag.stroke) clearLive(); }); });
         commit(); return;
       }
-      if (d.erase) { cursor = null; drawUi(); if (d.any) commit(); return; }
+      if (d.erase) { cursor = null; if (d.fills) mendFills(d.fills); drawUi(); if (d.any) commit(); return; }
       if (d.nudge) { cursor = null; flushPatch(); if (d.any) commit(); return; }
       if (d.tap) { fillAt(d.tap); return; }
       if (d.lasso) {
@@ -4597,6 +4995,9 @@
             var fres = sliceFill(it, p[0], p[1], r);
             if (!fres) continue;
             var fparts = fres.length === undefined ? [fres] : fres;
+            if (!drag.fills) drag.fills = {}; // (3.68, #150) at pen-up the fill as it was minus every eraser spot: one clean outline
+            var root = drag.fills[it.id] || { d: it.d, at: [], r: r }; root.at.push([p[0], p[1]]);
+            fparts.forEach(function (q) { drag.fills[q.id] = root; });
             Array.prototype.splice.apply(l.items, [i, 1].concat(fparts));
             if (e) e.insertAdjacentHTML('afterend', fparts.map(function (q) { return itemSvg(q); }).join(''));
           } else if (opt.erase.m === 'slice' && it.t !== 'f' && it.t !== 'x') {
@@ -4607,6 +5008,21 @@
           } else l.items.splice(i, 1);
           if (e) e.remove(); else soon();
           drag.any = true;
+        }
+      });
+    }
+    // (3.68, #150) The slicer cuts a fill into wedge-shaped pieces around the eraser (cheap while rubbing); their shared edges
+    // showed as hairlines. When the pen lifts, each fill it cut is merged back into one clean outline (holes kept).
+    function mendFills(roots) {
+      layers.forEach(function (l) {
+        for (var i = l.items.length - 1; i >= 0; i--) {
+          var it = l.items[i], root = roots[it.id];
+          if (!root || it.t !== 'f') continue;
+          var rings = cleanFill(root.d, root.at, root.r); if (!rings) continue;
+          var e = elOf(it);
+          if (!rings.length) { l.items.splice(i, 1); if (e) e.remove(); else soon(); continue; }
+          var c = JSON.parse(JSON.stringify(it)); c.d = rings; PIECE.add(c); l.items[i] = c;
+          if (e) { e.insertAdjacentHTML('afterend', itemSvg(c)); e.remove(); } else soon();
         }
       });
     }

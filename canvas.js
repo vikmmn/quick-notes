@@ -218,6 +218,10 @@
       copyLink: hooks.copyLink ? function (b) { return hooks.copyLink(b); } : null,
       newPattern: hooks.newPattern ? function () { hooks.newPattern(); } : null,
       imageUrl: function (src) { return hooks.imageUrl ? hooks.imageUrl(src) : null; },
+      grid: function () { // (3.68) the page's grid, for snapping: one tile's size in page units (null: no grid shown)
+        var B = window.QNBg; if (!B) return null; var g = B.parse(note.page); if (!g.g || g.gv === false) return null;
+        var t = B.gridTile(g.g, '#000', g.gs || 1); return t ? { w: t.w, h: t.h } : null;
+      },
       view: function () { // the part of the page on screen, as a box in page coordinates
         var W = host.clientWidth, H = host.clientHeight, pts = [toWorld(0, 0), toWorld(W, 0), toWorld(0, H), toWorld(W, H)];
         var xs = pts.map(function (q) { return q[0]; }), ys = pts.map(function (q) { return q[1]; });
