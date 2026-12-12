@@ -214,7 +214,7 @@
           if (it.th != null) x.th = Math.round(it.th * 100) / 100;
           if (it.cv) { var cv0 = it.cv, cx = { k: cv0.k, c: cv0.c.map(function (q) { return [r1(q[0]), r1(q[1])]; }) };
             if (cv0.w) cx.w = cv0.w.map(function (v) { return Math.round(v * 1000) / 1000; }); if (cv0.kn) cx.kn = cv0.kn.map(function (v) { return Math.round(v * 1e5) / 1e5; });
-            if (cv0.cl) cx.cl = 1; if (cv0.pr != null) cx.pr = cv0.pr; if (cv0.q3 != null) cx.q3 = cv0.q3; x.cv = cx; }
+            if (cv0.cl) cx.cl = 1; if (cv0.pa) { cx.pa = 1; if (typeof cv0.nt === 'string') cx.nt = cv0.nt; } if (cv0.pr != null) cx.pr = cv0.pr; if (cv0.q3 != null) cx.q3 = cv0.q3; x.cv = cx; }
           // Each point: x, y, width (pressure, after the pen's pressure and tilt settings), and, when the pen's pressure or
           // tilt changes how strong the ink is, a fourth number: the ink's strength there (0–1).
           x.p = it.p.map(function (q) { var o = [r1(q[0]), r1(q[1]), Math.round((q[2] == null ? 0.5 : q[2]) * 100) / 100]; if (q[3] != null) o.push(Math.round(q[3] * 100) / 100); return o; });
@@ -744,6 +744,7 @@
       var c = JSON.parse(JSON.stringify(it)); c.id = uid('s'); c.p = pp; PIECE.add(c);
       if (it.cv && CV()) { // (3.42) a curve sliced leaves curves of the same kind, each with its own points
         var nc = CV().fit(pp, it.cv.k, Math.max(0.6, widthOf(it) * 0.15), false); ['pr', 'q3'].forEach(function (f) { if (it.cv[f] != null) nc[f] = it.cv[f]; });
+        if (it.cv.pa) nc = CV().path.toPath(nc); // (3.64) a vector path sliced leaves paths
         c.cv = nc; cvApply(c);
       }
       return c;
@@ -1129,7 +1130,7 @@
     // Handles, tool circles and tap distances stay the same size on screen at any zoom.
     function Z() { return o.zoom ? o.zoom() : 1; }
     var tool = 'pen', opt = { pen: { b: 'pen', c: 'ink', s: 3, o: 1 }, erase: { m: 'stroke', s: 14 }, nudge: { m: 'nudge', r: 48, k: 0.8 }, fill: { m: 'tap', c: '#f2c94c', o: 1 },
-      lasso: { m: 'most', how: 'loop', sc: 'all' }, guide: { snap: true }, curve: { k: 'bspline', how: 'points' }, artboard: { m: 'mid' },
+      lasso: { m: 'most', how: 'loop', sc: 'all' }, guide: { snap: true }, curve: { k: 'bspline', how: 'points' }, vector: { m: 'pen' }, artboard: { m: 'mid' },
       text: { font: '"Google Sans", Roboto, system-ui, sans-serif', fs: 32, c: 'ink', o: 1 } };
     var activeId = layers[layers.length - 1].id;
     var drag = null, sel = null, raf = 0;
@@ -1710,6 +1711,7 @@
         });
       }
       if (tool === 'curve') h += curveUi();
+      if (tool === 'vector') h += vectorUi(); // (3.64)
       if (G) h += G.svg(Z(), M);
       h = abSvg() + h; // (3.52, #145) artboard edges under the rest of the overlay
       if (h !== uiLast) { ui.innerHTML = h; uiLast = h; } // (3.44.4, #175) unchanged: not written again (this runs on every frame the view moves)
@@ -2186,7 +2188,7 @@
     // ends: up to two picked end points [{ id, e: 0 first | 1 last }] for Join }.
     var cedit = null;
     function byId(id) { for (var i = 0; i < layers.length; i++) { var its = layers[i].items; for (var j = 0; j < its.length; j++) if (its[j].id === id) return { it: its[j], l: layers[i] }; } return null; }
-    function curves() { var out = []; layers.forEach(function (l) { if (editable(l)) l.items.forEach(function (it) { if (it.cv && !lockedS(it)) out.push(it); }); }); return out; }
+    function curves() { var out = []; layers.forEach(function (l) { if (editable(l)) l.items.forEach(function (it) { if (it.cv && !it.cv.pa && !lockedS(it)) out.push(it); }); }); return out; } // (3.64) vector paths are edited with the Vector tool
     function cvTol() { return Math.max(0.5, 1.1 / Z()); }
     function lastAnchor(cv) { return cv.c.length - 1; }
     function endOf(cv, i) { return i === 0 ? 0 : i === cv.c.length - 1 ? 1 : -1; }
@@ -2302,21 +2304,15 @@
       if (d.curve === 'pt' && e) {
         cedit.pi = d.i;
         if (!d.far) { pickEnd(e.it, d.i); if (d.adding) { flushPatch(); commit(); } curveInfo(); drawUi(); return; }
-        // An end dropped on another curve's end: the two join there.
-        var cv = e.it.cv, en = endOf(cv, d.i);
-        if (en >= 0 && !cv.cl && !cedit.building) {
-          var R = 14 / Z(), q = cv.c[d.i], other = null;
-          curves().forEach(function (it2) { if (it2.id === e.it.id || it2.cv.cl) return; var c2 = it2.cv.c; [0, c2.length - 1].forEach(function (j) { if (!other && Math.hypot(c2[j][0] - q[0], c2[j][1] - q[1]) < R) other = { it: it2, e: j ? 1 : 0 }; }); });
-          if (other) { joinCurves(e.it, en, other.it, other.e); return; }
-        }
+        // (3.64) An end dropped on another curve's end no longer joins them by itself: Join does that, only when tapped.
         flushPatch(); commit(); curveInfo(); drawUi();
       }
     }
     function joinCurves(a, ea, b, eb) {
-      var j = CV().join(a.cv, b.cv, ea, eb), t = own(a); t.cv = j; cvApply(t); invalidate(t);
+      var j = CV().join(a.cv, b.cv, ea, eb), t = own(a); t.cv = j; delete t.cva; cvApply(t); invalidate(t);
       var lb = layerOf(b); if (lb) lb.items.splice(lb.items.indexOf(b), 1);
-      cedit = { id: t.id, pi: -1, ends: [] }; render(); commit(); curveInfo(); drawUi();
-      o.notice('Joined into one curve.');
+      cedit = j.pa ? null : { id: t.id, pi: -1, ends: [] }; render(); commit(); curveInfo(); drawUi();
+      o.notice(j.pa ? 'Joined into one vector path: each part keeps its shape (the Vector tool edits its nodes).' : 'Joined into one curve.'); // (3.64) two kinds: a path
     }
     // The buttons in the Curve tool's card and quick panel.
     self.curveAct = function (a, v) {
@@ -2381,6 +2377,231 @@
           h += '<circle cx="' + x + '" cy="' + y + '" r="' + (end ? 7.5 : 6) * k + '" fill="' + fill + '" stroke="var(--accent)" stroke-width="' + 2 * k + '"/>';
           if (cv.w && cv.w[i] != null && Math.abs(cv.w[i] - 1) > 0.01) h += '<text x="' + (x + 9 * k) + '" y="' + (y - 9 * k) + '" font-size="' + 11 * k + '" fill="var(--accent)">×' + (Math.round(cv.w[i] * 10) / 10) + '</text>';
         }
+      });
+      return h;
+    }
+
+    // ---- Vector paths (3.64): the Vector tool's Pen (place nodes) and Nodes (edit them), on curves.js's path model ----
+    // vedit: the path being drawn or edited { id, picks: node numbers, build: still placing nodes (Pen), out: the
+    // handle pulled from the last node while placing, fromStart: placing goes on from the first node, other: an end
+    // node of another path picked for Join { id, e } }. A Curve-tool curve becomes a path the first time it is changed
+    // here; nothing joins or breaks unless Join or Break is tapped.
+    var vedit = null, vNodes = new WeakMap();
+    function PT() { return CV().path; }
+    function vItems() { var out = []; layers.forEach(function (l) { if (editable(l)) l.items.forEach(function (it) { if (it.t === 's' && it.cv && !lockedS(it)) out.push(it); }); }); return out; }
+    function nodesFor(it) { // { n, cl } of a path (a curve: as it would be as a path), kept until its curve changes
+      var s = vNodes.get(it.cv); if (s) return s;
+      s = PT().nodesOf(it.cv.pa ? it.cv : PT().toPath(it.cv, Math.max(0.4, cvTol() * 0.6)));
+      vNodes.set(it.cv, s); return s;
+    }
+    function vAct() { var e = vedit && byId(vedit.id); if (vedit && (!e || !e.it.cv)) { vedit = null; return null; } return e; }
+    function vN() { var e = vAct(); return e ? nodesFor(e.it) : null; }
+    function vWrite(N, cl) { // the path being edited takes these nodes (a curve becomes a path here)
+      var e = vAct(); if (!e) return null;
+      var t = own(e.it); t.cv = PT().cv(N, cl, t.cv); delete t.cva; t.st = 0; cvApply(t); invalidate(t); patch([t]);
+      vNodes.set(t.cv, { n: PT().copy(N), cl: !!cl && N.length > 1 }); return t;
+    }
+    function vIsEnd(s, k) { return !s.cl && (k === 0 || k === s.n.length - 1); }
+    function vInfo(want) {
+      var s = vN(), pk = vedit ? vedit.picks : [];
+      var st = !s ? { editing: false } : { editing: true, build: !!vedit.build, n: s.n.length, closed: s.cl, picks: pk.length, path: !!vAct().it.cv.pa,
+        type: pk.length && pk.every(function (k) { return s.n[k] && s.n[k].t === s.n[pk[0]].t; }) ? s.n[pk[0]].t : '',
+        canJoin: !!(vedit.other && pk.length === 1 && vIsEnd(s, pk[0])) || (!s.cl && s.n.length > 2 && pk.length === 2 && vIsEnd(s, pk[0]) && vIsEnd(s, pk[1])),
+        canBreak: pk.length === 1 && (s.cl || (pk[0] > 0 && pk[0] < s.n.length - 1)), other: !!vedit.other };
+      if (want) st.want = want;
+      if (o.vectorInfo) o.vectorInfo(st);
+      return st;
+    }
+    function vFinish() { // stop placing nodes; a path left with one node goes
+      if (!vedit) return;
+      var e = vAct(); vedit.build = false; vedit.out = null; vedit.fromStart = false; vedit.picks = [];
+      if (e && nodesFor(e.it).n.length < 2) { e.l.items.splice(e.l.items.indexOf(e.it), 1); vedit = null; render(); }
+      commit();
+    }
+    function vEnd() { if (vedit && vedit.build) vFinish(); vedit = null; vInfo(); drawUi(); }
+    function vStart(it, picks) { vedit = { id: it.id, picks: picks || [], build: false, out: null, other: null }; }
+    function vNodeAt(s, p, R) { var b = -1, bd = R; s.n.forEach(function (nd, k) { var d = Math.hypot(nd.a[0] - p[0], nd.a[1] - p[1]); if (d < bd) { bd = d; b = k; } }); return b; }
+    function vEndAt(p, R, skip) { // an open end of any path or curve near p: { it, e: 0 first | 1 last }
+      var best = null, bd = R;
+      vItems().forEach(function (it) {
+        if (it.id === skip || it.cv.cl) return; var c = it.cv.c; if (c.length < 2) return;
+        [0, c.length - 1].forEach(function (j) { var d = Math.hypot(c[j][0] - p[0], c[j][1] - p[1]); if (d < bd) { bd = d; best = { it: it, e: j ? 1 : 0 }; } });
+      });
+      return best;
+    }
+    function vBuildN() { var s = vN(); return vedit.fromStart ? PT().reverse(PT().copy(s.n)) : PT().copy(s.n); } // placing goes on at the end of this
+    function vectorDown(p, ev) {
+      if (!CV()) return false;
+      var R = (ev && ev.pointerType === 'mouse' ? 12 : 18) / Z(), e = vAct(), s = e && nodesFor(e.it), Pt = PT();
+      var mode = opt.vector.m === 'node' ? 'node' : 'pen';
+      if (mode === 'node' && vedit && vedit.build) vFinish();
+      if (mode === 'pen') {
+        if (vedit && vedit.build && e) {
+          var N = vBuildN(), last = N.length - 1;
+          if (N.length >= 2 && Math.hypot(p[0] - N[0].a[0], p[1] - N[0].a[1]) < R) { drag = { vec: 'close' }; return true; } // the first node: a closed path
+          if (Math.hypot(p[0] - N[last].a[0], p[1] - N[last].a[1]) < R) { drag = { vec: 'finish' }; return true; } // the last one again: done
+          N[last].o = vedit.out ? vedit.out.slice() : N[last].a.slice(); if (N[last].t === 'c' && vedit.out) N[last].t = 's';
+          N.push({ a: [p[0], p[1]], i: [p[0], p[1]], o: [p[0], p[1]], t: 'c' });
+          vedit.out = null; vedit.fromStart = false; vWrite(N, false);
+          drag = { vec: 'pnode', k: N.length - 1, start: p, far: false }; vInfo(); drawUi(); return true;
+        }
+        var end = vEndAt(p, R);
+        if (end) { // go on drawing from an open end
+          if (vedit && vedit.build) vFinish();
+          vStart(end.it); vedit.build = true; vedit.fromStart = end.e === 0;
+          drag = { vec: 'none' }; vInfo(); drawUi(); return true;
+        }
+        if (vedit && vedit.build) vFinish();
+        var L = active();
+        if (!editable(L)) { o.notice(L.vis ? 'This layer is locked.' : 'This layer is hidden.'); return false; }
+        var it = newCurve({ k: 'bezier', c: [[p[0], p[1]]], pa: 1, nt: 'c' }); L.items.push(it); addEl(L, it);
+        vStart(it); vedit.build = true;
+        drag = { vec: 'pnode', k: 0, start: p, far: false }; vInfo(); drawUi(); return true;
+      }
+      // Nodes
+      if (e) {
+        for (var q = 0; q < vedit.picks.length; q++) { // a handle of a picked node
+          var k = vedit.picks[q], nd = s.n[k]; if (!nd) continue;
+          var sides = ['o', 'i'];
+          for (var w = 0; w < 2; w++) { var sd = sides[w]; if (s.cl || (sd === 'i' ? k > 0 : k < s.n.length - 1)) if (Math.hypot(nd[sd][0] - nd.a[0], nd[sd][1] - nd.a[1]) > 0.05 && Math.hypot(nd[sd][0] - p[0], nd[sd][1] - p[1]) < R) { drag = { vec: 'h', k: k, side: sd, far: false, start: p }; return true; } }
+        }
+        var nk = vNodeAt(s, p, R);
+        if (nk > -1) {
+          var was = vedit.picks.indexOf(nk) > -1, prev = vedit.picks.slice();
+          if (!was) vedit.picks = [nk];
+          var dn = drag = { vec: 'nodes', k: nk, start: p, last: p, far: false, was: was };
+          dn.holdT = setTimeout(function () { // hold: adds this node to the picked ones, or takes it out
+            if (drag !== dn || dn.far) return; dn.held = true;
+            vedit.picks = was ? prev.filter(function (x) { return x !== nk; }) : prev.concat([nk]);
+            if (navigator.vibrate) navigator.vibrate(15); vInfo(); drawUi();
+          }, 450);
+          vInfo(); drawUi(); return true;
+        }
+      }
+      var other = null, oR = R; // a node of another path or curve
+      vItems().forEach(function (it) {
+        if (e && it.id === e.it.id) return;
+        var c = it.cv.c, bb = itemBox(it); if (p[0] < bb.x - oR || p[0] > bb.x + bb.w + oR || p[1] < bb.y - oR || p[1] > bb.y + bb.h + oR) return;
+        var ss = nodesFor(it), j = vNodeAt(ss, p, oR); if (j > -1) { oR = Math.hypot(ss.n[j].a[0] - p[0], ss.n[j].a[1] - p[1]); other = { it: it, k: j, s: ss }; }
+      });
+      if (other) {
+        if (e && vedit.picks.length === 1 && vIsEnd(s, vedit.picks[0]) && vIsEnd(other.s, other.k)) { vedit.other = { id: other.it.id, e: other.k ? 1 : 0 }; drag = { vec: 'none' }; vInfo(); drawUi(); return true; }
+        vStart(other.it, [other.k]); drag = { vec: 'nodes', k: other.k, start: p, last: p, far: false, was: true }; vInfo(); drawUi(); return true;
+      }
+      if (e && hits(e.it, p[0], p[1], 10 / Z())) { var cs = Pt.closestSeg(s.n, s.cl, p[0], p[1]); if (cs.s != null) { drag = { vec: 'seg', s: cs.s, t: cs.t, start: p, last: p, far: false }; return true; } }
+      var under = null; vItems().forEach(function (it) { if (hits(it, p[0], p[1], 10 / Z())) under = it; });
+      if (under) { vStart(under); drag = { vec: 'none' }; vInfo(); drawUi(); return true; }
+      if (!e) { var pl = null; layers.forEach(function (l) { if (editable(l)) l.items.forEach(function (it) { if (it.t === 's' && !it.cv && hits(it, p[0], p[1], 10 / Z())) pl = it; }); }); if (pl) o.notice('A pen line: pick it with Select and tap To path to edit its nodes.'); }
+      drag = { vec: 'box', start: p, cur: p }; return true;
+    }
+    function vectorMove(p) {
+      var d = drag, Pt = PT();
+      if (d.vec === 'box') { d.cur = p; uiSoon(); return; }
+      if (!d.start) return; // finish, close, none: a tap
+      if (!d.far && Math.hypot(p[0] - d.start[0], p[1] - d.start[1]) > 4 / Z()) { d.far = true; if (d.holdT) clearTimeout(d.holdT); }
+      if (!d.far || d.held) return;
+      var s = vN(); if (!s) return;
+      var N = Pt.copy(s.n);
+      if (d.vec === 'pnode') { // placing: the drag pulls out the node's handles (smooth)
+        var nd = vedit.fromStart ? null : N[d.k]; if (!nd) return;
+        vedit.out = [p[0], p[1]]; nd.i = [2 * nd.a[0] - p[0], 2 * nd.a[1] - p[1]]; nd.t = 's';
+        if (d.k === 0 && N.length === 1) { vNodes.delete(vAct().it.cv); var t1 = own(vAct().it); t1.cv.nt = 's'; drawUi(); return; }
+        vWrite(N, false); drawUi(); return;
+      }
+      if (d.vec === 'h') { Pt.moveHandle(N, d.k, d.side, p[0], p[1]); vWrite(N, s.cl); drawUi(); return; }
+      var dx = p[0] - d.last[0], dy = p[1] - d.last[1]; d.last = p;
+      if (d.vec === 'nodes') { Pt.moveNodes(N, vedit.picks, dx, dy); vWrite(N, s.cl); drawUi(); return; }
+      if (d.vec === 'seg') { Pt.bend(N, s.cl, d.s, d.t, dx, dy); vWrite(N, s.cl); drawUi(); return; }
+    }
+    function vectorUp(d, p) {
+      var Pt = PT(), s = vN();
+      if (d.holdT) clearTimeout(d.holdT);
+      if (d.vec === 'finish') { vFinish(); vInfo(); drawUi(); return; }
+      if (d.vec === 'close') {
+        var N = vBuildN(), last = N.length - 1; N[last].o = vedit.out ? vedit.out.slice() : N[last].a.slice();
+        var C = Pt.close(N); vedit.out = null; vedit.fromStart = false;
+        if (C) { vWrite(C, true); vedit.build = false; vedit.picks = []; flushPatch(); commit(); o.notice('Closed.'); } else vFinish();
+        vInfo(); drawUi(); return;
+      }
+      if (d.vec === 'pnode') { flushPatch(); if (s && s.n.length >= 2) commit(); vInfo(); drawUi(); return; }
+      if (d.vec === 'box') {
+        var b = { x: Math.min(d.start[0], d.cur[0]), y: Math.min(d.start[1], d.cur[1]), w: Math.abs(d.cur[0] - d.start[0]), h: Math.abs(d.cur[1] - d.start[1]) };
+        if (b.w < 6 / Z() && b.h < 6 / Z()) { if (vedit && (vedit.picks.length || vedit.other)) { vedit.picks = []; vedit.other = null; } else if (vedit) { vEnd(); return; } }
+        else if (s) { vedit.picks = []; s.n.forEach(function (nd, k) { if (nd.a[0] >= b.x && nd.a[0] <= b.x + b.w && nd.a[1] >= b.y && nd.a[1] <= b.y + b.h) vedit.picks.push(k); }); }
+        vInfo(); drawUi(); return;
+      }
+      if (d.vec === 'nodes' && !d.far) { if (!d.held && d.was) vedit.picks = [d.k]; vInfo(); drawUi(); return; }
+      if (d.vec === 'seg' && !d.far && s) { var N2 = Pt.copy(s.n), k = Pt.splitSeg(N2, s.cl, d.s, d.t); vWrite(N2, s.cl); vedit.picks = [k]; flushPatch(); commit(); vInfo(); drawUi(); return; }
+      if (d.far && (d.vec === 'nodes' || d.vec === 'h' || d.vec === 'seg')) { flushPatch(); commit(); }
+      vInfo(); drawUi();
+    }
+    // The buttons in the Vector tool's card and quick panel.
+    self.vectorAct = function (a, v) {
+      var Pt = PT();
+      if (a === 'done') { if (vedit && vedit.build) { vFinish(); vInfo(); drawUi(); return; } vEnd(); return; }
+      if (a === 'mode') { if (v === 'node' && vedit && vedit.build) vFinish(); vInfo(); drawUi(); return; } // Pen ↔ Nodes: placing stops
+      var e = vAct(); if (!e) return vInfo();
+      var s = nodesFor(e.it), N = Pt.copy(s.n), pk = vedit.picks.filter(function (k) { return k < N.length; }), all = N.map(function (x, k) { return k; });
+      if (vedit.build && a !== 'all') vFinish();
+      if (a === 'all') { vedit.picks = all; return vInfo(), drawUi(); }
+      if (a === 'type') { if (!pk.length) return o.notice('Tap a node first (or Select all nodes).'); pk.forEach(function (k) { Pt.setType(N, s.cl, k, v); }); vWrite(N, s.cl); }
+      else if (a === 'straight' || a === 'curved') { (a === 'straight' ? Pt.straighten : Pt.curve)(N, s.cl, pk.length ? pk : all); vWrite(N, s.cl); }
+      else if (a === 'del') {
+        if (!pk.length) return o.notice('Tap the nodes to delete first.');
+        var left = Pt.del(N, s.cl, pk);
+        if (!left) { e.l.items.splice(e.l.items.indexOf(e.it), 1); vedit = null; render(); commit(); o.notice('The path is gone (a path keeps at least two nodes).'); vInfo(); drawUi(); return; }
+        vWrite(left, s.cl && left.length > 2); vedit.picks = [];
+      }
+      else if (a === 'close') { if (s.cl) return; var C = Pt.close(N); if (!C) return; vWrite(C, true); vedit.picks = []; }
+      else if (a === 'break') {
+        if (pk.length !== 1) return o.notice('Tap the one node to break at first.');
+        var parts = Pt.breakAt(N, s.cl, pk[0]); if (!parts) return o.notice('Pick a node between the ends to break there.');
+        var made = parts.map(function (pc, i) { var c = JSON.parse(JSON.stringify(e.it)); c.id = i ? uid('s') : e.it.id; c.cv = Pt.cv(pc.n, pc.cl, e.it.cv); delete c.cva; return cvApply(c); });
+        replaceItems(e.it, made); vedit.picks = []; render(); commit(); o.notice(made.length > 1 ? 'Broken into two paths.' : 'The closed path is open there now.'); vInfo(); drawUi(); return;
+      }
+      else if (a === 'join') {
+        if (vedit.other && pk.length === 1 && vIsEnd(s, pk[0])) {
+          var B = byId(vedit.other.id); if (!B || !B.it.cv) { vedit.other = null; return vInfo(); }
+          var J = Pt.join(N, pk[0] === 0 && N.length > 1 ? 0 : 1, Pt.copy(nodesFor(B.it).n), vedit.other.e);
+          vWrite(J, false); B.l.items.splice(B.l.items.indexOf(B.it), 1); vedit.other = null; vedit.picks = []; render(); commit(); o.notice('Joined into one path.'); vInfo(); drawUi(); return;
+        }
+        if (!s.cl && pk.length === 2 && vIsEnd(s, pk[0]) && vIsEnd(s, pk[1])) { var C2 = Pt.close(N); if (C2) { vWrite(C2, true); vedit.picks = []; } }
+        else return o.notice('Tap an end node, then an end node of another path (or the other end of this one), then Join.');
+      }
+      else return vInfo();
+      flushPatch(); commit(); vInfo(); drawUi();
+    };
+    self.vectorState = vInfo;
+    self.vectorStop = function () { if (vedit) vEnd(); };
+    self.editPath = function (id) { var e = byId(id); if (!e || !e.it.cv) return; vStart(e.it); vInfo('node'); drawUi(); };
+    function vectorUi() {
+      var h = '', k = 1 / Z(), P = function (q) { return (q[0] + M).toFixed(1) + ' ' + (q[1] + M).toFixed(1); };
+      var e = vAct(), s = e && nodesFor(e.it);
+      vItems().forEach(function (it) { // every other open path or curve shows its two ends faintly: tap one to go on (Pen) or to Join (Nodes)
+        if (e && it === e.it) return; var c = it.cv.c; if (it.cv.cl || c.length < 2) return;
+        [c[0], c[c.length - 1]].forEach(function (q) { h += '<circle cx="' + (q[0] + M) + '" cy="' + (q[1] + M) + '" r="' + 3.2 * k + '" fill="var(--surface)" stroke="var(--muted)" stroke-width="' + k + '"/>'; });
+      });
+      if (vedit && vedit.other) { var ob = byId(vedit.other.id); if (ob && ob.it.cv) { var c0 = ob.it.cv.c, oq = vedit.other.e ? c0[c0.length - 1] : c0[0]; h += '<circle cx="' + (oq[0] + M) + '" cy="' + (oq[1] + M) + '" r="' + 11 * k + '" fill="none" stroke="#e67e22" stroke-width="' + 2.2 * k + '"/>'; } }
+      if (drag && drag.vec === 'box' && drag.cur) { var bx = Math.min(drag.start[0], drag.cur[0]) + M, by = Math.min(drag.start[1], drag.cur[1]) + M; h += '<rect x="' + bx + '" y="' + by + '" width="' + Math.abs(drag.cur[0] - drag.start[0]) + '" height="' + Math.abs(drag.cur[1] - drag.start[1]) + '" fill="var(--accent)" fill-opacity=".06" stroke="var(--accent)" stroke-width="' + k + '" stroke-dasharray="' + 4 * k + ' ' + 3 * k + '"/>'; }
+      if (!s) return h;
+      var N = s.n, n = N.length, d = 'M' + P(N[0].a);
+      for (var i = 1; i < n; i++) d += 'C' + P(N[i - 1].o) + ' ' + P(N[i].i) + ' ' + P(N[i].a);
+      if (s.cl && n > 1) d += 'C' + P(N[n - 1].o) + ' ' + P(N[0].i) + ' ' + P(N[0].a) + 'Z';
+      if (n > 1) h += '<path d="' + d + '" fill="none" stroke="var(--accent)" stroke-opacity=".75" stroke-width="' + k + '"/>'; // the path itself, thin
+      var hs = {}; vedit.picks.forEach(function (x) { hs[x] = 1; });
+      var lastK = vedit.build ? (vedit.fromStart ? 0 : n - 1) : -1;
+      var handle = function (a, q) { h += '<path d="M' + P(a) + 'L' + P(q) + '" stroke="var(--accent)" stroke-width="' + k + '" fill="none"/><circle cx="' + (q[0] + M) + '" cy="' + (q[1] + M) + '" r="' + 4.5 * k + '" fill="var(--surface)" stroke="var(--accent)" stroke-width="' + 1.6 * k + '"/>'; };
+      N.forEach(function (nd, x) {
+        if (!hs[x] && x !== lastK) return;
+        if ((s.cl || x > 0) && Math.hypot(nd.i[0] - nd.a[0], nd.i[1] - nd.a[1]) > 0.05) handle(nd.a, nd.i);
+        if ((s.cl || x < n - 1) && Math.hypot(nd.o[0] - nd.a[0], nd.o[1] - nd.a[1]) > 0.05) handle(nd.a, nd.o);
+        if (x === lastK && vedit.out) handle(nd.a, vedit.out);
+      });
+      N.forEach(function (nd, x) { // nodes: sharp ones are diamonds, smooth and symmetric ones round; picked ones filled
+        var on = hs[x], cx = nd.a[0] + M, cy = nd.a[1] + M, r = (vIsEnd(s, x) ? 7 : 6) * k, fill = on ? 'var(--accent)' : 'var(--surface)';
+        if (nd.t === 'c') h += '<path d="M' + cx + ' ' + (cy - r * 1.2) + 'L' + (cx + r * 1.2) + ' ' + cy + 'L' + cx + ' ' + (cy + r * 1.2) + 'L' + (cx - r * 1.2) + ' ' + cy + 'Z" fill="' + fill + '" stroke="var(--accent)" stroke-width="' + 2 * k + '"/>';
+        else h += '<circle cx="' + cx + '" cy="' + cy + '" r="' + r + '" fill="' + fill + '" stroke="var(--accent)" stroke-width="' + 2 * k + '"/>';
+        if (nd.t === 'y') h += '<circle cx="' + cx + '" cy="' + cy + '" r="' + 2 * k + '" fill="' + (on ? 'var(--surface)' : 'var(--accent)') + '"/>';
       });
       return h;
     }
@@ -2523,7 +2744,9 @@
           (sel.items.length === 1 && !sel.boxes.length && sel.items[0].t === 'i' && (!sel.items[0].mk || sel.items[0].mk === 'pdf') ? B('crop', 'Crop', '<path d="M6 2v16h16M2 6h16v16"/>') : '') +
           (CV() && sel.items.some(function (it) { return it.t === 's' && !it.cv; }) ? B('tocurve', 'To curve (a ' + curveName() + ' fitted to the line: its points shape it, nudge moves them)', '<path d="M3 18C7 4 15 20 21 6"/><circle cx="3" cy="18" r="1.6" fill="currentColor"/><circle cx="12" cy="11" r="1.6" fill="currentColor"/><circle cx="21" cy="6" r="1.6" fill="currentColor"/>') : '') +
           (sel.items.some(function (it) { return it.cv; }) ? B('topen', 'To pen line (free again: Nudge and Smooth bend it)', '<path d="M3 17c3-5 5 3 8-2s5-7 10-3"/><path d="M15 4l5 5"/>') : '') +
-          (sel.items.length === 1 && sel.items[0].cv && o.toTool ? B('editcurve', 'Edit its points (Curve tool)', '<path d="M4 18C8 6 16 18 20 6"/><rect x="2.5" y="16.5" width="3" height="3" fill="currentColor"/><rect x="18.5" y="4.5" width="3" height="3" fill="currentColor"/>') : '') +
+          (CV() && sel.items.some(function (it) { return it.t === 's' && !(it.cv && it.cv.pa); }) ? B('topath', 'To vector path (its nodes and handles: the Vector tool edits them)', '<path d="M4 19C6 9 12 6 20 5"/><path d="M12 6l8-1-4 6"/><rect x="2.5" y="17.5" width="3.5" height="3.5" fill="currentColor"/>') : '') + // (3.64)
+          (sel.items.length === 1 && sel.items[0].cv && sel.items[0].cv.pa && o.toTool ? B('editpath', 'Edit its nodes (Vector tool)', '<path d="M4 18C8 6 16 18 20 6"/><path d="M12 9.5l2.5 2.5-2.5 2.5-2.5-2.5z" fill="currentColor"/><rect x="2.5" y="16.5" width="3" height="3" fill="currentColor"/><rect x="18.5" y="4.5" width="3" height="3" fill="currentColor"/>') : '') +
+          (sel.items.length === 1 && sel.items[0].cv && !sel.items[0].cv.pa && o.toTool ? B('editcurve', 'Edit its points (Curve tool)', '<path d="M4 18C8 6 16 18 20 6"/><rect x="2.5" y="16.5" width="3" height="3" fill="currentColor"/><rect x="18.5" y="4.5" width="3" height="3" fill="currentColor"/>') : '') +
           (inkSel || sel.boxes.length ? B('arrange', 'Arrange (to the front, to the back)', '<rect x="9" y="9" width="11" height="11" rx="1" fill="currentColor"/><path d="M5 15V5h10"/>') : '') +
           (inkSel || sel.boxes.length ? B('flip', 'Flip, turn 90° (mirror it, or turn it a quarter)', '<path d="M12 3v18" stroke-dasharray="2 2"/><path d="M9 7L4 17h5zM15 7l5 10h-5z"/>') : '') + // (3.60, B3)
           (sel.items.length > 1 || isShape ? B('bool', isShape ? 'Shape: join, cut out, overlap, exclude' : 'Combine shapes: join, cut out, overlap, exclude', '<path d="M3 6h11v11H3z"/><path d="M9 9h12v12H9z"/>') : '') +
@@ -2700,6 +2923,24 @@
         o.notice(act === 'topen' ? 'Pen line: Nudge and Smooth bend it freely now.' : 'Curve: nudge moves its points (or a line\'s end); use the Curve tool to edit, join or break it.');
         return;
       }
+      if (act === 'topath') { // (3.64) a curve or a pen line becomes a vector path of the same shape; the look stays
+        sel.items.slice().forEach(function (it) {
+          if (it.t !== 's' || (it.cv && it.cv.pa)) return;
+          var tc = own(it);
+          if (!tc.cv) {
+            var pr = 0, q3 = null, nq = 0; tc.p.forEach(function (q) { pr += q[2] == null ? 0.5 : q[2]; if (q[3] != null) { q3 = (q3 || 0) + q[3]; nq++; } });
+            var bx = boundsOfPts(tc.p), a0 = tc.p[0], aN = tc.p[tc.p.length - 1];
+            var closed = tc.p.length > 8 && Math.hypot(a0[0] - aN[0], a0[1] - aN[1]) < Math.max(4, 0.06 * Math.hypot(bx.w, bx.h));
+            tc.cv = CV().fit(tc.p, 'bezier', Math.max(0.6, widthOf(tc) * 0.12), closed);
+            tc.cv.pr = Math.round(pr / tc.p.length * 100) / 100; if (nq) tc.cv.q3 = Math.round(q3 / nq * 100) / 100;
+          }
+          tc.cv = CV().path.toPath(tc.cv, 0.4); delete tc.cva; tc.st = 0; cvApply(tc); invalidate(tc);
+        });
+        refreshBox(); done(); renderBar();
+        o.notice('Vector path: the Vector tool (Nodes) moves its nodes and handles.');
+        return;
+      }
+      if (act === 'editpath') { var vid = sel.items[0].id; o.toTool('vector'); self.editPath(vid); return; }
       if (act === 'replace') { replaceStart(); return; }
       if (act === 'copytext') { BX.copyText(sel.boxes.slice()); return; } // (3.58)
       if (act === 'combine') return renderBar('combine');
@@ -3267,6 +3508,7 @@
         if ((opt.lasso.op || 'new') === 'new' && opt.lasso.how !== 'both') setSel(null); return true; // (Tap and lasso keeps it until the loop or tap decides)
       }
       if (tool === 'curve') return curveDown(p);
+      if (tool === 'vector') return vectorDown(p, ev); // (3.64)
       if (tool === 'pen') {
         var L = active();
         if (!editable(L)) { o.notice(L.vis ? 'This layer is locked.' : 'This layer is hidden.'); return false; }
@@ -3298,6 +3540,7 @@
       if (drag.held) return;
       if ((drag.abPend || drag.abMove || drag.abSize || drag.abNew) && abMove(p)) return;
       if (drag.curve) { curveMove(p); return; }
+      if (drag.vec) { vectorMove(p); return; }
       if (drag.guide) { G.drag(drag.guide, p); drawUi(); return; }
       if (drag.crop) { moveCrop(p); return; }
       if (drag.kind) { if (Math.hypot(p[0] - drag.start[0], p[1] - drag.start[1]) > 6 / Z()) { drag.far = true; clearTimeout(drag.holdT); } if (drag.far) applyTransform(p); return; }
@@ -3444,6 +3687,7 @@
       if (!d) return;
       if ((d.abPend || d.abMove || d.abSize || d.abNew) && abUp(d)) return;
       if (d.curve) { curveUp(d, p); return; }
+      if (d.vec) { vectorUp(d, p); return; }
       if (d.guide) { G.end(); drawUi(); return; }
       if (d.lock) { G.highlight(null); drawUi(); }
       if (d.hold) clearTimeout(d.hold.t);
@@ -3599,7 +3843,7 @@
     };
     var nudgeSel = null; // (3.50.0, #140) what was picked when Nudge / Smooth was chosen: ids
     self.setTool = function (t) {
-      if (t !== 'text') finishText(); if (t !== 'curve' && cedit) curveEnd();
+      if (t !== 'text') finishText(); if (t !== 'curve' && cedit) curveEnd(); if (t !== 'vector' && vedit) vEnd();
       if (t === 'nudge' && tool !== 'nudge') { nudgeSel = null; if (sel && sel.items.length) { nudgeSel = {}; sel.items.forEach(function (it) { nudgeSel[it.id] = 1; }); } }
       tool = t; if (t !== 'lasso') setSel(null); if (t !== 'artboard' && t !== 'lasso') abSel = null; cursor = null; drawUi();
     };

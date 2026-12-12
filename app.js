@@ -1092,7 +1092,7 @@
     // (3.43, #152) With a drawing tool in hand (pen, curve, eraser, fill, nudge, guide), a text box doesn't take the
     // keyboard: no typing into the page and no text formatting bar. The Text tool, Hand, Lasso and Link still can.
     focus: function (ed) {
-      if ({ pen: 1, curve: 1, erase: 1, nudge: 1, fill: 1, guide: 1, artboard: 1 }[PREF.tool]) { var ae = document.activeElement; if (ae && ae.blur && ae.closest && ae.closest('.ProseMirror')) ae.blur(); return; }
+      if ({ pen: 1, curve: 1, vector: 1, erase: 1, nudge: 1, fill: 1, guide: 1, artboard: 1 }[PREF.tool]) { var ae = document.activeElement; if (ae && ae.blur && ae.closest && ae.closest('.ProseMirror')) ae.blur(); return; }
       showFmt(true);
     },
     blur: function () { setTimeout(function () { if (!S.canvas || !S.canvas.active() || !document.activeElement.closest || !document.activeElement.closest('.ProseMirror')) showFmt(false); }, 120); },
@@ -1124,6 +1124,11 @@
       S.curveSt = st; if (st.editing && st.kind) INKOPT.curve.k = st.kind;
       if (PREF.tool !== 'curve') return;
       if ($('tools').classList.contains('opts')) setTool('curve'); else updatePenQuick();
+    },
+    vectorInfo: function (st) { // (3.64) the path being drawn or edited: the Vector card and quick panel follow it
+      S.vecSt = st; if (st.want) INKOPT.vector.m = st.want;
+      if (PREF.tool !== 'vector') return;
+      if ($('tools').classList.contains('opts')) setTool('vector'); else updatePenQuick();
     },
     navPref: function (on) { if (!!PREF.nav !== !!on) { PREF.nav = !!on; savePref(); if ($('navState')) $('navState').textContent = on ? 'On' : 'Off'; } }, // (3.39) the navigator button
     imageUrl: function (src) { return isLocalRef(src) ? attachmentUrl(refName(src)) : Promise.resolve(src); },
@@ -1635,7 +1640,7 @@
   }
   function eyeBtn(attr) { return window.EyeDropper ? '<button type="button" class="swatch eyed" ' + attr + ' aria-label="Pick a colour from the screen" title="Pick a colour from the screen">' + icon('pipette') + '</button>' : ''; }
   var INKOPT = { guide: { snap: true }, pen: { b: 'pen', c: 'ink', s: 3, o: 1 }, erase: { m: 'stroke', s: 14 }, nudge: { m: 'nudge', r: 48, k: 0.8 }, fill: { m: 'lasso', c: '#f2c94c', o: 1 },
-    lasso: { m: 'most', how: 'loop', sc: 'all' }, curve: { k: 'bspline', how: 'points' }, artboard: { m: 'mid' }, text: { font: '"Google Sans", Roboto, system-ui, sans-serif', fs: 32, c: 'ink', o: 1 } };
+    lasso: { m: 'most', how: 'loop', sc: 'all' }, curve: { k: 'bspline', how: 'points' }, vector: { m: 'pen' }, artboard: { m: 'mid' }, text: { font: '"Google Sans", Roboto, system-ui, sans-serif', fs: 32, c: 'ink', o: 1 } };
   (function migrate() { // settings saved by earlier versions
     if (PREF.ink) { Object.keys(INKOPT).forEach(function (k) { Object.assign(INKOPT[k], PREF.ink[k] || {}); }); }
     else if (PREF.pen) { INKOPT.pen.c = PREF.pen.c || 'ink'; INKOPT.pen.s = PREF.pen.s || 3; }
@@ -1649,6 +1654,8 @@
     }
     // 3.42: the Curve tool goes next to the Pen in an order the user has set.
     if (PREF.toolOrder && PREF.toolOrder.indexOf('curve') < 0) { var pi0 = PREF.toolOrder.indexOf('pen'); PREF.toolOrder.splice(pi0 < 0 ? PREF.toolOrder.length : pi0 + 1, 0, 'curve'); }
+    // 3.64: the Vector tool goes after the Curve tool in an order the user has set.
+    if (PREF.toolOrder && PREF.toolOrder.indexOf('vector') < 0) { var cu0 = PREF.toolOrder.indexOf('curve'); PREF.toolOrder.splice(cu0 < 0 ? PREF.toolOrder.length : cu0 + 1, 0, 'vector'); }
     // 3.52 (#145): the Artboard tool goes after Guides in an order the user has set.
     if (PREF.toolOrder && PREF.toolOrder.indexOf('artboard') < 0) { var gi0 = PREF.toolOrder.indexOf('guide'); PREF.toolOrder.splice(gi0 < 0 ? PREF.toolOrder.length : gi0 + 1, 0, 'artboard'); }
     // 3.57: Transcribe goes after Voice in an order the user has set.
@@ -1854,9 +1861,29 @@
             CA('close', 'Close loop', 'Joins this curve\'s two ends', cs.closed) +
             CA('topen', 'To pen line', 'Free again: Nudge and Smooth bend it')) +
           (cs.w != null ? G('<label class="oslider">Pull of this point<input type="range" data-cw min="-100" max="100" value="' + Math.round(Math.log(cs.w) / Math.LN10 * 50) + '"></label>' + HINT('×' + (Math.round(cs.w * 100) / 100))) : '') : '') +
-        G(HINT(cs ? 'Drag a point to move it; tap the curve to add one. Tap an end, then another curve\'s end, then Join (or drag an end onto it). Tap empty space to let go.' :
+        G(HINT(cs ? 'Drag a point to move it; tap the curve to add one. Tap an end, then another curve\'s end, then Join. Tap empty space to let go.' :
           chw === 'trace' ? 'Draw over a sketch: it becomes a curve you can edit. Tap a curve to edit it.' : 'Tap to place points; tap the last one again to finish. Tap a curve to edit it.')) +
         G(HINT('Look: the Pen\'s brush, colour and size. Nudge moves a curve\'s nearest point; Erase › Slice leaves curves.'));
+    } else if (t === 'vector') {
+      // (3.64) Vector paths: nodes that are sharp, smooth or symmetric; straight or curved segments; Join and Break only when tapped.
+      var vs = (S.vecSt && S.vecSt.editing) ? S.vecSt : null, vm = o.vector.m === 'node' ? 'node' : 'pen';
+      var VA = function (a, label, tip, dis, v, on) { return '<button type="button" class="ochip" data-vact="' + a + '"' + (v ? ' data-v="' + v + '"' : '') + ' title="' + tip + '"' + (on != null ? ' aria-pressed="' + !!on + '"' : '') + (dis ? ' aria-disabled="true" style="opacity:.45"' : '') + '>' + label + '</button>'; };
+      var none = !vs || !vs.picks;
+      html = G(chip('Pen', 'data-set="vector.m" data-v="pen" title="Tap for a sharp node, drag for a smooth one; tap the first node to close, the last one to finish"', vm === 'pen') +
+          chip('Nodes', 'data-set="vector.m" data-v="node" title="Tap a path; tap or box nodes to pick them, drag them, drag their handles"', vm === 'node')) +
+        (vs ? '<div class="olabel">This path' + (vs.build ? ' (placing nodes)' : '') + ': ' + vs.n + (vs.n === 1 ? ' node' : ' nodes') + (vs.closed ? ', closed' : '') + (vs.picks ? ' · ' + vs.picks + ' picked' : '') + '</div>' +
+          G(VA('done', vs.build ? 'Finish' : 'Done', 'Stop editing this path') + VA('all', 'All nodes', 'Pick every node')) +
+          '<div class="olabel">Nodes picked</div>' +
+          G(VA('type', 'Sharp', 'A corner: its handles move on their own', none, 'c', vs.type === 'c') + VA('type', 'Smooth', 'Its handles stay in line', none, 's', vs.type === 's') +
+            VA('type', 'Symmetric', 'Its handles stay in line and as long', none, 'y', vs.type === 'y')) +
+          G(VA('straight', 'Straight', 'The segments at the picked nodes (none picked: all) become straight lines') + VA('curved', 'Curved', 'The straight segments at the picked nodes (none picked: all) bend into a smooth curve') +
+            VA('del', 'Delete', 'Takes the picked nodes away', none)) +
+          G(VA('break', 'Break', 'Opens the path at the picked node (an open one becomes two)', !vs.canBreak) +
+            VA('join', 'Join', 'Tap an end node, then an end node of another path (or the other end of this one), then Join', !vs.canJoin) +
+            VA('close', 'Close', 'Joins this path\'s two ends', vs.closed || vs.n < 2)) : '') +
+        G(HINT(vm === 'pen' ? 'Tap for a sharp node, drag for a smooth one (the drag pulls out its handles). Tap the first node to close the path, the last one (or Finish) to stop. Tap an open end of a path or curve to go on drawing from it.' :
+          'Tap a path or curve to see its nodes. Tap a node to pick it, hold to add or take one out, drag on empty space to box several; drag nodes or handles to move them. Tap the path to add a node, drag it to bend it. Tap empty space to let go.')) +
+        G(HINT('Look: the Pen\'s brush, colour and size. Nothing joins by itself: pick two ends and tap Join. A curve becomes a path when you change it here.'));
     } else if (t === 'erase') {
       html = G(chip('Whole stroke', 'data-k="erase" data-m="stroke"', o.erase.m === 'stroke') + chip('Slice', 'data-k="erase" data-m="slice"', o.erase.m === 'slice') +
         slider('Size', 'erase', 's', 3, 60, o.erase.s));
@@ -1928,7 +1955,7 @@
         G(HINT('Move it: drag its outline, or hold its name and drag (with any tool). Tap its outline or name to pick it with everything on it: drag a corner or side to resize (over things takes them in); its bar has Name, Export (a picture cut to its edge), Delete and Delete with contents. Connect joins artboards too.')) +
         (abs.length ? '<div class="olabel">On this page</div>' + G(abs.map(function (a) { return chip(esc(a.n || 'Artboard'), 'data-abgo="' + esc(a.id) + '" title="Go there"', false); }).join('')) : '');
     }
-    var NAMES = { hand: 'Hand', type: 'Text', text: 'Text art', pen: 'Pen', curve: 'Curve', erase: 'Erase', lasso: 'Select', nudge: 'Nudge / Smooth', fill: 'Fill', guide: 'Guides', select: 'Move', artboard: 'Artboard', paper: 'Paper', link: 'Connect' }; // (3.54) Paper's card, and Connect's (its title read "undefined")
+    var NAMES = { hand: 'Hand', type: 'Text', text: 'Text art', pen: 'Pen', curve: 'Curve', vector: 'Vector', erase: 'Erase', lasso: 'Select', nudge: 'Nudge / Smooth', fill: 'Fill', guide: 'Guides', select: 'Move', artboard: 'Artboard', paper: 'Paper', link: 'Connect' }; // (3.54) Paper's card, and Connect's (its title read "undefined")
     if (html) html = '<div class="ohead"><b>' + NAMES[t] + '</b><button type="button" data-act="side" title="Move the tools to the other side" aria-label="Move the tools to the other side">⇄</button>' +
       '<button type="button" data-act="closeopts" aria-label="Close">×</button></div>' + html;
     $('penOpts').innerHTML = html;
@@ -1947,7 +1974,8 @@
     lasso: ['lasso', 'how', [['loop', 'Lasso'], ['tap', 'Tap']]],
     nudge: ['nudge', 'm', [['nudge', 'Nudge'], ['smooth', 'Smooth']]],
     curve: ['curve', 'k', [['line', 'Line', 'Line'], ['catmull', 'C-R', 'Catmull-Rom'], ['bezier', 'Bézier', 'Bézier'], ['bspline', 'B-sp', 'B-spline'], ['nurbs', 'NURBS', 'NURBS'], ['tspline', 'T-sp', 'T-spline']]],
-    fill: ['fill', 'm', [['lasso', 'Shape'], ['tap', 'Tap area']]]
+    fill: ['fill', 'm', [['lasso', 'Shape'], ['tap', 'Tap area']]],
+    vector: ['vector', 'm', [['pen', 'Pen', 'Pen: tap for sharp nodes, drag for smooth ones'], ['node', 'Nodes', 'Nodes: pick, move and change them']]] // (3.64)
   };
   var QUICK2 = { // a second choice under the first: for the Lasso, what it picks (3.24.1; New / Add / Remove moved into its card)
     curve: ['curve', 'how', [['points', 'Points', 'Tap to place points'], ['trace', 'Trace', 'Draw over a sketch: a curve is fitted to it']]],
@@ -1968,6 +1996,7 @@
       if (t === 'lasso' && INKOPT.lasso.how === 'tap') { Q2 = null; tq.innerHTML += '<hr><span class="qhint">Tap picks one.<br>Hold adds it or takes it out.<br>Tap empty space: clear.</span>'; }
       if (Q2) { var c2 = INKOPT[Q2[0]][Q2[1]] || Q2[2][0][0]; tq.innerHTML += '<hr>' + Q2[2].map(function (v) { return '<button type="button" data-q2="' + v[0] + '" aria-label="' + v[2] + '" aria-pressed="' + (c2 === v[0]) + '">' + v[1] + '</button>'; }).join(''); }
       if (t === 'curve' && S.curveSt && S.curveSt.editing) tq.innerHTML += '<hr><button type="button" data-qc="done">' + (S.curveSt.building ? 'Finish' : 'Done') + '</button>';
+      if (t === 'vector' && S.vecSt && S.vecSt.editing) tq.innerHTML += '<hr><button type="button" data-qv="done">' + (S.vecSt.build ? 'Finish' : 'Done') + '</button>';
     }
     if (!sized) return;
     var inp = q.querySelector('input'), dot = q.querySelector('.pq-dot');
@@ -2039,9 +2068,11 @@
     var b2 = e.target.closest('[data-q2]'), Q2 = QUICK2[PREF.tool];
     if (b2 && Q2) { INKOPT[Q2[0]][Q2[1]] = b2.dataset.q2; applyInk(); savePref(); updatePenQuick(); return; }
     var bc = e.target.closest('[data-qc]'); if (bc && S.canvas) { S.canvas.ink().curveAct(bc.dataset.qc); return; }
+    var bv = e.target.closest('[data-qv]'); if (bv && S.canvas) { S.canvas.ink().vectorAct(bv.dataset.qv); return; }
     var b = e.target.closest('[data-q]'), Q = QUICK[PREF.tool]; if (!b || !Q) return;
     INKOPT[Q[0]][Q[1]] = b.dataset.q; applyInk(); savePref();
     if (PREF.tool === 'curve' && Q[1] === 'k' && S.canvas) S.canvas.ink().curveAct('kind', b.dataset.q);
+    if (PREF.tool === 'vector' && S.canvas) S.canvas.ink().vectorAct('mode', b.dataset.q);
     if (!$('penOpts').classList.contains('hidden')) setTool(PREF.tool); else updatePenQuick();
   });
   $('penQuick').addEventListener('pointerdown', function (e) { e.stopPropagation(); if (e.target.closest('.pq-dot')) e.preventDefault(); });
@@ -2178,7 +2209,7 @@
   }
   function showOpts(on) {
     if (on && S.cardAct) setTool(PREF.tool); // (3.57) the Voice or Transcribe card was open: the tool's own card replaces it
-    else if (on && (PREF.tool === 'type' || PREF.tool === 'paper') && !$('tools').classList.contains('opts')) setTool(PREF.tool); // the Text card: for the box in use now (3.28)
+    else if (on && (PREF.tool === 'type' || PREF.tool === 'paper' || PREF.tool === 'vector') && !$('tools').classList.contains('opts')) setTool(PREF.tool); // the Text card: for the box in use now (3.28)
     if (!on && S.cardAct) { S.cardAct = null; actLit(); }
     $('tools').classList.toggle('opts', !!on);
     if (on) { oneCard('opts'); placeOpts(); }
@@ -2215,7 +2246,7 @@
   // ---- Workspaces (3.40, #117): Write, Draw, Links, Board on the same page. Hand, Select and Layers are in every
   // workspace (and Colours in every tool's card); each workspace adds its own tools. "All tools" shows everything,
   // so no tool is ever out of reach. Only which tools show changes: the page, and what is on it, stays the same.
-  var WS = { write: ['type', 'text'], draw: ['pen', 'curve', 'erase', 'nudge', 'fill', 'guide'], board: ['paper', 'artboard', 'link', 'image'], talk: ['voice', 'transcribe'], all: null }; // (3.57) Transcribe in Talk // (3.55, #216/#217) Talk: Voice only; Board: Paper, Artboard, Connect, Image (Text, Pen, Erase in Write/Draw and All) // (3.54) Voice only in Talk, Artboard only in Board, Paper its own tool in Board // (3.53) Talk: voice notes // (3.52, #145) Artboard in Draw and Board // (3.41.1, #121/#123/#126/#127) tidied; Links folded into Board
+  var WS = { write: ['type', 'text'], draw: ['pen', 'curve', 'vector', 'erase', 'nudge', 'fill', 'guide'], board: ['paper', 'artboard', 'link', 'image'], talk: ['voice', 'transcribe'], all: null }; // (3.57) Transcribe in Talk // (3.55, #216/#217) Talk: Voice only; Board: Paper, Artboard, Connect, Image (Text, Pen, Erase in Write/Draw and All) // (3.54) Voice only in Talk, Artboard only in Board, Paper its own tool in Board // (3.53) Talk: voice notes // (3.52, #145) Artboard in Draw and Board // (3.41.1, #121/#123/#126/#127) tidied; Links folded into Board
   var WS_ORDER = ['write', 'draw', 'board', 'talk', 'all'], WS_NOCOL = { board: 1, talk: 1 }; // (3.55, #216/#217) no Colours button in Board and Talk (the Paper and Connect cards keep their colours)
   var WS_SHARED = ['hand', 'lasso', 'layers'], WS_NAMES = { all: 'All tools', write: 'Write', draw: 'Draw', links: 'Links', board: 'Board', talk: 'Talk' }, WS_SHORT = { all: 'All', write: 'W', draw: 'D', links: 'L', board: 'B', talk: 'T' };
   // (3.41.3, #129) Each workspace has its own little picture and colour on its button (and in its list)
@@ -2833,8 +2864,9 @@
     if (b.dataset.editdef) { var dd = MYSTYLES.filter(function (d) { return d.id === b.dataset.editdef; })[0]; if (dd) editStyle(dd.k, dd); return; }
     if (b.dataset.brush) { switchPen(function () { INKOPT.pen.b = b.dataset.brush; }); return setTool('pen'); }
     if (b.dataset.m) { INKOPT[b.dataset.k].m = b.dataset.m; return setTool(PREF.tool); }
-    if (b.dataset.set) { var kv = b.dataset.set.split('.'); INKOPT[kv[0]][kv[1]] = b.dataset.v; if (kv[0] === 'curve' && kv[1] === 'k' && S.canvas) { applyInk(); S.canvas.ink().curveAct('kind', b.dataset.v); } return setTool(PREF.tool); }
+    if (b.dataset.set) { var kv = b.dataset.set.split('.'); INKOPT[kv[0]][kv[1]] = b.dataset.v; if (kv[0] === 'curve' && kv[1] === 'k' && S.canvas) { applyInk(); S.canvas.ink().curveAct('kind', b.dataset.v); } if (kv[0] === 'vector' && S.canvas) { applyInk(); S.canvas.ink().vectorAct('mode', b.dataset.v); } return setTool(PREF.tool); }
     if (b.dataset.cact) { if (S.canvas) S.canvas.ink().curveAct(b.dataset.cact); return; }
+    if (b.dataset.vact) { if (S.canvas) S.canvas.ink().vectorAct(b.dataset.vact, b.dataset.v); return; } // (3.64) a dimmed one says what it needs
     if (b.dataset.eyek) { var ek = b.dataset.eyek; eyedrop(function (c) { INKOPT[ek].c = c; noteColour(c); applyInk(); savePref(); setTool(PREF.tool); }); return; }
     if (b.dataset.sw) { INKOPT[b.dataset.sw].c = b.dataset.c; noteColour(b.dataset.c); applyInk(); savePref(); return setTool(PREF.tool); }
     if (b.dataset.pnew) { S.canvas.addPaper(b.dataset.pnew, b.dataset.pnew === 'sticky' ? (PREF.stickyC || STICKY_C[0]) : null); return setTool(PREF.tool === 'paper' ? 'paper' : 'type'); }
@@ -5553,6 +5585,10 @@
   var A = 'var(--accent)', Y = '#f2c94c', INKC = 'var(--ink)', MUT = 'var(--muted)', SOFT = 'var(--accent-soft)', SURF = 'var(--surface)', RULE = 'var(--rule)';
   function art(inner) { return '<svg viewBox="0 0 240 140" class="wn-art" aria-hidden="true">' + inner + '</svg>'; }
   var SLIDES = [
+    { t: 'A Vector tool', d: 'Draw, next to Curve: a Vector tool with a Pen and Nodes, like Affinity\'s. Pen: tap for a sharp node, drag for a smooth one (the drag pulls out its handles); tap the first node to close the path, the last one or Finish to stop. Nodes: tap a path, tap a node (hold to add more, or drag a box round several), drag nodes and handles, tap the path to add a node or drag it to bend it; the card makes nodes sharp, smooth or symmetric, sides straight or curved, and has Delete, Break, Join and Close. Nothing joins by itself any more, in the Curve tool too, and a line joined to a curve keeps both shapes. Select › To vector path turns a curve or a pen line into one.',
+      a: art('<path d="M40 112L84 52C100 30 140 30 156 52L196 104" fill="none" stroke="' + INKC + '" stroke-width="3" stroke-linecap="round"/><path d="M60 40L108 64" stroke="' + A + '" stroke-width="1.5"/><circle cx="60" cy="40" r="5" fill="' + SURF + '" stroke="' + A + '" stroke-width="2"/><circle cx="108" cy="64" r="5" fill="' + SURF + '" stroke="' + A + '" stroke-width="2"/>' +
+        '<path d="M40 104l8 8-8 8-8-8z" fill="' + SURF + '" stroke="' + A + '" stroke-width="2"/><circle cx="84" cy="52" r="7" fill="' + A + '"/><path d="M196 96l8 8-8 8-8-8z" fill="' + SURF + '" stroke="' + A + '" stroke-width="2"/>' +
+        '<g transform="translate(196 22)"><path d="M12 3l6 9.5L15 20H9l-3-7.5z" fill="' + SURF + '" stroke="' + INKC + '" stroke-width="1.8" stroke-linejoin="round"/><path d="M12 3v7.4" stroke="' + INKC + '" stroke-width="1.8"/><circle cx="12" cy="12" r="1.6" fill="' + INKC + '"/></g>') },
     { t: 'Paper is an artboard; text turns', d: 'A sticky, card, sheet or cardboard is now an artboard with a paper look: what you draw, type or drop on it, or drag onto it, belongs to it and moves with it; putting paper under things already there doesn\'t take them in. Making or resizing an artboard over things takes them in. Tap a paper (or loop all the way round it) to pick it with everything on it; tap an artboard\'s outline or name to pick it. Connect joins artboards too. In Select, the turn handle now turns text boxes, and you can type in them turned.',
       a: art('<rect x="40" y="24" width="120" height="96" rx="4" fill="#f7e27a" stroke="' + RULE + '"/><path d="M56 48h60M56 62h46" stroke="#2b2723" stroke-width="3" stroke-linecap="round"/><path d="M66 92c10-14 22-14 32 0s22 14 32 0" fill="none" stroke="' + A + '" stroke-width="3" stroke-linecap="round"/>' +
         '<rect x="40" y="10" width="34" height="11" rx="3" fill="' + A + '"/><g transform="rotate(-14 196 74)"><rect x="168" y="56" width="62" height="36" rx="5" fill="' + SURF + '" stroke="' + A + '" stroke-width="1.5"/><path d="M178 70h40M178 80h28" stroke="' + INKC + '" stroke-width="3" stroke-linecap="round"/></g>') },
