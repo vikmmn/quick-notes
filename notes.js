@@ -75,6 +75,7 @@
         if (o.st) cur.st = String(o.st); // (3.35) paper: 'sticky' | 'card' | 'sheet' | 'kraft'
         if (o.sc) cur.sc = String(o.sc); // its colour
         if (o.h) cur.h = +o.h; // its height (paper keeps its size; plain text grows with what is in it)
+        if (o.ab) cur.ab = String(o.ab); // (3.63, #238) the artboard (or paper) it belongs to
         if (o.l) cur.l = String(o.l); // the drawing layer the text belongs to (hidden, locked and faded with it)
         if (o.z != null) cur.z = String(o.z); // the drawing item it sits just in front of ('' = the back of its layer)
         if (o.au && typeof o.au === 'object') cur.au = { f: String(o.au.f || ''), s: +o.au.s || 0, e: +o.au.e || 0 }; // (3.53) a card from a voice note: its part of the recording (file in Attachments, start, end in seconds)
@@ -86,7 +87,39 @@
     var lead = before.join('\n').trim();
     if (lead || !boxes.length) boxes.unshift({ id: 'b0', x: 0, y: 0, w: null, lines: [lead] });
     boxes.forEach(function (b) { b.md = b.lines.join('\n').replace(/^\n+|\s+$/g, ''); delete b.lines; });
+    ink = paperIn(boxes, ink);
     return { boxes: boxes, ink: ink, links: links };
+  }
+  // (3.63, #238, Founder OK 12 Dec) Paper is an artboard with a paper look. In the file its entry in the drawing's artboard
+  // list ("ab") keeps the look (st kind, sc colour, mh its height) and its own text box (tb); that box is written as plain
+  // text, so 3.52–3.62 show an artboard holding the text and older versions still show the text. Here the box gets its look
+  // back from the entry (where the entry is wins: it is the paper). Paper from before 3.63 (a box with a look) gets its entry,
+  // with an id made from the box's, so every device (and both sides of a merge) make the same one. An entry whose text box
+  // is missing (an older version leaves an empty plain box out) gets an empty one back. Pure: also used for the device copy.
+  var PAPER_SZ = { sticky: [200, 200], card: [300, 180], sheet: [520, 700], kraft: [380, 280] };
+  function paperIn(boxes, ink) {
+    if (!Array.isArray(boxes)) return ink;
+    ink = Array.isArray(ink) ? ink : [];
+    var host = null, byTb = {}, ids = {}, byId = {};
+    ink.forEach(function (l) { if (!l || !Array.isArray(l._ab)) return; if (!host) host = l; l._ab.forEach(function (a) { if (!a || !a.id) return; ids[a.id] = 1; if (a.tb && a.st) byTb[a.tb] = a; }); });
+    boxes.forEach(function (b) { byId[b.id] = b; });
+    Object.keys(byTb).forEach(function (tb) { if (!byId[tb]) { var a = byTb[tb], nb = { id: tb, x: +a.x || 0, y: +a.y || 0, w: +a.w || null, md: '' }; boxes.push(nb); byId[tb] = nb; } });
+    var made = [];
+    boxes.forEach(function (b) {
+      var a = byTb[b.id];
+      if (a) { b.st = String(a.st); if (a.sc) b.sc = String(a.sc); else delete b.sc; b.h = +a.mh || +a.h || PAPER_SZ[b.st] && PAPER_SZ[b.st][1] || 200; b.x = +a.x || 0; b.y = +a.y || 0; if (a.w) b.w = +a.w; delete b.ab; return; }
+      if (!b.st) return;
+      var sz = PAPER_SZ[b.st] || [200, 200], id = 'p' + b.id;
+      if (ids[id]) return; // (an id already used by something else: the page makes one when it opens)
+      var w = +b.w || sz[0], h = +b.h || sz[1], na = { id: id, x: Math.round(b.x * 10) / 10, y: Math.round(b.y * 10) / 10, w: w, h: h, tb: b.id, st: b.st, mh: Math.round(h) };
+      if (b.sc) na.sc = b.sc;
+      made.push(na); ids[id] = 1; delete b.ab;
+    });
+    if (made.length) {
+      if (!host) { if (!ink.length) ink.push({ id: 'L1', name: 'Layer 1', vis: true, lock: false, op: 1, blend: 'normal', clip: false, items: [] }); host = ink[0]; } // (a fixed id: both sides of a merge make the same layer)
+      host._ab = (host._ab || []).concat(made);
+    }
+    return ink;
   }
   function hasInk(n) { return !!(n && window.QNInk && window.QNInk.hasInk(n.ink)); }
   function isPlain(n) {
@@ -102,6 +135,7 @@
   function round(v) { return Math.round(v * 10) / 10; }
   function canvasText(n) {
     if (isPlain(n)) return String(n.boxes[0].md || '').replace(/\s+$/, '');
+    var tbs = {}; (n.ink || []).forEach(function (l) { (l && l._ab || []).forEach(function (a) { if (a && a.tb && a.st) tbs[a.tb] = 1; }); }); // (3.63, #238) paper's own text boxes
     var parts = readingOrder(n.boxes).map(function (b) {
       var meta = { id: b.id, x: Math.round(b.x), y: Math.round(b.y), w: b.w ? Math.round(b.w) : null };
       if (b.l) meta.l = b.l;
@@ -111,7 +145,8 @@
       if (b.ls) meta.ls = b.ls;
       if (b.ps != null) meta.ps = b.ps;
       if (b.tk != null) meta.tk = b.tk;
-      if (b.st) { meta.st = b.st; if (b.sc) meta.sc = b.sc; if (b.h) meta.h = Math.round(b.h); }
+      if (b.st && !tbs[b.id]) { meta.st = b.st; if (b.sc) meta.sc = b.sc; if (b.h) meta.h = Math.round(b.h); } // (3.63) paper's look is kept in its artboard entry
+      if (b.ab && !tbs[b.id]) meta.ab = b.ab;
       if (b.z != null) meta.z = b.z;
       if (b.au) meta.au = { f: b.au.f || '', s: Math.round((+b.au.s || 0) * 10) / 10, e: Math.round((+b.au.e || 0) * 10) / 10 };
       if (b.au && b.au2 && b.au2.length) meta.au2 = b.au2.map(function (q) { return { f: q.f || '', s: Math.round((+q.s || 0) * 10) / 10, e: Math.round((+q.e || 0) * 10) / 10 }; });
@@ -171,6 +206,7 @@
     if (!n.boxes) { var c = parseCanvas(n.body || ''); n.boxes = c.boxes; n.ink = c.ink; n.links = c.links; }
     if (!Array.isArray(n.links)) n.links = [];
     n.ink = n.ink && n.ink.length ? window.QNInk.normalize(n.ink) : [];
+    n.ink = paperIn(n.boxes, n.ink); // (3.63, #238) paper kept on this device before 3.63
     if (n.folderId === undefined) n.folderId = null;
     delete n.kind; delete n.folder;
     n.body = bodyOf(n);

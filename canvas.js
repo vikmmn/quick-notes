@@ -205,6 +205,7 @@
       layers: ink, svg: svg, stage: stage, margin: M, boxes: boxApi(),
       toPage: function (cx, cy) { var r = hostRect(), w = toWorld(cx - r.left, cy - r.top); return [w[0] - M, w[1] - M]; }, // (3.52, #145) a point on screen, on the page
       fingerScrolls: function () { return !fingerDraws(); },
+      labelDown: function (ev, a) { if (tool !== 'link' || !a) return false; linkStart(ev, a.tb || a.id); return true; }, // (3.63, #238) Connect from an artboard's name label
       artboard: function (k, a) { if (k === 'export') self.exportArtboard(a.id); else if (hooks.artboard) hooks.artboard(k, a); },
       changed: function () { changed('ink'); },
       notice: function (t) { if (hooks.notice) hooks.notice(t); },
@@ -230,7 +231,7 @@
     // A version for undo: the text boxes as text, the drawing as its layers and the (unchanging) items in them.
     // Items are shared between versions, never copied: ink.js swaps in a copy before changing one.
     function copyLayers(ls) { return ls.map(function (l) { var c = {}; for (var k in l) c[k] = l[k]; c.items = l.items.slice(); return c; }); }
-    function snapshot() { return { boxes: JSON.stringify(boxes.map(function (b) { var o = { id: b.id, x: b.x, y: b.y, w: b.w, md: b.md }; if (b.l) o.l = b.l; if (b.r) o.r = b.r; if (b.g) o.g = b.g; if (b.co) o.co = b.co; if (b.z != null) o.z = b.z; if (b.ls) o.ls = b.ls; if (b.ps != null) o.ps = b.ps; if (b.tk != null) o.tk = b.tk; if (b.st) { o.st = b.st; o.sc = b.sc; o.h = b.h; } if (b.au) { o.au = b.au; if (b.au2) o.au2 = b.au2; } return o; })), ink: copyLayers(ink), links: JSON.stringify(links) }; }
+    function snapshot() { return { boxes: JSON.stringify(boxes.map(function (b) { var o = { id: b.id, x: b.x, y: b.y, w: b.w, md: b.md }; if (b.l) o.l = b.l; if (b.r) o.r = b.r; if (b.g) o.g = b.g; if (b.co) o.co = b.co; if (b.z != null) o.z = b.z; if (b.ls) o.ls = b.ls; if (b.ps != null) o.ps = b.ps; if (b.tk != null) o.tk = b.tk; if (b.st) { o.st = b.st; o.sc = b.sc; o.h = b.h; } if (b.ab) o.ab = b.ab; if (b.au) { o.au = b.au; if (b.au2) o.au2 = b.au2; } return o; })), ink: copyLayers(ink), links: JSON.stringify(links) }; }
     function sameAs(a, b) {
       if (!b || a.boxes !== b.boxes || a.links !== b.links || a.ink.length !== b.ink.length) return false;
       for (var i = 0; i < a.ink.length; i++) {
@@ -285,6 +286,11 @@
     };
     function changed(kind) {
       blocksC = null;
+      if (eng && eng.abSync) { // (3.63, #238) paper and artboards kept in step; new things join what they were put on
+        eng.abSync();
+        var lids = {}; boxes.forEach(function (b) { lids[b.id] = 1; }); eng.abIds().forEach(function (id) { lids[id] = 1; });
+        for (var k = links.length - 1; k >= 0; k--) if (!lids[links[k].a] || !lids[links[k].b]) links.splice(k, 1); // a connector goes with the thing at either end
+      }
       applyBoxLayers();
       hooks.change(kind);
       if (kind === 'text') { clearTimeout(textTimer); textTimer = setTimeout(record, 700); }
@@ -420,18 +426,33 @@
         return e && (String(b.md || '').trim() || b.st) && (!L || (L.vis !== false && !L.lock)); // (3.60, #231, #232) paper can be picked empty
       }
       function lid(b) { var L = layerOfBox(b); return L ? L.id : null; }
-      function rect(b) { var e = editors[b.id]; return { x: b.x, y: b.y, w: e ? e.el.offsetWidth : (b.w || 160), h: e ? e.el.offsetHeight : 32 }; }
+      function rect(b) { var e = editors[b.id], r = { x: b.x, y: b.y, w: e ? e.el.offsetWidth : (b.w || 160), h: e ? e.el.offsetHeight : 32 }; if (b.r) r.r = b.r; return r; }
+      function unturn(r, x, y) { // (3.63, #239) a point on the page as seen by a turned box (turned about its middle)
+        if (!r.r) return [x, y];
+        var cx = r.x + r.w / 2, cy = r.y + r.h / 2, c = Math.cos(-r.r), s = Math.sin(-r.r), dx = x - cx, dy = y - cy;
+        return [cx + dx * c - dy * s, cy + dx * s + dy * c];
+      }
+      function corners(r) {
+        var cs = [[r.x, r.y], [r.x + r.w, r.y], [r.x + r.w, r.y + r.h], [r.x, r.y + r.h]]; if (!r.r) return cs;
+        var cx = r.x + r.w / 2, cy = r.y + r.h / 2, c = Math.cos(r.r), s = Math.sin(r.r);
+        return cs.map(function (q) { var dx = q[0] - cx, dy = q[1] - cy; return [cx + dx * c - dy * s, cy + dx * s + dy * c]; });
+      }
       return {
         // What is in front (3.18.2): each box sits just above one drawing item (z), at a depth (zp) kept for when
         // that item goes; the engine works out the order and gives each box its place in the stack (zIndex).
-        list: function () { return boxes.map(function (b) { return { id: b.id, l: b.l || null, z: b.z, zp: zPos[b.id], zt: zTie[b.id] }; }); },
+        list: function () { return boxes.map(function (b) { return { id: b.id, l: b.l || null, z: b.z, zp: zPos[b.id], zt: zTie[b.id], ab: b.ab || null, g: b.g || null }; }); },
+        // (3.63, #238) Paper on the page (each is an artboard with a paper look), and which artboard a text box belongs to.
+        papers: function () { return boxes.filter(function (b) { return b.st; }).map(function (b) { var e = editors[b.id]; return { id: b.id, x: b.x, y: b.y, w: b.w || (e ? e.el.offsetWidth : PAPER[b.st].w), h: b.h || PAPER[b.st].h, st: b.st, sc: b.sc || '' }; }); },
+        setAb: function (id, ab) { var b = byId(id); if (!b) return; if (ab && !b.st) b.ab = ab; else delete b.ab; },
+        // (3.63, #239) Turning a text box (paper stays straight: it is an artboard).
+        turn: function (id, r) { var b = byId(id), e = editors[id]; if (!b || b.st) return; r = Math.atan2(Math.sin(r), Math.cos(r)); if (Math.abs(r) < 0.002) delete b.r; else b.r = Math.round(r * 1000) / 1000; if (e) e.el.style.transform = b.r ? 'rotate(' + b.r + 'rad)' : ''; },
         setTie: function (id, t) { zTie[id] = t; },
         setAnchor: function (id, z) { var b = byId(id); if (b) b.z = z || ''; },
         setPos: function (id, pos) { zPos[id] = pos; },
         setZ: function (id, z) { zIdx[id] = z; var e = editors[id]; if (e) e.el.style.zIndex = z; },
         rect: function (id) { var b = byId(id); return b ? rect(b) : null; },
         at: function (x, y, okL) {
-          for (var i = boxes.length - 1; i >= 0; i--) { var b = boxes[i]; if (!usable(b) || okL && !okL(lid(b))) continue; var r = rect(b); if (x >= r.x && x <= r.x + r.w && y >= r.y && y <= r.y + r.h) return b.id; }
+          for (var i = boxes.length - 1; i >= 0; i--) { var b = boxes[i]; if (!usable(b) || okL && !okL(lid(b))) continue; var r = rect(b), q = unturn(r, x, y); if (q[0] >= r.x && q[0] <= r.x + r.w && q[1] >= r.y && q[1] <= r.y + r.h) return b.id; }
           return null;
         },
         pick: function (poly, inPoly, m, okL) {
@@ -439,10 +460,11 @@
           // Fully needs the whole box, Partly any corner of it.
           return boxes.filter(usable).filter(function (b) {
             if (okL && !okL(lid(b))) return false;
-            var r = rect(b), cs = [[r.x, r.y], [r.x + r.w, r.y], [r.x + r.w, r.y + r.h], [r.x, r.y + r.h]];
-            if (m === 'full') return cs.every(function (q) { return inPoly(q[0], q[1], poly); });
+            var r = rect(b), cs = corners(r);
+            if (m === 'full' || b.st) return cs.every(function (q) { return inPoly(q[0], q[1], poly); });
             if (m === 'part' && cs.some(function (q) { return inPoly(q[0], q[1], poly); })) return true;
-            return inPoly(r.x + 12, r.y + Math.min(r.h / 2, 20), poly) || inPoly(r.x + r.w / 2, r.y + r.h / 2, poly);
+            var p0 = unturn({ x: r.x, y: r.y, w: r.w, h: r.h, r: -(r.r || 0) }, r.x + 12, r.y + Math.min(r.h / 2, 20)); // the start of the text, turned with the box (paper: only a loop all the way round it, #238)
+            return inPoly(p0[0], p0[1], poly) || inPoly(r.x + r.w / 2, r.y + r.h / 2, poly);
           }).map(function (b) { return b.id; });
         },
         place: function (id, x, y, w, h) {
@@ -710,7 +732,9 @@
       drawLinks(); changed('layout'); record();
     });
     function boxRect(id) {
-      var b = boxes.filter(function (x) { return x.id === id; })[0], e = editors[id]; if (!b || !e) return null;
+      var b = boxes.filter(function (x) { return x.id === id; })[0], e = editors[id];
+      if (!b) { var a = eng && eng.abRect ? eng.abRect(id) : null; return a ? { x: a.x + M, y: a.y + M, w: a.w, h: a.h } : null; } // (3.63, #238) an artboard
+      if (!e) return null;
       var L = layerOfBox(b); if (L && L.vis === false) return null;
       return { x: b.x + M, y: b.y + M, w: e.el.offsetWidth, h: e.el.offsetHeight };
     }
@@ -749,27 +773,35 @@
     }
     function pickLink(id) { selLink = id; select(null); drawLinks(); }
     on(host, 'pointerdown', function (ev) { if (selLink && !(ev.target.closest && (ev.target.closest('.linkbar') || ev.target.closest('.lhit')))) { selLink = null; drawLinks(); } }, true);
-    function linkStart(ev, onBox) {
+    // (3.63, #238) What a connector is over: a text box or paper, or an artboard's outline or name label.
+    function linkTarget(ev) {
+      var over = document.elementFromPoint(ev.clientX, ev.clientY), ob = over && over.closest && over.closest('.box');
+      if (ob && stage.contains(ob)) return ob.dataset.id;
+      var lb = over && over.closest && over.closest('.ab-label');
+      if (lb && stage.contains(lb)) { var A = eng.abRect(lb.dataset.ab); return A ? A.tb || lb.dataset.ab : null; }
+      var ae = eng.abEdge ? eng.abEdge(point(ev)) : null; return ae ? ae.tb || ae.id : null;
+    }
+    function linkStart(ev, fromId) {
       ev.preventDefault();
       if (document.activeElement && stage.contains(document.activeElement)) document.activeElement.blur();
-      drag = { type: 'link', from: onBox.dataset.id, id: ev.pointerId, sx: ev.clientX, sy: ev.clientY };
+      drag = { type: 'link', from: fromId, id: ev.pointerId, sx: ev.clientX, sy: ev.clientY };
       host.setPointerCapture(ev.pointerId);
     }
     function linkMove(ev) {
       var a = boxRect(drag.from); if (!a) return;
       var p = point(ev), px = p[0] + M, py = p[1] + M;
-      var over = document.elementFromPoint(ev.clientX, ev.clientY), ob = over && over.closest && over.closest('.box'), r = ob && stage.contains(ob) && ob.dataset.id !== drag.from ? boxRect(ob.dataset.id) : null;
+      var to = linkTarget(ev), r = to && to !== drag.from ? boxRect(to) : null;
       var p2 = r ? edgeTo(r, a.x + a.w / 2, a.y + a.h / 2, 6) : [px, py], p1 = edgeTo(a, p2[0], p2[1], 6);
       lkTemp.setAttribute('d', linkPath(p1, p2, true)); lkTemp.classList.remove('hidden');
       lkTemp.setAttribute('marker-end', ARR);
       drag.moved = drag.moved || Math.hypot(ev.clientX - drag.sx, ev.clientY - drag.sy) > 12;
     }
+    function paperDrag(d, ev) { var a = d.item && d.item.st && eng.abOfBox ? eng.abOfBox(d.item.id) : null; if (a) { d.ab = a; d.p0 = point(ev); } }
     function linkEnd(d, ev) {
       lkTemp.classList.add('hidden');
       if (ev.type !== 'pointerup' || !d.moved) return;
       var st = hooks.linkStyle ? hooks.linkStyle() : { e: '>', k: 'curve' };
-      var over = document.elementFromPoint(ev.clientX, ev.clientY), ob = over && over.closest && over.closest('.box');
-      var to = ob && stage.contains(ob) ? ob.dataset.id : null;
+      var to = linkTarget(ev);
       if (to === d.from) return;
       if (!to) { // out to empty space: a new note there, on the same kind of paper, already joined
         var fb = boxes.filter(function (x) { return x.id === d.from; })[0], p = point(ev), k = fb && fb.st && fb.st !== 'sheet' && fb.st !== 'kraft' ? fb.st : null;
@@ -836,7 +868,11 @@
       // (3.35) A connector: tap it for its bar.
       var onLk = ev.target.closest && ev.target.closest('.lhit');
       if (onLk && (tool === 'link' || tool === 'type' || tool === 'hand' || tool === 'select')) { ev.preventDefault(); pickLink(onLk.dataset.lid); return; }
-      if (tool === 'link') { if (onBox && !onGrip && !onResize) linkStart(ev, onBox); else if (!onGrip && !onResize) startPan(ev); if (!onGrip && !onResize) return; }
+      if (tool === 'link') {
+        var ae = !onBox && !onGrip && !onResize && eng.abEdge ? eng.abEdge(p) : null; // (3.63, #238) from an artboard's outline
+        if (onBox && !onGrip && !onResize) linkStart(ev, onBox.dataset.id); else if (ae) linkStart(ev, ae.tb || ae.id); else if (!onGrip && !onResize) startPan(ev);
+        if (!onGrip && !onResize) return;
+      }
       // Moving or resizing a text box by its handles (any tool).
       if (onGrip || onResize || (tool === 'select' && onBox)) {
         var id = onBox.dataset.id, b = boxes.filter(function (x) { return x.id === id; })[0];
@@ -845,6 +881,7 @@
           ev.preventDefault();
           if (onResize && !b.w) b.w = editors[id].el.offsetWidth;
           drag = { type: onResize ? 'resize' : 'move', item: b, sx: ev.clientX, sy: ev.clientY, ox: b.x, oy: b.y, ow: b.w, oh: b.h, id: ev.pointerId };
+          if (!onResize) paperDrag(drag, ev);
           host.setPointerCapture(ev.pointerId);
           return;
         }
@@ -890,6 +927,7 @@
           if (selected && selected.kind === 'box' && selected.id === tTap.box) {
             var sb = boxes.filter(function (x) { return x.id === tTap.box; })[0];
             drag = { type: 'move', item: sb, sx: ev.clientX, sy: ev.clientY, ox: sb.x, oy: sb.y, ow: sb.w, id: ev.pointerId, typeTap: tTap };
+            paperDrag(drag, ev);
             host.setPointerCapture(ev.pointerId); armHold(ev, tTap.box);
             return;
           }
@@ -1034,6 +1072,10 @@
       if (ev.pointerId !== drag.id) return;
       var dd = pageDelta(ev.clientX - drag.sx, ev.clientY - drag.sy);
       if (drag.type === 'move') {
+        if (drag.ab) { // (3.63, #238) paper moves as an artboard: everything on it comes along
+          if (!drag.abd) { if (Math.hypot(ev.clientX - drag.sx, ev.clientY - drag.sy) < 4) return; drag.abd = eng.abDragStart(drag.ab, drag.p0); }
+          eng.abDragTo(drag.abd, point(ev)); return;
+        }
         drag.item.x = drag.ox + dd[0];
         drag.item.y = drag.oy + dd[1];
         layout();
@@ -1086,7 +1128,13 @@
       if (d.type === 'link') { linkEnd(d, ev); return; }
       if (d.type === 'ink') { drag = d; inkMove(ev); drag = null; eng.up(point(ev)); if (d.restore) eng.setTool(d.restore); if (d.lag != null && window.QNPerf) QNPerf.rec(1, d.lag); return; }
       if (d.type === 'move' || d.type === 'resize') {
+        if (d.abd) { // (3.63) paper moved as an artboard (one undo step, recorded by the engine)
+          var amv = ev.type === 'pointercancel' ? (eng.abDragCancel(d.abd), false) : eng.abDragEnd(d.abd);
+          if (d.typeTap) { if (amv) typeTaps = []; else typeTapUp(d.typeTap); }
+          return;
+        }
         var mv = d.item.x !== d.ox || d.item.y !== d.oy || d.item.w !== d.ow || d.item.h !== d.oh;
+        if (mv && d.type === 'move' && !d.item.st && eng.abPlace) eng.abPlace([], [d.item.id]); // (3.63) dragged in or out of an artboard
         if (mv) changed('layout');
         if (d.typeTap) { if (mv) typeTaps = []; else typeTapUp(d.typeTap); }
       }
@@ -2021,6 +2069,7 @@
     stage.style.transformOrigin = '0 0';
     renderAll();
     applyView();
+    if (eng.abInit && eng.abInit()) { hist[0] = snapshot(); hist[0].at = Date.now(); } // (3.63, #238) paper as artboards, and what artboards from before hold (nothing to undo)
     on(window, 'resize', function () { layout(); drawBtnsSoon(); }); // an upright phone follows View › Scroll mode
     self._unbind = function () { offs.forEach(function (f) { f(); }); offs = []; };
   }
