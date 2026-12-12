@@ -15,7 +15,7 @@
   'use strict';
   var DBN = 'qn-usage', EVKEEP = 3000, DAYS = 90, MAXK = 120, IDLE_MS = 120000, FLUSH_MS = 20000;
   // Every tool and button the app has, so "never used" can be worked out from what was used.
-  var KNOWN = ['tool=hand', 'tool=type', 'tool=text', 'tool=paper', 'tool=link', 'tool=pen', 'tool=curve', 'tool=erase', 'tool=lasso', 'tool=nudge', 'tool=fill', 'tool=guide', 'tool=artboard', 'act=image', 'act=voice', 'act=transcribe', 'act=layers', 'histBtn', 'qn-scrollbtn', 'qn-modebtn'];
+  var KNOWN = ['tool=hand', 'tool=type', 'tool=text', 'tool=paper', 'tool=link', 'tool=pen', 'tool=curve', 'tool=vector', 'tool=erase', 'tool=lasso', 'tool=nudge', 'tool=fill', 'tool=guide', 'tool=artboard', 'act=image', 'act=voice', 'act=transcribe', 'act=layers', 'histBtn', 'qn-scrollbtn', 'qn-modebtn'];
   var A = { on: function () { return true; }, ctx: function () { return {}; }, view: function () { return null; }, pref: function () { return {}; }, shape: function () { return null; } };
   var on = false, day = null, olds = [], evq = [], first = {}, evSeq = 0, dirty = false, retained = false, snap = null;
   var downs = 0, lastDownT = 0, lastInput = 0, flushT = 0, prefT = 0;

@@ -396,6 +396,9 @@
   // Join b onto a at the ends picked: one curve of a's kind.
   // endA / endB: which end of each (0 = its first point, 1 = its last), as the user picked them.
   function join(a, b, endA, endB) {
+    // (3.64) Curves of two kinds (a line and a curve) used to turn the second into the first's kind, so a line joined to a
+    // curve made a polyline. Now they join as a vector path: each keeps its own shape.
+    if (a.k !== b.k || a.pa || b.pa) { var PA = nodesOf(toPath(a)), PB = nodesOf(toPath(b)); return pathCv(joinPaths(PA.n, endA ? 1 : 0, PB.n, endB ? 1 : 0), false, a); }
     var ea = ends(a), eb = ends(b), best = { o: [endA ? 1 : 0, endB ? 1 : 0] };
     best.d = hyp(ea[best.o[0]], eb[best.o[1]]);
     var A = clone(a), B = b.k === a.k ? clone(b) : convert(b, a.k, 0.8);
@@ -434,6 +437,176 @@
     if (hyp(c[0], c[c.length - 1]) < 2) { c.pop(); if (o.w) o.w.pop(); }
     o.cl = 1; delete o.kn; return o;
   }
-  window.QNCurves = { KINDS: KINDS, sample: sample, sampleT: sampleT, apply: apply, fit: fit, convert: convert, nearest: nearest, movePt: movePt,
+  // ---- Vector paths (3.64): the Vector tool's object ----
+  // A path is saved as a Bézier curve (k 'bezier': anchor, handle, handle, anchor…; closed: the first anchor again at
+  // the end) with pa: 1 and nt: one letter per node, 'c' sharp (handles free), 's' smooth (handles in line),
+  // 'y' symmetric (in line and as long). A straight segment is one whose two handles sit on their nodes. Versions
+  // before 3.64 read it as a Bézier curve of the same shape and drop pa and nt when they save it again; the types
+  // are then worked out from the handles (inferType).
+  // While editing, a path is a list of nodes { a: anchor, i: handle in, o: handle out, t: type } and a closed flag.
+  function P2(q) { return [q[0], q[1]]; }
+  function near(a, b, e) { return hyp(a, b) < (e == null ? 0.01 : e); }
+  function inferType(n) {
+    var li = hyp(n.a, n.i), lo = hyp(n.a, n.o);
+    if (li < 0.05 || lo < 0.05) return 'c';
+    var ux = (n.o[0] - n.a[0]) / lo, uy = (n.o[1] - n.a[1]) / lo, vx = (n.a[0] - n.i[0]) / li, vy = (n.a[1] - n.i[1]) / li;
+    if (ux * vx + uy * vy < 0.9994) return 'c'; // more than about 2° off a line
+    return Math.abs(li - lo) < Math.max(0.3, 0.02 * Math.max(li, lo)) ? 'y' : 's';
+  }
+  function nodesOf(cv) { // { n: nodes, cl } from a path or a Bézier curve
+    var c = cv.c.slice(), cl = !!cv.cl;
+    if (c.length > 1 && (c.length - 1) % 3) c = c.slice(0, c.length - (c.length - 1) % 3); // a curve still being placed
+    var A = [];
+    for (var j = 0; j * 3 < c.length; j++) A.push(j);
+    if (cl && A.length > 1 && near(c[0], c[c.length - 1], 0.05)) A.pop();
+    var n = A.length, last = c.length - 1, out = [];
+    for (var k = 0; k < n; k++) {
+      var ai = 3 * k, a = P2(c[ai]);
+      var o = ai + 1 <= last ? P2(c[ai + 1]) : a.slice();
+      var ii = k > 0 ? P2(c[ai - 1]) : (cl && last >= 2 ? P2(c[last - 1]) : a.slice());
+      if (!cl && k === n - 1) o = a.slice();
+      out.push({ a: a, i: ii, o: o, t: 'c' });
+    }
+    var nt = typeof cv.nt === 'string' && cv.nt.length === n ? cv.nt : '';
+    out.forEach(function (nd, k) { nd.t = nt && 'csy'.indexOf(nt[k]) > -1 ? nt[k] : inferType(nd); });
+    return { n: out, cl: cl && n > 1 };
+  }
+  function pathCv(N, cl, from) { // nodes → the saved form
+    var r = function (q) { return [Math.round(q[0] * 100) / 100, Math.round(q[1] * 100) / 100]; };
+    var c = [r(N[0].a)];
+    for (var k = 1; k < N.length; k++) c.push(r(N[k - 1].o), r(N[k].i), r(N[k].a));
+    if (cl && N.length > 1) c.push(r(N[N.length - 1].o), r(N[0].i), r(N[0].a));
+    var cv = { k: 'bezier', c: c, pa: 1, nt: N.map(function (nd) { return nd.t; }).join('') };
+    if (cl && N.length > 1) cv.cl = 1;
+    if (from) ['pr', 'q3'].forEach(function (f) { if (from[f] != null) cv[f] = from[f]; });
+    return cv;
+  }
+  function toPath(cv, tol) { // any curve → a path of the same shape (exact for Line, Catmull-Rom's own Bézier form and Bézier)
+    if (cv.pa) return clone(cv);
+    var b;
+    if (cv.k === 'bezier') b = cv;
+    else if (cv.k === 'line') {
+      var N = cv.c.map(function (q) { var a = P2(q); return { a: a, i: a.slice(), o: a.slice(), t: 'c' }; });
+      var cl = !!cv.cl && N.length > 2;
+      if (cl && near(N[0].a, N[N.length - 1].a, 0.5)) N.pop();
+      return pathCv(N, cl, cv);
+    } else if (cv.k === 'catmull') { var cc = !!cv.cl && cv.c.length >= 3; b = { k: 'bezier', c: crToBezier(cv.c, cc), cl: cc ? 1 : 0 }; }
+    else b = convert(cv, 'bezier', tol || 0.5);
+    var s = nodesOf(b), out = pathCv(s.n, s.cl, cv);
+    return out;
+  }
+  function unit(a, b) { var d = hyp(a, b); return d < 1e-9 ? null : [(b[0] - a[0]) / d, (b[1] - a[1]) / d]; }
+  // After the handle `side` ('i' or 'o') of node nd moved: the other one follows the node's type.
+  function keepType(nd, side) {
+    if (nd.t === 'c') return;
+    var mv = side === 'i' ? nd.i : nd.o, ot = side === 'i' ? 'o' : 'i', u = unit(mv, nd.a); if (!u) return;
+    var L = nd.t === 'y' ? hyp(nd.a, mv) : hyp(nd.a, nd[ot]);
+    if (nd.t === 's' && L < 0.05) return; // a smooth node with one handle on it: nothing to line up
+    nd[ot] = [nd.a[0] + u[0] * L, nd.a[1] + u[1] * L];
+  }
+  function nb(N, cl, k, d) { var j = k + d; if (cl) return N[(j + N.length) % N.length]; return N[j] || null; }
+  function setType(N, cl, k, t) { // make node k sharp, smooth or symmetric
+    var nd = N[k]; nd.t = t; if (t === 'c') return;
+    var li = hyp(nd.a, nd.i), lo = hyp(nd.a, nd.o), P = nb(N, cl, k, -1), Q = nb(N, cl, k, 1);
+    var dir = null;
+    if (li > 0.05 && lo > 0.05) { var u1 = unit(nd.i, nd.a), u2 = unit(nd.a, nd.o); dir = unit([0, 0], [u1[0] + u2[0], u1[1] + u2[1]]) || u2; }
+    else if (lo > 0.05) dir = unit(nd.a, nd.o); else if (li > 0.05) dir = unit(nd.i, nd.a);
+    else if (P && Q) dir = unit(P.a, Q.a); else if (Q) dir = unit(nd.a, Q.a); else if (P) dir = unit(P.a, nd.a);
+    if (!dir) return;
+    if (li < 0.05) li = P ? hyp(P.a, nd.a) / 3 : lo; if (lo < 0.05) lo = Q ? hyp(nd.a, Q.a) / 3 : li;
+    if (!P && !cl) li = t === 'y' ? lo : li; if (!Q && !cl) lo = t === 'y' ? li : lo;
+    if (t === 'y') li = lo = (li + lo) / 2;
+    nd.i = [nd.a[0] - dir[0] * li, nd.a[1] - dir[1] * li]; nd.o = [nd.a[0] + dir[0] * lo, nd.a[1] + dir[1] * lo];
+  }
+  function segCount(N, cl) { return cl ? N.length : N.length - 1; }
+  function segPts(N, s) { var a = N[s], b = N[(s + 1) % N.length]; return [a.a, a.o, b.i, b.a]; }
+  function isStraight(N, s) { var q = segPts(N, s); return near(q[0], q[1], 0.05) && near(q[2], q[3], 0.05); }
+  function closestSeg(N, cl, x, y) { // {s, t, d, q}: the nearest place on the path
+    var best = { d: Infinity };
+    for (var s = 0; s < segCount(N, cl); s++) {
+      var q = segPts(N, s), L = hyp(q[0], q[1]) + hyp(q[1], q[2]) + hyp(q[2], q[3]), m = Math.max(8, Math.min(200, Math.ceil(L / 2)));
+      for (var j = 0; j <= m; j++) { var t = j / m, b = bez(q[0], q[1], q[2], q[3], t), d = Math.hypot(b[0] - x, b[1] - y); if (d < best.d) best = { s: s, t: t, d: d, q: b }; }
+    }
+    return best;
+  }
+  function splitSeg(N, cl, s, t) { // a node at t on segment s, the shape unchanged; returns the new node's index
+    var q = segPts(N, s), straight = isStraight(N, s);
+    var a = lerp(q[0], q[1], t), b = lerp(q[1], q[2], t), c = lerp(q[2], q[3], t), d = lerp(a, b, t), e = lerp(b, c, t), f = lerp(d, e, t);
+    var A = N[s], B = N[(s + 1) % N.length];
+    var nd = straight ? { a: f, i: f.slice(), o: f.slice(), t: 'c' } : { a: f, i: d, o: e, t: 's' };
+    if (!straight) { A.o = a; B.i = c; }
+    N.splice(s + 1, 0, nd);
+    return s + 1;
+  }
+  // Drag a segment by the point at t: its two handles move so the curve follows the finger there (Inkscape's weights).
+  function bend(N, cl, s, t, dx, dy) {
+    t = Math.max(0.02, Math.min(0.98, t));
+    var w = t <= 1 / 6 ? 0 : t <= 0.5 ? Math.pow((6 * t - 1) / 2, 3) / 2 : t <= 5 / 6 ? (1 - Math.pow((6 * (1 - t) - 1) / 2, 3)) / 2 + 0.5 : 1;
+    var k0 = (1 - w) / (3 * t * (1 - t) * (1 - t)), k1 = w / (3 * t * t * (1 - t));
+    var A = N[s], B = N[(s + 1) % N.length];
+    A.o = [A.o[0] + dx * k0, A.o[1] + dy * k0]; B.i = [B.i[0] + dx * k1, B.i[1] + dy * k1];
+    keepType(A, 'o'); keepType(B, 'i');
+  }
+  function moveNodes(N, ks, dx, dy) { ks.forEach(function (k) { var nd = N[k]; ['a', 'i', 'o'].forEach(function (f) { nd[f] = [nd[f][0] + dx, nd[f][1] + dy]; }); }); }
+  function moveHandle(N, k, side, x, y) { var nd = N[k]; nd[side] = [x, y]; keepType(nd, side); }
+  function revNodes(N) { return N.slice().reverse().map(function (nd) { return { a: nd.a, i: nd.o, o: nd.i, t: nd.t }; }); }
+  function copyNodes(N) { return N.map(function (nd) { return { a: nd.a.slice(), i: nd.i.slice(), o: nd.o.slice(), t: nd.t }; }); }
+  function delNodes(N, cl, ks) { // returns the nodes left (fewer than 2: nothing left)
+    var gone = {}; ks.forEach(function (k) { gone[k] = 1; });
+    var out = N.filter(function (nd, k) { return !gone[k]; });
+    if (out.length < 2) return null;
+    if (!cl) { out[0].i = out[0].a.slice(); out[out.length - 1].o = out[out.length - 1].a.slice(); }
+    return out;
+  }
+  // Break at node k: a closed path opens there; an open one becomes two. Returns a list of { n, cl } or null.
+  function breakNode(N, cl, k) {
+    if (cl) {
+      var R = N.slice(k).concat(N.slice(0, k)), S = copyNodes(R), last = { a: S[0].a.slice(), i: S[0].i.slice(), o: S[0].a.slice(), t: 'c' };
+      S[0].i = S[0].a.slice(); S[0].t = 'c'; S.push(last);
+      return [{ n: S, cl: false }];
+    }
+    if (k <= 0 || k >= N.length - 1) return null;
+    var A = copyNodes(N.slice(0, k + 1)), B = copyNodes(N.slice(k));
+    A[A.length - 1].o = A[A.length - 1].a.slice(); A[A.length - 1].t = 'c';
+    B[0].i = B[0].a.slice(); B[0].t = 'c';
+    return [{ n: A, cl: false }, { n: B, cl: false }];
+  }
+  // Join path B onto path A at the ends picked (0: first node, 1: last). Ends that touch become one sharp node;
+  // otherwise a straight segment runs between them.
+  function joinPaths(A, ea, B, eb) {
+    var a = ea ? copyNodes(A) : revNodes(copyNodes(A)), b = eb ? revNodes(copyNodes(B)) : copyNodes(B);
+    var x = a[a.length - 1], y = b[0];
+    if (near(x.a, y.a, 0.6)) { x.o = [y.o[0] + x.a[0] - y.a[0], y.o[1] + x.a[1] - y.a[1]]; x.t = 'c'; return a.concat(b.slice(1)); }
+    x.o = x.a.slice(); y.i = y.a.slice(); if (x.t !== 'c') x.t = 'c'; if (y.t !== 'c') y.t = 'c';
+    return a.concat(b);
+  }
+  function closeNodes(N) { // an open path's two ends joined
+    var out = copyNodes(N), f = out[0], l = out[out.length - 1];
+    if (out.length > 2 && near(f.a, l.a, 0.6)) { f.i = [l.i[0] + f.a[0] - l.a[0], l.i[1] + f.a[1] - l.a[1]]; f.t = 'c'; out.pop(); }
+    else { l.o = l.a.slice(); f.i = f.t === 'c' ? f.a.slice() : [2 * f.a[0] - f.o[0], 2 * f.a[1] - f.o[1]]; if (hyp(f.a, f.o) < 0.05) f.i = f.a.slice(); }
+    return out.length < 2 ? null : out;
+  }
+  function straighten(N, cl, ks) { // segments touching the picked nodes become straight
+    var on = {}; ks.forEach(function (k) { on[k] = 1; });
+    for (var s = 0; s < segCount(N, cl); s++) {
+      var e = (s + 1) % N.length; if (!on[s] && !on[e]) continue;
+      N[s].o = N[s].a.slice(); N[e].i = N[e].a.slice(); N[s].t = 'c'; N[e].t = 'c';
+    }
+  }
+  function curveSegs(N, cl, ks) { // straight segments touching the picked nodes get handles (a smooth curve through the nodes)
+    var on = {}; ks.forEach(function (k) { on[k] = 1; });
+    for (var s = 0; s < segCount(N, cl); s++) {
+      var e = (s + 1) % N.length; if ((!on[s] && !on[e]) || !isStraight(N, s)) continue;
+      var A = N[s], B = N[e], P = nb(N, cl, s, -1), Q = nb(N, cl, e, 1), L = hyp(A.a, B.a) / 3;
+      var ta = unit(P ? P.a : A.a, B.a) || unit(A.a, B.a), tb = unit(A.a, Q ? Q.a : B.a) || unit(A.a, B.a);
+      if (!ta || !tb) continue;
+      A.o = [A.a[0] + ta[0] * L, A.a[1] + ta[1] * L]; B.i = [B.a[0] - tb[0] * L, B.a[1] - tb[1] * L];
+    }
+    ks.forEach(function (k) { if (N[k]) setType(N, cl, k, 's'); });
+  }
+  var path = { nodesOf: nodesOf, cv: pathCv, toPath: toPath, inferType: inferType, setType: setType, keepType: keepType, closestSeg: closestSeg,
+    splitSeg: splitSeg, bend: bend, moveNodes: moveNodes, moveHandle: moveHandle, reverse: revNodes, copy: copyNodes, del: delNodes,
+    breakAt: breakNode, join: joinPaths, close: closeNodes, straighten: straighten, curve: curveSegs, isStraight: isStraight, segCount: segCount };
+  window.QNCurves = { KINDS: KINDS, path: path, sample: sample, sampleT: sampleT, apply: apply, fit: fit, convert: convert, nearest: nearest, movePt: movePt,
     insertAt: insertAt, removePt: removePt, addPt: addPt, breakAt: breakAt, join: join, close: close, closestOn: closestOn, isAnchor: isAnchor, spline: spline, clone: clone };
 })();

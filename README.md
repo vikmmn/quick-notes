@@ -108,6 +108,16 @@ It asks Google only for the files it makes (`drive.file`), never the rest of Dri
   (3.55) The workspace buttons sit in a row at the top, under the tabs; the rail on the left holds just that workspace's
   tools (Hand and Select in every one). Talk: Voice and Transcribe (3.57). Board: Paper, Artboard, Connect and Image (no Colours button in
   Talk or Board). Text, Pen and Erase are in Write, Draw and All tools.
+  (3.64) Vector tool (Draw and All, after Curve): **Pen** places nodes (tap: a sharp node with straight sides; drag: a smooth
+  node, the drag pulls out its handles; tap the first node to close the path, the last one or Finish to stop; tap an open end
+  of a path or curve to go on from it). **Nodes** edits: tap a path or curve, tap a node to pick it, hold to add or take one
+  out, drag on empty space to box several; drag nodes or handles; tap the path to add a node, drag it to bend it; the card
+  has Sharp / Smooth / Symmetric, Straight / Curved (segments at the picked nodes), Delete, Break, Join, Close, All nodes.
+  Nothing joins by itself (the Curve tool's drop-an-end-on-an-end join is gone too); a line joined to a curve with the Curve
+  tool's Join becomes a vector path with both shapes kept (it used to turn the curve into a polyline). Select › To vector path
+  (curves and pen lines) and Edit its nodes. A path is saved as a Bézier curve with `pa: 1` and `nt` (one letter per node:
+  `c` sharp, `s` smooth, `y` symmetric); versions before 3.64 draw and edit it as a Bézier curve and drop `pa`/`nt` when they
+  save it (3.64 then works the types out from the handles). Look: the Pen's brush, colour and size (stroke and fill come later).
   Movable bars (3.51): every tool bar and card has a grip (the short line on its top, or on its left for a bar lying across) to
   move it, and a resize mark at its bottom where it makes sense: a tool bar flows into more columns or rows (every tool stays
   visible), a card (a tool's settings, Layers, History) gets wider or taller. Kept on the device for each layout and each screen
