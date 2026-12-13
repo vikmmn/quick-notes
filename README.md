@@ -176,6 +176,15 @@ It asks Google only for the files it makes (`drive.file`), never the rest of Dri
   b: the outlines' box }); Select the outlines › Back to text puts the Text art back where they are now (moved, scaled, turned;
   mirrored: its own angle), in their colour, and removes the outline lines it listed (lines rubbed into pieces since stay).
   Older versions keep `xo` unchanged.
+  (3.73) **Tables and raised/lowered letters in text boxes.** Formatting bar (and the Text card): x² (superscript), x₂
+  (subscript), and a table button: outside a table it adds one (2×2, 3×3, 4×3, 3×5; first row = heading row), inside one it
+  adds a row above/below or a column left/right, or deletes a row, a column or the table. Tab: next cell; Enter: a new line in
+  the same cell. Saved as Markdown: a pipe table (each column's alignment kept as `:---`, `---:`, `:---:`; a `|` in a cell
+  written `\|`; a line break in a cell `<br>`); a table a pipe table can't hold (no heading row, joined cells) is saved as an
+  HTML `<table>`; raised and lowered letters as `<sup>…</sup>` / `<sub>…</sub>`. Pipe and HTML tables already in notes (set
+  aside as ⟦table N⟧ since 3.27.1) now open as tables; a box that isn't edited is saved exactly as it was. Older versions show
+  a table as before (⟦table N⟧, kept as written); raised/lowered letters keep their words in them, but editing that box in an
+  older version saves them as plain letters.
   (3.70, #91) A home-made pen tip's **Spacing follows tilt** (pen card, beside Spacing follows pressure): with a pen,
   upright puts the stamps at half the spacing, lying flat at twice it. A line drawn this way keeps the pen's tilt at each
   point (`tl`, one number per point, 0 upright to 1 flat; saved with the Founder's OK); 3.46–3.69 keep it and draw the
@@ -335,7 +344,7 @@ Text of that box
 | `privacy.html` | The privacy page linked from Google's sign-in screen |
 | `search.js` | Search on the device |
 | `notes.js` | Note file format, the copy on this device, syncing with Drive (notes and folders) |
-| `vendor.js` | Bundled libraries: TipTap (rich text + Markdown), perfect-freehand (ink), markdown-it (previews) |
+| `vendor.js` | Bundled libraries: TipTap (rich text + Markdown), perfect-freehand (ink), markdown-it (previews); polygon-clipping appended (3.68). Rebuild notes below |
 | `drive.js` | Google sign-in and Google Drive (plus the pretend Drive for demo mode) |
 | `config.js` | Settings: sign-in key, sign-in helper address, Readables folder, version number |
 | `server/sign-in-helper.js` | The Cloudflare Worker that keeps you signed in and carries feedback to GitHub (deployed separately, holds no data) |
@@ -466,3 +475,16 @@ online. Tap the cloud for details.
 1. Change `VERSION` in both `config.js` and `sw.js` (e.g. 1.0.0 → 1.0.1).
 2. Push the changed files.
 3. In the app, tap **Check for update**, then **Update now**.
+
+## Rebuilding `vendor.js` (3.73)
+The first part of `vendor.js` (up to its license comment) is one esbuild bundle; polygon-clipping (3.68) is appended after it
+unchanged. Versions: Tiptap 3.34.0 (`@tiptap/core`, `pm`, `starter-kit`, `extension-highlight`, `-text-style`, `-list`,
+`-text-align`, `-image`, `extensions`, `-table`, `-superscript`, `-subscript`), tiptap-markdown 0.9.0, markdown-it 15.0.3,
+perfect-freehand 1.2.3; install with `npm i --before=2026-11-16T23:59:00Z …` so the ProseMirror packages are the ones of the
+first bundle. The entry file imports those, defines `makeEditor` (the same options as before, plus Table with
+`resizable: false` and a Markdown serializer for alignment and `\|`, TableRow, TableHeader and TableCell with an `align`
+attribute, Superscript, Subscript, and Enter = line break in a cell), `getMarkdown`, and sets `window.QNLib = { makeEditor,
+getMarkdown, getStroke, md: new MarkdownIt({ html: false, linkify: true, breaks: true }) }`; bundle with
+`esbuild entry.js --bundle --minify --format=iife`, then put the result in place of everything before
+`/*! Bundled license information`. Built without the new extensions, it matches the pre-3.73 bundle (same code, other
+short names).
