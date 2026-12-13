@@ -953,6 +953,13 @@ try { (function () { var p = JSON.parse(localStorage.getItem('qn-pen') || '{}'),
   .ed .ProseMirror blockquote { margin: .3em 0; padding-left: 12px; border-left: 3px solid var(--rule); color: var(--muted); }
   .ed .ProseMirror a { color: var(--accent); }
   .ed .ProseMirror code { background: var(--accent-soft); border-radius: 4px; padding: 0 3px; }
+  /* (3.73) tables in text boxes */
+  .ed .ProseMirror table { border-collapse: collapse; margin: .3em 0 .5em; table-layout: fixed; width: 100%; overflow: hidden; }
+  .ed .ProseMirror td, .ed .ProseMirror th { border: 1px solid var(--rule); padding: 3px 7px; vertical-align: top; position: relative; min-width: 2.5em; }
+  .ed .ProseMirror th { font-weight: 700; background: var(--accent-soft); text-align: left; }
+  .ed .ProseMirror td > p, .ed .ProseMirror th > p { margin: 0; }
+  .ed .ProseMirror .selectedCell::after { content: ""; position: absolute; inset: 0; background: rgba(59, 130, 246, .18); pointer-events: none; }
+  .ed .ProseMirror sup, .ed .ProseMirror sub { font-size: .7em; line-height: 0; }
   .ed .ProseMirror ul[data-type="taskList"] { list-style: none; padding-left: 2px; }
   .ed .ProseMirror ul[data-type="taskList"] li { display: flex; gap: 8px; align-items: flex-start; }
   .ed .ProseMirror ul[data-type="taskList"] li > label { flex: none; margin-top: 3px; }
@@ -1243,6 +1250,8 @@ try { (function () { var p = JSON.parse(localStorage.getItem('qn-pen') || '{}'),
     <button type="button" data-f="italic" aria-label="Italic"><i style="font-family:Georgia,serif">I</i></button>
     <button type="button" data-f="underline" aria-label="Underline"><u>U</u></button>
     <button type="button" data-f="strike" aria-label="Strikethrough"><s>S</s></button>
+    <button type="button" data-f="sup" aria-label="Superscript (raised small letters)">x<sup style="font-size:.6em">2</sup></button>
+    <button type="button" data-f="sub" aria-label="Subscript (lowered small letters)">x<sub style="font-size:.6em">2</sub></button>
     <button type="button" data-f="highlight" aria-label="Highlight"><span class="dot" style="background:#fde68a"></span></button>
     <button type="button" data-f="color" aria-label="Text colour"><span style="font-weight:700;border-bottom:3px solid #c0392b">A</span></button>
     <button type="button" data-f="font" aria-label="Font"><span style="font-family:Lora,serif;font-style:italic">F</span></button>
@@ -1254,6 +1263,7 @@ try { (function () { var p = JSON.parse(localStorage.getItem('qn-pen') || '{}'),
     <button type="button" data-f="ordered" aria-label="Numbered list">1.</button>
     <button type="button" data-f="task" aria-label="Checklist">☑</button>
     <button type="button" data-f="quote" aria-label="Quote">❝</button>
+    <button type="button" data-f="table" aria-label="Table: add one, or add and take away rows and columns"><svg viewBox="0 0 20 20" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.6"><rect x="2.5" y="3.5" width="15" height="13" rx="1.5"/><path d="M2.5 8h15M2.5 12.3h15M8 3.5v13M13 3.5v13"/></svg></button>
     <span class="sep"></span>
     <button type="button" data-f="left" aria-label="Align left">⇤</button>
     <button type="button" data-f="center" aria-label="Centre">↔</button>

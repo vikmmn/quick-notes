@@ -275,7 +275,7 @@
     });
   }
   function preview(n) {
-    var md = String(n.body || '').replace(/<\/?(u|mark|span|s|sub|sup)[^>]*>/gi, '');
+    var md = String(n.body || '').replace(/<\/?(u|mark|span|s|sub|sup)[^>]*>/gi, '').replace(/<br\s*\/?>/gi, ' '); // (3.73) a line break in a table cell
     if (md.length > 1600) md = md.slice(0, 1600);
     var html = taskify(LIB.md.render(md)).replace(/<img src="(?!https?:|data:|blob:)([^"]*)"/g, '<img class="qn-img" data-src="$1"');
     return '<div class="prev' + (n.body.length > 500 || n.body.split('\n').length > 12 ? ' long' : '') + '">' + html + '</div>';
@@ -1729,12 +1729,13 @@
       '<div class="olabel">Character</div>' +
       G(tc('font', '<span style="font-family:' + esc(ff || 'var(--font)') + '">' + esc(fn) + '</span> ▾', 'Font') + tc('size', fs + ' ▾', 'Size')) +
       G(tc('bold', '<b>B</b>', 'Bold', on('bold')) + tc('italic', '<i style="font-family:Georgia,serif">I</i>', 'Italic', on('italic')) + tc('underline', '<u>U</u>', 'Underline', on('underline')) + tc('strike', '<s>S</s>', 'Strikethrough', on('strike')) +
+        tc('sup', 'x<sup style="font-size:.6em">2</sup>', 'Superscript', on('sup')) + tc('sub', 'x<sub style="font-size:.6em">2</sub>', 'Subscript', on('sub')) + // (3.73)
         tc('color', '<span style="font-weight:700;border-bottom:3px solid #c0392b">A</span>', 'Text colour') + tc('highlight', '<span style="display:inline-block;width:14px;height:14px;border-radius:50%;background:#fde68a;vertical-align:middle"></span>', 'Highlight', on('highlight'))) +
       G('<span class="olab2">Letter spacing</span>' + [[-0.02, 'Tight'], [0, 'Normal'], [0.05, 'Wide'], [0.12, 'Wider']].map(function (o) { return ch('data-ttk', o[0], o[1], Math.abs(tk - o[0]) < 0.001); }).join('')) +
       G(tc('link', '<span style="text-decoration:underline;color:var(--accent)">Link</span>', 'Link (on the words picked)', !!ed && act('link')) + tc('image', 'Picture', 'Picture or file (at the cursor, on the page, beside the text)')) + // (3.71, #145) the formatting bar's Link and Picture here too
       G(tc('clear', 'Clear formatting', 'Clear formatting') + tc('collect', '＋ Collect the words picked', 'Collect the words picked (passages from several cards, made into one card)')) +
       '<div class="olabel">Paragraph</div>' +
-      G(tc('para', 'Body', 'Body text', para) + tc('h1', 'H1', 'Heading', on('h1')) + tc('h2', 'H2', 'Subheading', on('h2')) + tc('h3', 'H3', 'Small heading', h3) + tc('quote', '❝', 'Quote', on('quote')) + tc('code', '{ }', 'Code', cb)) +
+      G(tc('para', 'Body', 'Body text', para) + tc('h1', 'H1', 'Heading', on('h1')) + tc('h2', 'H2', 'Subheading', on('h2')) + tc('h3', 'H3', 'Small heading', h3) + tc('quote', '❝', 'Quote', on('quote')) + tc('code', '{ }', 'Code', cb) + tc('table', 'Table ▾', 'Table: add one, or add and take away rows and columns', on('table'))) + // (3.73)
       G(tc('left', '⇤', 'Align left', !!ed && !on('center') && !on('right') && !just) + tc('center', '↔', 'Centre', on('center')) + tc('right', '⇥', 'Align right', on('right')) + tc('justify', '☰', 'Justify', just)) +
       G(tc('bullet', '•≡', 'Bulleted list', on('bullet')) + tc('ordered', '1.', 'Numbered list', on('ordered')) + tc('task', '☑', 'Checklist', on('task')) + tc('outdent', '⇠', 'Less indent') + tc('indent', '⇢', 'More indent')) +
       G('<span class="olab2">Line spacing</span>' + [[1.2, 'Tight'], [1.55, 'Normal'], [1.9, 'Airy'], [2.3, 'Double']].map(function (o) { return ch('data-tls', o[0], o[1], Math.abs(ls - o[0]) < 0.01); }).join('')) +
@@ -3697,7 +3698,8 @@
     h2: function (ed) { return ed.isActive('heading', { level: 2 }); }, bullet: function (ed) { return ed.isActive('bulletList'); },
     ordered: function (ed) { return ed.isActive('orderedList'); }, task: function (ed) { return ed.isActive('taskList'); },
     quote: function (ed) { return ed.isActive('blockquote'); }, center: function (ed) { return ed.isActive({ textAlign: 'center' }); },
-    right: function (ed) { return ed.isActive({ textAlign: 'right' }); }, link: function (ed) { return ed.isActive('link'); }
+    right: function (ed) { return ed.isActive({ textAlign: 'right' }); }, link: function (ed) { return ed.isActive('link'); },
+    sup: function (ed) { return ed.isActive('superscript'); }, sub: function (ed) { return ed.isActive('subscript'); }, table: function (ed) { return ed.isActive('table'); } // (3.73)
   };
   function updateFmt(ed) {
     if (!ed) return;
@@ -3754,6 +3756,23 @@
       case 'italic': c.toggleItalic().run(); break;
       case 'underline': c.toggleUnderline().run(); break;
       case 'strike': c.toggleStrike().run(); break;
+      case 'sup': c.unsetSubscript().toggleSuperscript().run(); break; // (3.73)
+      case 'sub': c.unsetSuperscript().toggleSubscript().run(); break;
+      case 'table': // (3.73) a table in the text box: add one; inside one, rows and columns
+        if (ed.isActive('table')) {
+          var TA = [['addRowBefore', 'Row above'], ['addRowAfter', 'Row below'], ['addColumnBefore', 'Column left'], ['addColumnAfter', 'Column right'], ['deleteRow', 'Delete row'], ['deleteColumn', 'Delete column'], ['deleteTable', 'Delete table']];
+          popAt(b, TA.map(function (x) { return '<button data-v="' + x[0] + '"' + (x[0] === 'deleteTable' ? ' class="danger"' : '') + '>' + x[1] + '</button>'; }).join(''), function (p) {
+            try { ed.chain().focus()[p.dataset.v]().run(); } catch (e2) { /* not possible here */ }
+            $('pop').classList.add('hidden'); updateFmt(ed);
+          });
+          return;
+        }
+        popAt(b, [[2, 2], [3, 3], [4, 3], [3, 5]].map(function (x) { return '<button data-r="' + x[1] + '" data-c="' + x[0] + '">' + x[0] + ' × ' + x[1] + '</button>'; }).join('') + '<span style="width:100%;font-size:12px;color:var(--muted)">columns × rows; the first row is the heading row</span>', function (p) {
+          if (!p.dataset.r) return;
+          ed.chain().focus().insertTable({ rows: +p.dataset.r, cols: +p.dataset.c, withHeaderRow: true }).run();
+          $('pop').classList.add('hidden'); updateFmt(ed);
+        });
+        return;
       case 'h1': c.toggleHeading({ level: 1 }).run(); break;
       case 'h2': c.toggleHeading({ level: 2 }).run(); break;
       case 'bullet': c.toggleBulletList().run(); break;
@@ -5725,6 +5744,9 @@
   var A = 'var(--accent)', Y = '#f2c94c', INKC = 'var(--ink)', MUT = 'var(--muted)', SOFT = 'var(--accent-soft)', SURF = 'var(--surface)', RULE = 'var(--rule)';
   function art(inner) { return '<svg viewBox="0 0 240 140" class="wn-art" aria-hidden="true">' + inner + '</svg>'; }
   var SLIDES = [
+    { t: 'Tables, and raised and lowered letters, in text boxes', d: 'While typing in a text box, the table button (in the formatting bar, and Table in the Text card) adds a table: pick its size; the first row is its heading row. Inside a table the same button adds a row above or below, a column left or right, or deletes a row, a column or the table; Tab goes to the next cell, Enter starts a new line in the same cell. Tables you had already (shown as one line like ⟦table 1⟧ until now) open as real tables. x² and x₂ raise or lower the letters picked, for m², H₂O or footnote marks.',
+      a: art('<rect x="30" y="30" width="120" height="80" rx="4" fill="none" stroke="' + INKC + '" stroke-width="2.5"/><rect x="30" y="30" width="120" height="22" fill="' + SOFT + '" stroke="' + INKC + '" stroke-width="2.5"/><path d="M70 30v80M110 30v80M30 80h120" stroke="' + INKC + '" stroke-width="2"/>' +
+        '<text x="168" y="70" font-size="28" fill="' + INKC + '">x</text><text x="185" y="56" font-size="16" fill="' + A + '">2</text><text x="168" y="108" font-size="28" fill="' + INKC + '">x</text><text x="185" y="116" font-size="16" fill="' + A + '">2</text>') },
     { t: 'Change one part of a shape, and outlines back to text', d: 'Select a live shape (Combine shapes › Keep parts), then tap it again, or Combine shapes › Edit a part: the part under your tap is picked while the shape stays live. Move, resize, turn or distort it, recolour it, change its stroke and fill or its shape settings, edit its nodes (Vector › Nodes), move it up or down in the shape, take it out or delete it; The whole shape picks the shape again. Text art turned into outlines now remembers its text: Select the outlines › Back to text, and they are Text art again where they are now, turned and sized as you left them.',
       a: art('<path d="M40 30h90v80H40z" fill="' + A + '" fill-opacity=".8"/><circle cx="110" cy="70" r="26" fill="#fff"/><rect x="80" y="40" width="60" height="60" fill="none" stroke="' + A + '" stroke-width="2.5" stroke-dasharray="5 4"/>' +
         '<text x="150" y="80" font-size="30" font-family="serif" fill="' + INKC + '">Aa</text><path d="M152 100h50" stroke="' + A + '" stroke-width="3" stroke-dasharray="4 4"/>') },

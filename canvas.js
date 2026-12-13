@@ -24,11 +24,12 @@
   // Loading: each &nbsp; line becomes an empty paragraph again, so the caret starts on a truly empty line.
   function toEditor(md) { return String(md || '').replace(/^&nbsp;[ \t]*$/gm, '<p></p>'); }
 
-  // (3.27.1) The editor has no tables or raw HTML blocks: it flattened a table into one run of words the moment a
-  // note was opened and saved. Now each table (and block of HTML) is set aside before the box loads, shown as one
-  // line like  ⟦table 1: A · B⟧, and put back exactly as written when the box is saved. Delete the line to delete it.
-  var HTMLB = /^\s{0,3}<(div|table|details|iframe|section|center|video|audio|pre|ul|ol|blockquote|figure|p)\b/i;
-  var SEP = /^\s*\|?\s*:?-{2,}:?\s*(\|\s*:?-{2,}:?\s*)*\|?\s*$/;
+  // (3.27.1) The editor had no tables or raw HTML blocks: it flattened a table into one run of words the moment a
+  // note was opened and saved. Each block of HTML is set aside before the box loads, shown as one line like
+  // ⟦html 1⟧, and put back exactly as written when the box is saved. Delete the line to delete it. (Tables until 3.72 too.)
+  // (3.73) Tables are edited in the box now (Markdown pipe tables, and the HTML tables the editor writes for the ones a pipe
+  // table can't hold): only other blocks of HTML are set aside.
+  var HTMLB = /^\s{0,3}<(div|details|iframe|section|center|video|audio|pre|ul|ol|blockquote|figure|p)\b/i;
   function protect(md) {
     var lines = String(md || '').split('\n'), out = [], keep = [], i = 0, fence = null;
     function take(kind, from, to, label) {
@@ -38,11 +39,6 @@
     while (i < lines.length) {
       var L = lines[i], f = /^\s*(```|~~~)/.exec(L);
       if (f) { fence = fence ? (L.indexOf(fence) >= 0 ? null : fence) : f[1]; out.push(L); i++; continue; }
-      if (!fence && /^\s*\|/.test(L) && i + 1 < lines.length && SEP.test(lines[i + 1]) && /\|/.test(lines[i + 1])) {
-        var j = i + 2; while (j < lines.length && /^\s*\|/.test(lines[j])) j++;
-        var cells = L.replace(/^\s*\||\|\s*$/g, '').split('|').map(function (c) { return c.trim(); }).filter(Boolean).slice(0, 3).join(' \u00b7 ');
-        take('table', i, j, cells); i = j; continue;
-      }
       if (!fence && HTMLB.test(L)) {
         var k = i; while (k < lines.length && lines[k].trim() !== '') k++;
         take('html', i, k, ''); i = k; continue;
