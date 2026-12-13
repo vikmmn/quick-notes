@@ -1731,6 +1731,7 @@
       G(tc('bold', '<b>B</b>', 'Bold', on('bold')) + tc('italic', '<i style="font-family:Georgia,serif">I</i>', 'Italic', on('italic')) + tc('underline', '<u>U</u>', 'Underline', on('underline')) + tc('strike', '<s>S</s>', 'Strikethrough', on('strike')) +
         tc('color', '<span style="font-weight:700;border-bottom:3px solid #c0392b">A</span>', 'Text colour') + tc('highlight', '<span style="display:inline-block;width:14px;height:14px;border-radius:50%;background:#fde68a;vertical-align:middle"></span>', 'Highlight', on('highlight'))) +
       G('<span class="olab2">Letter spacing</span>' + [[-0.02, 'Tight'], [0, 'Normal'], [0.05, 'Wide'], [0.12, 'Wider']].map(function (o) { return ch('data-ttk', o[0], o[1], Math.abs(tk - o[0]) < 0.001); }).join('')) +
+      G(tc('link', '<span style="text-decoration:underline;color:var(--accent)">Link</span>', 'Link (on the words picked)', !!ed && act('link')) + tc('image', 'Picture', 'Picture or file (at the cursor, on the page, beside the text)')) + // (3.71, #145) the formatting bar's Link and Picture here too
       G(tc('clear', 'Clear formatting', 'Clear formatting') + tc('collect', '＋ Collect the words picked', 'Collect the words picked (passages from several cards, made into one card)')) +
       '<div class="olabel">Paragraph</div>' +
       G(tc('para', 'Body', 'Body text', para) + tc('h1', 'H1', 'Heading', on('h1')) + tc('h2', 'H2', 'Subheading', on('h2')) + tc('h3', 'H3', 'Small heading', h3) + tc('quote', '❝', 'Quote', on('quote')) + tc('code', '{ }', 'Code', cb)) +
@@ -2950,6 +2951,7 @@
     if (b.dataset.lnkk) { PREF.linkK = b.dataset.lnkk; savePref(); return setTool('link'); }
     if (b.dataset.tf || b.dataset.tls || b.dataset.tps || b.dataset.ttk) {
       if (b.dataset.tf === 'collect') return collectAdd(); // (3.59)
+      if (b.dataset.tf === 'image') return pickImage(); // (3.71, #145) as the formatting bar's Picture
       var tt = S.canvas && S.canvas.textTarget && S.canvas.textTarget(); if (!tt) { toast('Double tap a text box first (or empty space for new text).'); return; }
       if (b.dataset.tls) { S.canvas.boxSpacing('ls', +b.dataset.tls === 1.55 ? null : b.dataset.tls); return setTool('type'); }
       if (b.dataset.ttk) { S.canvas.boxSpacing('tk', +b.dataset.ttk === 0 ? null : b.dataset.ttk); return setTool('type'); }
@@ -4290,7 +4292,7 @@
   function vOpt() {
     var o = PREF.voice || {};
     return { eng: VENG[o.eng] ? o.eng : 'gemini', perCol: +o.perCol || 5, gap: +o.pgap || 0, // (3.56, #218) a pause no longer starts a new card unless chosen in Settings (`pgap`; the old `gap` is left unused) link: o.link || 'line', lower: o.lower !== false, raise: o.raise || 'say',
-      keep: o.keep !== false, buzz: o.buzz == null ? 5 : +o.buzz, idle: o.idle == null ? 3 : +o.idle, pocket: o.pocket !== false,
+      keep: o.keep !== false, del: +o.del || 0, buzz: o.buzz == null ? 5 : +o.buzz, idle: o.idle == null ? 3 : +o.idle, pocket: o.pocket !== false,
       gm: o.gm || 'gemini-flash-latest', gq: o.gq || 'whisper-large-v3', bar: o.bar || 'auto', way: VWAYS[o.way] ? o.way : 'auto', lang: o.lang || 'hi-IN', rate: o.rate == null ? 30 : +o.rate };
   }
   function vKeys() { try { return JSON.parse(localStorage.getItem(VKEY)) || {}; } catch (e) { return {}; } }
@@ -4771,7 +4773,7 @@
           me.lastRec = { size: blob.size, secs: secs, type: type }; // (3.54, #6) what was saved, to check its length
           if (blob.size < 2000 || (!ids.length && !me.audioOnly)) return res();
           var name = await saveMedia(blob, /mp4/.test(type) ? 'm4a' : /ogg/.test(type) ? 'ogg' : 'webm'), src = 'Attachments/' + encodeURIComponent(name);
-          me.lastRec.src = src;
+          me.lastRec.src = src; recAdd(name); // (3.71) a recording made here, for Delete recordings after
           if (me.audioOnly) { // (3.62, #225) the clip goes on the page, where it was tapped (the note is opened first if it was left)
             if (!(S.canvas && S.cur && S.cur.id === noteId)) { var an = noteById(noteId); if (an) { openNote(an); await new Promise(function (r) { setTimeout(r, 450); }); } }
             if (S.canvas && S.cur && S.cur.id === noteId) { var d0 = new Date(); S.canvas.placeMediaAt({ src: src, mk: 'audio', ttl: 'Audio · ' + d0.toLocaleDateString(undefined, { day: 'numeric', month: 'short' }) + ', ' + d0.toLocaleTimeString(undefined, { hour: 'numeric', minute: '2-digit' }) }, me.clipAt.x, me.clipAt.y, 360, 96); me.placed = true; }
@@ -5215,6 +5217,32 @@
   }, 2500);
 
   // Settings › Voice notes (3.54, #3): in sections like the main Settings sheet, ◉/○ choices, saved as you choose.
+  // (3.71) Delete recordings from Drive after N days (Settings › Voice notes › Recording; Never by default). Only recordings
+  // made on this device are listed (qn-recs: file name → when it was made), so sound files added to a page are never touched.
+  // Once a day, when signed in and online, those past the time go to Drive's trash (restorable there for 30 days); the words
+  // on the cards stay, their ▶ no longer plays.
+  function recList() { try { return JSON.parse(localStorage.getItem('qn-recs') || '{}') || {}; } catch (e) { return {}; } }
+  function recSave(m) { try { localStorage.setItem('qn-recs', JSON.stringify(m)); } catch (e) {} }
+  function recAdd(name) { var m = recList(); if (!m[name]) { m[name] = Date.now(); recSave(m); } }
+  async function recSweep(force) {
+    var days = vOpt().del; if (!days || Drive.demo || !navigator.onLine || !Drive.signedIn()) return 0;
+    try { if (!force && Date.now() - (+localStorage.getItem('qn-recs-at') || 0) < 20 * 3600 * 1000) return 0; localStorage.setItem('qn-recs-at', String(Date.now())); } catch (e) {}
+    var m = recList(), old = Object.keys(m).filter(function (k) { return Date.now() - m[k] > days * 86400000 && !upPending[k]; });
+    if (!old.length) return 0;
+    attIndex = null; var map = await attachments(), n = 0;
+    for (var i = 0; i < old.length; i++) {
+      var name = old[i], id = map[name];
+      try {
+        if (id) { await Drive.trash(id); n++; }
+        else { var hasLocal = false; try { hasLocal = !!(window.caches && await (await caches.open(UPC)).match('/up/' + name)); } catch (e) {} if (hasLocal) continue; } // not in Drive yet: wait
+        delete m[name];
+        if (imgCache[name]) { try { URL.revokeObjectURL(imgCache[name]); } catch (e) {} delete imgCache[name]; }
+      } catch (e) { break; } // offline or signed out midway: the rest next time
+    }
+    recSave(m); attIndex = null;
+    if (n) toast(n === 1 ? 'One old voice recording went to Drive’s trash (Settings › Voice notes).' : n + ' old voice recordings went to Drive’s trash (Settings › Voice notes).', null, null, 5000);
+    return n;
+  }
   function vSetOpt(k, v) { var o = {}; Object.keys(PREF.voice || {}).forEach(function (x) { o[x] = PREF.voice[x]; }); o[k] = v; PREF.voice = o; savePref(); }
   function vSettings() {
     var o = vOpt(), k = vKeys(), keepY = $('sheet') && !$('sheetBack').classList.contains('hidden') && $('sheet').querySelector('.vset') ? $('sheet').scrollTop : 0;
@@ -5251,13 +5279,16 @@
         '<p style="margin-top:10px !important">After 20 minutes paused the voice note ends by itself.</p></div>' +
       '<div class="set"><b>Recording</b><p>One light recording per voice note (about 7 MB an hour), saved to Drive › Attachments and not kept on the phone; ▶ on each card plays its part, with pause and a slider. Phone speech keeps it too where the phone lets it share the microphone; otherwise only the text.</p>' +
         pick(opt('keep', true, 'Keep the recording in Drive') + opt('keep', false, 'Only the text')) +
+        sub('Delete recordings from Drive after') + pick([[0, 'Never'], [30, '30 days'], [90, '90 days'], [365, '1 year']].map(function (x) { return opt('del', x[0], x[1]); }).join(''), 1) +
+        '<p style="margin-top:6px !important">Only recordings made on this ' + (devClass() === 'phone' ? 'phone' : 'device') + ' since version 3.71 (' + Object.keys(recList()).length + ' so far) go, once a day, to Drive’s trash, where they can be brought back for 30 days. The words on the cards stay; their ▶ no longer plays. Sound files you add to a page are never deleted.</p>' +
         '<p style="margin-top:10px !important">The screen stays on during a voice note: a browser stops the microphone when the screen locks.</p></div>' +
       '<div class="row"><button type="button" data-act="close">Done</button></div></div>',
     function (act, b) {
       if (act === 'vreset') { try { localStorage.removeItem(VUSE); } catch (e) {} vSettings(); toast('Usage counts reset.'); return; }
       if (act !== 'vopt') return;
       var key = b.dataset.k, v = b.dataset.v;
-      vSetOpt(key, v === 'true' ? true : v === 'false' ? false : /^(perCol|gap|pgap|buzz|idle)$/.test(key) ? +v : v);
+      vSetOpt(key, v === 'true' ? true : v === 'false' ? false : /^(perCol|gap|pgap|buzz|idle|del)$/.test(key) ? +v : v);
+      if (key === 'del' && +v) recSweep(true).catch(function () {});
       if (key === 'bar' && V.on) V.big = null;
       vSettings(); if (V.on) vTick();
     });
@@ -5694,6 +5725,8 @@
   var A = 'var(--accent)', Y = '#f2c94c', INKC = 'var(--ink)', MUT = 'var(--muted)', SOFT = 'var(--accent-soft)', SURF = 'var(--surface)', RULE = 'var(--rule)';
   function art(inner) { return '<svg viewBox="0 0 240 140" class="wn-art" aria-hidden="true">' + inner + '</svg>'; }
   var SLIDES = [
+    { t: 'A shape as one fill, Link on the Text card, old recordings tidied', d: 'Select a live shape (Combine shapes › Keep parts) › Combine shapes › Make it a fill: the shape as it looks now becomes one plain fill in its colour or pattern, holes kept. The Text card now has Link and Picture too. Settings › Voice notes › Recording › Delete recordings from Drive after 30 days, 90 days or a year (Never by default): recordings made on this device go to Drive’s trash; the words on the cards stay.',
+      a: art('<path d="M40 30h90v80H40z" fill="' + A + '" fill-opacity=".8"/><circle cx="72" cy="66" r="20" fill="#fff"/><path d="M150 60h60M150 80h40" stroke="' + INKC + '" stroke-width="4" stroke-linecap="round"/><path d="M150 100h50" stroke="' + A + '" stroke-width="3" stroke-dasharray="4 4"/>') },
     { t: 'Quicker saves, fills that show as you draw, tilt spacing', d: 'Busy drawings save much faster while you draw: the copy on this device now writes only the part a stroke changed (the whole note is written when you close it or switch apps). A Fill shape with a pattern shows its pattern as you draw it, on slower tablets too, and moving the page with the navigator open no longer stutters. Your own pen tips have a new switch, Spacing follows tilt: hold the pen upright for close stamps, tilt it for wider gaps.',
       a: art('<path d="M30 60h180" stroke="' + INKC + '" stroke-width="12" stroke-dasharray="3 4" stroke-linecap="round"/><path d="M30 100h180" stroke="' + A + '" stroke-width="12" stroke-dasharray="3 14" stroke-linecap="round"/>' +
         '<path d="M150 20l20 30M178 74l26 14" stroke="' + INKC + '" stroke-width="3" stroke-linecap="round" fill="none"/>') },
@@ -6170,6 +6203,7 @@
       if (n && S.view === 'list' && !S.cur && Date.now() - t0 < 10000) openNote(n);
     }).catch(function () {});
     setTimeout(function () { if (S.view === 'list') whatsNew(false); }, 700);
+    setTimeout(function () { recSweep().catch(function () {}); }, 30000); // (3.71) old voice recordings, if chosen
     // (3.62, #242) Usage analytics (usage.js): on unless switched off in Settings › Usage.
     if (window.QNUsage) {
       QNUsage.start({

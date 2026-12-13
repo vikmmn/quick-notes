@@ -48,6 +48,10 @@ It asks Google only for the files it makes (`drive.file`), never the rest of Dri
   Drive › Attachments (Opus, about 16 kbps, about 7 MB an hour; not kept on the phone once copied); each card keeps its part
   (`au` in the box marker: file, start, end) and ▶ on the card plays it (the one player; 3.53 also put a player above the
   column). 3.56: ▶ opens a small player under the card: pause/play, a slider over just that card's part, the time, ×.
+  3.71: Settings › Voice notes › Recording › **Delete recordings from Drive after** Never (default), 30 days, 90 days or
+  1 year: the recordings made on this device since 3.71 (listed in its storage, `qn-recs`: name and when) go once a day,
+  when signed in and online, to Drive's trash (restorable there for 30 days); the words stay, ▶ no longer plays. Sound
+  files added to a page are never listed, so never deleted.
   3.58: a card keeps every recording it is given (added to by voice, a clip transcribed into it, or cards combined): `au`
   is still its first part, so older versions keep that one, and any more parts go in `au2` (a list of { f, s, e }; versions
   before 3.58 drop it when they re-save the note, keeping the first part and the text). ▶ plays the parts one after another,
@@ -158,6 +162,9 @@ It asks Google only for the files it makes (`drive.file`), never the rest of Dri
   middles, nodes and the grid. Vector › Nodes: **Line up the picked nodes** (left, centre, right, top, middle, bottom; three or
   more: spread across or down), also for other curve kinds' points. Select › Align › **To its artboard** (the artboard or paper
   the things are on; one thing alone can be aligned there) or **To each other** (as before).
+  (3.71) **Make it a fill** (Select a live shape › Combine shapes): the shape's area as it shows now becomes one plain fill
+  (rings even-odd, so holes stay holes), with the colour, opacity and pattern of its first fill (or the colour of its first
+  line); it keeps its collective and mask. **Make it a path** (3.68) is beside it.
   (3.70, #91) A home-made pen tip's **Spacing follows tilt** (pen card, beside Spacing follows pressure): with a pen,
   upright puts the stamps at half the spacing, lying flat at twice it. A line drawn this way keeps the pen's tilt at each
   point (`tl`, one number per point, 0 upright to 1 flat; saved with the Founder's OK); 3.46–3.69 keep it and draw the
