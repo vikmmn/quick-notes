@@ -134,7 +134,7 @@
   function validAb(a) { return !!a && typeof a === 'object' && !Array.isArray(a) && typeof a.id === 'string' && a.id && [a.x, a.y, a.w, a.h].every(function (v) { return typeof v === 'number' && isFinite(v); }) && a.w > 0 && a.h > 0; }
   function abFrom(list, into) { (Array.isArray(list) ? list : []).forEach(function (a) { if (validAb(a) && !into.some(function (b) { return b.id === a.id; })) into.push(a); }); return into; }
   // Every key this version puts on an item. pc and cva stay on this device (they are not written to Drive); the rest is what toJSON writes.
-  var ITEM_KEYS = { id: 1, t: 1, c: 1, L: 1, cs: 1, pt: 1, o: 1, g: 1, co: 1, lk: 1, d: 1, ps: 1, pd: 1, pr: 1, pc: 1, op: 1, k: 1, src: 1, x: 1, y: 1, w: 1, h: 1, r: 1, cp: 1, mk: 1, ttl: 1, pg: 1, of: 1, txt: 1, fs: 1, font: 1, b: 1, s: 1, f: 1, st: 1, th: 1, cv: 1, cva: 1, p: 1, dk: 1, ab: 1, mi: 1, mh: 1, vs: 1, sh: 1, sp: 1, tp: 1 };
+  var ITEM_KEYS = { id: 1, t: 1, c: 1, L: 1, cs: 1, pt: 1, o: 1, g: 1, co: 1, lk: 1, d: 1, ps: 1, pd: 1, pr: 1, pc: 1, op: 1, k: 1, src: 1, x: 1, y: 1, w: 1, h: 1, r: 1, cp: 1, mk: 1, ttl: 1, pg: 1, of: 1, txt: 1, fs: 1, font: 1, b: 1, s: 1, f: 1, st: 1, th: 1, cv: 1, cva: 1, p: 1, dk: 1, ab: 1, mi: 1, mh: 1, vs: 1, sh: 1, sp: 1, tp: 1, tl: 1 };
   function has(o, k) { return Object.prototype.hasOwnProperty.call(o, k); }
   function setKey(o, k, v) { Object.defineProperty(o, k, { value: v, writable: true, enumerable: true, configurable: true }); } // also safe for a key named __proto__
   function unknownType(it) { return !!it && typeof it === 'object' && !Array.isArray(it) && ((it.t != null && !has(KNOWN_T, it.t)) || (it.t === 'b' && Array.isArray(it.k) && it.k.some(unknownType))); }
@@ -225,6 +225,7 @@
           // tilt changes how strong the ink is, a fourth number: the ink's strength there (0–1).
           x.p = it.p.map(function (q) { var o = [r1(q[0]), r1(q[1]), Math.round((q[2] == null ? 0.5 : q[2]) * 100) / 100]; if (q[3] != null) o.push(Math.round(q[3] * 100) / 100); return o; });
           if (it.dk) x.dk = Math.round(it.dk * 100) / 100; // (3.49, #176) Pressure › Darkness; after the points, where 3.46–3.48 put it back too
+          if (tlOk(it)) x.tl = it.tl.map(function (v) { return Math.round(v * 100) / 100; }); // (3.70, #91) the pen's tilt at each point, for a tip's spacing; 3.46–3.69 keep it untouched
           // (3.66) a vector path's exact stroke and fill, and a live shape's settings: last, where 3.46–3.65 write them back unchanged
           if (it.vs && typeof it.vs === 'object') x.vs = shSave(it.vs);
           var shv = shOf(it); if (shv) x.sh = shSave(shv);
@@ -338,6 +339,37 @@
         var v = JSON.stringify(l[k]); return v === undefined ? null : JSON.stringify(k) + ':' + v;
       }).filter(function (x) { return x !== null; }).join(',') + '}';
     }).join(',') + ']';
+  }
+  // (3.70, #175) The same text cut into pieces between items, so the device copy can write only the pieces a change touched.
+  // A cut falls after an item whose id ends a piece (worked out from the id alone, about one item in 16), so adding or
+  // removing a line changes only the piece it is in. inkPieces(l).join('') === inkText(l), always.
+  function idCut(it) {
+    var id = it && it.id; if (typeof id !== 'string') return false;
+    var h = 0; for (var i = 0; i < id.length; i++) h = (h * 31 + id.charCodeAt(i)) | 0;
+    return (h & 15) === 15;
+  }
+  function inkPieces(layers) {
+    if (!Array.isArray(layers)) return [JSON.stringify(layers || [])];
+    var out = [], cur = ['['];
+    layers.forEach(function (l, li) {
+      if (li) cur.push(',');
+      if (!l || typeof l !== 'object' || Array.isArray(l) || !Array.isArray(l.items)) { cur.push(JSON.stringify(l === undefined ? null : l) || 'null'); return; }
+      cur.push('{'); var first = true;
+      Object.keys(l).forEach(function (k) {
+        if (k === 'items') {
+          if (!first) cur.push(','); first = false;
+          cur.push('"items":[');
+          l.items.forEach(function (it, i) { if (i) cur.push(','); cur.push(itemJSON(it)); if (idCut(it)) { out.push(cur.join('')); cur = []; } });
+          cur.push(']'); return;
+        }
+        var v = JSON.stringify(l[k]); if (v === undefined) return;
+        if (!first) cur.push(','); first = false;
+        cur.push(JSON.stringify(k) + ':' + v);
+      });
+      cur.push('}');
+    });
+    cur.push(']'); out.push(cur.join(''));
+    return out;
   }
   // The outline of a stroke (perfect-freehand), for the saved drawing and for the live stroke while drawing.
   function outline(it, pts, last) {
@@ -807,26 +839,32 @@
   function defItems(d, col) { // the def's own strokes, in the colour given (or their own)
     return d.items.map(function (p) { return bare(itemSvg1(col ? Object.assign({}, p, { c: col }) : p, true)); }).join('');
   }
-  function along(pts) { // a stroke's line, measured, to find points and directions by distance along it
+  // (3.70, #91) A line drawn with a home-made tip whose spacing follows the tilt keeps the pen's tilt at each point (tl: 0 upright,
+  // 1 flat), one number per point. A line whose points no longer match it (a slice, a clean shape) is spaced as before.
+  function tlOk(it) { return !!it && Array.isArray(it.tl) && Array.isArray(it.p) && it.tl.length === it.p.length && !it.cv; }
+  function along(pts, ex) { // a stroke's line, measured, to find points and directions by distance along it (ex: a number per point, given as a 6th value)
     var L = [0];
     for (var i = 1; i < pts.length; i++) L.push(L[i - 1] + Math.hypot(pts[i][0] - pts[i - 1][0], pts[i][1] - pts[i - 1][1]));
     var j = 1;
     return { len: L[L.length - 1], at: function (s) {
-      if (pts.length === 1) return [pts[0][0], pts[0][1], 1, 0, pts[0][2]];
+      if (pts.length === 1) return [pts[0][0], pts[0][1], 1, 0, pts[0][2], ex ? ex[0] : null];
       if (s < L[j - 1]) j = 1;
       while (j < pts.length - 1 && L[j] < s) j++;
       var a = pts[j - 1], b = pts[j], seg = L[j] - L[j - 1] || 1, t = Math.max(0, Math.min(1, (s - L[j - 1]) / seg));
       var dx = (b[0] - a[0]) / seg, dy = (b[1] - a[1]) / seg;
-      return [a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t, dx || 1, dy, (a[2] == null ? 0.5 : a[2]) * (1 - t) + (b[2] == null ? 0.5 : b[2]) * t];
+      return [a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t, dx || 1, dy, (a[2] == null ? 0.5 : a[2]) * (1 - t) + (b[2] == null ? 0.5 : b[2]) * t, ex ? ex[j - 1] * (1 - t) + ex[j] * t : null];
     } };
   }
+  function tiltGap(t) { t = Math.max(0, Math.min(1, t || 0)); return 0.5 + 1.5 * t; } // upright: half the spacing; flat: twice it
   // Pressure can change how big each stamp is (pm 'size'), how much of the tip shows, from its middle out ('reveal'), or both.
   function tipSvg(it, d) { // the tip, stamped along the line, turned with the line if asked
-    var w = widthOf(it), sp = Math.max(0.05, d.sp || 0.25) * w, A = along(it.p), o = (it.o == null ? 1 : it.o) * (it.co || 1);
+    var tla = d.spt && it.f && tlOk(it) ? it.tl : null;
+    var w = widthOf(it), sp = Math.max(0.05, d.sp || 0.25) * w, A = along(it.p, tla), o = (it.o == null ? 1 : it.o) * (it.co || 1);
     var pm = d.pm || 'size', tid = 'tp-' + it.id, uses = '', clips = {}, LV = 10;
     for (var s = 0, step = sp; s <= A.len + 0.01; s += step) {
       var q = A.at(s), pr = it.f ? q[4] : 0.5, ang = d.rot ? Math.atan2(q[3], q[2]) * 180 / Math.PI : 0;
       step = d.spp && it.f ? sp * (1.9 - 1.6 * Math.max(0, Math.min(1, pr))) : sp; // (3.37, #91) lighter: further apart
+      if (tla) step *= tiltGap(q[5]); // (3.70, #91) tilted: further apart
       var k = w * (pm !== 'reveal' && it.f ? 0.45 + 1.1 * pr : 1), clip = '';
       if (pm !== 'size') { var lv = Math.max(1, Math.min(LV, Math.round((0.15 + 0.85 * (it.f ? pr : 1)) * LV))); clips[lv] = 1; clip = ' clip-path="url(#' + tid + '-c' + lv + ')"'; }
       uses += '<use href="#' + tid + '"' + clip + ' transform="translate(' + q[0].toFixed(1) + ' ' + q[1].toFixed(1) + ')' + (ang ? ' rotate(' + ang.toFixed(1) + ')' : '') + ' scale(' + (k / 100).toFixed(4) + ')"/>';
@@ -2011,6 +2049,28 @@
       soon();
     };
     var ui = document.createElementNS(NS, 'svg'); ui.setAttribute('class', 'ink-ui'); stage.appendChild(ui);
+    // (3.70, #59/#60) The Fill tool's shape being drawn has its own layer, made once per shape: only its outline changes
+    // while the pen moves. Before, the overlay was written afresh on every move with the pattern and its tile picture in
+    // it, and on the Tab S6 Lite the new picture was never ready before the next move, so the shape showed only at pen-up.
+    var fillUi = document.createElementNS(NS, 'svg'); fillUi.setAttribute('class', 'ink-ui'); stage.insertBefore(fillUi, ui);
+    var fillKey = null, fillA = null, fillB = null;
+    function fillPreview(lp) {
+      if (!lp) { if (fillKey !== null) { fillUi.innerHTML = ''; fillKey = null; fillA = fillB = null; } return; }
+      var fpt = opt.fill.pt && DEFS[opt.fill.pt], fcol = opt.fill.c === 'ink' ? 'var(--ink)' : opt.fill.c, fo = opt.fill.o == null ? 1 : opt.fill.o;
+      var key = [fpt ? opt.fill.pt : '', opt.fill.ps, opt.fill.pd, fcol, fo, M].join('|');
+      if (key !== fillKey) {
+        var h = '';
+        if (fpt) h += '<defs>' + patternDef(fpt, 'ui-fpt', opt.fill.ps, opt.fill.pd).replace('<pattern ', '<pattern patternTransform="translate(' + M + ' ' + M + ')" ') + '</defs>';
+        // With a pattern: the shape shows in its colour, faintly, with the pattern over it and a fine edge, so it is
+        // always visible while drawing (3.21: in 3.18–3.20 a sparse pattern could leave it looking blank).
+        if (fpt) h += '<path fill="' + fcol + '" fill-rule="evenodd" fill-opacity="' + (0.25 * fo) + '" stroke="' + fcol + '" stroke-opacity=".7"/>';
+        h += '<path fill="' + (fpt ? 'url(#ui-fpt)' : fcol) + '" fill-rule="evenodd" fill-opacity="' + fo + '" stroke="none"/>';
+        fillUi.innerHTML = h; fillKey = key;
+        var ps = fillUi.querySelectorAll('path'); fillA = fpt ? ps[0] : null; fillB = ps[ps.length - 1];
+      }
+      if (fillA) { fillA.setAttribute('d', lp); fillA.setAttribute('stroke-width', 1.5 / Z()); fillA.setAttribute('stroke-dasharray', (6 / Z()) + ' ' + (4 / Z())); }
+      fillB.setAttribute('d', lp);
+    }
     // (3.65, #147/#148) The clip paths of masks and clipping artboards, for every slice of the page (see clipDefs)
     var clipEl = document.createElementNS(NS, 'svg'); clipEl.setAttribute('class', 'ink-clips'); clipEl.setAttribute('width', '0'); clipEl.setAttribute('height', '0');
     clipEl.setAttribute('aria-hidden', 'true'); clipEl.style.cssText = 'position:absolute;left:0;top:0;width:0;height:0;overflow:hidden;pointer-events:none';
@@ -2421,12 +2481,13 @@
     }
     function stampTips(d, from, cx) { // stamps along the line from distance `from`, as tipSvg places them
       var lctx = cx || liveCtx();
-      var it = d.stroke, def = d.tip.def, w = widthOf(it), sp = Math.max(0.05, def.sp || 0.25) * w, A = along(it.p), pm = def.pm || 'size', LV = 10;
+      var it = d.stroke, def = d.tip.def, tla = def.spt && it.f && tlOk(it) ? it.tl : null, w = widthOf(it), sp = Math.max(0.05, def.sp || 0.25) * w, A = along(it.p, tla), pm = def.pm || 'size', LV = 10;
       lctx.setTransform(d.m[0], d.m[1], d.m[2], d.m[3], d.m[4], d.m[5]);
       var s = from, step = sp;
       for (; s <= A.len + 0.01; s += step) {
         var q = A.at(s), pr = it.f ? q[4] : 0.5, ang = def.rot ? Math.atan2(q[3], q[2]) : 0;
         step = def.spp && it.f ? sp * (1.9 - 1.6 * Math.max(0, Math.min(1, pr))) : sp;
+        if (tla) step *= tiltGap(q[5]);
         var k = w * (pm !== 'reveal' && it.f ? 0.45 + 1.1 * pr : 1);
         lctx.save(); lctx.translate(q[0], q[1]); if (ang) lctx.rotate(ang); lctx.scale(k / 100, k / 100);
         if (pm !== 'size') { var lv = Math.max(1, Math.min(LV, Math.round((0.15 + 0.85 * (it.f ? pr : 1)) * LV))); lctx.beginPath(); lctx.arc(0, 0, 50 * lv / LV, 0, Math.PI * 2); lctx.clip(); }
@@ -2607,20 +2668,12 @@
     var cursor = null, uiRaf = 0, uiLast = null;
     function uiSoon() { if (!uiRaf) uiRaf = requestAnimationFrame(function () { uiRaf = 0; drawUi(); }); }
     function drawUi() {
-      var h = '', k = 1 / Z();
+      var h = '', k = 1 / Z(), fillLp = null;
       if (drag && drag.lasso && drag.lasso.length > 1) {
         var lp = 'M' + drag.lasso.map(function (q) { return (q[0] + M) + ' ' + (q[1] + M); }).join('L');
         // Drawing a filled shape (like Concepts): the colour fills in as the outline is drawn.
         // With a pattern, the pattern shows as the shape is drawn (before 3.18 only once the pen was lifted).
-        if (drag.fillShape) {
-          var fpt = opt.fill.pt && DEFS[opt.fill.pt];
-          if (fpt) h += '<defs>' + patternDef(fpt, 'ui-fpt', opt.fill.ps, opt.fill.pd).replace('<pattern ', '<pattern patternTransform="translate(' + M + ' ' + M + ')" ') + '</defs>';
-          var fcol = opt.fill.c === 'ink' ? 'var(--ink)' : opt.fill.c, fo = opt.fill.o == null ? 1 : opt.fill.o;
-          // With a pattern: the shape shows in its colour, faintly, with the pattern over it and a fine edge, so it is
-          // always visible while drawing (3.21: in 3.18–3.20 a sparse pattern could leave it looking blank).
-          if (fpt) h += '<path d="' + lp + 'Z" fill="' + fcol + '" fill-rule="evenodd" fill-opacity="' + (0.25 * fo) + '" stroke="' + fcol + '" stroke-opacity=".7" stroke-width="' + (1.5 / Z()) + '" stroke-dasharray="' + (6 / Z()) + ' ' + (4 / Z()) + '"/>';
-          h += '<path d="' + lp + 'Z" fill="' + (fpt ? 'url(#ui-fpt)' : fcol) + '" fill-rule="evenodd" fill-opacity="' + fo + '" stroke="none"/>';
-        }
+        if (drag.fillShape) fillLp = lp + 'Z'; // (3.70, #59/#60) drawn in its own layer (fillPreview)
         else h += '<path d="' + lp + '" fill="none" stroke="var(--accent)" stroke-width="' + 1.5 * k + '" stroke-dasharray="' + 5 * k + ' ' + 4 * k + '"/>';
       }
       if (cursor) h += '<circle cx="' + (cursor[0] + M) + '" cy="' + (cursor[1] + M) + '" r="' + cursor[2] + '" fill="none" stroke="var(--muted)" stroke-width="' + k + '" stroke-dasharray="' + 3 * k + ' ' + 3 * k + '"/>';
@@ -2658,6 +2711,7 @@
       if (offPrev && sel && sel.bm === 'offset') h += '<path transform="translate(' + M + ' ' + M + ')" d="' + offPrev + '" fill="var(--accent)" fill-opacity=".12" fill-rule="evenodd" stroke="var(--accent)" stroke-width="' + 1.5 * k + '" stroke-dasharray="' + 5 * k + ' ' + 4 * k + '"/>'; // (3.69) Offset path, before it is made
       if (G) h += G.svg(Z(), M);
       h = abSvg() + h; // (3.52, #145) artboard edges under the rest of the overlay
+      fillPreview(fillLp);
       if (h !== uiLast) { ui.innerHTML = h; uiLast = h; } // (3.44.4, #175) unchanged: not written again (this runs on every frame the view moves)
       placeBar(); abLabels(); abPlaceBar();
     }
@@ -5361,6 +5415,7 @@
         q[2] = Math.max(0.03, Math.min(1, (r - 0.5 + FX_TH / 2) / FX_TH));
       }
     }
+    function tiltOf(q) { return Math.round(Math.max(0, Math.min(1, q[3] || 0)) * 100) / 100; }
     function shapePt(q, isPen, sv, dt) {
       if (!isPen) return [q[0], q[1], q[2]];
       var pen = opt.pen, t = q[3] || 0;
@@ -5406,6 +5461,7 @@
         if (lk) { var fp = G.follow(lk, p1); p1 = [fp[0], fp[1]].concat(p1.slice(2)); G.highlight(lk); drawUi(); }
         var it = { id: uid('s'), t: 's', b: pen.b, c: pen.c, s: pen.s, o: pen.o, p: [p1] };
         if (pen.cs && DEFS[pen.cs]) it.cs = pen.cs; // a home-made tip or line style
+        if (isPen && it.cs && DEFS[it.cs].k === 'tip' && DEFS[it.cs].spt) it.tl = [tiltOf(p)]; // (3.70, #91) spacing that follows the tilt
         if (pen.st != null) it.st = pen.st;
         if (isPen) { it.f = 1; if (fxOn(pen)) it.th = FX_TH; else if (pen.th != null) it.th = pen.th; if (pen.dk > 0) it.dk = Math.round(pen.dk * 100) / 100; } // (3.47) with speed / taper / minimum size on, the line keeps th = FX_TH and exact widths
         drag = { stab: pen.stab > 0 ? { x: p[0], y: p[1] } : null, avg: pen.avg > 0 ? { b: [[p[0], p[1]]] } : null, sv: isPen && (pen.spd > 0) ? { x: p[0], y: p[1], v: 0, tm: ev && ev.timeStamp > 0 ? ev.timeStamp : null } : null, stroke: it, layer: L, lock: lk, dirFrom: !lk && G && opt.guide.snap !== false && G.dirKind && G.dirKind() ? [p1[0], p1[1]] : null };
@@ -5481,10 +5537,14 @@
         else if (drag.stab || drag.avg) drag.rawLast = p;
         var sv = drag.sv, dtE = 0; // (3.47) the time each of this move's points stands for (the pen's points between two moves share the time between them)
         if (sv) { var t1 = ev && ev.timeStamp > 0 ? ev.timeStamp : 0; dtE = sv.tm != null && t1 > sv.tm ? Math.max(1, (t1 - sv.tm) / (pts ? pts.length : 1)) : 8; if (t1) sv.tm = t1; }
-        (pts || [p]).map(function (q) { q = stabOf(q); if (drag.avg) q = avgOf(drag.avg, q); return lockPt(shapePt(q, isPen, sv, dtE)); }).forEach(function (q) {
+        var tlA = drag.stroke && Array.isArray(drag.stroke.tl) ? drag.stroke.tl : null; // (3.70, #91) the tilt, kept beside the points
+        (pts || [p]).forEach(function (q0) {
+          var q = stabOf(q0); if (drag.avg) q = avgOf(drag.avg, q);
+          var tq = tlA ? tiltOf(q) : 0;
+          q = lockPt(shapePt(q, isPen, sv, dtE));
           var last = sp[sp.length - 1];
           if (last && Math.abs(q[0] - last[0]) + Math.abs(q[1] - last[1]) < 0.15 / Z()) { last[2] = Math.max(last[2], q[2]); return; } // no movement
-          sp.push(q);
+          sp.push(q); if (tlA) tlA.push(tq);
         });
         drag.pred = pred && pred.length && !drag.stab && !drag.avg ? pred.slice(-2).map(function (q) { return lockPt(shapePt(q, isPen)); }) : null;
         liveSoon();
@@ -5598,6 +5658,7 @@
           for (var ci = 1; ci <= 6; ci++) sp1.push([e1[0] + (q1[0] - e1[0]) * ci / 6, e1[1] + (q1[1] - e1[1]) * ci / 6].concat(e1.slice(2)));
         }
         if (d.stroke.p.length === 1) { var p0 = d.stroke.p[0]; d.stroke.p.push([p0[0] + 0.4, p0[1] + 0.4].concat(p0.slice(2))); }
+        if (Array.isArray(d.stroke.tl) && !d.snap) { var tlv = d.stroke.tl; while (tlv.length && tlv.length < d.stroke.p.length) tlv.push(tlv[tlv.length - 1]); } // (3.70, #91) points added at the end keep the last tilt
         if (opt.pen.tap > 0 && d.stroke.f && d.stroke.th === FX_TH && !d.snap) fxTaper(d.stroke.p); // (3.47) the ends thin out as the pen lifts
         if (d.snap && d.snap.name === 'line' && CV()) { // (3.42) a straight line made by holding stays straight: a nudge turns it about its other end
           var sp0 = d.stroke.p, lc = { k: 'line', c: [[sp0[0][0], sp0[0][1]], [sp0[sp0.length - 1][0], sp0[sp0.length - 1][1]]], pr: d.snap.pr };
@@ -6037,6 +6098,6 @@
     return { layers: lmap, groups: gmap };
   }
   function boundsOf(layers) { var all = []; layers.forEach(function (l) { all = all.concat(l.items); }); return unionBox(all); }
-  window.QNInk = { inkText: inkText, recognize: recognize, pictureAuto: pictureAuto, Engine: Engine, addDefs: addDefs, defs: DEFS, itemSvg: function (it) { return itemSvg(it); }, patternDef: patternDef, widthOf: widthOf, shiftAll: shiftAll, freshIds: freshIds, boundsOf: boundsOf, svgFor: function (layers, prefix, dx, dy, plain) { return markup(layers, prefix, dx, dy, plain); }, normalize: normalize, hasInk: hasInk, toJSON: toJSON, thumb: thumb, BRUSH: BRUSH, BLENDS: BLENDS, newLayer: newLayer,
+  window.QNInk = { inkText: inkText, inkPieces: inkPieces, recognize: recognize, pictureAuto: pictureAuto, Engine: Engine, addDefs: addDefs, defs: DEFS, itemSvg: function (it) { return itemSvg(it); }, patternDef: patternDef, widthOf: widthOf, shiftAll: shiftAll, freshIds: freshIds, boundsOf: boundsOf, svgFor: function (layers, prefix, dx, dy, plain) { return markup(layers, prefix, dx, dy, plain); }, normalize: normalize, hasInk: hasInk, toJSON: toJSON, thumb: thumb, BRUSH: BRUSH, BLENDS: BLENDS, newLayer: newLayer,
     _test: { slice: slice, nudge: nudge, smooth: smooth, floodOutline: floodOutline, trace: trace, hits: hits, inPoly: inPoly } };
 })();

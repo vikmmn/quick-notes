@@ -262,8 +262,8 @@
     // then it waits for the stroke to end, and still saves this same note.
     if (idle && window.requestIdleCallback) requestIdleCallback(function go() {
       if (S.canvas && S.canvas.busy && S.canvas.busy()) { setTimeout(function () { requestIdleCallback(go, { timeout: 2000 }); }, 400); return; }
-      store.put(n);
-    }, { timeout: 2000 }); else store.put(n);
+      store.put(n, true);
+    }, { timeout: 2000 }); else store.put(n, true); // (3.70, #175) the open note is saved in pieces (notes.js Store)
   }
 
   // ---------- Home: the notes grid ----------
@@ -1338,6 +1338,7 @@
     if (window.QNUsage) QNUsage.leave(); // (3.62, #242) the note's size as counts, before the page is taken down
     if (S.canvas) { S.canvas.flush(); S.canvas.destroy(); S.canvas = null; }
     saveNow();
+    store.settle(n.id); // (3.70, #175) written whole again, as every version reads it
     if (!n.isDraft && N.isEmpty(n) && !n.fileId) { delete notes[n.id]; store.del(n.id); }
     S.cur = null;
     updatePenQuick();
@@ -1466,7 +1467,8 @@
   function tipSpacing(id) {
     var d = tipDef(id); if (!d) return '';
     return '<div class="grp"><label class="oslider">Spacing<input type="range" min="5" max="150" value="' + Math.round((d.sp || 0.25) * 100) + '" data-tipsp></label>' +
-      chip('Spacing follows pressure', 'data-tipspp title="Press lightly for gaps, harder for a close, dense line. With the pen\u2019s tilt set to change size, tilting changes the spacing too."', !!d.spp) + '</div>';
+      chip('Spacing follows pressure', 'data-tipspp title="Press lightly for gaps, harder for a close, dense line. With the pen\u2019s tilt set to change size, tilting changes the spacing too."', !!d.spp) +
+      chip('Spacing follows tilt', 'data-tipspt title="(3.70, #91) With a pen: held upright the stamps sit closer, tilted flat they spread out. Each line drawn this way keeps the pen\u2019s tilt at every point."', !!d.spt) + '</div>';
   }
   document.addEventListener('input', function (e) {
     if (e.target.dataset.tipsp == null) return;
@@ -1476,9 +1478,10 @@
   });
   document.addEventListener('change', function (e) { if (e.target.dataset.tipsp != null) saveStyles(); });
   document.addEventListener('click', function (e) {
-    var b = e.target.closest && e.target.closest('[data-tipspp]'); if (!b) return;
+    var b = e.target.closest && e.target.closest('[data-tipspp], [data-tipspt]'); if (!b) return;
     var d = tipDef(INKOPT.pen.cs); if (!d) return;
-    d.spp = !d.spp; if (!d.spp) delete d.spp; b.setAttribute('aria-pressed', d.spp ? 'true' : 'false');
+    var k = b.dataset.tipspt != null ? 'spt' : 'spp'; // (3.70, #91) tilt as well as pressure
+    d[k] = !d[k]; if (!d[k]) delete d[k]; b.setAttribute('aria-pressed', d[k] ? 'true' : 'false');
     window.QNInk.addDefs([d]); saveStyles(); if (S.canvas && S.canvas.ink) S.canvas.ink().redraw();
   });
   function saveStyles(noSync) {
@@ -5410,7 +5413,7 @@
   // ---------- Coming and going ----------
   document.addEventListener('visibilitychange', function () {
     if (document.visibilityState === 'hidden') {
-      if (S.canvas) S.canvas.flush(); saveNow();
+      if (S.canvas) S.canvas.flush(); saveNow(); store.settleAll(true); // (3.70, #175)
       // Phones freeze a web app soon after it goes to the background. The service worker can keep sending
       // (Android Chrome, the installed app included); where it can't, the app sends what it can before it freezes.
       sync.handoff().then(function (ok) { if (!ok) sync.run(); });
@@ -5420,7 +5423,7 @@
   if ('serviceWorker' in navigator) navigator.serviceWorker.addEventListener('message', function (e) {
     if (e.data === 'qn-sent' && document.visibilityState === 'visible') sync.run();
   });
-  window.addEventListener('pagehide', function () { if (S.canvas) S.canvas.flush(); saveNow(); });
+  window.addEventListener('pagehide', function () { if (S.canvas) S.canvas.flush(); saveNow(); store.settleAll(true); });
   window.addEventListener('online', function () { sync.run({ pull: true }); });
   window.addEventListener('offline', function () { renderStatus(); sync.run(); });
   // (3.39, #105/#106) A quick look for changes from other devices every 20 s while the app is in view (one small
@@ -5691,6 +5694,9 @@
   var A = 'var(--accent)', Y = '#f2c94c', INKC = 'var(--ink)', MUT = 'var(--muted)', SOFT = 'var(--accent-soft)', SURF = 'var(--surface)', RULE = 'var(--rule)';
   function art(inner) { return '<svg viewBox="0 0 240 140" class="wn-art" aria-hidden="true">' + inner + '</svg>'; }
   var SLIDES = [
+    { t: 'Quicker saves, fills that show as you draw, tilt spacing', d: 'Busy drawings save much faster while you draw: the copy on this device now writes only the part a stroke changed (the whole note is written when you close it or switch apps). A Fill shape with a pattern shows its pattern as you draw it, on slower tablets too, and moving the page with the navigator open no longer stutters. Your own pen tips have a new switch, Spacing follows tilt: hold the pen upright for close stamps, tilt it for wider gaps.',
+      a: art('<path d="M30 60h180" stroke="' + INKC + '" stroke-width="12" stroke-dasharray="3 4" stroke-linecap="round"/><path d="M30 100h180" stroke="' + A + '" stroke-width="12" stroke-dasharray="3 14" stroke-linecap="round"/>' +
+        '<path d="M150 20l20 30M178 74l26 14" stroke="' + INKC + '" stroke-width="3" stroke-linecap="round" fill="none"/>') },
     { t: 'Offset, outline, text on a path, gradients, SVG in and out', d: 'Select › Offset, outline: Make offset path draws a new path a set distance outside (above 0) or inside (below 0), with round, mitre or bevel corners; an open line gets the outline round it. Outline the stroke turns a stroke into a filled path of the same shape, width along and dashes included. Pick a Text art and a line or path, then Text on a path: the letters follow it (Along, Lift, Other side, Show the path, Release). Stroke and fill: Linear and Radial gradients for the fill and the stroke (two or three colours, angle, swap, fade to clear). Bring in an SVG (Add, the note\'s menu, the Vector card, or paste SVG code): its shapes become vector paths. Save as an SVG file: the picked things (Select) or the whole drawing (the note\'s menu, the Vector card).',
       a: art('<defs><linearGradient id="wn369" x1="0" x2="1"><stop offset="0" stop-color="' + A + '"/><stop offset="1" stop-color="#2b6cb0"/></linearGradient></defs><rect x="36" y="34" width="80" height="70" rx="6" fill="url(#wn369)"/><rect x="26" y="24" width="100" height="90" rx="16" fill="none" stroke="' + A + '" stroke-width="2" stroke-dasharray="5 4"/>' +
         '<path id="wnp" d="M140 100c20-50 60-50 80 0" fill="none" stroke="' + INKC + '" stroke-width="2" stroke-opacity=".35"/><text font-size="14" fill="' + INKC + '"><textPath href="#wnp">on a path</textPath></text>') },

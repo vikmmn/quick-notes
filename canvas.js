@@ -124,7 +124,7 @@
         var h = headH; placeHead();
         if (h === headH) return;
         if (!h && view) { view.y += headH; applyView(); } // measured for the first time: show it
-        drawNavSoon(true);
+        drawNavSoon(true); refreshSideSoon(true);
       });
       if (headRO) headRO.observe(head);
     }
@@ -348,7 +348,7 @@
       stage.style.width = W + 'px'; stage.style.height = H + 'px';
       placeHead();
       if (svg.getAttribute('width') !== String(W)) svg.setAttribute('width', W); if (svg.getAttribute('height') !== String(H)) svg.setAttribute('height', H); eng.size(W, H); // (3.48.0, #175) only when changed
-      drawSelection(); drawNavSoon(true);
+      drawSelection(); drawNavSoon(true); refreshSideSoon(true);
     }
 
     // ---- Text boxes ----
@@ -1392,10 +1392,21 @@
     function hideSide() { if (sideEl) { sideEl.remove(); sideEl = null; } }
     // (3.43, #154/#157) The navigator map (d 'all') is the same in Linear mode and on the free canvas, and it follows the
     // screen: when the page moves under it, it is made again a moment later at the same size and scroll.
-    var sideTimer = 0;
-    function refreshSideSoon() {
+    // (3.70, #60) Scrolling with the navigator open was jerky: the whole map (every line of the page and every text box,
+    // measured) was made again 250 ms after each pause in the move, often while the finger was still on the page. Now a
+    // move only shifts the outline of the screen and the frame on the map, once per frame; the map is made again only
+    // when the screen goes past its edge (after the move ends), or a moment after the page itself changes.
+    var sideTimer = 0, sideRaf = 0;
+    function refreshSideSoon(content) {
       if (!sideEl || sideEl.dataset.d !== 'all' || !sideEl._re) return;
-      clearTimeout(sideTimer); sideTimer = setTimeout(function () { if (sideEl && sideEl._re) sideEl._re(); }, 250);
+      if (content) { clearTimeout(sideTimer); sideTimer = setTimeout(function () { if (sideEl && sideEl._re) sideEl._re(); }, 700); return; }
+      if (sideRaf) return;
+      sideRaf = requestAnimationFrame(function () {
+        sideRaf = 0;
+        if (!sideEl || !sideEl._re) return;
+        if (sideEl._view && sideEl._view()) return;
+        clearTimeout(sideTimer); sideTimer = setTimeout(function () { if (sideEl && sideEl._re) sideEl._re(); }, 250);
+      });
     }
     function centerOn(px, py) { // free canvas: bring this point of the page to the middle of the screen (zoom and turn kept)
       var W = host.clientWidth / 2, H = host.clientHeight / 2, c = Math.cos(view.r), sn = Math.sin(view.r);
@@ -1459,7 +1470,7 @@
       }).join('');
       // (3.33, #86) Where the screen is now: a faint outline. The frame on top of it can be moved (drag it, or tap a
       // part to bring it there) to choose what the screen will show; a double tap goes there.
-      var here = '<rect x="' + a[0] + '" y="' + a[1] + '" width="' + (b[0] - a[0]) + '" height="' + (b[1] - a[1]) + '" fill="none" stroke="var(--muted, #888)" stroke-opacity=".5" stroke-width="' + (1.5 / s) + '" stroke-dasharray="' + (4 / s) + ' ' + (4 / s) + '" rx="' + (8 / s) + '"/>';
+      var here = '<rect class="sd-here" x="' + a[0] + '" y="' + a[1] + '" width="' + (b[0] - a[0]) + '" height="' + (b[1] - a[1]) + '" fill="none" stroke="var(--muted, #888)" stroke-opacity=".5" stroke-width="' + (1.5 / s) + '" stroke-dasharray="' + (4 / s) + ' ' + (4 / s) + '" rx="' + (8 / s) + '"/>';
       // (3.52, #145) Artboards on the map: their edges and names, and a row of them to jump to.
       var abs = eng.artboards();
       var abMap = abs.map(function (q) {
@@ -1608,6 +1619,20 @@
         edges.w.classList.toggle('hidden', sc.scrollLeft <= 2); edges.e.classList.toggle('hidden', sc.scrollLeft + sc.clientWidth >= sc.scrollWidth - 2);
       }
       sc.addEventListener('scroll', edgesUp); edgesUp();
+      // (3.70, #60) The page moved: the outline of the screen and the frame follow, nothing else is made again (false: the
+      // screen is past the map's edge, so the map must be made again).
+      if (d === 'all') sideEl._view = function () {
+        var W2 = host.clientWidth, H2 = host.clientHeight, q4 = [toWorld(0, 0), toWorld(W2, 0), toWorld(W2, H2), toWorld(0, H2)];
+        var na = [Math.min(q4[0][0], q4[1][0], q4[2][0], q4[3][0]), Math.min(q4[0][1], q4[1][1], q4[2][1], q4[3][1])];
+        var nb = [Math.max(q4[0][0], q4[1][0], q4[2][0], q4[3][0]), Math.max(q4[0][1], q4[1][1], q4[2][1], q4[3][1])];
+        if (na[0] < R.x0 || na[1] < R.y0 || nb[0] > R.x1 || nb[1] > R.y1) return false;
+        var hr = svgEl.querySelector('.sd-here');
+        if (hr) { hr.setAttribute('x', na[0]); hr.setAttribute('y', na[1]); hr.setAttribute('width', nb[0] - na[0]); hr.setAttribute('height', nb[1] - na[1]); }
+        var moved = frEl.classList.contains('moved');
+        a = na; b = nb;
+        if (!moved && !fd) { fw = b[0] - a[0]; fh = b[1] - a[1]; frEl.style.width = (fw * s) + 'px'; frEl.style.height = (fh * s) + 'px'; fr.x = a[0]; fr.y = a[1]; placeFr(); }
+        return true;
+      };
       if (d === 'all') sideEl._re = function () {
         if (fd || tp || frEl.classList.contains('moved')) return; // not while the frame is being placed or the map pinched
         showSide('all', { s: s, pw: pw, ph: ph, keep: { x: R.x0 + (sc.scrollLeft - ox) / s, y: R.y0 + (sc.scrollTop - oy) / s } });
