@@ -134,7 +134,7 @@
   function validAb(a) { return !!a && typeof a === 'object' && !Array.isArray(a) && typeof a.id === 'string' && a.id && [a.x, a.y, a.w, a.h].every(function (v) { return typeof v === 'number' && isFinite(v); }) && a.w > 0 && a.h > 0; }
   function abFrom(list, into) { (Array.isArray(list) ? list : []).forEach(function (a) { if (validAb(a) && !into.some(function (b) { return b.id === a.id; })) into.push(a); }); return into; }
   // Every key this version puts on an item. pc and cva stay on this device (they are not written to Drive); the rest is what toJSON writes.
-  var ITEM_KEYS = { id: 1, t: 1, c: 1, L: 1, cs: 1, pt: 1, o: 1, g: 1, co: 1, lk: 1, d: 1, ps: 1, pd: 1, pr: 1, pc: 1, op: 1, k: 1, src: 1, x: 1, y: 1, w: 1, h: 1, r: 1, cp: 1, mk: 1, ttl: 1, pg: 1, of: 1, txt: 1, fs: 1, font: 1, b: 1, s: 1, f: 1, st: 1, th: 1, cv: 1, cva: 1, p: 1, dk: 1, ab: 1, mi: 1, mh: 1, vs: 1, sh: 1, sp: 1, tp: 1, tl: 1 };
+  var ITEM_KEYS = { id: 1, t: 1, c: 1, L: 1, cs: 1, pt: 1, o: 1, g: 1, co: 1, lk: 1, d: 1, ps: 1, pd: 1, pr: 1, pc: 1, op: 1, k: 1, src: 1, x: 1, y: 1, w: 1, h: 1, r: 1, cp: 1, mk: 1, ttl: 1, pg: 1, of: 1, txt: 1, fs: 1, font: 1, b: 1, s: 1, f: 1, st: 1, th: 1, cv: 1, cva: 1, p: 1, dk: 1, ab: 1, mi: 1, mh: 1, vs: 1, sh: 1, sp: 1, tp: 1, tl: 1, xo: 1 };
   function has(o, k) { return Object.prototype.hasOwnProperty.call(o, k); }
   function setKey(o, k, v) { Object.defineProperty(o, k, { value: v, writable: true, enumerable: true, configurable: true }); } // also safe for a key named __proto__
   function unknownType(it) { return !!it && typeof it === 'object' && !Array.isArray(it) && ((it.t != null && !has(KNOWN_T, it.t)) || (it.t === 'b' && Array.isArray(it.k) && it.k.some(unknownType))); }
@@ -226,6 +226,7 @@
           x.p = it.p.map(function (q) { var o = [r1(q[0]), r1(q[1]), Math.round((q[2] == null ? 0.5 : q[2]) * 100) / 100]; if (q[3] != null) o.push(Math.round(q[3] * 100) / 100); return o; });
           if (it.dk) x.dk = Math.round(it.dk * 100) / 100; // (3.49, #176) Pressure › Darkness; after the points, where 3.46–3.48 put it back too
           if (tlOk(it)) x.tl = it.tl.map(function (v) { return Math.round(v * 100) / 100; }); // (3.70, #91) the pen's tilt at each point, for a tip's spacing; 3.46–3.69 keep it untouched
+          if (xoOk(it)) x.xo = JSON.parse(JSON.stringify(it.xo)); // (3.72) outlines made from Text art: the text they came from (3.46–3.71 keep it untouched)
           // (3.66) a vector path's exact stroke and fill, and a live shape's settings: last, where 3.46–3.65 write them back unchanged
           if (it.vs && typeof it.vs === 'object') x.vs = shSave(it.vs);
           var shv = shOf(it); if (shv) x.sh = shSave(shv);
@@ -1984,6 +1985,51 @@
     return function (q) { var w = h[6] * q[0] + h[7] * q[1] + 1; return [(h[0] * q[0] + h[1] * q[1] + h[2]) / w, (h[3] * q[0] + h[4] * q[1] + h[5]) / w]; };
   }
 
+  // ---------- (3.72) Outlines back to text ----------
+  // To outlines keeps the Text art on its first outline line, as xo: { k: key, a: the Text art (no id), ids: the outline lines,
+  // q: three of that line's points then, n: its point count, b: the outlines' box then }. Back to text puts the text where the
+  // outlines are now: by those three points when the line still has its points (moved, scaled, turned: the text follows; a
+  // mirror is left out, letters keep reading forwards), else by the box of the outline lines still there.
+  function xoOk(it) { var x = it && it.xo; return !!x && typeof x === 'object' && !!x.a && typeof x.a.txt === 'string' && Array.isArray(x.ids); }
+  function xoPick(p) { // three points far apart on a line (the corners of the biggest triangle found quickly)
+    var n = p.length, d2 = function (a, b) { var dx = a[0] - b[0], dy = a[1] - b[1]; return dx * dx + dy * dy; }, i1 = 0, i2 = 0, best = -1, k;
+    for (k = 0; k < n; k++) if (d2(p[0], p[k]) > best) { best = d2(p[0], p[k]); i1 = k; }
+    best = -1; var ax = p[i1][0] - p[0][0], ay = p[i1][1] - p[0][1];
+    for (k = 0; k < n; k++) { var ar = Math.abs(ax * (p[k][1] - p[0][1]) - ay * (p[k][0] - p[0][0])); if (ar > best) { best = ar; i2 = k; } }
+    return { i: [0, i1, i2], area: best / 2 };
+  }
+  function xoMake(art, lines) {
+    var p0 = lines[0].p, n = p0.length, I = xoPick(p0).i;
+    var a = JSON.parse(JSON.stringify(art)); delete a.id; delete a.g; delete a.ab; delete a.mi; delete a.lk;
+    var bb = unionBox(lines), r = function (v) { return Math.round(v * 10) / 10; };
+    return { k: 'xo' + Math.random().toString(36).slice(2, 9), a: a, ids: lines.map(function (l) { return l.id; }), q: I.map(function (i) { return [r(p0[i][0]), r(p0[i][1])]; }), i: I, n: n, b: [r(bb.x), r(bb.y), r(bb.w), r(bb.h)] };
+  }
+  function aff3(P, Q) { // the affine map taking three points P onto Q, or null
+    var x1 = P[0][0], y1 = P[0][1], x2 = P[1][0], y2 = P[1][1], x3 = P[2][0], y3 = P[2][1];
+    var D = x1 * (y2 - y3) + x2 * (y3 - y1) + x3 * (y1 - y2); if (Math.abs(D) < 1e-6) return null;
+    var sol = function (u1, u2, u3) { return [(u1 * (y2 - y3) + u2 * (y3 - y1) + u3 * (y1 - y2)) / D, (u1 * (x3 - x2) + u2 * (x1 - x3) + u3 * (x2 - x1)) / D, (u1 * (x2 * y3 - x3 * y2) + u2 * (x3 * y1 - x1 * y3) + u3 * (x1 * y2 - x2 * y1)) / D]; };
+    var X = sol(Q[0][0], Q[1][0], Q[2][0]), Y = sol(Q[0][1], Q[1][1], Q[2][1]);
+    return { a: X[0], c: X[1], e: X[2], b: Y[0], d: Y[1], f: Y[2] };
+  }
+  function xoText(line, rest) { // the Text art again, placed where line (the one keeping xo) and rest (the other outline lines still there) are now
+    var xo = line.xo, t = JSON.parse(JSON.stringify(xo.a)), c0 = textCorners(t), mid = function (cs) { return [(cs[0][0] + cs[2][0]) / 2, (cs[0][1] + cs[2][1]) / 2]; };
+    var m0 = mid(c0), to = null, sc = 1, ang = 0;
+    var A = null, p = line.p, n = xo.n;
+    var I = xo.i;
+    if (Array.isArray(p) && p.length === n && Array.isArray(xo.q) && xo.q.length === 3 && Array.isArray(I) && I.length === 3 && I.every(function (i) { return p[i]; })) {
+      var qa = Math.abs((xo.q[1][0] - xo.q[0][0]) * (xo.q[2][1] - xo.q[0][1]) - (xo.q[1][1] - xo.q[0][1]) * (xo.q[2][0] - xo.q[0][0])) / 2;
+      if (qa > 20) A = aff3(xo.q, I.map(function (i) { return p[i]; })); // points too close together would give a shaky map: the box is used then
+    }
+    if (A) { to = [A.a * m0[0] + A.c * m0[1] + A.e, A.b * m0[0] + A.d * m0[1] + A.f]; sc = Math.sqrt(Math.abs(A.a * A.d - A.b * A.c)); ang = Math.atan2(A.b, A.a); if (A.a * A.d - A.b * A.c < 0) ang = 0; } // mirrored: the text keeps its own angle
+    else if (Array.isArray(xo.b) && xo.b[2] > 0 && xo.b[3] > 0) { var bb = unionBox([line].concat(rest)), s0 = Math.sqrt((bb.w * bb.h) / (xo.b[2] * xo.b[3])); sc = isFinite(s0) && s0 > 0 ? s0 : 1; to = [bb.x + (m0[0] - xo.b[0]) / xo.b[2] * bb.w, bb.y + (m0[1] - xo.b[1]) / xo.b[3] * bb.h]; }
+    if (!isFinite(sc) || sc <= 0) sc = 1;
+    t.fs = Math.max(4, Math.round(t.fs * sc * 10) / 10);
+    var rr = (t.r || 0) + ang; rr = Math.atan2(Math.sin(rr), Math.cos(rr)); if (Math.abs(rr) < 1e-3) delete t.r; else t.r = Math.round(rr * 1000) / 1000;
+    if (to) { var m1 = mid(textCorners(t)); t.x = Math.round((t.x + to[0] - m1[0]) * 10) / 10; t.y = Math.round((t.y + to[1] - m1[1]) * 10) / 10; }
+    if (line.c) t.c = line.c; if (line.o != null && line.o !== 1) t.o = line.o; else delete t.o; // the colour the outlines have now
+    return t;
+  }
+
   // ---------- Text art → the outline of each letter, as pen lines (traced from the letters drawn big) ----------
   function textOutlines(it) {
     var S = Math.max(1, 160 / it.fs), pad = 6, sz = textSize(it);
@@ -2372,6 +2418,7 @@
     // tiny move (the cause of slow sliders on busy pages). Falls back to a full redraw when an item can't be found.
     var patchSet = [], patchRaf = 0;
     function patchSoon(list) {
+      if (partEd) list = list.map(function (it) { var P = !layerOf(it) ? partTouch(it) : null; return P ? P[0] : it; }); // (3.72) a part: its shape
       list.forEach(function (it) { if (patchSet.indexOf(it) < 0) patchSet.push(it); });
       if (!patchRaf) patchRaf = requestAnimationFrame(function () { patchRaf = 0; var l = patchSet; patchSet = []; if (!patchNow(l)) render(); else { drawLocks(); drawUi(); } });
     }
@@ -2396,8 +2443,16 @@
     var owned = new WeakSet();
     var ownedNow = function (it) { return owned.has(it); }; inkLive.push(ownedNow); // (3.44.4) never kept as saved text while being changed
     function own(it) {
-      if (owned.has(it)) { staleItems.add(it); inkJSON.delete(it); thumbOk.delete(it); svgC.delete(it); return it; } // about to change in place: drawn (and saved) afresh next time
-      var l = layerOf(it); if (!l) return it;
+      if (owned.has(it)) { staleItems.add(it); inkJSON.delete(it); thumbOk.delete(it); svgC.delete(it); if (partEd && !layerOf(it)) partTouch(it); return it; } // about to change in place: drawn (and saved) afresh next time
+      var l = layerOf(it);
+      if (!l) { // (3.72) a part of a live shape: its shape is copied (and the shapes it sits in), the copy's part is changed
+        var P = partPath(it); if (!P) return it;
+        partEd = true;
+        var par = P[P.length - 1], pj = par.k.indexOf(it), pc = own(par), pt = pc.k[pj];
+        owned.add(pt); P.forEach(invalidate);
+        if (sel) { var pk = sel.items.indexOf(it); if (pk > -1) sel.items[pk] = pt; }
+        return pt;
+      }
       var c = JSON.parse(JSON.stringify(it));
       l.items[l.items.indexOf(it)] = c; owned.add(c);
       if (sel) { var k = sel.items.indexOf(it); if (k > -1) sel.items[k] = c; }
@@ -2406,12 +2461,24 @@
     function commit(kind) { picEnd(); resolveAnchors(); o.changed(kind || 'ink'); owned = new WeakSet(); }
     function done(kind) { render(); commit(kind); }
     function layerOf(it) { for (var i = 0; i < layers.length; i++) if (layers[i].items.indexOf(it) > -1) return layers[i]; return null; }
+    // (3.72) A part of a live shape (Combine shapes › Keep parts) is edited where it is, without releasing the shape: own() copies
+    // the shape (undo keeps the old one) and gives the copy's part; the shape is drawn again with it. partPath: [the shape on the
+    // layer, …, the shape the part is in] (shapes can hold shapes), or null for anything that is not a part.
+    function partPath(it) {
+      var find = function (sh, acc) { for (var i = 0; i < sh.k.length; i++) { var p = sh.k[i]; if (p === it) return acc; if (p.t === 'b' && p.k) { var r = find(p, acc.concat([p])); if (r) return r; } } return null; };
+      for (var i = 0; i < layers.length; i++) { var its = layers[i].items; for (var j = 0; j < its.length; j++) if (its[j].t === 'b' && its[j].k) { var r = find(its[j], [its[j]]); if (r) return r; } }
+      return null;
+    }
+    var partEd = false; // (3.72) set once a part has been edited: patch() and byId() look inside shapes from then on
+    function partTouch(it) { var P = partPath(it); if (P) P.forEach(invalidate); return P; }
 
     // ---- Changing only what changed, instead of redrawing the whole drawing ----
     function elOf(it) { return stage.querySelector('svg.ink-layer [data-i="' + it.id + '"]'); }
     function groupOf(l) { var all = stage.querySelectorAll('svg.ink-layer [data-l="' + l.id + '"]'); return all[all.length - 1] || null; } // its frontmost slice
     var pending = [], patchRaf = 0;
-    function patch(items) { items.forEach(function (it) { if (pending.indexOf(it) < 0) pending.push(it); }); if (!patchRaf) patchRaf = requestAnimationFrame(flushPatch); }
+    function patch(items) {
+      if (partEd) items = items.map(function (it) { var P = !layerOf(it) ? partTouch(it) : null; return P ? P[0] : it; }); // (3.72) a part: its shape is drawn again
+      items.forEach(function (it) { if (pending.indexOf(it) < 0) pending.push(it); }); if (!patchRaf) patchRaf = requestAnimationFrame(flushPatch); }
     function flushPatch() {
       cancelAnimationFrame(patchRaf); patchRaf = 0;
       var list = pending; pending = [];
@@ -3187,7 +3254,15 @@
     // cedit: the curve being edited { id, pi: the picked control point (-1: none), building: still placing points,
     // ends: up to two picked end points [{ id, e: 0 first | 1 last }] for Join }.
     var cedit = null;
-    function byId(id) { for (var i = 0; i < layers.length; i++) { var its = layers[i].items; for (var j = 0; j < its.length; j++) if (its[j].id === id) return { it: its[j], l: layers[i] }; } return null; }
+    function byId(id) {
+      for (var i = 0; i < layers.length; i++) { var its = layers[i].items; for (var j = 0; j < its.length; j++) if (its[j].id === id) return { it: its[j], l: layers[i] }; }
+      if (partEd) { // (3.72) a part of a live shape being edited (Nodes): no layer of its own
+        var f = function (sh) { for (var q = 0; q < sh.k.length; q++) { var pq = sh.k[q]; if (pq.id === id) return pq; if (pq.t === 'b' && pq.k) { var r = f(pq); if (r) return r; } } return null; };
+        for (var a = 0; a < layers.length; a++) for (var b = 0; b < layers[a].items.length; b++) { var it = layers[a].items[b]; if (it.t === 'b' && it.k) { var pt = f(it); if (pt) return { it: pt, l: null, part: true }; } }
+      }
+      return null;
+    }
+    function dropE(e) { if (e.l) dropE(e); } // (3.72) a part stays in its shape
     function curves() { var out = []; layers.forEach(function (l) { if (editable(l)) l.items.forEach(function (it) { if (it.cv && !it.cv.pa && !lockedS(it)) out.push(it); }); }); return out; } // (3.64) vector paths are edited with the Vector tool
     function cvTol() { return Math.max(0.5, 1.1 / Z()); }
     function lastAnchor(cv) { return cv.c.length - 1; }
@@ -3217,7 +3292,7 @@
     }
     function curveEnd() { // stop editing; a curve still being placed with one point is dropped
       var e = cedit && byId(cedit.id); cedit = null;
-      if (e && e.it.cv && e.it.cv.c.length < 2) { e.l.items.splice(e.l.items.indexOf(e.it), 1); render(); commit(); }
+      if (e && e.it.cv && e.it.cv.c.length < 2) { dropE(e); render(); commit(); }
       curveInfo(); drawUi();
     }
     function pickEnd(it, i) { // remember picked end points (two, for Join)
@@ -3319,6 +3394,7 @@
       }
     }
     function joinCurves(a, ea, b, eb) {
+      if (!layerOf(a) || !layerOf(b)) { if (cedit) cedit.other = null; o.notice('Parts of a shape can\'t be joined to other curves: Take the part out of its shape first.'); curveInfo(); drawUi(); return; } // (3.72)
       var j = CV().join(a.cv, b.cv, ea, eb), t = own(a); t.cv = j; delete t.cva; cvApply(t); invalidate(t);
       var lb = layerOf(b); if (lb) lb.items.splice(lb.items.indexOf(b), 1);
       cedit = j.pa ? null : { id: t.id, pi: -1, ends: [], picks: [] }; render(); commit(); curveInfo(); drawUi();
@@ -3549,14 +3625,14 @@
         type: pk.length && pk.every(function (k) { return s.n[k] && s.n[k].t === s.n[pk[0]].t; }) ? s.n[pk[0]].t : '',
         canJoin: !!(vedit.other && pk.length === 1 && vIsEnd(s, pk[0])) || (!s.cl && s.n.length > 2 && pk.length === 2 && vIsEnd(s, pk[0]) && vIsEnd(s, pk[1])),
         canBreak: pk.length === 1 && (s.cl || (pk[0] > 0 && pk[0] < s.n.length - 1)), other: !!vedit.other, more: (spOf(vAct().it) || []).length };
-      if (want) st.want = want;
+      if (want) { st.want = want; if (opt.vector) opt.vector.m = want; } // (3.72) the engine's own mode too: Edit nodes after drawing a shape no longer draws another shape
       if (o.vectorInfo) o.vectorInfo(st);
       return st;
     }
     function vFinish() { // stop placing nodes; a path left with one node goes
       if (!vedit) return;
       var e = vAct(); vedit.build = false; vedit.out = null; vedit.fromStart = false; vedit.picks = [];
-      if (e && nodesFor(e.it).n.length < 2) { e.l.items.splice(e.l.items.indexOf(e.it), 1); vedit = null; render(); }
+      if (e && nodesFor(e.it).n.length < 2) { dropE(e); vedit = null; render(); }
       commit();
     }
     function vEnd() { if (vedit && vedit.build) vFinish(); vedit = null; vInfo(); drawUi(); }
@@ -3568,7 +3644,7 @@
     function cStart(it, picks) { if (vedit) { if (vedit.build) vFinish(); vedit = null; } cedit = { id: it.id, pi: picks && picks.length === 1 ? picks[0] : -1, ends: [], picks: picks || [] }; }
     function cStop() { // stop placing points (a curve left with one point goes) and let go of the curve
       var e = cAct(); cedit = null;
-      if (e && e.it.cv.c.length < 2) { e.l.items.splice(e.l.items.indexOf(e.it), 1); render(); commit(); }
+      if (e && e.it.cv.c.length < 2) { dropE(e); render(); commit(); }
     }
     function cFinishBuild() { var e = cAct(); if (!e || !cedit.building) return; if (e.it.cv.c.length < 2) { cStop(); return; } cedit.building = false; cedit.pi = -1; cedit.picks = []; commit(); }
     function cPick(k) { cedit.picks = [k]; cedit.pi = k; }
@@ -3804,12 +3880,14 @@
       else if (a === 'del') {
         if (!pk.length) return o.notice('Tap the nodes to delete first.');
         var left = Pt.del(N, s.cl, pk);
-        if (!left) { e.l.items.splice(e.l.items.indexOf(e.it), 1); vedit = null; render(); commit(); o.notice('The path is gone (a path keeps at least two nodes).'); vInfo(); drawUi(); return; }
+        if (!left && e.part) return o.notice('A part of a shape keeps at least two nodes: Select › Delete takes the part away.'); // (3.72)
+        if (!left) { dropE(e); vedit = null; render(); commit(); o.notice('The path is gone (a path keeps at least two nodes).'); vInfo(); drawUi(); return; }
         vWrite(left, s.cl && left.length > 2); vedit.picks = [];
       }
       else if (a === 'close') { if (s.cl) return; var C = Pt.close(N); if (!C) return; vWrite(C, true); vedit.picks = []; }
       else if (a === 'break') {
         if (pk.length !== 1) return o.notice('Tap the one node to break at first.');
+        if (e.part) return o.notice('A part of a shape can\'t be broken in two: Take it out of the shape first.'); // (3.72)
         var parts = Pt.breakAt(N, s.cl, pk[0]); if (!parts) return o.notice('Pick a node between the ends to break there.');
         var made = parts.map(function (pc, i) { var c = JSON.parse(JSON.stringify(e.it)); c.id = i ? uid('s') : e.it.id; c.cv = Pt.cv(pc.n, pc.cl, e.it.cv); delete c.cva; delete c.sp; return cvApply(c); });
         if (e.it.sp) made = made.concat(spSplit(e.it).slice(1)); // (3.68) a compound path's other outlines become paths of their own
@@ -3818,6 +3896,7 @@
       else if (a === 'join') {
         if (vedit.other && pk.length === 1 && vIsEnd(s, pk[0])) {
           var B = byId(vedit.other.id); if (!B || !B.it.cv) { vedit.other = null; return vInfo(); }
+          if (e.part || B.part) { vedit.other = null; return o.notice('Parts of a shape can\'t be joined to other paths: Take the part out of its shape first.'); } // (3.72)
           var J = Pt.join(N, pk[0] === 0 && N.length > 1 ? 0 : 1, Pt.copy(nodesFor(B.it).n), vedit.other.e);
           vWrite(J, false); B.l.items.splice(B.l.items.indexOf(B.it), 1); vedit.other = null; vedit.picks = []; render(); commit(); o.notice('Joined into one path.'); vInfo(); drawUi(); return;
         }
@@ -4213,6 +4292,7 @@
     var SW = ['ink', '#c0392b', '#d9822b', '#f2c94c', '#2f855a', '#00796b', '#2b6cb0', '#7e57c2', '#ffffff'];
     function renderBar(mode) {
       if (!sel) return;
+      if (!mode && sel.pp) mode = 'part'; // (3.72) a part of a live shape
       sel.bm = mode; // (3.66) the part open, drawn again after a change in it
       hideTip();
       var wasCrop = !!sel.crop; sel.crop = mode === 'crop' && sel.items.length === 1 && sel.items[0].t === 'i';
@@ -4254,6 +4334,21 @@
       } else if (mode === 'newnote') {
         h = T('To new note') + '<button type="button" data-act="nn-copy" title="This note stays as it is">Copy to new note</button>' +
           '<button type="button" data-act="nn-move" title="It leaves this note">Extract to new note</button><button type="button" data-act="back">Cancel</button>';
+      } else if (mode === 'part') { // (3.72) a part of a live shape, edited where it is: the shape stays live
+        var pcur = sel.items[0], PP = partPath(pcur) || [], ppar = PP[PP.length - 1];
+        var PB = function (act, name, d) { return '<button type="button" class="ib" data-act="' + act + '" data-tip="' + name + '" aria-label="' + name + '"><svg viewBox="0 0 24 24" width="21" height="21" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">' + d + '</svg></button>'; };
+        var PI = function (act, label, d) { return '<button type="button" class="ic" data-act="' + act + '" data-tip="' + label + '" aria-label="' + label + '"><svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round">' + d + '</svg></button>'; };
+        h = T('Part of a shape') + (ppar ? ppar.k.map(function (k, i) { return mkChip(k, 'data-pp="' + i + '" data-tip="Edit this part"', k === pcur); }).reverse().slice(0, 12).join('') : '') +
+          (pcur.t !== 'i' ? PB('color', 'Colour, opacity, line width', '<path d="M12 3s6 6.5 6 11a6 6 0 0 1-12 0c0-4.5 6-11 6-11z"/>') : '') +
+          (isVec(pcur) ? PB('vstyle', 'Stroke and fill', '<rect x="4" y="4" width="16" height="16" rx="3" fill="currentColor" fill-opacity=".25" stroke-width="3"/>') : '') +
+          (shOf(pcur) ? PB('vshape', SHAPE_N[shOf(pcur).k] + ' settings', '<path d="M12 3l2.6 5.6 6 .7-4.5 4.1 1.2 6L12 16.4 6.7 19.4l1.2-6L3.4 9.3l6-.7z"/>') : '') +
+          PB('xf', 'Size and place (exact X, Y, width, height, angle)', '<path d="M3 21V9M3 21h12"/><path d="M8 4h12v12H8z" stroke-dasharray="2.5 2"/>') +
+          (pcur.cv && o.toTool ? PB('editpart', 'Edit its nodes (Vector tool, Nodes)', '<path d="M4 18C8 6 16 18 20 6"/><rect x="2.5" y="16.5" width="3" height="3" fill="currentColor"/><rect x="18.5" y="4.5" width="3" height="3" fill="currentColor"/>') : '') +
+          PB('warp', sel.warp ? 'Done distorting' : 'Distort (corners: perspective, sides: skew)', sel.warp ? '<path d="M5 12l5 5 9-10"/>' : '<path d="M4 6l16-2-2 16-14-3z"/><path d="M4 6l6 6M20 4l-8 8"/>') +
+          PI('pfwd', 'Up in the shape', '<rect x="8" y="8" width="10" height="10" rx="1"/><path d="M13 11v4M11 13h4"/><path d="M5 15V5h10"/>') + PI('pbwd', 'Down in the shape (the bottom part is the one the others cut)', '<rect x="8" y="8" width="10" height="10" rx="1"/><path d="M11 13h4"/><path d="M5 15V5h10"/>') +
+          '<button type="button" data-act="pout" title="It leaves the shape and becomes a separate thing; the rest stays a shape">Take out</button>' +
+          '<button type="button" data-act="pdel" title="This part goes; the rest stays a shape">Delete</button>' +
+          '<button type="button" data-act="pall" title="Pick the whole shape again">The whole shape</button>';
       } else if (mode === 'bool') {
         var cur = isShape ? sel.items[0].op : '';
         var BI = function (op, label, d) {
@@ -4268,6 +4363,7 @@
           BI('exclude', 'Exclude', '<path d="M3 6h11v3H9v8H3z" ' + S + '/><path d="M14 9h7v12H9v-4h5z" ' + S + '/>') +
           (isShape ? '<button type="button" data-act="bakeshape" title="This shape as it is now, as one vector path (its parts are replaced)">Make it a path</button>' : '') +
           (isShape ? '<button type="button" data-act="bakefill" title="This shape as it is now, as one plain fill in its colour or pattern (its parts are replaced)">Make it a fill</button>' : '') + // (3.71) Flatten
+          (isShape ? '<button type="button" data-act="pedit" title="Pick one part and change it (move, resize, recolour, its nodes); the shape stays live. A tap on the picked shape does the same">Edit a part</button>' : '') + // (3.72)
           (isShape ? '<button type="button" data-act="release" title="Back to separate parts, each in its own layer">Release</button>' : '') +
           '<button type="button" data-act="back">Done</button>';
       } else if (mode === 'mask') { // (3.65, #147/#148) make a mask, see and pick what is inside it, show or hide its shape, release
@@ -4374,6 +4470,7 @@
           (sel.boxes.length ? B('toart', 'To Text art (part of the drawing)', '<path d="M4 20l6-16 6 16M7 14h6"/><path d="M19 3v5M16.5 5.5h5"/>') : '') +
           (sel.items.some(tpOk) || tpPair() ? B('tpath', 'Text on a path', '<path d="M3 18c5-9 13-9 18 0" stroke-dasharray="2 2"/><path d="M8 12.5l1.5-4 1.5 4M9 11h1.2M13 9.5v-3h2a1.5 1.5 0 0 1 0 3z"/>') : '') + // (3.69)
           (sel.items.some(function (it) { return it.t === 'x' && !tpOk(it); }) ? B('outline', 'To outlines (each letter becomes lines you can erase, nudge, fill)', '<path d="M5 20l7-16 7 16h-3l-1.6-4H9.6L8 20z"/><path d="M10.6 13h2.8L12 9.5z"/>') : '') +
+          (sel.items.some(xoOk) ? B('totext', 'Back to text (these outlines become the Text art they came from)', '<path d="M5 20l7-16 7 16"/><path d="M8 14h8"/><path d="M17 3l3 3-3 3" stroke-width="1.6"/>') : '') + // (3.72)
           (hasArt ? B('tobox', 'To text box (normal, editable text)', '<rect x="3" y="5" width="18" height="14" rx="2"/><path d="M7 9h10M7 13h7"/>') : '') +
           (layers.length > 1 ? B('layer', 'Move to layer', '<path d="M12 3l9 5-9 5-9-5z"/><path d="M3 13l9 5 9-5"/>') : '') +
           (sel.items.length === 1 && /^(link|web|thumb)$/.test(sel.items[0].mk || '') ? B('webmodes', 'How this link shows: card, page in a window, or picture',
@@ -4530,6 +4627,12 @@
         done(); renderBar(); return;
       }
       if (act === 'back') return renderBar();
+      if (b.dataset.pp != null) { var PQ = partPath(sel.items[0]); if (PQ) { var nx = PQ[PQ.length - 1].k[+b.dataset.pp]; if (nx) pickPart(nx); } return; } // (3.72) parts of a shape
+      if (act === 'pedit') { var bsh = sel.items[0]; if (bsh && bsh.t === 'b' && bsh.k.length) pickPart(bsh.k[bsh.k.length - 1]); return; }
+      if (act === 'pfwd' || act === 'pbwd') { partMove(act === 'pfwd' ? 1 : -1); return; }
+      if (act === 'pout' || act === 'pdel') { partLeave(act === 'pout'); return; }
+      if (act === 'pall') { var PA = partPath(sel.items[0]); if (PA) setSel([PA[0]], []); return; }
+      if (act === 'editpart') { var ep = sel.items[0]; o.toTool('vector'); self.editCurve(ep.id); return; }
       if (act === 'newpat') { o.newPattern(); return; }
       if (act === 'webmodes') return renderBar('webmode');
       if (b.dataset.wm) {
@@ -4656,11 +4759,36 @@
               return s;
             });
             if (!lines.length) return;
+            var big = lines.slice().sort(function (a, b) { return xoPick(b.p).area - xoPick(a.p).area; }); // (3.72) Back to text: kept on the line with the widest spread (it is put first)
+            big[0].xo = xoMake(it, big); lines = [big[0]].concat(lines.filter(function (x) { return x !== big[0]; }));
             l.items.splice.apply(l.items, [at, 1].concat(lines));
             made2 = made2.concat(lines);
           });
           render(); commit(); setSel(sel ? sel.items.filter(function (it) { return arts2.indexOf(it) < 0; }).concat(made2) : made2, sel ? sel.boxes : []);
         });
+        return;
+      }
+      if (act === 'totext') { // (3.72) outlines made from Text art become that Text art again, where they are now
+        var seen = {}, gone = {}, arts3 = [], kept = [];
+        sel.items.forEach(function (it) {
+          if (!xoOk(it) || seen[it.xo.k]) return; seen[it.xo.k] = 1;
+          var l = layerOf(it); if (!l || !editable(l)) return;
+          var ids = {}; it.xo.ids.forEach(function (id) { ids[id] = 1; });
+          var rest = l.items.filter(function (x) { return x !== it && ids[x.id] && x.t === 's'; });
+          var t = xoText(it, rest); t.id = uid('x');
+          var gg = it.g, others = gg && layers.some(function (L) { return L.items.some(function (x) { return x.g === gg && x !== it && !ids[x.id]; }); }) || (gg && BX && BX.inGroups && BX.inGroups((function () { var o2 = {}; o2[gg] = 1; return o2; })()).length);
+          if (others) { t.g = gg; if (it.co) t.co = it.co; }
+          if (it.mi) t.mi = it.mi; if (it.ab) t.ab = it.ab;
+          var at = l.items.indexOf(it);
+          l.items.splice(at, 0, t);
+          [it].concat(rest).forEach(function (x) { gone[x.id] = 1; var k = l.items.indexOf(x); if (k > -1) l.items.splice(k, 1); });
+          arts3.push(t);
+        });
+        if (!arts3.length) { o.notice('These outlines no longer know their text.'); return; }
+        layers.forEach(function (L) { L.items.slice().forEach(function (x) { if (xoOk(x) && seen[x.xo.k]) { var t2 = own(x); delete t2.xo; } }); }); // pieces rubbed off the line that kept the text: they no longer bring it back a second time
+        sel.items.forEach(function (it) { if (!gone[it.id] && arts3.indexOf(it) < 0) kept.push(it); });
+        render(); commit(); setSel(arts3.concat(kept.filter(function (it) { return !!layerOf(it); })), sel.boxes);
+        o.notice(arts3.length > 1 ? arts3.length + ' texts are Text art again.' : 'Text art again: tap it with the Text art tool to change the words.');
         return;
       }
       if (act === 'tobox') { // Text art becomes normal text boxes
@@ -4683,7 +4811,7 @@
           shiftItem(c, 20, 20);
           (layerOf(it) || active()).items.push(c); return c;
         });
-        copies.forEach(function (c) { if (c.mi && idm[c.mi]) c.mi = idm[c.mi]; }); // (3.65) a mask copied with its shape: the copies clip each other; a thing copied alone stays in its mask
+        copies.forEach(function (c) { if (c.mi && idm[c.mi]) c.mi = idm[c.mi]; if (xoOk(c)) { c.xo.ids = c.xo.ids.map(function (id) { return idm[id] || id; }); c.xo.k = 'xo' + Math.random().toString(36).slice(2, 9); } }); // (3.72) the copy's Back to text takes the copied outlines // (3.65) a mask copied with its shape: the copies clip each other; a thing copied alone stays in its mask
         var boxCopies = sel.boxes.length ? BX.dup(sel.boxes, 20, 20) : [];
         done(); setSel(copies, boxCopies); return;
       }
@@ -5128,8 +5256,49 @@
       }
       var bh = BX && BX.at(p[0], p[1], scopeId); return bh ? { box: bh } : null;
     }
-    function tapPick(p) { var h = pickAt(p); if (!h) { setSel(null); return; } setSel(h.it ? [h.it] : [], h.box ? [h.box] : []); }
+    function tapPick(p) {
+      var h = pickAt(p); if (!h) { setSel(null); return; }
+      // (3.72) A tap on a live shape that is already picked, or on the shape whose part is being edited, picks the part under it
+      // (the top one there: a cutting part too, where it makes a hole). A part that is itself a shape: the next tap goes into it.
+      if (h.it && h.it.t === 'b' && sel && sel.items.length === 1 && !sel.boxes.length) {
+        var cur = sel.items[0], P = sel.pp ? partPath(cur) : null, r = 8 / Z();
+        var inside = function (sh) { for (var i = sh.k.length - 1; i >= 0; i--) if (hits(sh.k[i], p[0], p[1], r)) return sh.k[i]; return null; };
+        var pt = cur === h.it ? inside(h.it) : P && P[0] === h.it ? (cur.t === 'b' && cur.k && hits(cur, p[0], p[1], r) ? inside(cur) : null) || inside(P[P.length - 1]) || inside(h.it) : null;
+        if (pt) { pickPart(pt); return; }
+      }
+      setSel(h.it ? [h.it] : [], h.box ? [h.box] : []);
+    }
+    function pickPart(pt) { partEd = true; setSel([pt], [], true); if (!sel) return; sel.pp = true; renderBar(); drawUi(); } // (3.72)
+    // (3.72) The part picked leaves its shape (Take out: it goes just in front of the shape, on its own layer if it came from one;
+    // Delete: it is gone). A shape left with one part becomes that part, in the shape's place.
+    function partLeave(keep) {
+      var cur = sel && sel.pp ? sel.items[0] : null, P = cur ? partPath(cur) : null; if (!P) return;
+      var top = P[0], home = layerOf(top); if (!home || !editable(home)) { o.notice('That layer is locked.'); return; }
+      var at = home.items.indexOf(top), par = P[P.length - 1], j = par.k.indexOf(cur);
+      var pc = own(par), out = pc.k.splice(j, 1)[0], nt = home.items[at];
+      if (pc.k.length < 2) {
+        var lone = pc.k[0], up = P.length > 1 ? own(P[P.length - 2]) : null; // own() of the shape it sits in gives the copy made above
+        if (up) up.k[up.k.indexOf(pc)] = lone;
+        else { ['g', 'mi', 'co'].forEach(function (k) { if (pc[k] != null) lone[k] = pc[k]; }); delete lone.L; home.items[at] = lone; nt = lone; }
+      }
+      if (keep) {
+        var to = home;
+        if (out.L) { var l2 = layers.filter(function (x) { return x.id === out.L; })[0]; if (l2 && editable(l2)) to = l2; delete out.L; }
+        if (top.g) out.g = top.g;
+        if (to === home) home.items.splice(home.items.indexOf(nt) + 1, 0, out); else to.items.push(out);
+      }
+      render(); commit();
+      if (keep) { setSel([out], []); o.notice('Taken out of the shape: it is a separate thing again.'); }
+      else setSel([nt], []);
+    }
+    function partMove(dir) { // (3.72) a part one step up or down in its shape (the bottom part is what the others cut or overlap)
+      var cur = sel && sel.pp ? sel.items[0] : null, P = cur ? partPath(cur) : null; if (!P) return;
+      var par = P[P.length - 1], j = par.k.indexOf(cur), k = j + dir; if (k < 0 || k >= par.k.length) return;
+      var pc = own(par), t = pc.k[j]; pc.k[j] = pc.k[k]; pc.k[k] = t;
+      render(); commit(); pickPart(t);
+    }
     function toggleAt(p) { // the item selector: a tap adds to the selection, or takes away what is already in it
+      if (sel && sel.pp) { tapPick(p); return; } // (3.72) a part is edited alone
       var h = pickAt(p);
       if (!h) { setSel(null); return; }
       var items = sel ? sel.items.slice() : [], bids = sel ? sel.boxes.slice() : [];
@@ -6117,6 +6286,7 @@
       l.items.forEach(re);
     });
     layers.forEach(function (l) { l.items.forEach(function fixL(it) { if (it.t === 'b') it.k.forEach(function (p) { if (p.L) p.L = lmap[p.L] || undefined; fixL(p); }); }); });
+    layers.forEach(function (l) { l.items.forEach(function (it) { if (xoOk(it)) it.xo = Object.assign({}, it.xo, { ids: it.xo.ids.map(function (id) { return imap[id] || id; }) }); }); }); // (3.72) Back to text finds its outlines
     layers.forEach(function (l) { l.items.forEach(function (it) { if (it.mi) { if (imap[it.mi]) it.mi = imap[it.mi]; else delete it.mi; } }); }); // (3.65) a mask goes with its shape, or not at all
     return { layers: lmap, groups: gmap };
   }

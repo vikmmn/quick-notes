@@ -165,6 +165,17 @@ It asks Google only for the files it makes (`drive.file`), never the rest of Dri
   (3.71) **Make it a fill** (Select a live shape › Combine shapes): the shape's area as it shows now becomes one plain fill
   (rings even-odd, so holes stay holes), with the colour, opacity and pattern of its first fill (or the colour of its first
   line); it keeps its collective and mask. **Make it a path** (3.68) is beside it.
+  (3.72) **Edit a part** of a live shape without releasing it: Select the shape, then tap it again (or Combine shapes › Edit a
+  part): the part under the tap is picked (the top one there, a cutting part too) and the shape stays live while it moves,
+  scales, turns, distorts, takes a colour, a stroke and fill or shape settings, or has its nodes edited (Vector › Nodes; a part
+  keeps at least two nodes, and Break and Join need it taken out first). Its bar: the parts as small pictures, Up and Down in
+  the shape (the bottom part is the one the others cut), Take out (a separate thing again, just in front of the shape), Delete,
+  The whole shape. A shape left with one part becomes that part. Nothing new is saved: the shape keeps its parts as before.
+  (3.72) **Back to text**: Text art › To outlines keeps the text on the outline line with the widest spread (saved field `xo`
+  on that line: { k, a: the Text art, ids: the outline lines, q: three of its points, i: their numbers, n: its point count,
+  b: the outlines' box }); Select the outlines › Back to text puts the Text art back where they are now (moved, scaled, turned;
+  mirrored: its own angle), in their colour, and removes the outline lines it listed (lines rubbed into pieces since stay).
+  Older versions keep `xo` unchanged.
   (3.70, #91) A home-made pen tip's **Spacing follows tilt** (pen card, beside Spacing follows pressure): with a pen,
   upright puts the stamps at half the spacing, lying flat at twice it. A line drawn this way keeps the pen's tilt at each
   point (`tl`, one number per point, 0 upright to 1 flat; saved with the Founder's OK); 3.46–3.69 keep it and draw the
