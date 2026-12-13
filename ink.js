@@ -4267,6 +4267,7 @@
           BI('intersect', 'Overlap', '<path d="' + A1 + '" ' + E + '/><path d="' + A2 + '" ' + E + '/><path d="M9 9h5v8H9z" ' + S + '/>') +
           BI('exclude', 'Exclude', '<path d="M3 6h11v3H9v8H3z" ' + S + '/><path d="M14 9h7v12H9v-4h5z" ' + S + '/>') +
           (isShape ? '<button type="button" data-act="bakeshape" title="This shape as it is now, as one vector path (its parts are replaced)">Make it a path</button>' : '') +
+          (isShape ? '<button type="button" data-act="bakefill" title="This shape as it is now, as one plain fill in its colour or pattern (its parts are replaced)">Make it a fill</button>' : '') + // (3.71) Flatten
           (isShape ? '<button type="button" data-act="release" title="Back to separate parts, each in its own layer">Release</button>' : '') +
           '<button type="button" data-act="back">Done</button>';
       } else if (mode === 'mask') { // (3.65, #147/#148) make a mask, see and pick what is inside it, show or hide its shape, release
@@ -4615,6 +4616,7 @@
       if (b.dataset.bop) { if (boolAs === 'path') pathBool(b.dataset.bop); else makeShape(b.dataset.bop); return; } // (3.68) as a path, or live with the parts kept
       if (act === 'bas-path' || act === 'bas-live') { boolAs = act === 'bas-path' ? 'path' : 'live'; try { localStorage.setItem('qn-boolAs', boolAs); } catch (e2) { /* private mode */ } renderBar('bool'); return; }
       if (act === 'bakeshape') { var bk = sel.items[0]; if (bk && bk.t === 'b') pathBool(bk.op); return; }
+      if (act === 'bakefill') { bakeFill(); return; } // (3.71)
       if (act === 'separate') { spSeparate(); return; }
       if (act === 'alto-sel' || act === 'alto-ab') { alignTo = act === 'alto-ab' ? 'ab' : 'sel'; try { localStorage.setItem('qn-alignTo', alignTo); } catch (e3) { /* private mode */ } renderBar('align'); return; }
       if (act === 'warp') { if (sel.warp) { sel.warp = false; sel.quad = null; refreshBox(); drawUi(); } else startWarp(); renderBar(); return; }
@@ -4806,6 +4808,27 @@
       render(); commit(); setSel([it], one ? sel.boxes.slice() : []); renderBar();
       var nOut = gc.parts.length;
       o.notice({ union: 'Joined', subtract: 'Cut out', intersect: 'Overlap kept', exclude: 'Excluded' }[op] + ': one vector path' + (nOut > 1 ? ' with ' + (nOut - 1) + ' more outline' + (nOut > 2 ? 's' : '') + ' (Separate splits them)' : '') + '.');
+    }
+    // (3.71) Flatten: a live shape (Combine shapes › Keep parts) as one plain fill, the area it shows now. It takes the colour,
+    // opacity and pattern of its first fill (or the fill or line colour of its first line); holes stay holes (even-odd).
+    function bakeFill() {
+      var one = sel && sel.items.length === 1 && sel.items[0].t === 'b' ? sel.items[0] : null; if (!one) return;
+      if (!PCL()) { o.notice('Booleans on outlines need the app to finish loading: try again in a moment.'); return; }
+      var l1 = layerOf(one); if (!l1 || !editable(l1)) { o.notice('That layer is locked.'); return; }
+      var geo = null; try { geo = outlineGeo(one); } catch (e) { geo = null; }
+      if (!geo) { o.notice('Pictures and Text art have no outline to fill: the shape stays as it is.'); return; }
+      var rings = [];
+      geo.forEach(function (poly) { poly.forEach(function (r) { if (r && r.length > 3) rings.push(r.map(function (q) { return [Math.round(q[0] * 10) / 10, Math.round(q[1] * 10) / 10]; })); }); });
+      if (!rings.length) { o.notice('Nothing would be left.'); return; }
+      var lead = one.k.filter(function (p) { return p.t === 'f'; })[0] || one.k.filter(function (p) { return p.t === 's'; })[0] || one.k[0];
+      var col = lead.t === 'f' ? lead.c : (vsOf(lead) && lead.vs.fc) || lead.c || 'ink';
+      var it = { id: uid('f'), t: 'f', c: col, d: rings };
+      if (lead.t === 'f') ['o', 'pt', 'ps', 'pd', 'pr'].forEach(function (k) { if (lead[k] != null) it[k] = lead[k]; });
+      else if (lead.o != null && lead.o !== 1) it.o = lead.o;
+      if (one.mi) it.mi = one.mi; if (one.g) it.g = one.g; if (one.co) it.co = one.co;
+      l1.items.splice(l1.items.indexOf(one), 1, it);
+      render(); commit(); setSel([it], sel.boxes.slice()); renderBar();
+      o.notice('One fill now' + (rings.length > 1 ? ', ' + rings.length + ' outlines (holes stay holes).' : '.'));
     }
     function spSeparate() { // a compound path → one path for each of its outlines (holes become paths of their own)
       if (!sel) return;
