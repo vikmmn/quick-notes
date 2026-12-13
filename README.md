@@ -158,6 +158,10 @@ It asks Google only for the files it makes (`drive.file`), never the rest of Dri
   middles, nodes and the grid. Vector › Nodes: **Line up the picked nodes** (left, centre, right, top, middle, bottom; three or
   more: spread across or down), also for other curve kinds' points. Select › Align › **To its artboard** (the artboard or paper
   the things are on; one thing alone can be aligned there) or **To each other** (as before).
+  (3.70, #91) A home-made pen tip's **Spacing follows tilt** (pen card, beside Spacing follows pressure): with a pen,
+  upright puts the stamps at half the spacing, lying flat at twice it. A line drawn this way keeps the pen's tilt at each
+  point (`tl`, one number per point, 0 upright to 1 flat; saved with the Founder's OK); 3.46–3.69 keep it and draw the
+  line with plain spacing. A line whose points change in number (a slice, a clean shape) goes back to plain spacing.
   (3.69) Vector V4. Select › **Offset, outline**: **Make offset path** adds a vector path the set distance outside (above 0) or
   inside (below 0) of a fill, closed path, live shape or compound path (holes go the other way), with Round, Mitre or Bevel
   corners, shown dashed while the number or slider changes; an open line gets the outline round it. Grown: just behind the
@@ -357,6 +361,10 @@ change is never sent twice. Where Background Sync isn't available (iPhone), the 
   shapes, live windows, clipping layers), make the page its own layer for the graphics chip while it moves. Either way
   the lines are not drawn again on every frame; a moment after the view stops, the page is drawn sharp again.
   Smaller pages are drawn as before.
+  (3.70, #60) With the navigator open, a move only shifts the screen's outline and the frame on the map; the map is
+  made again when the screen goes past its edge or a moment after the page changes (before: after every pause in a
+  move, often while the finger was still down). (3.70, #59/#60) The Fill tool's shape being drawn has its own layer,
+  made once per shape, so its pattern's picture is not made again on every pen move.
 - **Opening the app.** The copy on this device is read in batches of 300 notes with a moment for the screen in
   between, and a note's drawing is turned from stored text back into lines only when something first needs it (its
   card, opening it, syncing it). The stored records are unchanged: any earlier version reads them.
@@ -365,6 +373,13 @@ change is never sent twice. Where Background Sync isn't available (iPhone), the 
   never changed in place (a change makes a copy, or goes through `invalidate()` in `ink.js`).
   (3.44.6) The last Drive file text kept with each note is no longer copied on every save (the stored record is the
   same), and a save waiting for a quiet moment holds off until the stroke being drawn has ended.
+  (3.70, #175) The open note is saved in pieces in a second IndexedDB database, `quick-notes-parts`: a small head
+  (everything but the drawing and the last Drive text, plus the list of pieces) and those two texts cut into pieces
+  between items (about one item in 16 ends a piece, chosen from its id), each piece written once. A stroke writes the
+  head and the piece it changed. Closing the note, or the app going to the background, writes the whole note into its
+  usual record in `quick-notes` (the layout every earlier version reads); closing also deletes its pieces. On opening,
+  pieces left behind (the app was stopped first) are used if the record is still the one they were built on (a
+  fingerprint of its version, dates, Drive details and text lengths); otherwise the record wins.
 - **Layer look.** Dragging a layer's opacity slider, hiding or showing a layer, or changing its blend now changes only
   that layer in place (3.44.5); before, each step built every line of the page again. (3.48.0) Adding, deleting,
   moving or masking a layer makes the layer groups again but keeps every unchanged line's element and moves it into

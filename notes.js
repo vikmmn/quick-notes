@@ -270,6 +270,111 @@
     }
     var inkText = new WeakMap(), lastPut = {}, putting = {}; // note id -> what was last written for it (put)
     function tx(mode) { return db.transaction('notes', mode).objectStore('notes'); }
+    // (3.70, #175, Founder OK 12 Dec) Saving the open note while it is being drawn on. The record above holds the whole note:
+    // its drawing's text and the last Drive text, megabytes each on a busy page, and every save wrote all of it again
+    // (about 175 ms of frozen screen per stroke on a 3 MB drawing at the Tab S6 Lite's speed). The open note is now kept in
+    // a second database, 'quick-notes-parts', in pieces: a small head (everything but the drawing and the Drive text, and
+    // the list of pieces) and the pieces of those two texts, each written once. A stroke writes the head and the one or two
+    // pieces it changed. When the note is closed or the app goes to the background, the note is written whole into its
+    // record as before and its pieces are deleted, so the record keeps the layout every earlier version reads (3.69 and
+    // older never open the second database). On opening, pieces left behind (the app was stopped before that) are used if
+    // the record is still the one they were built on (its fingerprint), else the record wins (an earlier version wrote it).
+    var pdb = null, hot = {}, recFp = {}, wfp = {};
+    function openParts() {
+      if (Drive.demo || !window.indexedDB) return Promise.resolve(null);
+      return new Promise(function (resolve) {
+        try {
+          var r = indexedDB.open('quick-notes-parts', 1);
+          r.onupgradeneeded = function () {
+            var d = r.result;
+            if (!d.objectStoreNames.contains('heads')) d.createObjectStore('heads', { keyPath: 'id' });
+            if (!d.objectStoreNames.contains('parts')) d.createObjectStore('parts', { keyPath: 'k' });
+          };
+          r.onsuccess = function () { resolve(r.result); };
+          r.onerror = function () { resolve(null); };
+        } catch (e) { resolve(null); }
+      });
+    }
+    // What tells this version that a record is the one it built pieces on: anything an earlier version changes when it saves.
+    function fpOf(r) {
+      if (!r) return null;
+      return [r.v, r.updated, r.md5, r.fileId, r.folderId, r.dirty ? 1 : 0, r.deleted ? 1 : 0, r.title, r.pinned ? 1 : 0, JSON.stringify(r.labels || []),
+        typeof r.inkS === 'string' ? r.inkS.length : -1, typeof r.base === 'string' ? r.base.length : -1, r.conflict ? 1 : 0].join('|');
+    }
+    function partRange(id) { return IDBKeyRange.bound(id + '|', id + '|￿'); }
+    // The Drive text cut into pieces before items (its drawing writes "id" first in every item), about one item in 16.
+    function textPieces(s) {
+      var out = [], from = 0, at = -1, M = '{"id":"';
+      while ((at = s.indexOf(M, at + 1)) >= 0) {
+        var e = s.indexOf('"', at + 7); if (e < 0 || e - at > 72) continue;
+        var h = 0; for (var i = at + 7; i < e; i++) h = (h * 31 + s.charCodeAt(i)) | 0;
+        if ((h & 15) === 15 && at - from > 1024) { out.push(s.slice(from, at)); from = at; }
+      }
+      out.push(s.slice(from));
+      return out;
+    }
+    function dropParts(id) { // the head and every piece of a note
+      if (!pdb) return Promise.resolve();
+      return new Promise(function (resolve) {
+        try {
+          var t = pdb.transaction(['heads', 'parts'], 'readwrite');
+          t.objectStore('heads').delete(id); t.objectStore('parts').delete(partRange(id));
+          t.oncomplete = resolve; t.onerror = resolve; t.onabort = resolve;
+        } catch (e) { resolve(); }
+      });
+    }
+    function readParts(heads, out) { // pieces left behind when the app was stopped: used if the record is the one they were built on
+      var byId = {}; out.forEach(function (n, i) { byId[n.id] = i; });
+      return Promise.all(heads.map(function (h) {
+        var i = byId[h.id], have = i === undefined ? null : (recFp[h.id] || null);
+        if (!h.ahead || have !== (h.fp || null)) return dropParts(h.id); // already in the record, or the record changed after them (or is gone): it wins
+        return req(pdb.transaction('parts', 'readonly').objectStore('parts').getAll(partRange(h.id))).then(function (got) {
+          var m = {}; got.forEach(function (p) { m[p.k] = p.s; });
+          var ok = h.ink.every(function (k) { return typeof m[k] === 'string'; }) && (!h.base || h.base.every(function (k) { return typeof m[k] === 'string'; }));
+          if (!ok) return dropParts(h.id);
+          var n = JSON.parse(h.meta);
+          n.inkS = h.ink.map(function (k) { return m[k]; }).join('');
+          if (h.base) n.base = h.base.map(function (k) { return m[k]; }).join('');
+          n = fromDevice(n);
+          if (i === undefined) out.push(n); else out[i] = n;
+          hot[n.id] = { n: n, fresh: true, recover: true }; // written whole into its record shortly after opening
+        }).catch(function () { return dropParts(h.id); });
+      }));
+    }
+    function putHot(n, h, copy, cj, base, s) {
+      // s: the drawing's text when it is still the stored text (not yet turned into lines); else the pieces are made here.
+      var ink = typeof s === 'string' ? [s] : window.QNInk && window.QNInk.inkPieces ? window.QNInk.inkPieces(n.ink || []) : [JSON.stringify(n.ink || [])];
+      var bp = typeof base === 'string' ? textPieces(base) : null;
+      if (h.fresh) { h.ki = new Map(); h.kb = new Map(); h.c = 0; h.keys = null; }
+      var adds = [], used = {};
+      function keyOf(map, piece, tag) {
+        var k = map.get(piece);
+        if (k === undefined) { k = n.id + '|' + tag + (h.c++).toString(36); adds.push({ k: k, s: piece }); }
+        used[k] = 1; return k;
+      }
+      var ki = new Map(), kb = new Map();
+      var ik = ink.map(function (p) { var k = keyOf(h.ki, p, 'i'); ki.set(p, k); return k; });
+      var bk = bp ? bp.map(function (p) { var k = keyOf(h.kb, p, 'b'); kb.set(p, k); return k; }) : null;
+      var head = { id: n.id, fp: h.fp, ahead: true, meta: cj, ink: ik, base: bk };
+      var sig = cj + '\n' + ik.join(',') + '\n' + (bk ? bk.join(',') : '-');
+      if (!h.fresh && h.sig === sig) return Promise.resolve(); // the same as the last write
+      var gone = h.keys ? Object.keys(h.keys).filter(function (k) { return !used[k]; }) : [];
+      var fresh = h.fresh;
+      h.ki = ki; h.kb = kb; h.keys = used; h.sig = sig; h.fresh = false; h.head = head; h.gen = (h.gen || 0) + 1;
+      return new Promise(function (resolve) {
+        var t;
+        function fail() { h.fresh = true; h.sig = null; resolve(); } // written whole on the next save
+        try {
+          t = pdb.transaction(['heads', 'parts'], 'readwrite');
+          var ps = t.objectStore('parts');
+          if (fresh) ps.delete(partRange(n.id));
+          adds.forEach(function (a) { ps.put(a); });
+          gone.forEach(function (k) { ps.delete(k); });
+          t.objectStore('heads').put(head);
+        } catch (e) { fail(); return; }
+        t.oncomplete = function () { resolve(); }; t.onerror = fail; t.onabort = fail;
+      });
+    }
     // (3.44.4, #175) Opening the app read every note at once (5,408 on the Tab S6 Lite) and turned every drawing from text
     // back into lines before the list could show: up to 2.9 s with the screen frozen. Now the notes are read in batches,
     // with a moment for the screen in between, and a drawing is turned back into lines only when something first looks
@@ -305,7 +410,7 @@
           r.onerror = function () { reject(r.error); };
           r.onsuccess = function () {
             var t0 = performance.now(), got = r.result || [];
-            for (var i = 0; i < got.length; i++) out.push(fromDevice(got[i]));
+            for (var i = 0; i < got.length; i++) { recFp[got[i].id] = fpOf(got[i]); out.push(fromDevice(got[i])); }
             if (got.length < ask) { resolve(out); return; }
             last = got[got.length - 1].id;
             var dt = performance.now() - t0;
@@ -315,15 +420,7 @@
         })();
       });
     }
-    var api = {
-      persistent: false,
-      load: async function () {
-        db = await open();
-        api.persistent = !!db;
-        if (!db) return Object.keys(mem).map(function (k) { return upgrade(mem[k]); });
-        try { return await readAll(); } catch (e) { db = null; api.persistent = false; return []; }
-      },
-      put: function (n) {
+    function putWhole(n) {
         // (3.38) The drawing is stored as one piece of text: copying it as thousands of small objects (twice) was a
         // long pause after every stroke on a busy page.
         // (3.44.4, #175) Everything but the drawing is copied as before; the drawing's text is added after that copy (it was
@@ -343,7 +440,7 @@
         // written again. Drive's change list bringing this device's own save back (only the checksum, unchanged) wrote the
         // whole record (drawing text and last Drive text, megabytes on a busy note) a second time after every upload.
         var lw = lastPut[n.id];
-        if (lw && lw.j === cj && lw.s === s && lw.b === base) return Promise.resolve();
+        if (lw && lw.j === cj && lw.s === s && lw.b === base) { wfp[n.id] = recFp[n.id]; return Promise.resolve(); }
         copy = JSON.parse(cj);
         if (typeof base === 'string') copy.base = base;
         copy.inkS = s; delete copy.ink;
@@ -351,11 +448,63 @@
         var mark = { j: cj, s: s, b: base };
         if (!db) { mem[n.id] = copy; lastPut[n.id] = mark; return Promise.resolve(); }
         delete lastPut[n.id]; putting[n.id] = mark; // only the newest write for the note counts when it lands
-        return req(tx('readwrite').put(copy)).then(function () { if (putting[n.id] === mark) { lastPut[n.id] = mark; delete putting[n.id]; } }, function () { if (putting[n.id] === mark) delete putting[n.id]; });
+        var fp = wfp[n.id] = fpOf(copy);
+        return req(tx('readwrite').put(copy)).then(function () { recFp[n.id] = fp; if (putting[n.id] === mark) { lastPut[n.id] = mark; delete putting[n.id]; } }, function () { if (putting[n.id] === mark) delete putting[n.id]; });
+    }
+    var api = {
+      persistent: false,
+      load: async function () {
+        db = await open();
+        api.persistent = !!db;
+        if (!db) return Object.keys(mem).map(function (k) { return upgrade(mem[k]); });
+        var out;
+        try { out = await readAll(); } catch (e) { db = null; api.persistent = false; return []; }
+        pdb = await openParts();
+        if (pdb) {
+          try {
+            var heads = await req(pdb.transaction('heads', 'readonly').objectStore('heads').getAll());
+            if (heads.length) { await readParts(heads, out); setTimeout(function () { api.settleAll(); }, 4000); }
+          } catch (e) {}
+        }
+        return out;
       },
+      // (3.70, #175) Hot: the open note, saved in pieces (see putHot). Any save of a note that is hot goes there too (sync's).
+      put: function (n, isHot) {
+        if (pdb && db && (isHot || hot[n.id]) && !n.isDraft) {
+          var h = hot[n.id];
+          if (!h) { h = hot[n.id] = { fresh: true, fp: recFp[n.id] || null }; delete lastPut[n.id]; }
+          if (h.fp === undefined) h.fp = recFp[n.id] || null;
+          h.n = n;
+          var hc = {}, hs = rawInk.get(n);
+          Object.keys(n).forEach(function (k) { if (k !== 'ink') hc[k] = n[k]; });
+          var hb = hc.base; if (typeof hb === 'string') delete hc.base;
+          delete hc.isDraft; delete hc.inkS;
+          return putHot(n, h, hc, JSON.stringify(hc), hb, hs);
+        }
+        return putWhole(n);
+      },
+      // (3.70, #175) The note written whole into its record (the layout every version reads) and its pieces deleted.
+      // keep (the app going to the background): the pieces stay, marked as already in the record, so the next stroke
+      // writes only what it changes again; closing the note deletes them.
+      settle: function (id, keep) {
+        var h = hot[id]; if (!h) return Promise.resolve();
+        if (!keep || !h.n) delete hot[id];
+        if (!h.n) return dropParts(id);
+        var p = putWhole(h.n);
+        if (!keep) return p.then(function () { if (!hot[id]) return dropParts(id); });
+        h.fp = wfp[id] === undefined ? (recFp[id] || null) : wfp[id]; // what the record will hold: later pieces build on it
+        var gen = h.gen;
+        return p.then(function () {
+          if (hot[id] !== h || h.gen !== gen || !h.head || !pdb) return;
+          var hd = {}; Object.keys(h.head).forEach(function (k) { hd[k] = h.head[k]; }); hd.fp = h.fp; hd.ahead = false;
+          try { pdb.transaction('heads', 'readwrite').objectStore('heads').put(hd); } catch (e) {}
+        });
+      },
+      settleAll: function (keep) { return Promise.all(Object.keys(hot).map(function (id) { return api.settle(id, keep); })); },
       del: function (id) {
-        delete lastPut[id]; delete putting[id];
+        delete lastPut[id]; delete putting[id]; delete recFp[id];
         if (!db) { delete mem[id]; return Promise.resolve(); }
+        if (hot[id]) { delete hot[id]; dropParts(id); }
         return req(tx('readwrite').delete(id)).catch(function () {});
       },
       // ---- The outbox (real app only) ----
