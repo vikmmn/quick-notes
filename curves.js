@@ -184,7 +184,18 @@
     }
     return X;
   }
+  function evenly(Q, m) { // m points spaced evenly along the drawn line
+    var at = [0]; for (var i = 1; i < Q.length; i++) at.push(at[i - 1] + hyp(Q[i - 1], Q[i]));
+    var L = at[at.length - 1], out = [], j = 1;
+    for (var k = 0; k < m; k++) {
+      var d = L * k / (m - 1); while (j < Q.length - 1 && at[j] < d) j++;
+      var sl = at[j] - at[j - 1]; out.push(lerp(Q[j - 1], Q[j], sl ? (d - at[j - 1]) / sl : 0));
+    }
+    return out;
+  }
   function lsqSpline(Q, n) { // clamped cubic B-spline with n points through Q's ends, as close as can be to the rest
+    // (#252) drawn points bunch up and leave gaps: a curve point with none near it flew far off, so fit evenly spaced ones
+    Q = evenly(Q, Math.max(Q.length, n * 6));
     var p = degOf(n), kn = uniformKnots(n, p), m = Q.length, u = [0], L = 0;
     for (var i = 1; i < m; i++) { L += hyp(Q[i - 1], Q[i]); u.push(L); }
     u = u.map(function (v) { return L ? v / L : 0; });

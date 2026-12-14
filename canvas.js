@@ -189,6 +189,7 @@
     function applyView() {
       stage.style.transform = 'translate(' + view.x + 'px,' + view.y + 'px) rotate(' + view.r + 'rad) scale(' + view.z + ')';
       if (eng) eng.viewChanged();
+      var sr = selected && itemRect(selected); if (sr) placeSelBar(sr);
       if (hooks.view) hooks.view({ z: view.z, r: view.r });
       clearTimeout(viewTimer); viewTimer = setTimeout(function () { try { localStorage.setItem(VKEY, JSON.stringify(view)); } catch (e) {} }, 400);
       drawNavSoon(); refreshSideSoon();
@@ -279,7 +280,7 @@
         var op = (L.op == null ? 1 : L.op) * (b.co || 1);
         e.el.style.opacity = op === 1 ? '' : op;
         e.el.classList.toggle('locked', !!L.lock);
-        if (e.ed.setEditable && e.lockState !== !!L.lock) { e.lockState = !!L.lock; e.ed.setEditable(!L.lock); }
+        if (!e.pending && e.ed.setEditable && e.lockState !== !!L.lock) { e.lockState = !!L.lock; e.ed.setEditable(!L.lock, false); } // (#253) not typing: no undo step to save
       });
     }
     self.textCounts = function () {
@@ -287,6 +288,11 @@
       boxes.forEach(function (b) { if (!String(b.md || '').trim()) return; var L = layerOfBox(b); if (L) out[L.id] = (out[L.id] || 0) + 1; });
       return out;
     };
+    function textStep(id) { // (#253) never save a step halfway through a rub or a drag: wait for the pen to lift
+      if (self.busy()) { textTimer = setTimeout(function () { textStep(id); }, 300); return; }
+      if (id) flushText(id);
+      record();
+    }
     function changed(kind) {
       blocksC = null;
       if (eng && eng.abSync) { // (3.63, #238) paper and artboards kept in step; new things join what they were put on
@@ -296,7 +302,7 @@
       }
       applyBoxLayers();
       hooks.change(kind);
-      if (kind === 'text') { clearTimeout(textTimer); textTimer = setTimeout(record, 700); }
+      if (kind === 'text') { clearTimeout(textTimer); textTimer = setTimeout(textStep, 700); }
       else record();
       layout();
     }
@@ -367,7 +373,7 @@
       x.addEventListener('pointerdown', function (ev) { ev.stopPropagation(); });
       x.addEventListener('click', function (ev) { ev.stopPropagation(); ev.preventDefault(); if (hooks.voicePlay) hooks.voicePlay(auList(b), x); });
     }
-    function mountBox(b) {
+    function mountBox(b, later) {
       var e = el('div', 'box', stage);
       if (b.st === 'sheet' || b.st === 'kraft') backPaper(e);
       e.dataset.id = b.id;
@@ -378,6 +384,11 @@
       auBtn(e, b); // (3.53) a card made from speech: plays its part of the recording
       var isFirst = boxes[0] === b;
       var pr = protect(b.md);
+      var entry = editors[b.id] = { el: e, keep: pr.keep, pending: true };
+      // (#266) Making an editor takes a while, and a busy board has dozens: `later` puts the plain words there for now.
+      // makeWaiting() makes them a few at a time; anything that asks for .ed (or a press on the box) gets it at once.
+      function make() {
+      entry.pending = false; mount.textContent = '';
       var ed = LIB().makeEditor(mount, toEditor(pr.text), {
         placeholder: isFirst ? 'Note' : 'Text',
         onUpdate: function () {
@@ -387,7 +398,7 @@
           clearTimeout(textTimer);
           // An undo step every pause in typing, and at least every 2 seconds while typing on.
           if (Date.now() - lastRec > 2000) { flushText(b.id); record(); }
-          else textTimer = setTimeout(function () { flushText(b.id); record(); }, 700);
+          else textTimer = setTimeout(function () { textStep(b.id); }, 700);
           requestAnimationFrame(layout);
         },
         onFocus: function () { active = { box: b, ed: ed }; lastBoxId = b.id; e.classList.add('focused'); hooks.focus(ed); },
@@ -408,15 +419,35 @@
         onSelectionUpdate: function () { hooks.selection(ed); keepCaret(); },
         onTransaction: function () { hooks.selection(ed); }
       });
-      editors[b.id] = { el: e, ed: ed, keep: pr.keep };
+      Object.defineProperty(entry, 'ed', { value: ed, configurable: true, enumerable: true });
       // (3.30) What the editor makes of the text as it loads (its own way of writing the same Markdown). Saving that
       // back unchanged made opening a note count as an edit, which could collide with an edit on another device.
-      try { editors[b.id].base = unprotect(getMd(ed), pr.keep); } catch (x) {}
-      return editors[b.id];
+      try { entry.base = unprotect(getMd(ed), pr.keep); } catch (x) {}
+      var L = layerOfBox(b); if (L && L.lock) { entry.lockState = true; ed.setEditable(false, false); }
+      }
+      if (!later) { make(); return entry; }
+      var wait = el('div', 'ProseMirror ed-wait', mount);
+      String(pr.text || '').split(/\n+/).forEach(function (line) { line = line.replace(/^\s*(?:#{1,6}|>|[-*+] \[[ xX]\]|[-*+]|\d+\.)\s+/, '').replace(/[*_`~=]{2}|<[^>]*>/g, ''); if (line) el('p', '', wait).textContent = line; });
+      Object.defineProperty(entry, 'ed', { configurable: true, enumerable: true, get: function () { make(); return entry.ed; } });
+      entry.make = make;
+      e.addEventListener('pointerdown', function () { if (entry.pending) make(); }, true);
+      return entry;
     }
+    var waitT = null;
+    function makeWaiting() { // (#266) the nearest to the middle of the screen first, about a frame's worth at a time
+      if (self.busy()) { waitT = setTimeout(makeWaiting, 200); return; } // never while a pen or finger is at work
+      var c = toWorld(host.clientWidth / 2, host.clientHeight / 2);
+      function far(b) { return Math.hypot(b.x + M - c[0], b.y + M - c[1]); }
+      var list = boxes.filter(function (b) { return editors[b.id] && editors[b.id].pending; }).sort(function (a, b) { return far(a) - far(b); });
+      var t0 = performance.now(), n = 0;
+      while (n < list.length && (!n || performance.now() - t0 < 14)) editors[list[n++].id].make();
+      layout();
+      if (n < list.length) waitT = setTimeout(makeWaiting, 20);
+    }
+    function dropEditors() { clearTimeout(waitT); Object.keys(editors).forEach(function (id) { if (!editors[id].pending) editors[id].ed.destroy(); }); }
     function flushText(id) {
       var b = boxes.filter(function (x) { return x.id === id; })[0], e = editors[id];
-      if (!b || !e) return;
+      if (!b || !e || e.pending) return; // not made yet: nothing can have been typed
       var md = unprotect(getMd(e.ed), e.keep);
       if (md !== b.md && md !== e.base) { b.md = md; e.base = null; hooks.change('text'); }
     }
@@ -643,10 +674,13 @@
       setTimeout(function () { e.ed.commands.focus('end'); }, 30);
       return b;
     }
-    function renderAll() {
-      Object.keys(editors).forEach(function (id) { editors[id].ed.destroy(); editors[id].el.remove(); });
+    function renderAll(opening) {
+      dropEditors();
+      Object.keys(editors).forEach(function (id) { editors[id].el.remove(); });
       editors = {};
-      boxes.forEach(mountBox);
+      var later = opening && boxes.filter(function (b) { return b.st; }).length > 8; // (#266) a few papers: made at once, as before
+      boxes.forEach(function (b, i) { mountBox(b, later && i > 0 && !!b.st); });
+      if (later) waitT = setTimeout(makeWaiting, 30);
       eng.render();
       applyBoxLayers();
       layout();
@@ -711,8 +745,12 @@
       if (!r) return;
       selBox.style.left = (r.x + M - 6) + 'px'; selBox.style.top = (r.y + M - 6) + 'px';
       selBox.style.width = (r.w + 12) + 'px'; selBox.style.height = (r.h + 12) + 'px';
-      selBar.style.left = (r.x + M - 6) + 'px'; selBar.style.top = Math.max(0, r.y + M - 44) + 'px';
+      placeSelBar(r);
       selBar.querySelector('[data-act=delete]').classList.toggle('hidden', selected.kind === 'box' && boxes[0].id === selected.id && boxes.length === 1);
+    }
+    function placeSelBar(r) { // (#267) paper wears its name label above it: Delete sits above that, not over it
+      var named = selected.kind === 'box' && boxes.some(function (b) { return b.id === selected.id && b.st; });
+      selBar.style.left = (r.x + M - 6) + 'px'; selBar.style.top = Math.max(0, r.y + M - (named ? 36 + 36 / view.z : 44)) + 'px';
     }
     function select(sel) { selected = sel; drawSelection(); }
 
@@ -1820,7 +1858,11 @@
       // Near the middle of the screen, in the first free spot (a sheet or cardboard may lie under it).
       var x0 = c[0] - M - P.w / 2, y0 = c[1] - M - P.h / 2, dx = P.w + 28, dy = P.h + 28, spots = [[0, 0], [1, 0], [0, 1], [-1, 0], [1, 1], [-1, 1], [2, 0], [0, -1], [2, 1], [-2, 0]];
       var taken = boxes.filter(function (o) { return o.st !== 'sheet' && o.st !== 'kraft' && editors[o.id]; }).map(function (o) { return [o.x, o.y, o.x + editors[o.id].el.offsetWidth, o.y + editors[o.id].el.offsetHeight]; });
-      var at = st === 'sheet' || st === 'kraft' ? [0, 0] : spots.filter(function (q) { var x = x0 + q[0] * dx, y = y0 + q[1] * dy; return x >= 0 && y >= 0 && !taken.some(function (r) { return x < r[2] && x + P.w > r[0] && y < r[3] && y + P.h > r[1]; }); })[0] || [0, 0];
+      var free = spots.filter(function (q) { var x = x0 + q[0] * dx, y = y0 + q[1] * dy; return x >= 0 && y >= 0 && !taken.some(function (r) { return x < r[2] && x + P.w > r[0] && y < r[3] && y + P.h > r[1]; }); });
+      // (#261) a spot that is all on the screen comes first (on a phone "one to the right" is mostly off it)
+      var v0 = toWorld(0, 0), v1 = toWorld(host.clientWidth, host.clientHeight);
+      var seen = free.filter(function (q) { var x = x0 + q[0] * dx + M, y = y0 + q[1] * dy + M; return x >= Math.min(v0[0], v1[0]) && x + P.w <= Math.max(v0[0], v1[0]) && y >= Math.min(v0[1], v1[1]) && y + P.h <= Math.max(v0[1], v1[1]); });
+      var at = st === 'sheet' || st === 'kraft' ? [0, 0] : seen[0] || free[0] || [0, 0];
       var b = addBox(x0 + at[0] * dx, y0 + at[1] * dy, { st: st, sc: sc });
       layout(); changed('layout'); record(); return b;
     };
@@ -1831,6 +1873,10 @@
       layout(); changed('layout'); record(); return true;
     };
     self.flush = flushAll;
+    self.clearTop = function () { // (#272) at the page's start with its title under the top buttons: bring the title below them
+      var y = view.y - headH * view.z;
+      if (!view.r && y > -12 && y < topIn() - 2) { view.y += topIn() - y; applyView(); }
+    };
     self.undo = function () {
       flushAll(); clearTimeout(textTimer); record();
       if (hist.length < 2) return;
@@ -1983,6 +2029,7 @@
     function vInfo(b) { var e = editors[b.id]; return { id: b.id, x: b.x, y: b.y, w: e ? e.el.offsetWidth : (b.w || 300), h: e ? e.el.offsetHeight : (b.h || 40), md: b.md || '', au: b.au ? auList(b) : null }; } // au: the list of parts (3.58)
     function vFit(b) { // Card paper keeps its size: make it as tall as what is written on it
       var e = editors[b.id]; if (!e || !b.st) return;
+      if (e.pending) e.make();
       layout();
       var pm = e.el.querySelector('.ProseMirror'), last = pm && pm.lastElementChild; // the bottom of the last paragraph (not the editor, which fills the paper)
       if (last) b.h = Math.max(110, Math.ceil(last.offsetTop + last.offsetHeight + (last.offsetParent === pm ? pm.offsetTop : 0) + 30));
@@ -2084,7 +2131,7 @@
     self.setPage = function (page) { note.page = page || ''; setPage(note.page); };
     self.destroy = function () {
       flushAll();
-      Object.keys(editors).forEach(function (id) { editors[id].ed.destroy(); });
+      dropEditors();
       if (head) { if (headRO) headRO.disconnect(); head.classList.remove('in-page'); head.style.width = head.style.top = ''; wrap.insertBefore(head, host); }
       clearTimeout(navTimer); clearTimeout(viewTimer);
       if (eng && eng.destroy) eng.destroy();
@@ -2096,7 +2143,7 @@
     stage.dataset.tool = tool;
     stage.addEventListener('load', function () { requestAnimationFrame(layout); }, true); // images change a box's height
     stage.style.transformOrigin = '0 0';
-    renderAll();
+    renderAll(true);
     applyView();
     if (eng.abInit && eng.abInit()) { hist[0] = snapshot(); hist[0].at = Date.now(); } // (3.63, #238) paper as artboards, and what artboards from before hold (nothing to undo)
     on(window, 'resize', function () { layout(); drawBtnsSoon(); }); // an upright phone follows View › Scroll mode
