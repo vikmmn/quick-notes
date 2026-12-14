@@ -2036,7 +2036,7 @@
     var NAMES = { hand: 'Hand', type: 'Text', text: 'Text art', pen: 'Pen', curve: 'Curve', vector: 'Vector', erase: 'Erase', lasso: 'Select', nudge: 'Nudge / Smooth', fill: 'Fill', guide: 'Guides', select: 'Move', artboard: 'Artboard', paper: 'Paper', link: 'Connect' }; // (3.54) Paper's card, and Connect's (its title read "undefined")
     if (html) html = '<div class="ohead"><b>' + NAMES[t] + '</b><button type="button" data-act="side" title="Move the tools to the other side" aria-label="Move the tools to the other side">⇄</button>' +
       '<button type="button" data-act="closeopts" aria-label="Close">×</button></div>' + html;
-    $('penOpts').innerHTML = html;
+    $('penOpts').innerHTML = html; palettize(t);
     var pd = $('tools').querySelector('.pdot'); if (pd) pd.style.background = INKOPT.pen.c === 'ink' ? 'var(--ink)' : INKOPT.pen.c;
     placeOpts();
     updatePenQuick();
@@ -2072,7 +2072,7 @@
     var on = S.view === 'note' && !!S.cur && !!PREF.showTools, t = PREF.tool;
     var q = $('penQuick'), sized = on && (t === 'pen' || t === 'text');
     q.classList.toggle('hidden', !sized);
-    var tq = $('toolQuick'), Q = on && QUICK[t];
+    var tq = $('toolQuick'), Q = on && !palMode() && QUICK[t]; // (3.75, #282) the palette holds the sub-tools
     actLit(); // (3.57) Voice and Transcribe are lit while their card is open (Voice: or a recording is on)
     tq.classList.toggle('hidden', !Q);
     if (Q) {
@@ -2107,11 +2107,11 @@
   $('penQuick').addEventListener('input', function (e) {
     if ($('penQuick').dataset.mode === 'text') {
       INKOPT.text.fs = +e.target.value; inkSoon();
-      var ts = $('penOpts').querySelector('[data-k=text][data-f=fs]'); if (ts) ts.value = INKOPT.text.fs;
+      var ts = $('tools').querySelector('[data-k=text][data-f=fs]'); if (ts) ts.value = INKOPT.text.fs;
       return;
     }
     INKOPT.pen.s = +e.target.value; inkSoon(true);
-    var s = $('penOpts').querySelector('[data-k=pen][data-f=s]'); if (s) s.value = Math.round(INKOPT.pen.s);
+    var s = $('tools').querySelector('[data-k=pen][data-f=s]'); if (s) s.value = Math.round(INKOPT.pen.s);
   });
   // Tap the pen's dot for its colours (3.18): a small card beside it.
   function penColours() {
@@ -2267,7 +2267,7 @@
     pad.addEventListener('pointermove', function (e) { if (e.buttons || e.pressure) show(e); });
   }
   // The settings card opens beside the tool, when the chosen tool is tapped again.
-  function placeOpts() { placeOpts0(); cardOnScreen(); }
+  function placeOpts() { placeOpts0(); palPlace(); cardOnScreen(); }
   // (3.51, #137) With the bars movable, the card can be asked to open where there is no room (a rail moved low, a narrow
   // phone): slide it back onto the screen, and never taller than the screen. A card moved by hand is placed by its own rules.
   function cardOnScreen() {
@@ -2319,13 +2319,117 @@
   function actCard(act, html) {
     S.cardAct = act;
     $('penOpts').innerHTML = '<div class="ohead"><b>' + html[0] + '</b><button type="button" data-act="side" title="Move the tools to the other side" aria-label="Move the tools to the other side">⇄</button>' +
-      '<button type="button" data-act="closeopts" aria-label="Close">×</button></div>' + html[1];
+      '<button type="button" data-act="closeopts" aria-label="Close">×</button></div>' + html[1]; palettize(null);
     $('tools').classList.add('opts'); oneCard('opts'); actLit(); placeOpts();
   }
   function actLit() {
     document.querySelectorAll('[data-act=voice]').forEach(function (b) { b.setAttribute('aria-pressed', String(S.cardAct === 'voice' || !!V.on)); });
     document.querySelectorAll('[data-act=transcribe]').forEach(function (b) { b.setAttribute('aria-pressed', String(S.cardAct === 'transcribe' || !!T.on)); });
   }
+  // ---------- (3.75, #282/#284) One palette per tool: one tap opens the tool's sub-tools and its settings together ----------
+  // Settings › Look › Palette: Beside (by the tools), Sheet (along the bottom on a phone), Bar (a slim bar; each settings
+  // group pops up from it), or As before (the quick panel, and the card on a second tap). The card's own html is regrouped:
+  // what comes before its first heading = the sub-tools (on top); each heading starts a tab; help text goes behind an i.
+  var PALREN = { 'My tips & lines': 'Line & tips', 'Speed, taper and minimum size': 'Speed & taper', 'Tilt': 'Tilt', 'Stroke and fill': 'Stroke & fill', 'Belongs to an artboard when': 'Belongs when' };
+  var PALTOP = { vector: ['Kind'] }; // groups that are sub-tools too (the old quick panel had them)
+  function palMode() { var m = PREF.pal || 'beside'; return m === 'off' ? '' : m; }
+  function palPhone() { return (TL.dev || '').indexOf('phone') === 0 || innerWidth < 700; }
+  function palettize(t) {
+    var card = $('penOpts'), m = palMode(), pop = $('palPop');
+    if (pop) { pop.innerHTML = ''; pop.classList.add('hidden'); }
+    var on = !!m && !S.cardAct && !!card.firstElementChild;
+    card.classList.toggle('pal', on); card.dataset.pal = on ? m : '';
+    if (!on) return;
+    var head = card.querySelector('.ohead'), kids = [].slice.call(card.children).filter(function (e) { return e !== head; });
+    var secs = [{ n: '', els: [], help: [] }];
+    kids.forEach(function (e) {
+      if (e.classList.contains('olabel') || e.classList.contains('osec')) { var sm = e.querySelector('small'), nm = (sm ? e.textContent.replace(sm.textContent, '') : e.textContent).trim(); secs.push({ n: PALREN[nm] || nm, raw: nm, head: e, els: [], help: [] }); return; }
+      var ctl = e.querySelector('button, input, select, textarea, canvas, [contenteditable], .swatch, [data-sw]'), tx = e.textContent.trim();
+      (!ctl && (tx.length > 30 || e.querySelector('.where')) ? secs[secs.length - 1].help : secs[secs.length - 1].els).push(e);
+    });
+    var top = secs[0], rest = [];
+    secs.slice(1).forEach(function (s) {
+      if ((PALTOP[t] || []).indexOf(s.raw) >= 0 || !s.els.length) { if (s.els.length && s.head) top.els.push(s.head); top.els = top.els.concat(s.els); top.help = top.help.concat(s.help); }
+      else rest.push(s);
+      if (s.head && s.head.parentNode && top.els.indexOf(s.head) < 0) s.head.remove();
+    });
+    var ed = t === 'vector' && S.vecSt && S.vecSt.editing ? ['qv', S.vecSt.build ? 'Finish' : 'Done'] : (t === 'vector' || t === 'curve') && S.curveSt && S.curveSt.editing ? [t === 'vector' ? 'qv' : 'qc', S.curveSt.building ? 'Finish' : 'Done'] : null;
+    var sub = document.createElement('div'); sub.className = 'psub';
+    top.els.forEach(function (e) { sub.appendChild(e); });
+    if (ed) sub.insertAdjacentHTML('beforeend', '<div class="grp"><button type="button" class="ochip pdone" data-' + ed[0] + '="done">' + ed[1] + '</button></div>');
+    var tabs = document.createElement('div'); tabs.className = 'ptabs';
+    var cur = Math.min((PREF.palTab || {})[t] || 0, Math.max(0, rest.length - 1)), anyHelp = top.help.length || rest.some(function (s) { return s.help.length; });
+    tabs.innerHTML = rest.map(function (s, i) { return '<button type="button" data-ptab="' + i + '" aria-pressed="' + (i === cur) + '">' + esc(s.n) + (m === 'bar' ? ' ▾' : '') + '</button>'; }).join('') +
+      '<span class="pgap"></span>' + (anyHelp ? '<button type="button" class="pinfo" data-pinfo aria-label="About these settings" title="About these settings" aria-pressed="' + !!S.palInfo + '">i</button>' : '') +
+      (m === 'bar' ? '<button type="button" class="pclose" data-act="closeopts" aria-label="Close">×</button>' : '');
+    var help = document.createElement('div'); help.className = 'phelp';
+    top.help.forEach(function (e) { help.appendChild(e); });
+    rest.forEach(function (s, i) { s.help.forEach(function (e) { e.dataset.psec = i; help.appendChild(e); }); });
+    var pane = document.createElement('div'); pane.className = 'ppane';
+    rest.forEach(function (s, i) { var d = document.createElement('div'); d.className = 'psec'; d.dataset.psec = i; s.els.forEach(function (e) { d.appendChild(e); }); pane.appendChild(d); });
+    if (head && m !== 'bar') {
+      var side = head.querySelector('[data-act=side]');
+      head.insertBefore(document.createRange().createContextualFragment('<button type="button" data-pfold aria-label="' + (PREF.palFold ? 'Show the settings' : 'Only the sub-tools') + '" title="' + (PREF.palFold ? 'Show the settings' : 'Only the sub-tools') + '">' + (PREF.palFold ? '▴' : '▾') + '</button>'), side);
+      if (anyHelp) head.insertBefore(tabs.querySelector('.pinfo'), head.querySelector('[data-pfold]'));
+    }
+    if (head && m === 'bar') head.style.display = 'none';
+    card.appendChild(sub);
+    if (rest.length || m === 'bar') card.appendChild(tabs);
+    if (m === 'bar') {
+      if (!pop) { pop = document.createElement('div'); pop.id = 'palPop'; pop.className = 'pal-pop hidden'; $('tools').appendChild(pop); }
+      pop.appendChild(help); pop.appendChild(pane);
+    } else { card.appendChild(help); card.appendChild(pane); }
+    card.classList.toggle('pfold', !!PREF.palFold && m !== 'bar');
+    palShow();
+  }
+  function palShow() {
+    var card = $('penOpts'), m = palMode(), t = PREF.tool; if (!card.classList.contains('pal')) return;
+    var cur = Math.min((PREF.palTab || {})[t] || 0, Math.max(0, card.querySelectorAll('[data-ptab]').length - 1)), box = m === 'bar' ? $('palPop') : card;
+    card.querySelectorAll('[data-ptab]').forEach(function (b) { b.setAttribute('aria-pressed', String(+b.dataset.ptab === cur && (m !== 'bar' || !!S.palPop))); });
+    card.querySelectorAll('[data-pinfo]').forEach(function (b) { b.setAttribute('aria-pressed', String(!!S.palInfo)); });
+    if (!box) return;
+    box.querySelectorAll('.psec').forEach(function (d) { d.hidden = +d.dataset.psec !== cur; });
+    var hp = box.querySelector('.phelp'), seen = 0;
+    if (hp) { [].forEach.call(hp.children, function (e) { var sh = e.dataset.psec == null || +e.dataset.psec === cur; e.hidden = !sh; if (sh) seen++; }); hp.hidden = !S.palInfo || !seen; }
+    if (m === 'bar') $('palPop').classList.toggle('hidden', !S.palPop || (!box.querySelector('.psec') && !(S.palInfo && seen)));
+  }
+  function palTab(i) {
+    var t = PREF.tool, m = palMode(); PREF.palTab = PREF.palTab || {};
+    if (m === 'bar' && S.palPop && (PREF.palTab[t] || 0) === i) S.palPop = false; else { PREF.palTab[t] = i; S.palPop = true; }
+    savePref(); palShow(); palPlace();
+    var pane = (m === 'bar' ? $('palPop') : $('penOpts')).querySelector('.ppane'); if (pane) pane.scrollTop = 0;
+  }
+  // Where it sits. Beside: by the tools; Sheet: along the bottom on a phone (beside on a tablet); Bar: under the workspace
+  // row on a tablet, above the bottom buttons on a phone, with the group's settings popping up from its button.
+  function palPlace() {
+    var c = $('penOpts'), m = palMode(); if (!m || !c.classList.contains('pal') || !$('tools').classList.contains('opts')) return;
+    var lay = PREF.tl || 'rail', W = innerWidth, H = innerHeight, ph = palPhone();
+    var col = lay === 'ws' ? $('tools').querySelector('.tl-wscol') : lay === 'rail' ? $('tools').querySelector('.tool-row') : null;
+    if (!col || (m === 'beside' && c.classList.contains('mv-free'))) { c.style.maxHeight = Math.round(H * (ph ? 0.6 : 0.72)) + 'px'; return; }
+    var r = col.getBoundingClientRect(), onR = (r.left + r.right) / 2 > W / 2, sx = c.style;
+    ['left', 'right', 'top', 'bottom', 'height', 'width', 'maxHeight'].forEach(function (k) { sx[k] = ''; });
+    sx.position = 'fixed';
+    var L = onR ? 8 : Math.round(r.right + 8), R = onR ? Math.round(W - r.left + 8) : 8;
+    if (m === 'bar') {
+      sx.left = L + 'px'; sx.right = R + 'px'; sx.width = 'auto';
+      if (ph) { sx.bottom = '76px'; sx.top = 'auto'; }
+      else { var wt = $('tools').querySelector('.tl-wstop'), wr = wt && wt.getBoundingClientRect(); sx.top = Math.round(wr && wr.height ? wr.bottom + 8 : Math.max(8, r.top - 56)) + 'px'; }
+      var pop = $('palPop'); if (!pop || pop.classList.contains('hidden')) return;
+      var br = c.getBoundingClientRect(), tb = c.querySelector('[data-ptab][aria-pressed=true]') || c.querySelector('.pinfo'), tr = tb ? tb.getBoundingClientRect() : br, pw = Math.min(320, W - 16);
+      pop.style.width = pw + 'px'; pop.style.left = Math.round(Math.max(8, Math.min(W - pw - 8, ph ? tr.left - 16 : tr.right - pw))) + 'px';
+      if (ph) { pop.style.top = ''; pop.style.bottom = Math.round(H - br.top + 8) + 'px'; pop.style.maxHeight = Math.round(Math.min(H * 0.5, br.top - 70)) + 'px'; }
+      else { pop.style.bottom = ''; pop.style.top = Math.round(br.bottom + 8) + 'px'; pop.style.maxHeight = Math.round(H - br.bottom - 24) + 'px'; }
+      return;
+    }
+    if (m === 'sheet' && ph) { sx.left = L + 'px'; sx.right = R + 'px'; sx.width = 'auto'; sx.top = 'auto'; sx.bottom = '8px'; sx.maxHeight = Math.round(H * 0.5) + 'px'; return; }
+    var w = Math.max(220, Math.min(ph ? 300 : 340, (onR ? r.left : W - r.right) - 18));
+    sx.width = w + 'px'; sx.maxHeight = Math.round(H * (ph ? 0.6 : 0.72)) + 'px';
+    sx.left = Math.round(onR ? r.left - 10 - w : r.right + 10) + 'px';
+    var h = c.offsetHeight; sx.top = Math.round(Math.max(8, Math.min(H - h - 8, r.top - 10))) + 'px';
+  }
+  // Pen hover on the i shows the help while the pen is over it (#284: "tap or hover").
+  $('tools').addEventListener('pointerover', function (e) { if (e.pointerType === 'pen' && e.target.closest('[data-pinfo]') && !S.palInfo) { S.palInfo = 'hover'; palShow(); if (palMode() === 'bar') { S.palPop = true; palShow(); palPlace(); } } });
+  $('tools').addEventListener('pointerout', function (e) { if (e.pointerType === 'pen' && S.palInfo === 'hover' && e.target.closest('[data-pinfo]')) { S.palInfo = false; palShow(); } });
   // ---------- Tool layouts (3.31): Rail, Wheel, Pucks, Pen first ----------
   // The same tools and settings cards, laid out four ways (Settings › Look › Tool layout), and each fitted to the
   // screen: phone upright / sideways, tablet upright / sideways, computer. Everything lives inside #tools, so the
@@ -2919,18 +3023,30 @@
   setSide(PREF.toolsLeft);
   applyLayout();
   document.addEventListener('pointerdown', function (e) {
-    if ($('tools').classList.contains('opts') && !e.target.closest('#tools')) showOpts(false);
+    if (!$('tools').classList.contains('opts') || e.target.closest('#tools')) return;
+    if (palMode() && !S.cardAct && $('penOpts').classList.contains('pal')) { // (3.75, #282) the palette stays while you draw; a Bar's pop-up closes
+      if (S.palPop && palMode() === 'bar' && !e.target.closest('.selbar, .inkbar, .pop, #toast')) { S.palPop = false; palShow(); }
+      return;
+    }
+    showOpts(false);
   }, true);
   $('tools').addEventListener('click', function (e) {
     var b = e.target.closest('button');
     if (!b) return;
     if (b.dataset.act === 'closeopts') return showOpts(false);
+    if (b.dataset.ptab != null) return palTab(+b.dataset.ptab); // (3.75, #282)
+    if (b.hasAttribute('data-pinfo')) { S.palInfo = S.palInfo === true ? false : true; if (palMode() === 'bar') S.palPop = S.palInfo || S.palPop; palShow(); return palPlace(); } // (3.75, #284)
+    if (b.hasAttribute('data-pfold')) { PREF.palFold = !PREF.palFold; savePref(); return setTool(PREF.tool); }
+    if (b.dataset.qv && S.canvas) return S.canvas.ink().vectorAct(b.dataset.qv);
+    if (b.dataset.qc && S.canvas) return S.canvas.ink().curveAct(b.dataset.qc);
     if (b.dataset.pc) { var pn = INKOPT.pen; if (b.dataset.pc === 'custom' && !(Array.isArray(pn.pcv) && pn.pcv.length === 4)) pn.pcv = PC_FIT[pn.pc || 'normal'].slice(); pn.pc = b.dataset.pc; applyInk(); savePref(); return setTool('pen'); }
     if (b.dataset.act === 'pencheck') return penCheck();
     if (b.dataset.act === 'side') return setSide(!PREF.toolsLeft);
     if (b.dataset.tool) {
       if (b.dataset.tool === PREF.tool) return showOpts(!!S.cardAct || !$('tools').classList.contains('opts'));
-      PREF.picked = b.dataset.tool; setTool(b.dataset.tool); showOpts(false);
+      PREF.picked = b.dataset.tool; S.palPop = false; setTool(b.dataset.tool);
+      if (palMode()) { var pc = $('penOpts'); if (pc.querySelector('button:not([data-act]), input, select')) showOpts(true); else showOpts(false); return; } // (3.75, #282) one tap: sub-tools and settings
+      showOpts(false);
       if (!PREF.optsHint && $('penOpts').innerHTML) { PREF.optsHint = true; savePref(); toast('Tap the tool again for its settings.', null, null, 3000); }
       return;
     }
@@ -5643,6 +5759,10 @@
        ['pucks', 'Pucks', 'like Sketchbook: a tool bar, a size puck (drag ↕ size, ↔ opacity), a colour puck and a corner menu'], ['pen1', 'Pen first', 'almost nothing on screen: one button opens all the tools in two rings (everyday ones inside, the rest outside), then Colours and Layers'],
        ['ws', 'Workspaces', 'Write, Draw, Board, Talk or All: a row of buttons at the top, the workspace\'s tools on the left edge; one tap switches; Layers alone on the right; tap a tool again for its sub-tools in a small panel that scrolls']]
         .map(function (o) { return opt('tl', o[0], o[1], (PREF.tl || 'rail') === o[0], o[2]); }).join('') + '</div>' +
+      '<p style="margin-top:10px !important">Palette (one tap on a tool opens its sub-tools and settings; try each)</p><div class="pick" style="margin:0">' +
+      [['beside', 'A · Beside the tools', 'settings in tabs under the sub-tools; ▾ folds it to the sub-tools'], ['sheet', 'B · Sheet at the bottom', 'on a phone, along the bottom within thumb reach; on a tablet as A'],
+       ['bar', 'C · Slim bar', 'the sub-tools in a bar; each group of settings pops up from its button'], ['off', 'As before', 'a small quick panel; tap the tool again for its card']]
+        .map(function (o) { return opt('pal', o[0], o[1], (PREF.pal || 'beside') === o[0], o[2]); }).join('') + '</div>' +
       '<p style="margin-top:10px !important">Move a bar or card by the short line on its top (on its left for a bar lying across); drag the mark at its bottom corner to resize it. Kept for each layout, upright and sideways, on this device.</p><button type="button" data-act="mvreset">Reset positions</button>' +
       ((PREF.tl || 'rail') === 'pen1' ? '<p style="margin-top:10px !important">Rings (Pen first; try each and send feedback)</p><div class="pick" style="margin:0">' +
         opt('rings', 'full', 'A · Full rings', (PREF.rings || 'full') === 'full', 'everyday tools inside, every other tool outside, settings in the middle') +
@@ -5736,6 +5856,7 @@
       if (act === 'start') { PREF.start = b.dataset.v; savePref(); settingsSheet(); return; }
       if (act === 'skin' || act === 'shade' || act === 'motion') { PREF[act] = b.dataset.v; savePref(); applyLook(); settingsSheet(); return; }
       if (act === 'rings') { PREF.rings = b.dataset.v; savePref(); settingsSheet(); return; }
+      if (act === 'pal') { PREF.pal = b.dataset.v; S.palPop = false; savePref(); if (S.view === 'note') { showOpts(false); setTool(PREF.tool); updatePenQuick(); } settingsSheet(); return; } // (3.75, #282)
       if (act === 'tl') { PREF.tl = b.dataset.v; savePref(); applyLayout(); settingsSheet(); toast({ rail: 'Rail: tap a tool again for its settings.', wheel: 'Wheel: tap the middle for settings; drag the ring to move it; it shrinks to a dot while you draw.', pucks: 'Pucks: drag the left puck up/down for size, sideways for opacity; the right one is colour.', pen1: 'Pen first: tap the tool button for all the tools. Settings › Tool layout › Rings has three kinds to try.', ws: 'Workspaces: tap Write, Draw, Board, Talk or All on the left edge. Tap a tool again for its sub-tools.' }[PREF.tl], null, null, 5000); return; }
       if (act === 'pickdefault') return pickFolder('Default folder', defaultFolder() || sync.inbox(), function (id) {
         PREF.defaultFolder = id === sync.inbox() ? '' : id; savePref(); settingsSheet();
@@ -5770,6 +5891,9 @@
   var A = 'var(--accent)', Y = '#f2c94c', INKC = 'var(--ink)', MUT = 'var(--muted)', SOFT = 'var(--accent-soft)', SURF = 'var(--surface)', RULE = 'var(--rule)';
   function art(inner) { return '<svg viewBox="0 0 240 140" class="wn-art" aria-hidden="true">' + inner + '</svg>'; }
   var SLIDES = [
+    { t: 'One tap opens a tool\u2019s whole palette', d: 'Tap a tool once: its sub-tools are on top and its settings sit in tabs underneath, in one palette that stays open while you draw. Tap \u2009i\u2009 for the help text (or hover with the pen), \u25be to fold it down to the sub-tools, and the tool again to close it. Settings \u203a Look \u203a Palette has three to try: Beside the tools, a Sheet along the bottom of a phone, or a Slim bar whose groups pop up from it (or As before).',
+      a: art('<rect x="30" y="20" width="26" height="100" rx="13" fill="' + INKC + '"/><rect x="66" y="20" width="140" height="100" rx="12" fill="none" stroke="' + INKC + '" stroke-width="2.5"/><rect x="76" y="30" width="34" height="16" rx="5" fill="' + A + '"/><rect x="114" y="30" width="34" height="16" rx="5" fill="' + SOFT + '"/><rect x="152" y="30" width="34" height="16" rx="5" fill="' + SOFT + '"/>' +
+        '<path d="M66 58h140" stroke="' + INKC + '" stroke-width="1.5"/><rect x="76" y="66" width="40" height="14" rx="7" fill="' + INKC + '"/><rect x="120" y="66" width="40" height="14" rx="7" fill="none" stroke="' + INKC + '" stroke-width="1.5"/><circle cx="190" cy="73" r="8" fill="none" stroke="' + A + '" stroke-width="2"/><text x="187" y="78" font-size="12" font-family="serif" font-weight="700" fill="' + A + '">i</text><path d="M78 96h110M78 108h80" stroke="' + INKC + '" stroke-width="3" stroke-linecap="round" opacity=".5"/>') },
     { t: 'Fixes: curves, the board, messages and small buttons', d: 'To curve follows your line without spikes, and one Undo brings back a whole rub. Big boards open sooner. A new sticky lands where you can see it, a note\u2019s title opens clear of the workspace row, and nested artboard names no longer overlap. Messages fit the screen and keep clear of open menus; Voice says when no key is added. Small buttons (tab \u00d7, folder arrows, checklist boxes and more) are easier to hit, and tabs keep + and Close all in view. A pinch on an embedded note zooms the page only.',
       a: art('<path d="M30 100 C60 30 100 40 120 75 S170 120 210 40" fill="none" stroke="' + INKC + '" stroke-width="6" stroke-linecap="round"/><circle cx="60" cy="52" r="22" fill="none" stroke="' + A + '" stroke-width="2.5" stroke-dasharray="5 4"/><path d="M150 105l14 14 30-32" fill="none" stroke="' + A + '" stroke-width="8" stroke-linecap="round" stroke-linejoin="round"/>') },
     { t: 'Tables, and raised and lowered letters, in text boxes', d: 'While typing in a text box, the table button (in the formatting bar, and Table in the Text card) adds a table: pick its size; the first row is its heading row. Inside a table the same button adds a row above or below, a column left or right, or deletes a row, a column or the table; Tab goes to the next cell, Enter starts a new line in the same cell. Tables you had already (shown as one line like ⟦table 1⟧ until now) open as real tables. x² and x₂ raise or lower the letters picked, for m², H₂O or footnote marks.',
