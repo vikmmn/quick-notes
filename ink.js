@@ -2476,6 +2476,7 @@
     function elOf(it) { return stage.querySelector('svg.ink-layer [data-i="' + it.id + '"]'); }
     function groupOf(l) { var all = stage.querySelectorAll('svg.ink-layer [data-l="' + l.id + '"]'); return all[all.length - 1] || null; } // its frontmost slice
     var pending = [], patchRaf = 0;
+    var relooked = new WeakSet(); // (#280) a new look (fill, line type, colour): the element is made again, not just its outline
     function patch(items) {
       if (partEd) items = items.map(function (it) { var P = !layerOf(it) ? partTouch(it) : null; return P ? P[0] : it; }); // (3.72) a part: its shape is drawn again
       items.forEach(function (it) { if (pending.indexOf(it) < 0) pending.push(it); }); if (!patchRaf) patchRaf = requestAnimationFrame(flushPatch); }
@@ -2485,7 +2486,7 @@
       list.forEach(function (it) {
         var e = elOf(it); if (!e) return;
         var tg = e.tagName.toLowerCase();
-        if (tg === 'g' || tg === 'text' || tg === 'image' || tg === 'rect') { e.insertAdjacentHTML('afterend', itemSvg(it)); e.remove(); } // a fading stroke (its mask moves too) or text
+        if (tg === 'g' || tg === 'text' || tg === 'image' || tg === 'rect' || relooked.has(it)) { e.insertAdjacentHTML('afterend', itemSvg(it)); e.remove(); } // a fading stroke (its mask moves too) or text
         else { e.setAttribute('d', itemD(it)); if (e.hasAttribute('data-abt')) { e.removeAttribute('transform'); e.removeAttribute('data-abt'); } } // (3.52) the shift from an artboard move is in the new outline
       });
       if (clipAny) updateClips(); // (3.65) a mask's shape moved or reshaped
@@ -3454,15 +3455,22 @@
     self.curveState = curveInfo;
     self.curveStop = function () { if (cedit) curveEnd(); }; // (3.60, #235, #236) leaving the Curve tool for a tool the engine does not know (Hand, Text, Select…): a lone point goes, the end markers go
     self.editCurve = function (id) { var e = byId(id); if (!e || !e.it.cv) return; if (tool === 'vector') { if (isSpline(e.it)) cStart(e.it); else vStart(e.it); vInfo('node'); curveInfo(); drawUi(); return; } cedit = { id: id, pi: -1, ends: [], picks: [] }; curveInfo(); drawUi(); };
+    // (#285) All the faint end dots are one path: as a circle each, every zoom step rebuilt and restyled hundreds of elements.
+    function endDots(pts, k) {
+      if (!pts.length) return '';
+      var r = 3.2 * k, a = 'a' + r + ' ' + r + ' 0 1 0 ', R = function (x) { return Math.round(x * 10) / 10; }, d = '', back = a + (2 * r) + ' 0' + a + (-2 * r) + ' 0';
+      for (var i = 0; i < pts.length; i++) d += 'M' + R(pts[i][0] + M - r) + ' ' + R(pts[i][1] + M) + back; // (toFixed is several times slower)
+      return '<path class="ends" d="' + d + '" fill="var(--surface)" stroke="var(--muted)" stroke-width="' + k + '"/>';
+    }
     function curveUi(inVec) {
       var h = '', k = 1 / Z(), P = function (q) { return (q[0] + M).toFixed(1) + ' ' + (q[1] + M).toFixed(1); };
       if (drag && drag.curve === 'trace' && drag.pts.length > 1) h += '<path d="M' + drag.pts.map(P).join('L') + '" fill="none" stroke="var(--accent)" stroke-width="' + 1.6 * k + '" stroke-dasharray="' + 5 * k + ' ' + 4 * k + '"/>';
       var e = cedit && byId(cedit.id);
       // Every other curve shows its two ends faintly, so they can be picked for Join.
-      if (!inVec) curves().forEach(function (it) {
-        if (e && it === e.it) return;
-        it.cv.c.forEach(function (q, i) { if (!it.cv.cl && (i === 0 || i === it.cv.c.length - 1)) h += '<circle cx="' + (q[0] + M) + '" cy="' + (q[1] + M) + '" r="' + 3.2 * k + '" fill="var(--surface)" stroke="var(--muted)" stroke-width="' + k + '"/>'; });
-      });
+      if (!inVec) { var ends = []; curves().forEach(function (it) {
+        if ((e && it === e.it) || it.cv.cl) return; var c2 = it.cv.c;
+        c2.forEach(function (q, i) { if (i === 0 || i === c2.length - 1) ends.push(q); });
+      }); h += endDots(ends, k); }
       if (cedit && cedit.other) { var ob = byId(cedit.other.id); if (ob && ob.it.cv) { var c1 = ob.it.cv.c, oq = cedit.other.e ? c1[c1.length - 1] : c1[0]; h += '<circle cx="' + (oq[0] + M) + '" cy="' + (oq[1] + M) + '" r="' + 11 * k + '" fill="none" stroke="#e67e22" stroke-width="' + 2.2 * k + '"/>'; } } // (3.67) Nodes: the other end for Join
       (cedit && cedit.ends || []).forEach(function (x) { var b = byId(x.id); if (!b || !b.it.cv) return; var c0 = b.it.cv.c, q = x.e ? c0[c0.length - 1] : c0[0]; if (q) h += '<circle cx="' + (q[0] + M) + '" cy="' + (q[1] + M) + '" r="' + 11 * k + '" fill="none" stroke="#e67e22" stroke-width="' + 2.2 * k + '"/>'; });
       if (!e || !e.it.cv) return h;
@@ -3992,10 +4000,12 @@
     function vectorUi() {
       var h = '', k = 1 / Z(), P = function (q) { return (q[0] + M).toFixed(1) + ' ' + (q[1] + M).toFixed(1); };
       var e = vAct(), s = e && nodesFor(e.it);
-      vItems().forEach(function (it) { // every other open path or curve shows its two ends faintly: tap one to go on (Pen) or to Join (Nodes)
+      var ends = []; // every other open path or curve shows its two ends faintly: tap one to go on (Pen) or to Join (Nodes)
+      vItems().forEach(function (it) {
         if (e && it === e.it) return; var c = it.cv.c; if (it.cv.cl || c.length < 2) return;
-        [c[0], c[c.length - 1]].forEach(function (q) { h += '<circle cx="' + (q[0] + M) + '" cy="' + (q[1] + M) + '" r="' + 3.2 * k + '" fill="var(--surface)" stroke="var(--muted)" stroke-width="' + k + '"/>'; });
+        ends.push(c[0], c[c.length - 1]);
       });
+      h += endDots(ends, k);
       if (vedit && vedit.other) { var ob = byId(vedit.other.id); if (ob && ob.it.cv) { var c0 = ob.it.cv.c, oq = vedit.other.e ? c0[c0.length - 1] : c0[0]; h += '<circle cx="' + (oq[0] + M) + '" cy="' + (oq[1] + M) + '" r="' + 11 * k + '" fill="none" stroke="#e67e22" stroke-width="' + 2.2 * k + '"/>'; } }
       if (cAct()) { if (drag && drag.vec === 'box' && drag.cur) { var cx0 = Math.min(drag.start[0], drag.cur[0]) + M, cy0 = Math.min(drag.start[1], drag.cur[1]) + M; h += '<rect x="' + cx0 + '" y="' + cy0 + '" width="' + Math.abs(drag.cur[0] - drag.start[0]) + '" height="' + Math.abs(drag.cur[1] - drag.start[1]) + '" fill="var(--accent)" fill-opacity=".06" stroke="var(--accent)" stroke-width="' + k + '" stroke-dasharray="' + 4 * k + ' ' + 3 * k + '"/>'; } return h + curveUi(true); } // (3.67)
       if (drag && drag.curve === 'trace') return h + curveUi(true);
@@ -4170,7 +4180,7 @@
         if (k === 'unshape') { if (it.sh) { var u = own(it); delete u.sh; any.push(u); } return; }
         if (!isVec(it) && !(it.t === 's' && (k === 'c' || k === 'sw' || k === 'o'))) return;
         var t = own(it);
-        if (vStyleKey(t, k, v)) { invalidate(t); any.push(t); }
+        if (vStyleKey(t, k, v)) { invalidate(t); relooked.add(t); any.push(t); }
       });
       if (!any.length) return false;
       patch(any);
