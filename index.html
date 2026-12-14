@@ -389,6 +389,7 @@ try { (function () { var p = JSON.parse(localStorage.getItem('qn-pen') || '{}'),
   .card .prev h1, .card .prev h2, .card .prev h3 { font-size: 16px; }
   .card .prev ul, .card .prev ol { padding-left: 20px; }
   .card .prev li.task { list-style: none; margin-left: -20px; display: flex; gap: 8px; align-items: flex-start; }
+  .card .prev li.task .tk { flex: none; display: flex; }
   .card .prev li.task input { margin: 4px 0 0; width: 17px; height: 17px; flex: none; accent-color: var(--accent); }
   .card .prev li.task.done { color: var(--muted); text-decoration: line-through; }
   img.qn-img { max-width: 100%; height: auto; border-radius: 8px; display: block; margin: 4px 0; }
@@ -626,7 +627,11 @@ try { (function () { var p = JSON.parse(localStorage.getItem('qn-pen') || '{}'),
   .tabbar .tab i { font-style: normal; width: 22px; height: 22px; display: grid; place-items: center; border-radius: 6px; color: var(--muted); font-size: 16px; }
   .tabbar .tab i:hover { background: var(--accent-soft); }
   .tabbar .tab.dragging { position: relative; z-index: 2; box-shadow: var(--shadow); transition: none; opacity: .95; }
-  .tabbar .tab-add { flex: none; min-height: 32px; width: 36px; border-radius: 10px; background: transparent; color: var(--muted); font-size: 20px; }
+  /* (#271) + and Close all stay at the strip's right end; only the tabs scroll */
+  .tabbar { scroll-padding-right: 84px; }
+  .tabbar .tab-add { position: sticky; right: 40px; z-index: 1; }
+  .tabbar .tab-add.tab-all { right: 0; }
+  .tabbar .tab-add { flex: none; min-height: 32px; width: 36px; border-radius: 10px; background: var(--paper); color: var(--muted); font-size: 20px; }
   #listView .tabs-pill { position: fixed; left: 50%; transform: translateX(-50%); bottom: calc(18px + env(safe-area-inset-bottom)); z-index: 30; padding: 8px 16px; border-radius: 20px; background: var(--surface); color: var(--ink); box-shadow: var(--shadow); font-size: 14px; }
   #listView .tabs-pill.hidden { display: none; }
   #tabsOver { position: fixed; inset: 0; z-index: 40; background: color-mix(in srgb, var(--paper) 55%, transparent); backdrop-filter: blur(2px); display: flex; flex-direction: column; justify-content: flex-end; align-items: stretch; }
@@ -823,6 +828,14 @@ try { (function () { var p = JSON.parse(localStorage.getItem('qn-pen') || '{}'),
   .ab-label { position: absolute; transform-origin: 0 0; min-height: 0 !important; margin: 0; padding: 2px 7px 2px 6px !important; border-radius: 6px 6px 6px 0; font-size: 12px; line-height: 16px; white-space: nowrap; max-width: 260px; overflow: hidden; text-overflow: ellipsis;
     background: var(--surface); color: var(--muted, #888); border: 1px solid var(--rule); box-shadow: none; touch-action: none; user-select: none; -webkit-user-select: none; cursor: grab; }
   .ab-label.on { color: var(--accent); border-color: var(--accent); }
+  /* (#267) 44px to a finger, looking the same. Only with tools that don't draw, so no stroke is ever caught. */
+  .ab-label { overflow: visible !important; } .ab-label > span { display: block; overflow: hidden; text-overflow: ellipsis; }
+  :is([data-tool=paper], [data-tool=artboard], [data-tool=lasso], [data-tool=select], [data-tool=hand], [data-tool=connect], [data-tool=type]) .ab-label::after { content: ''; position: absolute; inset: -15px -2px -9px; }
+  .abbar button, .linkbar button, .selbar button, .emb-bar a { position: relative; }
+  .abbar button::after { content: ''; position: absolute; inset: -5px 0; }
+  .linkbar button::after { content: ''; position: absolute; inset: -6px -2px; }
+  .selbar button::after { content: ''; position: absolute; inset: -10px 0 0; }
+  .emb-bar a::after { content: ''; position: absolute; inset: -14px -6px; }
   .ab-label.held { background: var(--accent); color: var(--surface); border-color: var(--accent); cursor: grabbing; }
   .abbar { position: absolute; z-index: 7; display: flex; flex-wrap: wrap; gap: 6px; align-items: center; max-width: min(92vw, 520px); padding: 6px; background: var(--surface); border-radius: 14px; box-shadow: var(--shadow); }
   .abbar.hidden { display: none; }
@@ -1047,10 +1060,30 @@ try { (function () { var p = JSON.parse(localStorage.getItem('qn-pen') || '{}'),
   .sheet .vprev { background: var(--surface); border: 1px solid var(--rule); border-radius: 10px; padding: 12px; max-height: 45vh; overflow: auto; font-size: 15px; }
   .sheet .vprev p, .sheet .vprev ul { margin: 0 0 6px; }
 
-  .toast { position: fixed; left: 50%; transform: translateX(-50%); bottom: calc(88px + env(safe-area-inset-bottom)); z-index: 60;
+  .toast { position: fixed; left: 0; right: 0; margin: 0 auto; width: max-content; box-sizing: border-box; bottom: calc(88px + env(safe-area-inset-bottom)); z-index: 60;
     display: flex; align-items: center; gap: 12px; padding: 8px 8px 8px 16px; border-radius: 6px; background: #1b1b1f; color: #f4efe6;
     box-shadow: var(--shadow); max-width: calc(100% - 32px); font-size: 15px; }
   .toast button { background: transparent; color: #f2b134; border-color: transparent; font-weight: 600; }
+
+  /* (#273) Small buttons take a 44px touch; they look the same. Where two neighbours would overlap they share the gap. */
+  .tabbar .tab i, .ed .ProseMirror ul[data-type="taskList"] li > label, .card .tk, .to-card .tk, .tool-opts .ohead button, .tree-row button.tw, .tree-row .more,
+  .pickbar .pk-ic, .qn-bugview .bt button, #vbar button.vb-x { position: relative; }
+  .tabbar .tab i::after, .tabbar .tab-add::after, .ed .ProseMirror ul[data-type="taskList"] li > label::after, .card .tk::after, .to-card .tk::after, .tool-opts .ohead button::after,
+  .tree-row button.tw::after, .tree-row .more::after, .pickbar .pk-ic::after, .qn-bugbtn::after, .qn-bugview .bt button::after, #vbar button.vb-x::after { content: ''; position: absolute; }
+  .tabbar .tab i::after { inset: -11px -8px -11px -14px; }
+  .tabbar .tab-add::after { inset: -6px -4px; }
+  .ed .ProseMirror ul[data-type="taskList"] li > label::after { inset: -4px -8px -4px -16px; }
+  .card .tk::after, .to-card .tk::after { inset: -2px -12px; }
+  .tool-opts .ohead button::after { inset: -7px -3px -7px -11px; }
+  .tool-opts .ohead button:last-child::after { inset: -7px -8px -7px -6px; }
+  .tree-row button.tw::after { inset: -6px -8px; }
+  .tree-row .more::after { inset: -5px -2px -5px -8px; }
+  .pickbar .pk-ic::after { inset: -1px; }
+  .qn-bugbtn::after { inset: -5px; border-radius: 50%; }
+  .qn-bugview .bt button::after { inset: -5px 0; }
+  .qn-bugview .bt button.c::after { inset: -9px -3px; }
+  .qn-bugview .bt button.sz::after { inset: -5px -3px; }
+  #vbar button.vb-x::after { inset: -10px -3px; }
 </style>
 </head>
 <body>

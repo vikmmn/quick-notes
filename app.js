@@ -42,8 +42,23 @@
     $('toast').classList.remove('hidden');
     clearTimeout(toast.t);
     toast.t = setTimeout(hideToast, ms || 4500);
+    clearInterval(toast.p); toast.p = setInterval(placeToast, 250); placeToast(); // (#268) a menu may open while it shows
   }
-  function hideToast() { $('toast').classList.add('hidden'); }
+  function hideToast() { $('toast').classList.add('hidden'); clearInterval(toast.p); }
+  // (#268) While a menu or a tool's card is open, a message shows above it (or below, if it is at the top), never over it.
+  function placeToast() {
+    var t = $('toast'), open = document.querySelectorAll('#pop:not(.hidden), #newMenu:not(.hidden), #noteMenu:not(.hidden), #viewMenu:not(.hidden), .tool-opts:not(.hidden)');
+    t.style.bottom = '';
+    if (!open.length) return;
+    var H = window.innerHeight;
+    for (var n = 0; n <= open.length; n++) {
+      var a = t.getBoundingClientRect(), hit = null;
+      [].forEach.call(open, function (m) { var r = m.getBoundingClientRect(); if (r.height && a.left < r.right && a.right > r.left && a.top < r.bottom && a.bottom > r.top) hit = r; });
+      if (!hit) return;
+      var up = H - hit.top + 8;
+      t.style.bottom = (up + a.height <= H - 8 ? up : Math.max(8, H - hit.bottom - 8 - a.height)) + 'px';
+    }
+  }
 
   // ---------- Sheets (our own dialogs) ----------
   function openSheet(html, onClick, onSubmit) {
@@ -271,7 +286,7 @@
     var i = 0;
     return html.replace(/<li>(\s*<p>)?\[( |x|X)\]\s?/g, function (_, p, x) {
       var done = x !== ' ';
-      return '<li class="task' + (done ? ' done' : '') + '"><input type="checkbox" data-tick="' + (i++) + '"' + (done ? ' checked' : '') + ' aria-label="Tick">' + (p || '');
+      return '<li class="task' + (done ? ' done' : '') + '"><label class="tk"><input type="checkbox" data-tick="' + (i++) + '"' + (done ? ' checked' : '') + ' aria-label="Tick"></label>' + (p || '');
     });
   }
   function preview(n) {
@@ -414,7 +429,7 @@
         e.preventDefault(); return;
       }
       var svg = e.target.closest && e.target.closest('.mini-page');
-      if (!svg || e.touches.length !== 2) return;
+      if (!svg || e.touches.length !== 2 || svg.closest('.emb')) return; // (#260) an embedded note zooms with its page only
       if (!svg.dataset.vb0) svg.dataset.vb0 = svg.getAttribute('viewBox');
       pz = { svg: svg, v: vb(svg), m: mid(e.touches), d: dist(e.touches), r: svg.getBoundingClientRect() };
       e.preventDefault();
@@ -666,6 +681,7 @@
     var n = notes[c.dataset.id];
     if (!n) return;
     if (Date.now() - (S.heldAt || 0) < 600) return; // the end of a hold
+    if (e.target.classList.contains('tk')) return; // (#273) the wider touch area of a tick box: the box's own click follows
     if (S.pick) { e.preventDefault(); togglePick(c); return; }
     var tick = e.target.closest('input[data-tick]');
     if (tick) { tickTask(n, +tick.dataset.tick); setTimeout(renderList, 200); return; }
@@ -1119,7 +1135,8 @@
     head: function () { return $('noteHead'); },
     linkStyle: function () { return { e: PREF.linkE == null ? '>' : PREF.linkE, k: PREF.linkK || 'curve' }; },
     // (3.33, #90) The top buttons and tabs float over the page; the page keeps its title clear of them.
-    topInset: function () { var b = document.querySelector('#topChrome .bar'), t = $('tabBar'); var inRow = t && getComputedStyle(t).position === 'absolute'; return (b ? b.offsetHeight : 0) + (inRow ? 0 : (t && t.offsetHeight ? t.offsetHeight : 38)) + 6; }, // (3.39) tabs in the top row add nothing
+    topInset: function () { var b = document.querySelector('#topChrome .bar'), t = $('tabBar'); var inRow = t && getComputedStyle(t).position === 'absolute'; var w = (PREF.tl || 'rail') === 'ws' && $('tools').querySelector('.tl-wstop'); // (#272) the workspace row floats there too
+      return (b ? b.offsetHeight : 0) + (inRow ? 0 : (t && t.offsetHeight ? t.offsetHeight : 38)) + 6 + (w && w.offsetHeight && !mvFree(w) ? w.offsetHeight + 8 : 0); }, // (3.39) tabs in the top row add nothing
     dodge: uiDodge,
     autoTool: function (t) { setTool(t); },
     artboard: function (k, a) { if (k === 'name') artboardName(a); }, // (3.52, #145) the artboard bar's Name
@@ -1187,6 +1204,7 @@
     var pk = PREF.picked || 'hand';
     setTool(isNew || !PREF.showTools ? 'type' : (pk === 'erase' || pk === 'select' || pk === 'lasso' ? 'hand' : pk));
     renderLayers();
+    if ((PREF.tl || 'rail') === 'ws') setTimeout(function () { if (S.canvas && S.canvas.clearTop) S.canvas.clearTop(); }, 60); // (#272) the title starts below the workspace row
     $('undoBtn').disabled = true; $('redoBtn').disabled = true;
     if (isNew) setTimeout(function () { S.canvas.focusStart(); }, 50);
   }
@@ -2159,6 +2177,7 @@
     if (!on) { $('layersPanel').classList.add('hidden'); layersBtn(); showOpts(false); }
     updatePenQuick();
     if (S.canvas) requestAnimationFrame(S.canvas.relayout);
+    if (on && (PREF.tl || 'rail') === 'ws') setTimeout(function () { if (S.canvas && S.canvas.clearTop) S.canvas.clearTop(); }, 60); // (#272)
   }
   $('toolsBtn').onclick = function () { showTools(!PREF.showTools); };
   // ---------- Smoothness meter (3.38) ----------
@@ -2429,6 +2448,7 @@
     tlAdd(h, 'tl-wscol anchor');
     tlAdd('<button type="button" class="tlb" data-act="layers" aria-label="Layers" title="Layers"><svg class="i"><use href="#i-layers"/></svg></button>', 'tl-wslayers');
     tlRefresh(); wsFitSoon();
+    requestAnimationFrame(function () { if (S.canvas && S.canvas.clearTop) S.canvas.clearTop(); }); // (#272)
   }
   // (3.43, #170/#171/#137/#144) The workspace rail sits between the tabs and the quick choices / slider / menu
   // button under it, never over them; when there isn't room (a sideways phone) it scrolls instead of squashing.
@@ -4390,6 +4410,9 @@
   // take thinkingLevel "minimal"; 2.5 models take thinkingBudget (0 for Flash and Flash-Lite, 128 is the least for Pro).
   // Sending both is an error. A model that refuses the setting is asked again without it.
   function vThink(m) { return /2\.5/.test(m) ? { thinkingBudget: /pro/.test(m) ? 128 : 0 } : /(^|-)(1\.5|2\.0)(-|$)/.test(m) ? null : { thinkingLevel: 'minimal' }; }
+  function vNoKey(eng) { // (#270) the engine needs a key and has none: said up front, not only after a silent walk
+    return VENG[eng].key && !vKeys()[eng] ? 'No ' + VENG[eng].name + ' key yet. Add one in Settings › Voice notes, or choose Phone speech there (no key).' : '';
+  }
   async function vTranscribe(eng, wav, signal) {
     var k = vKeys()[eng], o = vOpt();
     if (VENG[eng].key && !k) throw new Error('No ' + VENG[eng].name + ' key yet: add it in Settings › Voice notes.');
@@ -4526,7 +4549,8 @@
     q('[data-v=size]').textContent = vBig() ? 'Small bar' : 'Big buttons';
     q('.vb-eng').textContent = V.audioOnly ? 'Audio only: no engine is used and no words are written.' : vUseLine(V.eng) + (V.pending ? ' · writing ' + V.pending + '…' : '');
     var mt = V.audioOnly ? 'The recording goes to your Drive (Attachments). Transcribe, in Talk, can write it later.' : vMind(V.eng) + (V.noAudio ? ' This voice note keeps only the text.' : vOpt().keep ? ' The recording goes to your Drive.' : ' The recording is not kept.'), mi = q('.vb-mind'); if (mi.textContent !== mt) mi.textContent = mt;
-    var msg = q('.vb-msg'), mh = V.interim ? '<i>“' + esc(V.interim) + '”</i>' : V.msg ? esc(V.msg) + (V.msgOther ? ' <button type="button" data-v="other" class="vb-x">Choose another engine</button>' : '') : ''; // words being heard first
+    var nk = V.audioOnly ? '' : vNoKey(V.eng); // (#270) stays up for as long as nothing can be written
+    var msg = q('.vb-msg'), mh = nk ? esc(nk) + ' <button type="button" data-v="other" class="vb-x">Choose another engine</button>' : V.interim ? '<i>“' + esc(V.interim) + '”</i>' : V.msg ? esc(V.msg) + (V.msgOther ? ' <button type="button" data-v="other" class="vb-x">Choose another engine</button>' : '') : ''; // words being heard first
     if (msg.dataset.h !== mh) { msg.innerHTML = mh; msg.dataset.h = mh; }
     msg.classList.toggle('hidden', !mh); msg.classList.toggle('int', !!V.interim);
     pill.classList.toggle('hidden', show);
@@ -4564,6 +4588,7 @@
         chip('?', 'data-vq="info" title="How voice notes work" aria-label="How voice notes work"', false)) +
       G(HINT('Add to a card: tap the card, then talk.<br>Tap a spot: a new card where you tap.<br>A card picked first: Voice records into it at once.<br>Audio only: a recording with no words; its clip goes where you tap.')) +
       '<div class="olabel">Engine</div>' + G(HINT(esc(vUseLine(o.eng)) + (o.eng === 'chrome' ? '<br>Way: ' + esc(VWAYS[vWay()]) : ''))) +
+      (vNoKey(o.eng) ? G('<p class="err" style="margin:0">' + esc(vNoKey(o.eng)) + '</p>') : '') +
       G(chip('Settings › Voice notes', 'data-vq="set"', false));
   }
   function voiceSub(w) {
@@ -5152,6 +5177,7 @@
     if (V === me) vStopAll();
     if (S.cur && S.cur.id === me.noteId) saveNow();
     if (me.audioOnly) toast(me.placed ? 'Recording done: the clip is on the page and in Drive › Attachments. Transcribe can write it later.' : me.lastRec && me.lastRec.src ? 'Recording done: it is in Drive › Attachments (the page was not open to place the clip).' : 'Nothing was recorded.', null, null, 6000); else
+    if (me.count && vNoKey(me.eng)) toast('Voice note done, but the words weren’t written. ' + vNoKey(me.eng) + (me.lastRec && me.lastRec.src ? ' The recording is in Drive › Attachments.' : ''), null, null, 9000); else
     toast(me.count ? 'Voice note done: ' + me.count + (me.count === 1 ? ' card' : ' cards') + (me.lastRec && me.lastRec.src ? '; the recording is in Drive › Attachments.' : '.') : 'Nothing was heard, so no cards were made.' + (me.noAudio ? '' : ' Check the microphone, or try another engine in Settings › Voice notes.'), null, null, 6000);
   }
   // A card's part of the recording (▶ on the card). (3.56, #220) ▶ opens a small player on the card: pause/play,
@@ -5744,6 +5770,8 @@
   var A = 'var(--accent)', Y = '#f2c94c', INKC = 'var(--ink)', MUT = 'var(--muted)', SOFT = 'var(--accent-soft)', SURF = 'var(--surface)', RULE = 'var(--rule)';
   function art(inner) { return '<svg viewBox="0 0 240 140" class="wn-art" aria-hidden="true">' + inner + '</svg>'; }
   var SLIDES = [
+    { t: 'Fixes: curves, the board, messages and small buttons', d: 'To curve follows your line without spikes, and one Undo brings back a whole rub. Big boards open sooner. A new sticky lands where you can see it, a note\u2019s title opens clear of the workspace row, and nested artboard names no longer overlap. Messages fit the screen and keep clear of open menus; Voice says when no key is added. Small buttons (tab \u00d7, folder arrows, checklist boxes and more) are easier to hit, and tabs keep + and Close all in view. A pinch on an embedded note zooms the page only.',
+      a: art('<path d="M30 100 C60 30 100 40 120 75 S170 120 210 40" fill="none" stroke="' + INKC + '" stroke-width="6" stroke-linecap="round"/><circle cx="60" cy="52" r="22" fill="none" stroke="' + A + '" stroke-width="2.5" stroke-dasharray="5 4"/><path d="M150 105l14 14 30-32" fill="none" stroke="' + A + '" stroke-width="8" stroke-linecap="round" stroke-linejoin="round"/>') },
     { t: 'Tables, and raised and lowered letters, in text boxes', d: 'While typing in a text box, the table button (in the formatting bar, and Table in the Text card) adds a table: pick its size; the first row is its heading row. Inside a table the same button adds a row above or below, a column left or right, or deletes a row, a column or the table; Tab goes to the next cell, Enter starts a new line in the same cell. Tables you had already (shown as one line like ⟦table 1⟧ until now) open as real tables. x² and x₂ raise or lower the letters picked, for m², H₂O or footnote marks.',
       a: art('<rect x="30" y="30" width="120" height="80" rx="4" fill="none" stroke="' + INKC + '" stroke-width="2.5"/><rect x="30" y="30" width="120" height="22" fill="' + SOFT + '" stroke="' + INKC + '" stroke-width="2.5"/><path d="M70 30v80M110 30v80M30 80h120" stroke="' + INKC + '" stroke-width="2"/>' +
         '<text x="168" y="70" font-size="28" fill="' + INKC + '">x</text><text x="185" y="56" font-size="16" fill="' + A + '">2</text><text x="168" y="108" font-size="28" fill="' + INKC + '">x</text><text x="185" y="116" font-size="16" fill="' + A + '">2</text>') },

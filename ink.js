@@ -3072,16 +3072,29 @@
     }
     function abLabels() { // the name labels, the same size on screen at any zoom; kept and changed in place (one being dragged keeps the pointer)
       if (!abHostEl) return;
-      var k = 1 / Math.max(0.02, Z()), have = {}, kids = abHostEl.children, i;
+      var k = 1 / Math.max(0.02, Z()), have = {}, kids = abHostEl.children, i, labs = [];
       for (i = 0; i < kids.length; i++) have[kids[i].dataset.ab] = kids[i];
       abList().forEach(function (a) {
         var r = abLive(a), e = have[a.id], nm = abNm(a), on = a.id === abSel && abTool();
         delete have[a.id];
         if (!e) { e = document.createElement('button'); e.type = 'button'; e.className = 'ab-label'; e.dataset.ab = a.id; abHostEl.appendChild(e); }
-        var st = 'left:' + (r.x + M).toFixed(1) + 'px;top:' + (r.y + M).toFixed(1) + 'px;transform:scale(' + k.toFixed(4) + ') translateY(-100%)';
-        if (e._st !== st) { e.setAttribute('style', st); e._st = st; }
-        if (e._nm !== nm) { e.textContent = nm; e.title = nm + ': hold and drag to move it with everything on it'; e._nm = nm; }
+        if (e._nm !== nm) { if (!e.firstChild) e.appendChild(document.createElement('span')); e.firstChild.textContent = nm; e.title = nm + ': hold and drag to move it with everything on it'; e._nm = nm; e._w = 0; }
         if (e.classList.contains('on') !== on) e.classList.toggle('on', on);
+        labs.push({ e: e, x: r.x + M, y: r.y + M, area: r.w * r.h });
+      });
+      // (#265) a name that would cover another moves along to its right; the bigger artboard's stays put
+      labs.forEach(function (l) { if (!l.e._w) l.e._w = l.e.offsetWidth; }); // measured once per name, before any is moved
+      labs.sort(function (a, b) { return b.area - a.area; });
+      labs.forEach(function (l, n) {
+        for (var moved = true, t = 0; moved && t < 20; t++) {
+          moved = false;
+          for (var j = 0; j < n; j++) {
+            var q = labs[j];
+            if (Math.abs(q.y - l.y) < 22 * k && l.x < q.x + q.e._w * k && l.x + l.e._w * k > q.x) { l.x = q.x + (q.e._w + 4) * k; moved = true; }
+          }
+        }
+        var st = 'left:' + l.x.toFixed(1) + 'px;top:' + l.y.toFixed(1) + 'px;transform:scale(' + k.toFixed(4) + ') translateY(-100%)';
+        if (l.e._st !== st) { l.e.setAttribute('style', st); l.e._st = st; }
       });
       Object.keys(have).forEach(function (id) { if (!(abLab && abLab.el === have[id])) have[id].remove(); });
     }
@@ -3262,7 +3275,7 @@
       }
       return null;
     }
-    function dropE(e) { if (e.l) dropE(e); } // (3.72) a part stays in its shape
+    function dropE(e) { if (e.l) e.l.items.splice(e.l.items.indexOf(e.it), 1); } // (3.72) a part stays in its shape
     function curves() { var out = []; layers.forEach(function (l) { if (editable(l)) l.items.forEach(function (it) { if (it.cv && !it.cv.pa && !lockedS(it)) out.push(it); }); }); return out; } // (3.64) vector paths are edited with the Vector tool
     function cvTol() { return Math.max(0.5, 1.1 / Z()); }
     function lastAnchor(cv) { return cv.c.length - 1; }
@@ -5780,7 +5793,10 @@
             var b = itemBox(it);
             if (p[0] < b.x - R || p[0] > b.x + b.w + R || p[1] < b.y - R || p[1] > b.y + b.h + R) return;
             if (it.cv) { // (3.42) a curve doesn't bend: the control point (or line end) nearest takes the whole move
-              if (opt.nudge.m === 'smooth') return;
+              if (opt.nudge.m === 'smooth') { // (#255) say why nothing changes, once a stroke
+                if (!drag.toldCv && hits(it, p[0], p[1], R)) { drag.toldCv = true; o.notice('Smooth works on pen lines. A curve is shaped by its points: use Nudge or Vector › Nodes.'); }
+                return;
+              }
               var gr = drag.grab || (drag.grab = {}), gi = gr[it.id];
               if (gi == null) { gi = gr[it.id] = CV().nearest(it.cv, drag.last[0], drag.last[1], R); }
               if (gi < 0) return;
@@ -5980,7 +5996,7 @@
       var L = active();
       if (!editable(L)) { o.notice('This layer is locked or hidden.'); return; }
       var rings = floodOutline(layers, o.view(), p[0], p[1]);
-      if (!rings) { o.notice('Tap inside a closed shape to fill it, or switch Fill to “Draw shape”.'); return; }
+      if (!rings) { o.notice('Tap inside a closed shape to fill it, or switch Fill to “Shape”.'); return; }
       addFill(L, rings);
     }
 
