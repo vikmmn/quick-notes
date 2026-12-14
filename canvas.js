@@ -1798,7 +1798,8 @@
       tool = t;
       stage.dataset.tool = t;
       if (t !== 'select') select(null);
-      if (INK[t] || t === 'text') eng.setTool(t); else { eng.finishText(); eng.clearSelection(); if (eng.curveStop) eng.curveStop(); if (eng.vectorStop) eng.vectorStop(); }
+      if (!(INK[t] || t === 'text')) { eng.finishText(); eng.clearSelection(); if (eng.curveStop) eng.curveStop(); if (eng.vectorStop) eng.vectorStop(); }
+      eng.setTool(t); // (#281) the engine is told about every tool: left on Curve or Vector it went on drawing their end dots
       var ae = document.activeElement;
       if (t !== 'type' && ae && stage.contains(ae) && !(t === 'text' && ae.classList.contains('ink-textedit'))) ae.blur();
     };
