@@ -298,6 +298,14 @@ It asks Google only for the files it makes (`drive.file`), never the rest of Dri
   3,000 events, written in batches when the app is idle (never while a pen or finger is down). A short summary goes with every
   feedback report; Settings › Usage › Send summary now posts one feedback issue labelled `usage` in the private feedback
   repository only. The relay (`server/sign-in-helper.js`) must be redeployed once for the label to be applied.
+- (3.75, #282/#284) One tap on a tool opens its **palette**: the sub-tools (what the quick panel held) on top, the card's
+  settings in tabs below (one tab per heading of the card; Vector's Kind stays with the sub-tools), 44 px buttons, and every
+  help text behind an **i** (tap it, or hover with the pen). It stays open while you draw; the tool again or × closes it,
+  ▾ folds it to the sub-tools; the last tab is kept per tool. Settings › Look › Palette: **Beside the tools** (the
+  default; at most 60% of a phone's height, 72% of a tablet's), **Sheet** (along the bottom of a phone, beside the tools on
+  a tablet), **Slim bar** (the sub-tools and one button per tab; the tab's settings pop up from it; a tap on the page closes
+  the pop-up) or **As before** (quick panel, card on a second tap). The card's html is built as before and regrouped
+  (`palettize` in app.js), so every setting and its handler is unchanged; the quick panel is not shown while a palette is on.
 - Android "Share to Serendipity" for links and text (once installed).
 - Keeps sending changes while the phone sleeps (Background Sync in the service worker, Android Chrome).
 - A feedback button (drag it anywhere; hide it in Settings; since 3.61 it drops picked words, the keyboard and pop-ups before the picture, stays above the Open tabs pictures, the note you write rises above the keyboard, and the ⇅ button moves the drawing bar to the bottom): takes a picture of the whole app to draw on, asks for a
