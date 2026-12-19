@@ -719,7 +719,7 @@
     $('pickBar').querySelector('[data-pk=combine]').disabled = n < 2;
     $('pickBar').querySelector('[data-pk=labels]').disabled = n !== 1;
     var allPinned = S.pick.order.every(function (id) { return notes[id] && notes[id].pinned; });
-    $('pickBar').querySelector('[data-pk=pin]').title = allPinned ? 'Unpin' : 'Pin';
+    $('pickBar').querySelector('[data-pk=pin]').title = allPinned ? 'Unpin' : 'Pin'; $('pickBar').querySelector('[data-pk=pin]').setAttribute('aria-label', allPinned ? 'Unpin' : 'Pin');
     $('pickBar').querySelector('[data-pk=pin]').setAttribute('aria-pressed', allPinned);
   }
   function endPick() { S.pick = null; showPickBar(); }
@@ -1107,6 +1107,13 @@
     },
     gesture: function (g) { toast(g === 'undo' ? 'Undone' : 'Redone', null, null, 900); },
     history: function (u, r) { $('undoBtn').disabled = !u; $('redoBtn').disabled = !r; histSoon(); },
+    // (3.77, #263/#264) The Paper tool: a double tap on empty space adds paper, the kind last added (on this visit, else the newest in the note, else Sticky). Nothing is saved for it.
+    paperOn: function () { return PREF.tool === 'paper'; },
+    paperTap: function (boxes) {
+      if (PREF.tool !== 'paper') return null;
+      var k = S.paperK; for (var i = boxes.length - 1; i >= 0 && !k; i--) k = boxes[i].st;
+      k = k || 'sticky'; return { st: k, sc: k === 'sticky' ? (PREF.stickyC || STICKY_C[0]) : null };
+    },
     histTag: function () { return PREF.tool === 'nudge' ? 'nudge:' + (INKOPT.nudge.m || 'nudge') : PREF.tool; }, // (3.51, #141) which tool made a step
     // (3.43, #152) With a drawing tool in hand (pen, curve, eraser, fill, nudge, guide), a text box doesn't take the
     // keyboard: no typing into the page and no text formatting bar. The Text tool, Hand, Lasso and Link still can.
@@ -1261,9 +1268,10 @@
     var bt = document.querySelector('#topChrome .bar'), ic = bt && [].slice.call(bt.children).filter(function (e) { return !e.classList.contains('spacer') && e.id !== 'backBtn' && e.offsetWidth; })[0];
     if (innerWidth >= 700 && ic) { bar.style.top = ''; bar.style.right = Math.max(8, innerWidth - ic.getBoundingClientRect().left + 6) + 'px'; return; }
     var obs = ['#tools .tl-wstop', '#tools .tool-row'].map(function (q) { return document.querySelector(q); }).filter(function (e) { return e && e.offsetWidth && !e.closest('.hidden'); }).map(function (e) { return e.getBoundingClientRect(); });
-    var w = bar.offsetWidth, h = bar.offsetHeight, ct = $('topChrome').getBoundingClientRect().top, t0 = ct + 54, W = innerWidth;
+    var w = bar.offsetWidth, h = bar.offsetHeight, ct = $('topChrome').getBoundingClientRect().top, t0 = ct + 54, W = innerWidth, beside = [];
     var hit = function (r, t) { return obs.filter(function (o) { return o.left < W - r && o.right > W - r - w && o.top < t + h && o.bottom > t; }); };
-    var best = [8, 70].filter(function (r) { return !hit(r, t0).length; })[0], top = t0;
+    obs.forEach(function (o) { if (o.left > W / 2 && o.width < W / 2) beside.push(Math.round(W - o.left + 6)); }); // (3.77, #274) beside a rail of two columns
+    var best = [8, 70].concat(beside).filter(function (r) { return W - r - w >= 6; }).filter(function (r) { return !hit(r, t0).length; })[0], top = t0;
     if (best == null) { best = 8; hit(8, t0).forEach(function (o) { top = Math.max(top, o.bottom + 6); }); }
     bar.style.right = best + 'px'; bar.style.top = top === t0 ? '' : (top - ct) + 'px';
   }
@@ -2010,7 +2018,7 @@
         G(HINT('Works on') + chip('All under the circle', 'data-set="nudge.sc" data-v="all"', (o.nudge.sc || 'all') === 'all') + // (3.50.0, #139/#140)
           chip('First thing touched', 'data-set="nudge.sc" data-v="first" title="Only the line the circle touched first in each stroke"', o.nudge.sc === 'first') +
           chip('Only the selection', 'data-set="nudge.sc" data-v="sel" title="Pick lines with Select first, then choose Nudge / Smooth: only those change"', o.nudge.sc === 'sel')) +
-        (o.nudge.m === 'width' ? G(HINT('Width: Thicker and Thinner change a line where you rub; the shapes change the whole line the circle touches. Works on pen lines and vector paths.')) : '');
+        (o.nudge.m === 'width' ? G(HINT('Width: Thicker and Thinner change a line where you rub; the shapes change the whole line the circle touches. Works on pen lines and vector paths.')) : o.nudge.m === 'smooth' ? '' : G(HINT('Nudge: what is under the circle when you touch down follows your pen, and the pull fades along the line. Reach: how far along. Strength: how broad the pull is.')));
     } else if (t === 'fill') {
       html = G(chip('Draw a shape', 'data-k="fill" data-m="lasso"', o.fill.m === 'lasso') + chip('Tap an area', 'data-k="fill" data-m="tap"', o.fill.m === 'tap')) +
         G(swatches(o.fill.c, 'fill')) + '<div class="osec">Pattern</div>' + G(styleChips('fill', o.fill.pt, 'data-pt')) +
@@ -2027,7 +2035,7 @@
         G(swatches(o.text.c, 'text')) + G(slider('Size', 'text', 'fs', 10, 200, o.text.fs) + slider('Opacity', 'text', 'o', 5, 100, o.text.o, 100)) +
         G(HINT('Tap the page to write; tap text to change it. It is part of the drawing: Lasso it to move, turn or recolour it.'));
     } else if (t === 'paper') html = paperCard() + // (3.54) Paper is its own tool (Board, All); also on the Connect card (3.57, #221: no longer on the Text card)
-        G(HINT('Add one, then drag it where you want it; stretch it from its corner. One tap picks a paper; double tap to write on it. One finger moves the page.'));
+        G(HINT('Add one, then drag it where you want it; stretch it from its corner. Double tap empty space to add one there (the kind you added last). One tap picks a paper; double tap to write on it. Drag its name to move it. One finger moves the page.'));
     else if (t === 'type') html = textCard() + // (3.57, #221) text tools only; Paper is in the Paper tool and on the Connect card
         G(HINT('One tap picks a text box (drag it to move it); double tap to type in it; double tap empty space for new text. One finger moves the page.'));
     else if (t === 'link') {
@@ -3111,7 +3119,7 @@
     if (b.dataset.vact) { if (S.canvas) S.canvas.ink().vectorAct(b.dataset.vact, b.dataset.v); return; } // (3.64) a dimmed one says what it needs
     if (b.dataset.eyek) { var ek = b.dataset.eyek; eyedrop(function (c) { INKOPT[ek].c = c; noteColour(c); applyInk(); savePref(); setTool(PREF.tool); }); return; }
     if (b.dataset.sw) { INKOPT[b.dataset.sw].c = b.dataset.c; noteColour(b.dataset.c); applyInk(); savePref(); return setTool(PREF.tool); }
-    if (b.dataset.pnew) { S.canvas.addPaper(b.dataset.pnew, b.dataset.pnew === 'sticky' ? (PREF.stickyC || STICKY_C[0]) : null); return setTool(PREF.tool === 'paper' ? 'paper' : 'type'); }
+    if (b.dataset.pnew) { S.paperK = b.dataset.pnew; S.canvas.addPaper(b.dataset.pnew, b.dataset.pnew === 'sticky' ? (PREF.stickyC || STICKY_C[0]) : null); setTool(PREF.tool === 'paper' ? 'paper' : 'type'); showOpts(false); return; } // (3.77, #262) the card closes: the new paper is in view, ready to type on
     if (b.dataset.pset != null) { if (!S.canvas.paper(b.dataset.pset, b.dataset.pset === 'sticky' ? (PREF.stickyC || STICKY_C[0]) : null)) toast('Pick or type in a text box first.'); return setTool(PREF.tool === 'paper' ? 'paper' : 'type'); }
     if (b.dataset.pcol) { PREF.stickyC = b.dataset.pcol; savePref(); var pc = S.canvas.paperOf && S.canvas.paperOf(); if (pc && pc.st === 'sticky') S.canvas.paper('sticky', b.dataset.pcol); return setTool(PREF.tool === 'paper' ? 'paper' : 'type'); }
     if (b.dataset.lnke != null) { PREF.linkE = b.dataset.lnke; savePref(); return setTool('link'); }
@@ -3171,9 +3179,20 @@
     var maxC = Math.max(1, Math.floor((W - 34) / p[0])), maxR = Math.max(1, Math.floor((H - 70) / p[1]));
     return Math.max(Math.ceil(n / maxR), Math.min(maxC, n, Math.max(1, Math.round(want || 1))));
   }
+  // (3.77, #274) A rail whose tools don't fit turns into two columns by itself (more only if two don't fit either), and back
+  // into one when there is room. A size set by hand stays as it was set.
+  function mvAuto(it) { // columns, or 0: they fit
+    var g = it.g; if (it.k !== 'wscol' && (it.k !== 'bar' || (PREF.tl || 'rail') !== 'rail')) return 0;
+    g.classList.remove('mv-flow'); var room = g.clientHeight, need = g.scrollHeight; if (!room || need <= room + 2) return 0;
+    var n = mvCells(g).length, p = mvPitch(g), rows = Math.max(1, Math.floor((room - (need - n * p[1])) / p[1]));
+    return Math.max(2, Math.min(Math.ceil(n / rows), Math.floor((innerWidth - 34) / p[0])));
+  }
   function mvSize(it, s) { // apply (or clear) a saved size
     var g = it.g;
-    if (it.z === 'flow') { var on = !!(s && s.c); g.classList.toggle('mv-flow', on); if (on) g.style.setProperty('--mvc', mvCols(it, s.c)); return; }
+    if (it.z === 'flow') {
+      var on = !!(s && s.c), c = on ? mvCols(it, s.c) : mvAuto(it);
+      g.classList.toggle('mv-flow', c > 0); if (c > 0) g.style.setProperty('--mvc', c); return;
+    }
     if (it.z === 'box') {
       var b = !!(s && s.w); g.classList.toggle('mv-box', b); if (!b) return;
       g.style.setProperty('--mvw', Math.round(Math.min(innerWidth - 16, Math.max(180, s.w))) + 'px');
@@ -3209,6 +3228,7 @@
       if (window.ResizeObserver) { if (!MV.ro) MV.ro = new ResizeObserver(function () { if (!MV.live) mvSoon(); }); MV.ro.observe(it.m); }
     });
     if (!(sv.bar && sv.bar.x != null) && (PREF.tl || 'rail') === 'rail') $('tools').classList.toggle('left', !!PREF.toolsLeft);
+    placeMini(); // (3.77, #274) the rail may have become wider or narrower
   }
   function mvSoon() { cancelAnimationFrame(MV.t); MV.t = requestAnimationFrame(function () { if (!MV.live) mvApply(); }); }
   function mvFree(m) { return m && m.classList.contains('mv-free'); }
@@ -3747,7 +3767,7 @@
     tip.style.cssText = 'position:fixed;z-index:210;left:0;top:0;';
     var nm = document.createElement('b'), ds = document.createElement('span'); tip.appendChild(nm); tip.appendChild(ds); document.body.appendChild(tip);
     var SEL = 'button, [role="button"], input[type="range"], .swatch, [data-tip]';
-    var SCOPE = '#tools, #penOpts, #penQuick, #toolQuick, #layersPanel, #histPanel, #noteMenu, #fmtBar, #topChrome, #topBar, #tabBar, #viewCtl, #menuFab, .tl-wspop, .tl-wheel, .tl-puck, .tl-radial, .inkbar, .selbar, .linkbar, .qn-bugview, #editorView header';
+    var SCOPE = '#pickBar, #tools, #penOpts, #penQuick, #toolQuick, #layersPanel, #histPanel, #noteMenu, #fmtBar, #topChrome, #topBar, #tabBar, #viewCtl, #menuFab, .tl-wspop, .tl-wheel, .tl-puck, .tl-radial, .inkbar, .selbar, .linkbar, .qn-bugview, #editorView header';
     var on = null, pend = null, dwellT = 0, hideT = 0, px = -1, py = -1, DWELL = 260, GRACE = 320, WOB = 16;
     function nameOf(b) {
       var al = (b.getAttribute('aria-label') || '').trim(), ti = (b.getAttribute('title') || '').trim(), dt = (b.getAttribute('data-tip') || '').trim();
@@ -3793,6 +3813,17 @@
       if (window.QNPerf) QNPerf.count('tapName'); if (window.QNUsage) QNUsage.layout('names:tap');
     }, { passive: true, capture: true });
     document.addEventListener('pointercancel', function () { tapD = null; }, { passive: true, capture: true });
+    // (3.77, #276) The picked-notes bar has icons only: hold one and its name shows; lifting then does nothing.
+    var pbT = 0, pbOn = false, pb = document.querySelector('#pickBar');
+    if (pb) {
+      pb.addEventListener('pointerdown', function (e) {
+        var b = e.target.closest('button'); pbOn = false; clearTimeout(pbT); if (!b || e.pointerType === 'mouse') return;
+        pbT = setTimeout(function () { var t = nameOf(b); pbOn = true; nm.textContent = t[0]; ds.textContent = b.disabled ? (b.dataset.pk === 'labels' ? 'For one note at a time' : 'Pick two or more notes') : ''; tip.classList.remove('hidden'); put(b); }, 450);
+      });
+      ['pointerup', 'pointercancel'].forEach(function (k) { pb.addEventListener(k, function () { clearTimeout(pbT); if (pbOn) { clearTimeout(tapT); tapT = setTimeout(function () { tip.classList.add('hidden'); }, 900); setTimeout(function () { pbOn = false; }, 60); } }); });
+      pb.addEventListener('click', function (e) { if (pbOn) { pbOn = false; e.stopImmediatePropagation(); e.preventDefault(); } }, true);
+      pb.addEventListener('contextmenu', function (e) { e.preventDefault(); });
+    }
     function recheck() { // gone only when the pointer has really left, for a moment
       if (pend && !near(pend)) { pend = null; clearTimeout(dwellT); }
       if (on && !near(on)) { if (!hideT) hideT = setTimeout(function () { hideT = 0; if (on && !near(on)) hide(); }, GRACE); }
@@ -4760,7 +4791,7 @@
     pill.classList.toggle('hidden', show);
     pill.classList.toggle('paused', !!V.paused); pill.classList.toggle('closing', !!V.closing);
     pill.innerHTML = '<i class="vb-dot" aria-hidden="true"></i>' + esc(V.closing ? 'Finishing the voice note: writing the last words…' : vClock(vRecSec()) + (V.paused ? ' Voice note paused' : ' Recording') + ' · tap to open');
-    if (!show) $('vPocket').classList.add('hidden');
+    if (!show) { $('vPocket').classList.add('hidden'); vPillAt(pill); }
     var root = document.documentElement, h = show ? w.offsetHeight + 12 : 0;
     if (root.classList.contains('vbar-on') !== show || V.barH !== h) { V.barH = h; root.classList.toggle('vbar-on', show); root.style.setProperty('--vbar-h', h + 'px'); if ((PREF.tl || 'rail') === 'ws') wsFitSoon(); }
     // The quick choices, slider, menu button (bottom left) and zoom, Scroll/Free, Map (bottom right) stand above the bar
@@ -4768,6 +4799,20 @@
     var br = show ? w.getBoundingClientRect() : null, lift = !!br && (br.left < 190 || innerWidth - br.right < 350);
     if (root.classList.contains('vbar-lift') !== lift) root.classList.toggle('vbar-lift', lift);
     if (here && V.later.length) { var l = V.later; V.later = []; l.forEach(function (x) { vApply(x[0], x[1], x[2]); }); } // words that came while the note wasn't open
+  }
+  function vPillAt(pill) { // (3.77, #278) just below the tab strip, at the left: the top bar's own buttons stay free. Clear of the workspace row and of a rail on the left
+    var note = S.view === 'note', W = innerWidth, x = 8, t = 8, right = W - 8, sh = function (e) { if (!e || e.closest('.hidden')) return null; var r = e.getBoundingClientRect(); return r.width && r.height ? r : null; };
+    var bar = sh(document.querySelector(note ? '#topChrome .bar' : '#listView .bar')), tb = note && $('tabBar'), tr = sh(tb), mini = !!tr && tb.classList.contains('mini');
+    if (bar) t = Math.max(t, bar.bottom + 4); var sr = !note && sh($('q')); if (sr) t = Math.max(t, sr.bottom + 10); // the notes list: under the search box
+    if (tr && !mini) t = Math.max(t, tr.bottom + 6);
+    if (note) {
+      var ws = sh(document.querySelector('#tools .tl-wstop')); if (ws && ws.top < t + 36 && ws.bottom > t) t = ws.bottom + 8;
+      ['#tools .tool-row', '#tools .tl-wscol'].forEach(function (q) { var r = sh(document.querySelector(q)); if (r && r.left < W / 2 && r.width < W / 3 && r.top < t + 40 && r.bottom > t) x = Math.max(x, r.right + 8); });
+      if (mini && tr.top < t + 36 && tr.bottom > t) right = tr.left - 6;
+    }
+    pill.style.maxWidth = Math.max(90, right - x) + 'px';
+    if (pill.scrollWidth > right - x + 1 || pill.offsetWidth > right - x) { var s = pill.lastChild; s.textContent = s.textContent.replace(' Recording', '').replace(' Voice note', '').replace(' · tap to open', ' · open'); } // no room beside the tabs pill
+    pill.style.left = Math.round(x) + 'px'; pill.style.top = Math.round(t) + 'px';
   }
   function vLive() { if (V.clip) return; try { if (V.on) localStorage.setItem(VLIVE, JSON.stringify({ t: Date.now(), note: V.noteId, cards: V.count })); else localStorage.removeItem(VLIVE); } catch (e) {} }
 
@@ -5908,7 +5953,7 @@
       !Drive.signedIn() ? 'Not signed in. Notes are kept on this phone until you sign in.' :
       Drive.lasting && Drive.lasting() ? 'Signed in' + (who ? ' as ' + who : '') + '. You stay signed in on this phone.' :
       'Signed in' + (who ? ' as ' + who : '') + ' for about an hour at a time' + (Drive.persistent ? '. Sign in once more to stay signed in.' : '.');
-    openSheet('<h2>Settings</h2>' +
+    openSheet('<div class="sethead"><div class="sh-t"><h2>Settings</h2><button type="button" class="sh-x" data-act="close" aria-label="Close settings" title="Close">✕</button></div><div class="setnav" role="group" aria-label="Parts of Settings"></div></div>' + // (3.77, #277)
       '<div class="set"><b>Google account</b><p>' + esc(signin) + '</p>' +
         (!Drive.demo && (!Drive.signedIn() || (Drive.persistent && !Drive.lasting())) ? '<button class="primary" type="button" data-act="signin">Sign in with Google</button>' : '') + '</div>' +
       '<div class="set"><b>Sync</b><p>' + esc(h.text) + '</p><button type="button" data-act="sync">Sync now</button></div>' +
@@ -5989,6 +6034,31 @@
         toast('“' + (n.title || 'That note') + '” was changed on the pretend laptop. Edit it here before syncing to see the warning.', null, null, 7000);
       }
     });
+    setNav();
+  }
+  // (3.77, #277) The row of names at the top of Settings: made from its parts; a tap goes to one, and the part in view is marked.
+  var SET_N = { 'Google account': 'Account', 'Voice notes': 'Voice', 'Pen tablet, pen buttons and keyboard': 'Pen and keys', 'Tool names': 'Names', 'Copy notes in': 'Copy in', 'Feedback button': 'Feedback', 'Demo tools': 'Demo' };
+  function setNav() {
+    var sh = $('sheet'), nav = sh.querySelector('.setnav'), hd = sh.querySelector('.sethead'), sets = [].filter.call(sh.querySelectorAll('.set'), function (e) { return e.querySelector('b'); }), raf = 0, hold = 0;
+    nav.innerHTML = sets.map(function (e, i) { var t = e.querySelector('b').textContent; return '<button type="button" data-go="' + i + '" aria-pressed="false">' + esc(SET_N[t] || t) + '</button>'; }).join('');
+    function mark(i) {
+      var on = nav.querySelector('[aria-pressed=true]'), b = nav.children[i]; if (!b || on === b) return;
+      if (on) on.setAttribute('aria-pressed', 'false'); b.setAttribute('aria-pressed', 'true');
+      nav.scrollLeft = b.offsetLeft - nav.offsetLeft - (nav.clientWidth - b.offsetWidth) / 2;
+    }
+    function look() {
+      raf = 0; if (!nav.isConnected || Date.now() < hold) return;
+      var y = hd.getBoundingClientRect().bottom + 24, k = 0; sets.forEach(function (e, i) { if (e.getBoundingClientRect().top <= y) k = i; });
+      if (sh.scrollTop + sh.clientHeight >= sh.scrollHeight - 4) k = sets.length - 1;
+      mark(k);
+    }
+    nav.onclick = function (e) {
+      var b = e.target.closest('[data-go]'); if (!b) return;
+      var i = +b.dataset.go; hold = Date.now() + 250; mark(i); // the last parts can't reach the top: the one you tapped stays marked
+      sh.scrollTop += sets[i].getBoundingClientRect().top - hd.getBoundingClientRect().bottom;
+    };
+    sh.onscroll = function () { if (!nav.isConnected) { sh.onscroll = null; return; } if (!raf) raf = requestAnimationFrame(look); };
+    look();
   }
   $('settingsBtn').onclick = function () { closeDrawer(); setTimeout(settingsSheet, 250); };
   Drive.beforeLeave = function () { if (S.canvas) S.canvas.flush(); saveNow(); };
@@ -5997,6 +6067,8 @@
   var A = 'var(--accent)', Y = '#f2c94c', INKC = 'var(--ink)', MUT = 'var(--muted)', SOFT = 'var(--accent-soft)', SURF = 'var(--surface)', RULE = 'var(--rule)';
   function art(inner) { return '<svg viewBox="0 0 240 140" class="wn-art" aria-hidden="true">' + inner + '</svg>'; }
   var SLIDES = [
+    { t: 'Nudge grabs and pulls, pinch stays under your fingers', d: 'Nudge now holds what is under its circle when you touch down and it follows your pen all the way, in a round bend; another part of the same line close by stays put. Pinch and twist keep the page exactly under your fingers. In Vector \u203a Nodes a small bar stands beside the picked nodes. Paper: double tap empty space to add one, drag its name to move it. The tool rail turns into two columns when its tools don\u2019t fit, buttons are bigger on touch screens, and Settings has \u2715 and the names of its parts at the top. Hold a button on the bar of picked things to see its name.',
+      a: art('<path d="M24 100 H84 C104 100 104 44 122 44 S140 100 160 100 H216" fill="none" stroke="' + INKC + '" stroke-width="5" stroke-linecap="round"/><path d="M24 118 H216" fill="none" stroke="' + INKC + '" stroke-width="5" stroke-linecap="round"/><circle cx="122" cy="44" r="26" fill="none" stroke="' + MUT + '" stroke-width="1.5" stroke-dasharray="4 3"/><path d="M122 92 V62 M115 69 L122 61 L129 69" fill="none" stroke="' + A + '" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"/>') },
     { t: 'Width in Nudge, tabs tucked away, your own text menu', d: 'Nudge has a third chip, Width: rub along a line to make it Thicker or Thinner just there, or tap a line for a shape (Taper, Thin start, Thin end, Swell, Pinch, Even). It works on pen lines and vector paths. Tabs now start hidden as a small pill (count, +, Close all); tap the count to show them and \u2303 to hide them again. Settings \u203a Look also has Full screen for this device, and a trial: Serendipity\u2019s own text menu (Cut, Copy, Paste, Select all, \u22ee Share, Search, Translate, Collect, Link) with Android\u2019s own hidden.',
       a: art('<path d="M30 92 C70 60 100 60 130 80 S190 110 214 60" fill="none" stroke="' + INKC + '" stroke-width="3" stroke-linecap="round"/><path d="M96 66 C110 62 122 68 134 78" fill="none" stroke="' + A + '" stroke-width="12" stroke-linecap="round"/><circle cx="116" cy="70" r="22" fill="none" stroke="' + MUT + '" stroke-width="1.5" stroke-dasharray="4 3"/>' +
         '<rect x="150" y="14" width="76" height="26" rx="13" fill="' + SURF + '" stroke="' + RULE + '"/><text x="162" y="32" font-size="13" fill="' + INKC + '">\u29C9 3  +  \u00D7</text>') },
