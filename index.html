@@ -659,8 +659,20 @@ try { (function () { var p = JSON.parse(localStorage.getItem('qn-pen') || '{}'),
   .size[aria-pressed="true"] { background: var(--accent-soft); }
   /* A note is an endless page that moves, zooms and turns; the title and labels sit on it, above the text (canvas.js) */
   /* Tabs (3.29): several notes open at once */
-  .tabbar { display: flex; gap: 4px; padding: 0 8px 6px; overflow-x: auto; scrollbar-width: none; background: var(--paper); flex: none; }
-  .tabbar::-webkit-scrollbar { display: none; }
+  .tabbar { display: flex; gap: 4px; padding: 0 8px 6px; background: var(--paper); flex: none; }
+  /* (3.76, items 10–11) only the tabs scroll; +, Close all and Hide stay at the strip's end. Hidden: a small pill at the top right */
+  .tabbar .tab-scroll { display: flex; gap: 4px; min-width: 0; flex: 0 1 auto; overflow-x: auto; scrollbar-width: none; }
+  .tabbar .tab-scroll::-webkit-scrollbar { display: none; }
+  .tabbar .tab-end { display: flex; gap: 4px; flex: none; }
+  .tabbar .tab-add { position: relative; } /* its 44 px touch area (was sticky before 3.76) */
+  .tabbar .tab-hide, .tabbar .tab-cnt { display: inline-grid; place-items: center; }
+  .tabbar .tab-cnt { grid-auto-flow: column; gap: 3px; width: auto; padding: 0 9px; font-size: 14px; }
+  #topChrome .tabbar.mini { position: absolute; top: 54px; right: 70px; left: auto; height: auto; width: max-content; max-width: none; padding: 2px; gap: 4px; border-radius: 22px; align-items: center;
+    background: var(--paper); box-shadow: 0 1px 4px rgba(0,0,0,.18); }
+  #topChrome .tabbar.mini .tab-add { box-shadow: none; min-height: 40px; width: 40px; border-color: transparent; background: transparent; border-radius: 20px; }
+  #topChrome .tabbar.mini .tab-cnt { width: auto; padding: 0 10px; }
+  #topChrome .tabbar.mini .tab-add::after { inset: -2px -2px; }
+  @media (min-width: 700px) { #topChrome .tabbar.mini { top: 9px; } }
   .tabbar .tab { flex: none; display: inline-flex; align-items: center; gap: 6px; max-width: 190px; min-height: 32px; padding: 4px 6px 4px 12px; border-radius: 10px; background: var(--field); color: var(--ink); font-size: 13px; border: 1px solid transparent; }
   .tabbar .tab span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   .tabbar .tab.on { background: var(--surface); border-color: var(--accent); font-weight: 600; }
@@ -668,9 +680,6 @@ try { (function () { var p = JSON.parse(localStorage.getItem('qn-pen') || '{}'),
   .tabbar .tab i:hover { background: var(--accent-soft); }
   .tabbar .tab.dragging { position: relative; z-index: 2; box-shadow: var(--shadow); transition: none; opacity: .95; }
   /* (#271) + and Close all stay at the strip's right end; only the tabs scroll */
-  .tabbar { scroll-padding-right: 84px; }
-  .tabbar .tab-add { position: sticky; right: 40px; z-index: 1; }
-  .tabbar .tab-add.tab-all { right: 0; }
   .tabbar .tab-add { flex: none; min-height: 32px; width: 36px; border-radius: 10px; background: var(--paper); color: var(--muted); font-size: 20px; }
   #listView .tabs-pill { position: fixed; left: 50%; transform: translateX(-50%); bottom: calc(18px + env(safe-area-inset-bottom)); z-index: 30; padding: 8px 16px; border-radius: 20px; background: var(--surface); color: var(--ink); box-shadow: var(--shadow); font-size: 14px; }
   #listView .tabs-pill.hidden { display: none; }
@@ -1105,6 +1114,13 @@ try { (function () { var p = JSON.parse(localStorage.getItem('qn-pen') || '{}'),
     box-shadow: var(--shadow); max-width: calc(100% - 32px); font-size: 15px; }
   .toast button { background: transparent; color: #f2b134; border-color: transparent; font-weight: 600; }
 
+  /* (3.76, item 8) the app's own text menu, by the picked words */
+  .txt-menu { position: fixed; z-index: 70; background: var(--surface); border: 1px solid var(--rule); border-radius: 14px; box-shadow: var(--shadow); padding: 3px; max-width: calc(100vw - 12px); }
+  .txt-menu .txm-row, .txt-menu .txm-more { display: flex; flex-wrap: wrap; gap: 2px; }
+  .txt-menu .txm-more { border-top: 1px solid var(--rule); margin-top: 3px; padding-top: 3px; }
+  .txt-menu .txm-more.hidden { display: none; }
+  .txt-menu button { min-height: 44px; min-width: 44px; padding: 0 12px; border: 0; border-radius: 10px; background: transparent; color: var(--ink); font-size: 15px; }
+  .txt-menu button:active { background: var(--rule); }
   /* (#273) Small buttons take a 44px touch; they look the same. Where two neighbours would overlap they share the gap. */
   .tabbar .tab i, .ed .ProseMirror ul[data-type="taskList"] li > label, .card .tk, .to-card .tk, .tool-opts .ohead button, .tree-row button.tw, .tree-row .more,
   .pickbar .pk-ic, .qn-bugview .bt button, #vbar button.vb-x { position: relative; }

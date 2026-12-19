@@ -306,6 +306,20 @@ It asks Google only for the files it makes (`drive.file`), never the rest of Dri
   a tablet), **Slim bar** (the sub-tools and one button per tab; the tab's settings pop up from it; a tap on the page closes
   the pop-up) or **As before** (quick panel, card on a second tap). The card's html is built as before and regrouped
   (`palettize` in app.js), so every setting and its handler is unchanged; the quick panel is not shown while a palette is on.
+- (3.76, #279) Nudge / Smooth has a third sub-tool, **Width**: **Thicker / Thinner** change a line only where you rub (a
+  hold does nothing); **Taper, Thin start, Thin end, Swell, Pinch, Even** give the whole line the circle touches that shape
+  at the width it has now. Pen lines keep exact widths per point (the line looks the same when Width first takes it over;
+  a line rubbed past the widest number gets a bigger size); vector paths keep them in Width along, which may now hold up
+  to 64 values along the path (start, middle, end = 3). Curves with the pen look are left alone, with a message.
+- (3.76) **Tabs start hidden** as a small pill at the top right (tab count, +, Close all; on a phone it keeps clear of
+  the tool rail and the workspace row, on a tablet it sits in the top row). Tap the count to show the strip; +, Close all
+  and ⌃ (hide) stay at the strip's end while the tabs scroll. Kept on each device.
+- (3.76) Settings › Look › **Full screen** on this device (on by itself on Android tablets): entered at the first tap after
+  opening, and again after Android's Back leaves it; it hides the phone's clock and battery bar too.
+- (3.76) **The app's own text menu**: picking words in a text shows Cut, Copy, Paste, Select all, and under ⋮ Share,
+  Search the web, Translate, Collect, Link (Paste asks leave to read the clipboard). Trial: Settings › Look › Android's
+  own text menu, **Try to hide it** (default; stops the long-press menu event in texts) or Show it. A mouse keeps the
+  browser's own menu.
 - Android "Share to Serendipity" for links and text (once installed).
 - Keeps sending changes while the phone sleeps (Background Sync in the service worker, Android Chrome).
 - A feedback button (drag it anywhere; hide it in Settings; since 3.61 it drops picked words, the keyboard and pop-ups before the picture, stays above the Open tabs pictures, the note you write rises above the keyboard, and the ⇅ button moves the drawing bar to the bottom): takes a picture of the whole app to draw on, asks for a
