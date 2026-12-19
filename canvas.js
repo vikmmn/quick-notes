@@ -987,7 +987,7 @@
       if (last && Math.abs(last.x - p[0]) < 40 / view.z && Math.abs(last.y - p[1]) < 40 / view.z) {
         taps = []; clearTimeout(self._tapTimer); ev.preventDefault();
         var pk = hooks.paperTap && hooks.paperTap(boxes); // (3.77, #263) the Paper tool: paper, its top left corner where you tapped, ready to type on
-        if (pk) { addBox(p[0], p[1], { st: pk.st, sc: pk.sc }); layout(); changed('layout'); record(); return; }
+        if (pk) { addBox(Math.round(p[0]), Math.round(p[1]), { st: pk.st, sc: pk.sc }); layout(); changed('layout'); record(); return; }
         if (tool !== 'type' && hooks.autoTool) { hooks.autoTool('type'); tool = 'type'; }
         // Just below the first text, a double tap carries on at its end (like Keep); elsewhere it starts new text.
         var f0 = editors[boxes[0].id], b0 = boxes[0];

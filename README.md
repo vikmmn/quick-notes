@@ -322,6 +322,18 @@ It asks Google only for the files it makes (`drive.file`), never the rest of Dri
   browser's own menu.
 - Android "Share to Serendipity" for links and text (once installed).
 - Keeps sending changes while the phone sleeps (Background Sync in the service worker, Android Chrome).
+- (3.77) **Nudge** grabs and pulls (#250, #251): what is under the circle at touch down (or, on empty page, the first things
+  the circle comes to) follows the pen's whole move; the pull fades along the line from the spot grabbed, so another part of
+  the same line close by stays; lines that meet there stay joined, a fill follows its outline, a fill on its own moves as one
+  piece. Strength sets how broad the pull is. **Pinch and twist** stay under the fingers once started (#254). **Vector ›
+  Nodes:** a small bar beside the picked nodes: Sharp, Smooth, Symmetric, Delete, Break (#258). **Paper tool:** Add closes the
+  card (#262); a double tap on empty space adds the kind added last (#263); in Paper and Select a drag on a name label moves
+  it at once (#264). **Selection bar:** hold a button (finger or pen) for its name (#256).
+- (3.77) On touch screens the rail, the workspace column, the formatting bar, the selection bars and the chips have 44 px
+  buttons, colour swatches 32 px with a 44 px touch area (#275); with a mouse alone the sizes are as before. The rail (and the
+  workspace column) turns into two columns by itself when its tools don't fit, and back (#274); a size set by hand stays.
+  The picked-notes bar fits a phone (Combine is an icon; hold for names, #276). Settings keeps ✕ and a row of its parts at the
+  top (#277). While recording with the bar hidden, the pill sits under the tab strip at the left (#278).
 - A feedback button (drag it anywhere; hide it in Settings; since 3.61 it drops picked words, the keyboard and pop-ups before the picture, stays above the Open tabs pictures, the note you write rises above the keyboard, and the ⇅ button moves the drawing bar to the bottom): takes a picture of the whole app to draw on, asks for a
   problem, idea or question, and saves a note in "Feedback" (or an existing "Bug reports" folder) with the picture and
   the details (version, device, what was on screen, the last taps and any errors) and a short speed summary (`perf.js`: frame

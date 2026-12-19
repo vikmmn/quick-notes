@@ -3154,6 +3154,8 @@
     function abMoveEnd(d) {
       abMv = null;
       if (!d.far) { abUnshift(d); return false; }
+      var pa0 = abGet(d.abMove); // (3.77) paper lands on whole pixels, what is on it with it: its text box is saved in whole pixels, so it could come back one pixel over
+      if (pa0 && pa0.tb) abMoveTo(d, [d.start[0] + Math.round(pa0.x + d.dx) - pa0.x, d.start[1] + Math.round(pa0.y + d.dy) - pa0.y]);
       var dx = d.dx, dy = d.dy, moved = new Map(), ids = {}, tf = 'translate(' + dx.toFixed(2) + ' ' + dy.toFixed(2) + ')';
       d.m.items.forEach(function (it) { moved.set(it, null); });
       layers.forEach(function (l) { for (var i = 0; i < l.items.length; i++) { var it = l.items[i]; if (moved.has(it)) { var c = abShifted(it, dx, dy); moved.set(it, c); l.items[i] = c; } } });
