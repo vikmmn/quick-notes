@@ -1232,21 +1232,42 @@
     // Only a deleted note leaves the tabs; one not loaded yet (before the first sync) keeps its place.
     TABS.ids = TABS.ids.filter(function (id, i, all) { return all.indexOf(id) === i && !(notes[id] && notes[id].deleted); });
     var shown = TABS.ids.filter(function (id) { return noteById(id) || (S.cur && S.cur.id === id); });
-    var show = S.view === 'note' && shown.length > 0;
+    var show = S.view === 'note' && shown.length > 0, mini = show && !PREF.tabsOn; // (3.76, items 10–11) hidden at first: a small pill instead
     bar.classList.toggle('hidden', !show);
-    document.body.classList.toggle('has-tabs', show);
-    if (show) {
-      bar.innerHTML = shown.map(function (id) {
+    bar.classList.toggle('mini', mini);
+    document.body.classList.toggle('has-tabs', show && !mini);
+    var ADD = '<button type="button" class="tab-add" data-tadd aria-label="Open another note in a new tab" title="Open another note in a new tab">+</button>',
+      ALL = '<button type="button" class="tab-add tab-all" data-tcloseall aria-label="Close all tabs" title="Close all tabs"><svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="7" width="13" height="12" rx="2"/><path d="M8 7V5a2 2 0 012-2h9a2 2 0 012 2v9a2 2 0 01-2 2h-3M7 11l5 5M12 11l-5 5"/></svg></button>'; // (3.61, #226)
+    if (mini) {
+      bar.innerHTML = '<button type="button" class="tab-add tab-cnt" data-tshow aria-label="Show the tabs (' + shown.length + ' open)" title="Show the tabs"><svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round"><rect x="3" y="8" width="13" height="12" rx="2"/><path d="M8 8V6a2 2 0 012-2h9a2 2 0 012 2v8a2 2 0 01-2 2h-3"/></svg><b>' + shown.length + '</b></button>' + ADD + ALL;
+    } else { bar.style.right = ''; bar.style.top = ''; }
+    placeMini();
+    if (show && !mini) {
+      bar.innerHTML = '<div class="tab-scroll">' + shown.map(function (id) {
         var n = (S.cur && S.cur.id === id) ? S.cur : noteById(id), on = S.cur && S.cur.id === id;
         return '<button type="button" class="tab' + (on ? ' on' : '') + '" role="tab" aria-selected="' + !!on + '" data-tab="' + esc(id) + '"><span>' + esc(tabName(n)) + '</span><i data-tclose="' + esc(id) + '" role="button" aria-label="Close this tab" title="Close this tab">×</i></button>';
-      }).join('') + '<button type="button" class="tab-add" data-tadd aria-label="Open another note in a new tab" title="Open another note in a new tab">+</button>' +
-        '<button type="button" class="tab-add tab-all" data-tcloseall aria-label="Close all tabs" title="Close all tabs"><svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="7" width="13" height="12" rx="2"/><path d="M8 7V5a2 2 0 012-2h9a2 2 0 012 2v9a2 2 0 01-2 2h-3M7 11l5 5M12 11l-5 5"/></svg></button>'; // (3.61, #226)
+      }).join('') + '</div><div class="tab-end">' + ADD + ALL + // (3.76) +, Close all and Hide stay at the strip's end; only the tabs scroll
+        '<button type="button" class="tab-add tab-hide" data-thide aria-label="Hide the tabs" title="Hide the tabs"><svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M6 15l6-6 6 6"/></svg></button></div>';
       var on = bar.querySelector('.tab.on'); if (on && on.scrollIntoView) on.scrollIntoView({ block: 'nearest', inline: 'nearest' });
     }
     var pill = $('tabsPill');
     if (pill) { var others = shown.length; pill.classList.toggle('hidden', S.view === 'note' || others < 1); pill.textContent = 'Open tabs (' + others + ')'; }
     saveTabs();
   }
+  // (3.76) Where the tabs' pill goes: on the tablet in the top row, just before its buttons; on the phone at the top right,
+  // clear of the tool rail and the workspace row (beside them if it fits, else under them).
+  function placeMini() {
+    var bar = $('tabBar'); if (!bar || !bar.classList.contains('mini') || bar.classList.contains('hidden')) return;
+    var bt = document.querySelector('#topChrome .bar'), ic = bt && [].slice.call(bt.children).filter(function (e) { return !e.classList.contains('spacer') && e.id !== 'backBtn' && e.offsetWidth; })[0];
+    if (innerWidth >= 700 && ic) { bar.style.top = ''; bar.style.right = Math.max(8, innerWidth - ic.getBoundingClientRect().left + 6) + 'px'; return; }
+    var obs = ['#tools .tl-wstop', '#tools .tool-row'].map(function (q) { return document.querySelector(q); }).filter(function (e) { return e && e.offsetWidth && !e.closest('.hidden'); }).map(function (e) { return e.getBoundingClientRect(); });
+    var w = bar.offsetWidth, h = bar.offsetHeight, ct = $('topChrome').getBoundingClientRect().top, t0 = ct + 54, W = innerWidth;
+    var hit = function (r, t) { return obs.filter(function (o) { return o.left < W - r && o.right > W - r - w && o.top < t + h && o.bottom > t; }); };
+    var best = [8, 70].filter(function (r) { return !hit(r, t0).length; })[0], top = t0;
+    if (best == null) { best = 8; hit(8, t0).forEach(function (o) { top = Math.max(top, o.bottom + 6); }); }
+    bar.style.right = best + 'px'; bar.style.top = top === t0 ? '' : (top - ct) + 'px';
+  }
+  addEventListener('resize', function () { placeMini(); });
   // (3.34) Drag a tab to change its place: hold a tab (a mouse: just drag) and slide it along the strip.
   (function () {
     var bar = $('tabBar'), dg = null;
@@ -1269,7 +1290,7 @@
         if (a >= 0 && b >= 0) {
           var before = dg.el.getBoundingClientRect().left;
           ids.splice(b, 0, ids.splice(a, 1)[0]);
-          if (j > i) bar.insertBefore(dg.el, tabs[j].nextSibling); else bar.insertBefore(dg.el, tabs[j]);
+          if (j > i) tabs[j].parentNode.insertBefore(dg.el, tabs[j].nextSibling); else tabs[j].parentNode.insertBefore(dg.el, tabs[j]); // (3.76) inside the tabs' own scroller
           dg.x0 += dg.el.getBoundingClientRect().left - before; // the tab stays under the finger
           dg.el.style.transform = 'translateX(' + (e.clientX - dg.x0) + 'px)'; dg.moved = true; saveTabs();
         }
@@ -1321,6 +1342,7 @@
     if (t) { var n = noteById(t.dataset.tab); if (n && (!S.cur || S.cur.id !== n.id)) { if (S.canvas) S.canvas.flush(); openNote(n); } return; }
     if (e.target.closest && e.target.closest('#tabBar [data-tadd]')) { newTabPick(); return; }
     if (e.target.closest && e.target.closest('#tabBar [data-tcloseall]')) { closeAllTabs(); return; }
+    if (e.target.closest && e.target.closest('#tabBar [data-tshow], #tabBar [data-thide]')) { PREF.tabsOn = !!e.target.closest('[data-tshow]'); savePref(); renderTabs(); if (S.canvas && S.canvas.relayout) S.canvas.relayout(); return; } // (3.76)
     if (e.target.closest && e.target.closest('#tabsOver [data-toall]')) { e.stopPropagation(); closeAllTabs(); return; }
     if (e.target.closest && e.target.closest('#tabsPill')) { tabsOverview(); return; }
     var tc = e.target.closest && e.target.closest('#tabsOver [data-toclose]');
@@ -1979,11 +2001,16 @@
           chip('− Takes out', 'data-set="lasso.op" data-v="sub" title="Take away from what is picked"', o.lasso.op === 'sub'))) +
         G(HINT(how === 'tap' ? 'Tap picks one. Tap and hold adds it, or takes it out. Tap empty space to clear. Drag to move, corner to resize, knob to rotate.' : 'Circle to select, or tap one. Tap empty space to clear. Drag to move, corner to resize, knob to rotate.')) + SNAPG();
     } else if (t === 'nudge') {
-      html = G(chip('Nudge', 'data-k="nudge" data-m="nudge"', o.nudge.m === 'nudge') + chip('Smooth', 'data-k="nudge" data-m="smooth"', o.nudge.m === 'smooth')) +
+      var nw = o.nudge.w || 'thick', WCH = function (v, l, tt) { return chip(l, 'data-set="nudge.w" data-v="' + v + '" title="' + tt + '"', nw === v); }; // (3.76, #279) Width
+      html = G(chip('Nudge', 'data-k="nudge" data-m="nudge"', o.nudge.m === 'nudge') + chip('Smooth', 'data-k="nudge" data-m="smooth"', o.nudge.m === 'smooth') + chip('Width', 'data-k="nudge" data-m="width" title="Rub along a line to make it thicker or thinner there, or give the line a shape"', o.nudge.m === 'width')) +
+        (o.nudge.m === 'width' ? G(WCH('thick', 'Thicker', 'Rub along a line: thicker where the circle goes') + WCH('thin', 'Thinner', 'Rub along a line: thinner where the circle goes')) +
+          G(WCH('taper', 'Taper', 'Tap or cross a line: thin at both ends') + WCH('start', 'Thin start', 'Tap or cross a line: thin where it begins') + WCH('end', 'Thin end', 'Tap or cross a line: thin where it ends') +
+            WCH('swell', 'Swell', 'Tap or cross a line: widest in the middle') + WCH('pinch', 'Pinch', 'Tap or cross a line: narrow in the middle') + WCH('even', 'Even', 'Tap or cross a line: one width all along')) : '') +
         G(slider('Reach', 'nudge', 'r', 10, 160, o.nudge.r) + slider('Strength', 'nudge', 'k', 5, 100, o.nudge.k, 100)) +
         G(HINT('Works on') + chip('All under the circle', 'data-set="nudge.sc" data-v="all"', (o.nudge.sc || 'all') === 'all') + // (3.50.0, #139/#140)
           chip('First thing touched', 'data-set="nudge.sc" data-v="first" title="Only the line the circle touched first in each stroke"', o.nudge.sc === 'first') +
-          chip('Only the selection', 'data-set="nudge.sc" data-v="sel" title="Pick lines with Select first, then choose Nudge / Smooth: only those change"', o.nudge.sc === 'sel'));
+          chip('Only the selection', 'data-set="nudge.sc" data-v="sel" title="Pick lines with Select first, then choose Nudge / Smooth: only those change"', o.nudge.sc === 'sel')) +
+        (o.nudge.m === 'width' ? G(HINT('Width: Thicker and Thinner change a line where you rub; the shapes change the whole line the circle touches. Works on pen lines and vector paths.')) : '');
     } else if (t === 'fill') {
       html = G(chip('Draw a shape', 'data-k="fill" data-m="lasso"', o.fill.m === 'lasso') + chip('Tap an area', 'data-k="fill" data-m="tap"', o.fill.m === 'tap')) +
         G(swatches(o.fill.c, 'fill')) + '<div class="osec">Pattern</div>' + G(styleChips('fill', o.fill.pt, 'data-pt')) +
@@ -2050,7 +2077,7 @@
   var QUICK = { // tool: [option group, field, [value, label]…]
     erase: ['erase', 'm', [['stroke', 'Whole'], ['slice', 'Slice']]],
     lasso: ['lasso', 'how', [['loop', 'Lasso'], ['tap', 'Tap']]],
-    nudge: ['nudge', 'm', [['nudge', 'Nudge'], ['smooth', 'Smooth']]],
+    nudge: ['nudge', 'm', [['nudge', 'Nudge'], ['smooth', 'Smooth'], ['width', 'Width', 'Width: rub a line thicker or thinner, or give it a shape']]], // (3.76, #279) Width
     curve: ['curve', 'k', [['line', 'Line', 'Line'], ['catmull', 'C-R', 'Catmull-Rom'], ['bezier', 'Bézier', 'Bézier'], ['bspline', 'B-sp', 'B-spline'], ['nurbs', 'NURBS', 'NURBS'], ['tspline', 'T-sp', 'T-spline']]],
     fill: ['fill', 'm', [['lasso', 'Shape'], ['tap', 'Tap area']]],
     vector: ['vector', 'm', [['curve', 'Curve', 'Curve: Bézier, B-spline, NURBS and the other kinds; place points or trace'], ['node', 'Nodes', 'Nodes: pick, move and change them (every kind)'], ['rect', 'Rect', 'Rectangle'], ['ell', 'Ellipse', 'Ellipse'], ['poly', 'Poly', 'Polygon'], ['star', 'Star', 'Star']]] // (3.64; 3.66 shapes)
@@ -2060,7 +2087,8 @@
   var QUICK2 = { // a second choice under the first: for the Lasso, what it picks (3.24.1; New / Add / Remove moved into its card)
     vector: ['vector', 'how', [['points', 'Points', 'Place points (Bézier: tap for sharp nodes, drag for smooth ones)'], ['trace', 'Trace', 'Draw over a sketch: a curve is fitted to it']]], // (3.67) only with Curve
     curve: ['curve', 'how', [['points', 'Points', 'Tap to place points'], ['trace', 'Trace', 'Draw over a sketch: a curve is fitted to it']]],
-    lasso: ['lasso', 'm', [['part', 'Partly', 'Anything the loop touches'], ['most', 'Mostly', 'At least half inside the loop'], ['full', 'Fully', 'Only what is completely inside']]]
+    lasso: ['lasso', 'm', [['part', 'Partly', 'Anything the loop touches'], ['most', 'Mostly', 'At least half inside the loop'], ['full', 'Fully', 'Only what is completely inside']]],
+    nudge: ['nudge', 'w', [['thick', 'Thicker', 'Rub along a line: thicker there'], ['thin', 'Thinner', 'Rub along a line: thinner there'], ['taper', 'Taper', 'Taper: thin at both ends'], ['start', 'Start', 'Thin start'], ['end', 'End', 'Thin end'], ['swell', 'Swell', 'Swell: widest in the middle'], ['pinch', 'Pinch', 'Pinch: narrow in the middle'], ['even', 'Even', 'Even: one width all along']]] // (3.76, #279) only with Width
   };
   function snapToggle(k) { // (3.68) the snapping switch, or one kind (turning a kind on also turns snapping on)
     var sn = INKOPT.snap;
@@ -2072,15 +2100,17 @@
     var on = S.view === 'note' && !!S.cur && !!PREF.showTools, t = PREF.tool;
     var q = $('penQuick'), sized = on && (t === 'pen' || t === 'text');
     q.classList.toggle('hidden', !sized);
+    placeMini(); // (3.76) the tabs' pill keeps clear of the rail and the workspace row
     var tq = $('toolQuick'), Q = on && !palMode() && QUICK[t]; // (3.75, #282) the palette holds the sub-tools
     actLit(); // (3.57) Voice and Transcribe are lit while their card is open (Voice: or a recording is on)
     tq.classList.toggle('hidden', !Q);
     if (Q) {
       var cur = INKOPT[Q[0]][Q[1]];
       tq.innerHTML = Q[2].map(function (v) { return '<button type="button" data-q="' + v[0] + '"' + (v[2] ? ' aria-label="' + v[2] + '" title="' + v[2] + '"' : '') + ' aria-pressed="' + (cur === v[0]) + '">' + v[1] + '</button>'; }).join('');
-      tq.classList.toggle('grid2', t === 'curve' || t === 'vector'); // (3.66) the Vector tool's six too // (3.42) six kinds in two columns, so the panel stays short under the rail
+      tq.classList.toggle('grid2', t === 'curve' || t === 'vector' || (t === 'nudge' && INKOPT.nudge.m === 'width')); // (3.66) the Vector tool's six too // (3.42) six kinds in two columns, so the panel stays short under the rail
       var Q2 = QUICK2[t];
       if (t === 'vector') { Q2 = null; if (INKOPT.vector.m === 'curve') { var kn = vecKindNow(); tq.innerHTML += '<hr>' + VKINDS.map(function (v) { return '<button type="button" data-qk="' + v[0] + '" aria-label="' + v[2] + '" title="' + v[2] + '" aria-pressed="' + (kn === v[0]) + '">' + v[1] + '</button>'; }).join(''); Q2 = QUICK2.vector; } } // (3.67)
+      if (t === 'nudge' && INKOPT.nudge.m !== 'width') Q2 = null; // (3.76, #279)
       if (t === 'lasso' && INKOPT.lasso.how === 'tap') { Q2 = null; tq.innerHTML += '<hr><span class="qhint">Tap picks one.<br>Hold adds it or takes it out.<br>Tap empty space: clear.</span>'; }
       if (Q2) { var c2 = INKOPT[Q2[0]][Q2[1]] || Q2[2][0][0]; tq.innerHTML += '<hr>' + Q2[2].map(function (v) { return '<button type="button" data-q2="' + v[0] + '" aria-label="' + v[2] + '" aria-pressed="' + (c2 === v[0]) + '">' + v[1] + '</button>'; }).join(''); }
       if (t === 'curve' && S.curveSt && S.curveSt.editing) tq.innerHTML += '<hr><button type="button" data-qc="done">' + (S.curveSt.building ? 'Finish' : 'Done') + '</button>';
@@ -3868,6 +3898,64 @@
     if (!b || !ed) return;
     fmtDo(b.dataset.f, b, ed, false);
   });
+  // ---------- (3.76, item 8) The app's own text menu ----------
+  // Pick words in a text (hold, or double tap) and a bar shows by them: Cut, Copy, Paste, Select all, and under ⋮ Share,
+  // Search the web, Translate, Collect, Link. Trial: Settings › Look › Android's own text menu, Try to hide (it stops the
+  // long-press menu event in texts; whether Android's own bar still shows is what the trial finds out on the phone).
+  function osMenuHide() { return (PREF.osMenu || 'hide') === 'hide'; }
+  document.addEventListener('contextmenu', function (e) {
+    var t = e.target; if (!t || !t.closest || !t.closest('.ProseMirror') || e.pointerType === 'mouse') return; // a mouse keeps the browser's own menu
+    if (osMenuHide()) e.preventDefault();
+    setTimeout(function () { txtMenu(true); }, 0); // a hold on an empty spot or the caret: Paste and Select all
+  }, true);
+  var TXM = { t: 0, force: false };
+  function txSel() { // the picked words, if they are in a text of this note
+    var sel = getSelection(); if (!sel || !sel.rangeCount) return null;
+    var n = sel.anchorNode, el = n && (n.nodeType === 1 ? n : n.parentElement), pm = el && el.closest && el.closest('.ProseMirror');
+    if (!pm || S.view !== 'note') return null;
+    return { sel: sel, pm: pm, text: sel.toString(), edit: pm.getAttribute('contenteditable') === 'true', r: sel.getRangeAt(0).getBoundingClientRect() };
+  }
+  function txtMenu(force) {
+    var m = $('txtMenu'), x = txSel();
+    if (force) TXM.force = true;
+    if (!x || (!x.text.trim() && !TXM.force)) { if (m) m.classList.add('hidden'); TXM.force = false; return; }
+    if (!m) {
+      m = document.createElement('div'); m.id = 'txtMenu'; m.className = 'txt-menu hidden'; m.setAttribute('role', 'toolbar'); m.setAttribute('aria-label', 'Text menu');
+      document.body.appendChild(m);
+      m.addEventListener('pointerdown', function (e) { e.preventDefault(); }); // the words stay picked
+      m.addEventListener('click', txtMenuDo);
+    }
+    var has = !!x.text.trim(), B = function (k, l, on) { return on === false ? '' : '<button type="button" data-tx="' + k + '">' + l + '</button>'; };
+    m.innerHTML = '<div class="txm-row">' + B('cut', 'Cut', x.edit && has) + B('copy', 'Copy', has) + B('paste', 'Paste', x.edit) + B('all', 'Select all') +
+      (has ? '<button type="button" data-tx="more" aria-label="More" title="More">⋮</button>' : '') + '</div>' +
+      '<div class="txm-more hidden">' + B('share', 'Share', !!navigator.share) + B('search', 'Search the web') + B('translate', 'Translate') + B('collect', 'Collect') + B('link', 'Link', x.edit) + '</div>';
+    m.classList.remove('hidden'); txPlace(m, x);
+  }
+  function txPlace(m, x) {
+    var r = x.r.width || x.r.height ? x.r : x.pm.getBoundingClientRect(), w = m.offsetWidth, h = m.offsetHeight, vv = window.visualViewport, H = vv ? vv.height + vv.offsetTop : innerHeight;
+    var left = Math.max(6, Math.min(innerWidth - w - 6, r.left + r.width / 2 - w / 2)), top = r.top - h - 12;
+    if (top < 60) top = Math.min(H - h - 6, r.bottom + 30); // below, past the handles
+    m.style.left = left + 'px'; m.style.top = top + 'px';
+  }
+  document.addEventListener('selectionchange', function () { clearTimeout(TXM.t); TXM.t = setTimeout(function () { txtMenu(false); }, 180); });
+  addEventListener('scroll', function () { var m = $('txtMenu'); if (m && !m.classList.contains('hidden')) txtMenu(false); }, true);
+  function txtMenuDo(e) {
+    var b = e.target.closest('[data-tx]'), m = $('txtMenu'); if (!b) return;
+    var k = b.dataset.tx, x = txSel(), text = x ? x.text : '', done = function () { m.classList.add('hidden'); TXM.force = false; };
+    if (k === 'more') { m.querySelector('.txm-more').classList.toggle('hidden'); if (x) txPlace(m, x); return; }
+    if (k === 'copy' || k === 'cut') { var ok = false; try { ok = document.execCommand(k); } catch (er) {} if (!ok && navigator.clipboard) navigator.clipboard.writeText(text).catch(function () {}); if (k === 'cut' && !ok && x) document.execCommand('delete'); toast(k === 'cut' ? 'Cut.' : 'Copied.'); return done(); }
+    if (k === 'paste') {
+      if (!navigator.clipboard || !navigator.clipboard.readText) { toast('This browser can\u2019t paste from a button: hold in the text and use the keyboard\u2019s Paste.', null, null, 5000); return done(); }
+      navigator.clipboard.readText().then(function (t) { if (t) document.execCommand('insertText', false, t); }).catch(function () { toast('Paste needs leave to read the clipboard: allow it when the browser asks.', null, null, 5000); });
+      return done();
+    }
+    if (k === 'all') { var pm = x && x.pm; if (pm) { var rg = document.createRange(); rg.selectNodeContents(pm); var sl = getSelection(); sl.removeAllRanges(); sl.addRange(rg); } return; }
+    if (k === 'share') { navigator.share({ text: text }).catch(function () {}); return done(); }
+    if (k === 'search') { window.open('https://www.google.com/search?q=' + encodeURIComponent(text), '_blank', 'noopener'); return done(); }
+    if (k === 'translate') { window.open('https://translate.google.com/?sl=auto&op=translate&text=' + encodeURIComponent(text), '_blank', 'noopener'); return done(); }
+    if (k === 'collect') { collectAdd(); return done(); }
+    if (k === 'link') { var ed = S.canvas && S.canvas.active(); if (ed) fmtDo('link', b, ed, false); else toast('Tap into the text first, then pick the words for the link.'); m.classList.add('hidden'); return; }
+  }
   // (3.28, #80) The formatting, shared by the bar above the keyboard and the Text tool's card. quiet = not typing:
   // no caret and no keyboard; letter changes (bold, font, size, colour…) then go on the whole box.
   var CHAR_F = { bold: 1, italic: 1, underline: 1, strike: 1, highlight: 1, color: 1, font: 1, size: 1, left: 1, center: 1, right: 1, justify: 1, clear: 1 };
@@ -5763,6 +5851,10 @@
       [['beside', 'A · Beside the tools', 'settings in tabs under the sub-tools; ▾ folds it to the sub-tools'], ['sheet', 'B · Sheet at the bottom', 'on a phone, along the bottom within thumb reach; on a tablet as A'],
        ['bar', 'C · Slim bar', 'the sub-tools in a bar; each group of settings pops up from its button'], ['off', 'As before', 'a small quick panel; tap the tool again for its card']]
         .map(function (o) { return opt('pal', o[0], o[1], (PREF.pal || 'beside') === o[0], o[2]); }).join('') + '</div>' +
+      '<p style="margin-top:10px !important">Full screen on this device (hides the phone\u2019s own top bar with the clock and battery too; a swipe in from the edge shows it for a moment)</p><div class="pick" style="margin:0">' +
+        opt('fs', 'on', 'On', fsOn(), 'entered at your first tap after opening') + opt('fs', 'off', 'Off', !fsOn(), '') + '</div>' + // (3.76, item 9)
+      '<p style="margin-top:10px !important">Android\u2019s own text menu (trial: Serendipity\u2019s own menu shows when you pick words; tell us whether Android\u2019s still shows beside it)</p><div class="pick" style="margin:0">' +
+        opt('osmenu', 'hide', 'Try to hide it', osMenuHide(), 'ours only') + opt('osmenu', 'show', 'Show it', !osMenuHide(), 'both menus') + '</div>' + // (3.76, item 8)
       '<p style="margin-top:10px !important">Move a bar or card by the short line on its top (on its left for a bar lying across); drag the mark at its bottom corner to resize it. Kept for each layout, upright and sideways, on this device.</p><button type="button" data-act="mvreset">Reset positions</button>' +
       ((PREF.tl || 'rail') === 'pen1' ? '<p style="margin-top:10px !important">Rings (Pen first; try each and send feedback)</p><div class="pick" style="margin:0">' +
         opt('rings', 'full', 'A · Full rings', (PREF.rings || 'full') === 'full', 'everyday tools inside, every other tool outside, settings in the middle') +
@@ -5771,6 +5863,18 @@
   }
   applyLook();
   applyTextDefault();
+  // (3.76, item 9) Settings › Look › Full screen, kept on each device: on by itself on an Android tablet (the Tab S6 Lite),
+  // off elsewhere. A browser only goes full screen from a tap, so it is entered at the first tap after opening, and again
+  // at the next tap if Android's Back or a swipe has left it.
+  function fsOn() { return PREF.fs ? PREF.fs === 'on' : /Android/i.test(navigator.userAgent) && Math.min(screen.width, screen.height) >= 600; }
+  function fsApply() {
+    var d = document, el = d.documentElement, inFs = d.fullscreenElement || d.webkitFullscreenElement;
+    try {
+      if (fsOn() && !inFs) { var rq = el.requestFullscreen || el.webkitRequestFullscreen; if (rq) { var pr = rq.call(el, { navigationUI: 'hide' }); if (pr && pr.catch) pr.catch(function () {}); } }
+      else if (!fsOn() && inFs) { var ex = d.exitFullscreen || d.webkitExitFullscreen; if (ex) { var p2 = ex.call(d); if (p2 && p2.catch) p2.catch(function () {}); } }
+    } catch (e) {}
+  }
+  ['pointerup', 'click'].forEach(function (ty) { document.addEventListener(ty, function () { var ua = navigator.userActivation; if (fsOn() && !(document.fullscreenElement || document.webkitFullscreenElement) && (!ua || ua.isActive)) fsApply(); }, true); });
   // (3.62, #242) Settings › Usage: the switch, what is kept (and what never is), the summary, Send summary now, Delete.
   function usageSheet() {
     var U = window.QNUsage; if (!U) return;
@@ -5856,6 +5960,8 @@
       if (act === 'start') { PREF.start = b.dataset.v; savePref(); settingsSheet(); return; }
       if (act === 'skin' || act === 'shade' || act === 'motion') { PREF[act] = b.dataset.v; savePref(); applyLook(); settingsSheet(); return; }
       if (act === 'rings') { PREF.rings = b.dataset.v; savePref(); settingsSheet(); return; }
+      if (act === 'osmenu') { PREF.osMenu = b.dataset.v; savePref(); settingsSheet(); return; } // (3.76, item 8)
+      if (act === 'fs') { PREF.fs = b.dataset.v; savePref(); fsApply(); settingsSheet(); return; } // (3.76, item 9)
       if (act === 'pal') { PREF.pal = b.dataset.v; S.palPop = false; savePref(); if (S.view === 'note') { showOpts(false); setTool(PREF.tool); updatePenQuick(); } settingsSheet(); return; } // (3.75, #282)
       if (act === 'tl') { PREF.tl = b.dataset.v; savePref(); applyLayout(); settingsSheet(); toast({ rail: 'Rail: tap a tool again for its settings.', wheel: 'Wheel: tap the middle for settings; drag the ring to move it; it shrinks to a dot while you draw.', pucks: 'Pucks: drag the left puck up/down for size, sideways for opacity; the right one is colour.', pen1: 'Pen first: tap the tool button for all the tools. Settings › Tool layout › Rings has three kinds to try.', ws: 'Workspaces: tap Write, Draw, Board, Talk or All on the left edge. Tap a tool again for its sub-tools.' }[PREF.tl], null, null, 5000); return; }
       if (act === 'pickdefault') return pickFolder('Default folder', defaultFolder() || sync.inbox(), function (id) {
@@ -5891,6 +5997,9 @@
   var A = 'var(--accent)', Y = '#f2c94c', INKC = 'var(--ink)', MUT = 'var(--muted)', SOFT = 'var(--accent-soft)', SURF = 'var(--surface)', RULE = 'var(--rule)';
   function art(inner) { return '<svg viewBox="0 0 240 140" class="wn-art" aria-hidden="true">' + inner + '</svg>'; }
   var SLIDES = [
+    { t: 'Width in Nudge, tabs tucked away, your own text menu', d: 'Nudge has a third chip, Width: rub along a line to make it Thicker or Thinner just there, or tap a line for a shape (Taper, Thin start, Thin end, Swell, Pinch, Even). It works on pen lines and vector paths. Tabs now start hidden as a small pill (count, +, Close all); tap the count to show them and \u2303 to hide them again. Settings \u203a Look also has Full screen for this device, and a trial: Serendipity\u2019s own text menu (Cut, Copy, Paste, Select all, \u22ee Share, Search, Translate, Collect, Link) with Android\u2019s own hidden.',
+      a: art('<path d="M30 92 C70 60 100 60 130 80 S190 110 214 60" fill="none" stroke="' + INKC + '" stroke-width="3" stroke-linecap="round"/><path d="M96 66 C110 62 122 68 134 78" fill="none" stroke="' + A + '" stroke-width="12" stroke-linecap="round"/><circle cx="116" cy="70" r="22" fill="none" stroke="' + MUT + '" stroke-width="1.5" stroke-dasharray="4 3"/>' +
+        '<rect x="150" y="14" width="76" height="26" rx="13" fill="' + SURF + '" stroke="' + RULE + '"/><text x="162" y="32" font-size="13" fill="' + INKC + '">\u29C9 3  +  \u00D7</text>') },
     { t: 'One tap opens a tool\u2019s whole palette', d: 'Tap a tool once: its sub-tools are on top and its settings sit in tabs underneath, in one palette that stays open while you draw. Tap \u2009i\u2009 for the help text (or hover with the pen), \u25be to fold it down to the sub-tools, and the tool again to close it. Settings \u203a Look \u203a Palette has three to try: Beside the tools, a Sheet along the bottom of a phone, or a Slim bar whose groups pop up from it (or As before).',
       a: art('<rect x="30" y="20" width="26" height="100" rx="13" fill="' + INKC + '"/><rect x="66" y="20" width="140" height="100" rx="12" fill="none" stroke="' + INKC + '" stroke-width="2.5"/><rect x="76" y="30" width="34" height="16" rx="5" fill="' + A + '"/><rect x="114" y="30" width="34" height="16" rx="5" fill="' + SOFT + '"/><rect x="152" y="30" width="34" height="16" rx="5" fill="' + SOFT + '"/>' +
         '<path d="M66 58h140" stroke="' + INKC + '" stroke-width="1.5"/><rect x="76" y="66" width="40" height="14" rx="7" fill="' + INKC + '"/><rect x="120" y="66" width="40" height="14" rx="7" fill="none" stroke="' + INKC + '" stroke-width="1.5"/><circle cx="190" cy="73" r="8" fill="none" stroke="' + A + '" stroke-width="2"/><text x="187" y="78" font-size="12" font-family="serif" font-weight="700" fill="' + A + '">i</text><path d="M78 96h110M78 108h80" stroke="' + INKC + '" stroke-width="3" stroke-linecap="round" opacity=".5"/>') },

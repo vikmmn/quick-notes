@@ -1044,7 +1044,10 @@
     return a.length % 2 ? a.concat(a) : a;
   }
   function ppAt(pp, t) { // the width (0–1) at t along the path, smoothly through start, middle and end
-    var a, b, u; if (t < 0.5) { a = +pp[0]; b = +pp[1]; u = t * 2; } else { a = +pp[1]; b = +pp[2]; u = t * 2 - 1; }
+    // (3.76, #279) any number of values, evenly spaced along the path (Nudge › Width rubs in more than three); three are
+    // start, middle and end, exactly as before
+    var n = pp.length, u = Math.max(0, Math.min(1, +t || 0)) * (n - 1), i = Math.max(0, Math.min(n - 2, Math.floor(u)));
+    u -= i; var a = +pp[i], b = +pp[i + 1];
     a = isFinite(a) ? a : 1; b = isFinite(b) ? b : 1;
     return Math.max(0, a + (b - a) * (1 - Math.cos(Math.PI * u)) / 2);
   }
@@ -1740,6 +1743,107 @@
     if (it.t === 'f') it.d.forEach(function (ring) { run(ring, true); }); else run(it.p, false);
     if (moved) invalidate(it);
     return moved;
+  }
+  // ---- (3.76, #279) Nudge › Width: rub a line thicker or thinner where the circle goes, or give it a shape along its length ----
+  // Pen lines: every point already keeps a width number (its pressure). Width keeps the line in exact widths, as 3.47's pen
+  // taper does (f = 1, th = WTH: each number then says its width), after working out each point's width as the line shows
+  // it now, so taking it over changes nothing by itself. A line that needs more than the widest number gets a bigger size
+  // (s) and every number made smaller to match. A line with a stamped tip keeps its own rule (stamp size 0.45 + 1.1 × number).
+  // Vector paths: vs.pp (Width along) with as many values as needed, evenly spaced along the path. Nothing new is saved.
+  var WTH = 0.95; // the pen's FX_TH: half-width = size × (0.025 + 0.95 × number)
+  var WPROF = { taper: [0.15, 1, 0.15], end: [1, 1, 0.1], start: [0.1, 1, 1], swell: [0.45, 1, 0.45], pinch: [1, 0.35, 1] }; // as the Vector card's
+  function wTip(it) { return !!(it.cs && DEFS[it.cs] && DEFS[it.cs].k === 'tip'); }
+  function wNum(q) { return typeof q[2] === 'number' && q[2] >= 0 ? q[2] : 0.5; }
+  function wO3(e, t, n) { var r = Math.min(1, t / n); return Math.min(1, e + (Math.min(1, 1 - r) - e) * (r * 0.275)); } // perfect-freehand's made-up pressure
+  function wRel(it) { // each point's half-width as a share of the size, as the line is drawn now (perfect-freehand's own steps)
+    var B = BRUSH[it.b] || BRUSH.pen, P = it.p, n = P.length, i;
+    if (it.f) { var th = it.th != null ? it.th : Math.min(0.7, B.thin + 0.1); return P.map(function (q) { return 0.5 - th * (0.5 - wNum(q)); }); }
+    var th2 = B.thin; if (!(th2 > 0) || n < 3) return P.map(function () { return 0.5; });
+    var size = widthOf(it), st = it.st != null ? it.st : B.stream, u = 0.15 + (1 - st) * 0.85, last = n - 1;
+    var pts = [{ d: 0, r: 0, i: 0 }], c = [P[0][0], P[0][1]], run = 0, started = false;
+    for (i = 1; i < n; i++) { // streamlined; the first points within one size of the start are left out
+      var q = i === last ? [P[i][0], P[i][1]] : [c[0] + (P[i][0] - c[0]) * u, c[1] + (P[i][1] - c[1]) * u];
+      if (q[0] === c[0] && q[1] === c[1]) continue;
+      var h = Math.hypot(q[0] - c[0], q[1] - c[1]); run += h;
+      if (i < last && !started) { if (run < size) continue; started = true; }
+      c = q; pts.push({ d: h, r: run, i: i });
+    }
+    var x = wNum(P[0]), rel = new Array(n);
+    pts.slice(0, 10).forEach(function (s) { x = (x + wO3(x, s.d, size)) / 2; });
+    pts.forEach(function (s, j) { if (j < pts.length - 1 && run - s.r < 3) return; x = wO3(x, s.d, size); rel[s.i] = 0.5 - th2 * (0.5 - x); });
+    var lastR = null; for (i = 0; i < n; i++) { if (rel[i] == null) rel[i] = lastR; else lastR = rel[i]; }
+    var nextR = 0.5; for (i = n - 1; i >= 0; i--) { if (rel[i] == null) rel[i] = nextR; else nextR = rel[i]; }
+    return rel;
+  }
+  function wTake(it) { // the line in exact widths (a pen line already there is left as it is)
+    if (wTip(it)) { if (!it.f) { it.f = 1; it.p.forEach(function (q) { q[2] = 0.5; }); } return; }
+    if (it.f && it.th === WTH) return;
+    wSet(it, wRel(it));
+  }
+  function wSet(it, rel) { // rel: each point's half-width as a share of the size
+    if (wTip(it)) { it.p.forEach(function (q, i) { q[2] = Math.max(0, Math.min(1, (rel[i] - 0.45) / 1.1)); }); return; }
+    var top = 0.025 + WTH, mx = 0, k = 1;
+    rel.forEach(function (r) { if (r > mx) mx = r; });
+    if (mx > top) { var ns = Math.min(400, Math.ceil(it.s * mx / top * 10) / 10); k = it.s / ns; it.s = ns; }
+    it.f = 1; it.th = WTH;
+    it.p.forEach(function (q, i) { q[2] = Math.max(0.01, Math.min(1, (rel[i] * k - 0.025) / WTH)); });
+  }
+  function wGet(it) { return wTip(it) ? it.p.map(function (q) { return 0.45 + 1.1 * wNum(q); }) : it.p.map(function (q) { return 0.025 + WTH * wNum(q); }); }
+  function wDense(it, x, y, R, step) { // points added where the circle is, so the width changes smoothly (tilt kept with them)
+    var p = it.p, tl = Array.isArray(it.tl) && it.tl.length === p.length ? it.tl : null, out = [p[0]], ot = tl ? [tl[0]] : null;
+    for (var i = 1; i < p.length; i++) {
+      var a = p[i - 1], b = p[i], len = Math.hypot(b[0] - a[0], b[1] - a[1]);
+      if (len > step && segDist(x, y, a[0], a[1], b[0], b[1]) <= R) {
+        var m = Math.min(40, Math.ceil(len / step));
+        for (var j = 1; j < m; j++) { var t = j / m, q = [a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t, wNum(a) + (wNum(b) - wNum(a)) * t];
+          if (a[3] != null) q.push(a[3] + ((b[3] == null ? a[3] : b[3]) - a[3]) * t); out.push(q); if (ot) ot.push(tl[i - 1] + (tl[i] - tl[i - 1]) * t); }
+      }
+      out.push(b); if (ot) ot.push(tl[i]);
+    }
+    it.p = out; if (ot) it.tl = ot;
+  }
+  function wAlong(P) { var L = [0]; for (var i = 1; i < P.length; i++) L.push(L[i - 1] + Math.hypot(P[i][0] - P[i - 1][0], P[i][1] - P[i - 1][1])); return L; }
+  // Rubs: sgn +1 thicker, -1 thinner; mv how far the circle moved (a rub, not a hold, changes it). false: nothing under it.
+  function widthRub(it, x, y, R, k, sgn, mv) {
+    mv = Math.min(mv, R * 0.5); // a jump of the pen counts as a short rub
+    var f = function (d) { return d < R ? Math.exp(sgn * 0.8 * k * Math.pow(1 - d / R, 2) * mv / R) : 1; };
+    if (vsOf(it)) {
+      var P = it.p || [], L = wAlong(P), tot = L[L.length - 1] || 0; if (tot <= 0) return false;
+      var pp = Array.isArray(it.vs.pp) && it.vs.pp.length >= 3 ? it.vs.pp : [1, 1, 1];
+      var N = Math.max(pp.length, Math.min(64, Math.max(3, Math.round(tot / (R / 3)) + 1))), np = [], any = false, j = 1;
+      for (var s = 0; s < N; s++) {
+        var v = N === pp.length ? +pp[s] : ppAt(pp, s / (N - 1)), at = tot * s / (N - 1);
+        if (!isFinite(v)) v = 1;
+        while (j < P.length - 1 && L[j] < at) j++;
+        var a = P[j - 1] || P[0], b = P[j] || P[0], sg = L[j] - L[j - 1], tt = sg > 0 ? Math.max(0, Math.min(1, (at - L[j - 1]) / sg)) : 0;
+        var g = f(Math.hypot(a[0] + (b[0] - a[0]) * tt - x, a[1] + (b[1] - a[1]) * tt - y));
+        if (g !== 1) { any = true; v = Math.max(0.02, Math.min(4, v * g)); }
+        np.push(v);
+      }
+      if (!any) return false;
+      it.vs = Object.assign({}, it.vs, { pp: np }); invalidate(it); return true;
+    }
+    if (it.t !== 's' || !it.p || !it.p.length || it.cv) return false;
+    if (!it.p.some(function (q) { return Math.hypot(q[0] - x, q[1] - y) < R; }) && !hits(it, x, y, R * 0.5)) return false;
+    wTake(it); wDense(it, x, y, R, Math.max(1, R / 8));
+    var rel = wGet(it), hit = false;
+    it.p.forEach(function (q, i) { var g = f(Math.hypot(q[0] - x, q[1] - y)); if (g !== 1) { hit = true; rel[i] = Math.max(wTip(it) ? 0.45 : 0.03, rel[i] * g); } });
+    if (hit) wSet(it, rel);
+    invalidate(it); return true;
+  }
+  // Gives a whole line a shape (even, taper, start, end, swell, pinch) at the width it has now (the middle of its widths).
+  function widthShape(it, kind) {
+    if (vsOf(it)) {
+      var vs = Object.assign({}, it.vs);
+      if (WPROF[kind]) { if (Array.isArray(vs.pp) && vs.pp.join() === WPROF[kind].join()) return false; vs.pp = WPROF[kind].slice(); }
+      else { if (!vs.pp) return false; delete vs.pp; }
+      it.vs = vs; invalidate(it); return true;
+    }
+    if (it.t !== 's' || !it.p || !it.p.length || it.cv) return false;
+    wTake(it);
+    var rel = wGet(it), srt = rel.slice().sort(function (a, b) { return a - b; }), med = srt[srt.length >> 1], L = wAlong(it.p), tot = L[L.length - 1] || 1;
+    wSet(it, rel.map(function (r, i) { return WPROF[kind] ? med * ppAt(WPROF[kind], L[i] / tot) : med; }));
+    invalidate(it); return true;
   }
   function simplify(pts, eps) { // Ramer–Douglas–Peucker
     if (pts.length < 3) return pts;
@@ -4241,7 +4345,8 @@
           if (dk !== 'none') hs += row((dk !== 'dot' ? R('Dash', 'dl', 1, 100, Math.round((+vs.da[0] || 3) * 10)) : '') + R('Gap', 'dg', 1, 100, Math.round((+vs.da[1] || 2) * 10)));
           hs += row(L2('Width along') + B('pp', 'none', 'Even', pk === 'none') + B('pp', 'taper', 'Taper', pk === 'taper') + B('pp', 'start', 'Thin start', pk === 'start') + B('pp', 'end', 'Thin end', pk === 'end') +
             B('pp', 'swell', 'Swell', pk === 'swell') + B('pp', 'pinch', 'Pinch', pk === 'pinch'));
-          if (pk !== 'none') hs += row(R('Start', 'p0', 0, 100, Math.round(vs.pp[0] * 100)) + R('Middle', 'p1', 0, 100, Math.round(vs.pp[1] * 100)) + R('End', 'p2', 0, 100, Math.round(vs.pp[2] * 100)));
+          if (pk !== 'none' && vs.pp.length > 3) hs += row(L2('Rubbed with Nudge › Width: pick a shape or Even to start again')); // (3.76, #279) more values than start, middle and end
+          else if (pk !== 'none') hs += row(R('Start', 'p0', 0, 100, Math.round(vs.pp[0] * 100)) + R('Middle', 'p1', 0, 100, Math.round(vs.pp[1] * 100)) + R('End', 'p2', 0, 100, Math.round(vs.pp[2] * 100)));
           hs += row(L2('Fill') + GK('f', !vs.fc ? 'none' : fgg ? fgg.k : 's', true)) + (fgg ? GR('f', fgg) : row(cols('fc', vs.fc || '')));
           if (vs.fc) hs += row(R('Fill opacity', 'fo', 5, 100, Math.round((vs.fo == null ? 1 : vs.fo) * 100)));
         } else hs += row('<span class="olab2">Exact gives ends, corners, dashes, width along the path and a fill.</span>');
@@ -5684,7 +5789,9 @@
         return true;
       }
       if (tool === 'erase') { drag = { erase: true, any: false }; cursor = [p[0], p[1], opt.erase.s / Z()]; eraseAt(p); drawUi(); return true; }
-      if (tool === 'nudge') { if (opt.nudge.sc === 'sel' && !nudgeSel) o.notice('Nudge / Smooth works on the selection: pick lines with Select first, then come back.'); drag = { nudge: true, last: p, any: false }; cursor = [p[0], p[1], opt.nudge.r / Z()]; drawUi(); return true; }
+      if (tool === 'nudge') { if (opt.nudge.sc === 'sel' && !nudgeSel) o.notice('Nudge / Smooth works on the selection: pick lines with Select first, then come back.'); drag = { nudge: true, last: p, any: false }; cursor = [p[0], p[1], opt.nudge.r / Z()];
+        if (opt.nudge.m === 'width') { drag.wTap = true; self.move(p, ev); drag.wTap = false; } // (3.76, #279) a tap gives a shape, or a little rub, at once
+        drawUi(); return true; }
       if (tool === 'fill') {
         if (opt.fill.m === 'lasso') drag = { lasso: [p], fillShape: true };
         else drag = { tap: p, t: Date.now() };
@@ -5692,6 +5799,22 @@
       }
       return false;
     };
+    // (3.76, #279) Nudge › Width on one item under the circle: rub it thicker or thinner, or give the line a shape (once a stroke)
+    function widthAt(it, p, R, k, mv) {
+      if (it.t !== 's' || !it.p) return;
+      if (it.cv && !vsOf(it)) { // a curve with the pen look is drawn again from its points at every edit: widths would not last
+        if (!drag.toldCv && hits(it, p[0], p[1], R)) { drag.toldCv = true; o.notice('Width works on pen lines and vector paths. For this curve: Select › To pen line, or Vector › Look › Exact.'); }
+        return;
+      }
+      var wk = opt.nudge.w || 'thick';
+      if (wk === 'thick' || wk === 'thin') {
+        if (!(mv > 0) || !hits(it, p[0], p[1], R)) return;
+        var tw = own(it); if (widthRub(tw, p[0], p[1], R, k, wk === 'thick' ? 1 : -1, mv)) { drag.any = true; patch([tw]); }
+        return;
+      }
+      var dn = drag.shaped || (drag.shaped = {}); if (dn[it.id] || !hits(it, p[0], p[1], R)) return;
+      dn[it.id] = 1; var ts = own(it); if (widthShape(ts, wk)) { drag.any = true; patch([ts]); }
+    }
     self.move = function (p, ev, pts, pred) {
       if (!drag) {
         if (ev.pointerType !== 'touch' && (tool === 'erase' || tool === 'nudge')) { cursor = [p[0], p[1], (tool === 'erase' ? opt.erase.s : opt.nudge.r) / Z()]; drawUi(); }
@@ -5802,6 +5925,7 @@
             if (nsc === 'sel' && !(nudgeSel && nudgeSel[it.id])) return;
             var b = itemBox(it);
             if (p[0] < b.x - R || p[0] > b.x + b.w + R || p[1] < b.y - R || p[1] > b.y + b.h + R) return;
+            if (opt.nudge.m === 'width') { widthAt(it, p, R, k, drag.wTap ? R * 0.25 : Math.hypot(dx, dy)); return; } // (3.76, #279)
             if (it.cv) { // (3.42) a curve doesn't bend: the control point (or line end) nearest takes the whole move
               if (opt.nudge.m === 'smooth') { // (#255) say why nothing changes, once a stroke
                 if (!drag.toldCv && hits(it, p[0], p[1], R)) { drag.toldCv = true; o.notice('Smooth works on pen lines. A curve is shaped by its points: use Nudge or Vector › Nodes.'); }
@@ -6318,5 +6442,5 @@
   }
   function boundsOf(layers) { var all = []; layers.forEach(function (l) { all = all.concat(l.items); }); return unionBox(all); }
   window.QNInk = { inkText: inkText, inkPieces: inkPieces, recognize: recognize, pictureAuto: pictureAuto, Engine: Engine, addDefs: addDefs, defs: DEFS, itemSvg: function (it) { return itemSvg(it); }, patternDef: patternDef, widthOf: widthOf, shiftAll: shiftAll, freshIds: freshIds, boundsOf: boundsOf, svgFor: function (layers, prefix, dx, dy, plain) { return markup(layers, prefix, dx, dy, plain); }, normalize: normalize, hasInk: hasInk, toJSON: toJSON, thumb: thumb, BRUSH: BRUSH, BLENDS: BLENDS, newLayer: newLayer,
-    _test: { slice: slice, nudge: nudge, smooth: smooth, floodOutline: floodOutline, trace: trace, hits: hits, inPoly: inPoly } };
+    _test: { slice: slice, nudge: nudge, smooth: smooth, wRel: wRel, wTake: wTake, widthRub: widthRub, widthShape: widthShape, outline: outline, floodOutline: floodOutline, trace: trace, hits: hits, inPoly: inPoly } };
 })();
