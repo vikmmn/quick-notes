@@ -3271,21 +3271,21 @@
       if (k === 'clip') { abPut(abList().map(function (x) { return x.id === a.id ? abWith(x, { cl: a.cl ? null : 1 }) : x; })); render(); commit(); o.notice(a.cl ? 'Everything on it shows whole again.' : 'Clipped: only what is inside its edge shows. Drag things back in to see them.'); return; } // (3.65, #147)
       if (o.artboard) { var ar = abR(a); o.artboard(k, { id: a.id, n: abNm(a), x: ar.x, y: ar.y, w: ar.w, h: ar.h }); }
     });
-    // The name label: with the Artboard tool, a drag moves it at once; with any other tool, hold it still a moment, then drag.
+    // The name label: with the Artboard, Paper and Select tools, a drag moves it at once (3.77, #264); with any other tool, hold it still a moment, then drag.
     // A tap picks it (and switches to the Artboard tool, for its handles and bar).
     abHostEl.addEventListener('pointerdown', function (e) {
       var b = e.target.closest('.ab-label'); if (!b || !o.toPage) return;
       if (o.labelDown && o.labelDown(e, abGet(b.dataset.ab))) { e.stopPropagation(); return; } // (3.63) Connect: a line starts here
       e.stopPropagation(); e.preventDefault();
       try { b.setPointerCapture(e.pointerId); } catch (x) {}
-      var L = abLab = { id: b.dataset.ab, pid: e.pointerId, p0: o.toPage(e.clientX, e.clientY), sx: e.clientX, sy: e.clientY, held: tool === 'artboard', el: b, d: null, no: false };
+      var L = abLab = { id: b.dataset.ab, pid: e.pointerId, p0: o.toPage(e.clientX, e.clientY), sx: e.clientX, sy: e.clientY, held: tool === 'artboard' || tool === 'lasso' || !!(o.labelNow && o.labelNow()), slack: tool !== 'artboard' && e.pointerType === 'touch' ? 8 : 4, el: b, d: null, no: false };
       if (!L.held) L.timer = setTimeout(function () { if (abLab === L && !L.no) { L.held = true; b.classList.add('held'); if (navigator.vibrate) navigator.vibrate(15); } }, 350);
     });
     abHostEl.addEventListener('pointermove', function (e) {
       var L = abLab; if (!L || e.pointerId !== L.pid || L.no) return;
       if (!L.held) { if (Math.hypot(e.clientX - L.sx, e.clientY - L.sy) > 8) { L.no = true; clearTimeout(L.timer); } return; }
       var p = o.toPage(e.clientX, e.clientY);
-      if (!L.d) { if (Math.hypot(e.clientX - L.sx, e.clientY - L.sy) < 4) return; L.d = abMoveStart(L.id, L.p0); if (!L.d) { L.no = true; return; } }
+      if (!L.d) { if (Math.hypot(e.clientX - L.sx, e.clientY - L.sy) < L.slack) return; L.d = abMoveStart(L.id, L.p0); if (!L.d) { L.no = true; return; } }
       abMoveTo(L.d, p);
     });
     function abLabUp(e) {

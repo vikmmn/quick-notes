@@ -1107,6 +1107,13 @@
     },
     gesture: function (g) { toast(g === 'undo' ? 'Undone' : 'Redone', null, null, 900); },
     history: function (u, r) { $('undoBtn').disabled = !u; $('redoBtn').disabled = !r; histSoon(); },
+    // (3.77, #263/#264) The Paper tool: a double tap on empty space adds paper, the kind last added (on this visit, else the newest in the note, else Sticky). Nothing is saved for it.
+    paperOn: function () { return PREF.tool === 'paper'; },
+    paperTap: function (boxes) {
+      if (PREF.tool !== 'paper') return null;
+      var k = S.paperK; for (var i = boxes.length - 1; i >= 0 && !k; i--) k = boxes[i].st;
+      k = k || 'sticky'; return { st: k, sc: k === 'sticky' ? (PREF.stickyC || STICKY_C[0]) : null };
+    },
     histTag: function () { return PREF.tool === 'nudge' ? 'nudge:' + (INKOPT.nudge.m || 'nudge') : PREF.tool; }, // (3.51, #141) which tool made a step
     // (3.43, #152) With a drawing tool in hand (pen, curve, eraser, fill, nudge, guide), a text box doesn't take the
     // keyboard: no typing into the page and no text formatting bar. The Text tool, Hand, Lasso and Link still can.
@@ -2027,7 +2034,7 @@
         G(swatches(o.text.c, 'text')) + G(slider('Size', 'text', 'fs', 10, 200, o.text.fs) + slider('Opacity', 'text', 'o', 5, 100, o.text.o, 100)) +
         G(HINT('Tap the page to write; tap text to change it. It is part of the drawing: Lasso it to move, turn or recolour it.'));
     } else if (t === 'paper') html = paperCard() + // (3.54) Paper is its own tool (Board, All); also on the Connect card (3.57, #221: no longer on the Text card)
-        G(HINT('Add one, then drag it where you want it; stretch it from its corner. One tap picks a paper; double tap to write on it. One finger moves the page.'));
+        G(HINT('Add one, then drag it where you want it; stretch it from its corner. Double tap empty space to add one there (the kind you added last). One tap picks a paper; double tap to write on it. Drag its name to move it. One finger moves the page.'));
     else if (t === 'type') html = textCard() + // (3.57, #221) text tools only; Paper is in the Paper tool and on the Connect card
         G(HINT('One tap picks a text box (drag it to move it); double tap to type in it; double tap empty space for new text. One finger moves the page.'));
     else if (t === 'link') {
@@ -3111,7 +3118,7 @@
     if (b.dataset.vact) { if (S.canvas) S.canvas.ink().vectorAct(b.dataset.vact, b.dataset.v); return; } // (3.64) a dimmed one says what it needs
     if (b.dataset.eyek) { var ek = b.dataset.eyek; eyedrop(function (c) { INKOPT[ek].c = c; noteColour(c); applyInk(); savePref(); setTool(PREF.tool); }); return; }
     if (b.dataset.sw) { INKOPT[b.dataset.sw].c = b.dataset.c; noteColour(b.dataset.c); applyInk(); savePref(); return setTool(PREF.tool); }
-    if (b.dataset.pnew) { S.canvas.addPaper(b.dataset.pnew, b.dataset.pnew === 'sticky' ? (PREF.stickyC || STICKY_C[0]) : null); return setTool(PREF.tool === 'paper' ? 'paper' : 'type'); }
+    if (b.dataset.pnew) { S.paperK = b.dataset.pnew; S.canvas.addPaper(b.dataset.pnew, b.dataset.pnew === 'sticky' ? (PREF.stickyC || STICKY_C[0]) : null); setTool(PREF.tool === 'paper' ? 'paper' : 'type'); showOpts(false); return; } // (3.77, #262) the card closes: the new paper is in view, ready to type on
     if (b.dataset.pset != null) { if (!S.canvas.paper(b.dataset.pset, b.dataset.pset === 'sticky' ? (PREF.stickyC || STICKY_C[0]) : null)) toast('Pick or type in a text box first.'); return setTool(PREF.tool === 'paper' ? 'paper' : 'type'); }
     if (b.dataset.pcol) { PREF.stickyC = b.dataset.pcol; savePref(); var pc = S.canvas.paperOf && S.canvas.paperOf(); if (pc && pc.st === 'sticky') S.canvas.paper('sticky', b.dataset.pcol); return setTool(PREF.tool === 'paper' ? 'paper' : 'type'); }
     if (b.dataset.lnke != null) { PREF.linkE = b.dataset.lnke; savePref(); return setTool('link'); }
