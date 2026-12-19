@@ -4182,10 +4182,12 @@
       var sc = pts.map(function (q) { return o.toScreen(q[0], q[1]); }), xs = sc.map(function (q) { return q[0]; }), ys = sc.map(function (q) { return q[1]; });
       var x0 = Math.min.apply(null, xs), x1 = Math.max.apply(null, xs), y0 = Math.min.apply(null, ys), y1 = Math.max.apply(null, ys), w = nbSize[0], h = nbSize[1], g = 26, W = nbObs.W, H = nbObs.H;
       var fx = function (x) { return Math.max(6, Math.min(W - w - 6, x)); }, fy = function (y) { return Math.max(6, Math.min(H - h - 6, y)); }, mx = fx((x0 + x1 - w) / 2), my = fy((y0 + y1 - h) / 2);
-      var best = null, bs = Infinity;
+      var best = null, bs = Infinity, lp = (byId((vedit || cedit).id) || { it: {} }).it.p || [], see = []; // and, where it can, not on the line being edited
+      for (var li = 0, ls = Math.max(1, Math.ceil(lp.length / 60)); li < lp.length; li += ls) see.push(o.toScreen(lp[li][0], lp[li][1]));
       [[mx, y1 + g], [mx, y0 - g - h], [x1 + g, my], [x0 - g - w, my]].concat(nbObs.r.reduce(function (l, r) { l.push([r[0] - w, y1 + g], [r[0] - w, y0 - g - h], [r[2], y1 + g], [r[2], y0 - g - h]); return l; }, [])).forEach(function (c, i) { // under, over, beside; then the same next to whatever is in the way
         var x = fx(c[0]), y = fy(c[1]), over = 0;
         nbObs.r.concat([[x0 - 14, y0 - 14, x1 + 14, y1 + 14]]).forEach(function (r) { over += Math.max(0, Math.min(x + w, r[2]) - Math.max(x, r[0])) * Math.max(0, Math.min(y + h, r[3]) - Math.max(y, r[1])); });
+        see.forEach(function (q) { if (q[0] > x - 6 && q[0] < x + w + 6 && q[1] > y - 6 && q[1] < y + h + 6) over += 12; });
         var sco = over * 10 + i; if (sco < bs) { bs = sco; best = [x, y]; }
       });
       nodeBar.style.left = Math.round(best[0]) + 'px'; nodeBar.style.top = Math.round(best[1]) + 'px';
