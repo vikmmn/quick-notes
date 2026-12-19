@@ -1220,7 +1220,8 @@
       if (!gest.moved) {
         for (var k in touches) if (Math.hypot(touches[k].x - touches[k].x0, touches[k].y - touches[k].y0) > 12) gest.moved = true;
         if (!gest.moved) return; // still could be a tap
-        startPair(); // start measuring from here, so the page doesn't jump
+        // (3.77, #254) measured from where the two fingers came down, not from here: the page catches up with the short wait at
+        // once, and what was under each finger stays under it
       }
       var p = pairNow(), v0 = gest.v0;
       var c1 = [(p[0][0] + p[1][0]) / 2, (p[0][1] + p[1][1]) / 2];
@@ -1228,12 +1229,14 @@
       var dA = Math.atan2(p[1][1] - p[0][1], p[1][0] - p[0][0]) - gest.a0;
       dA = Math.atan2(Math.sin(dA), Math.cos(dA));
       // Turning only starts after a clear twist, so zooming and moving never turn the page by accident.
-      if (rotateOn && !gest.rotOn && Math.abs(dA) > 0.3) { gest.rotOn = true; gest.rotOff = dA; }
+      if (rotateOn && !view.lk && !gest.rotOn && Math.abs(dA) > 0.3) { gest.rotOn = true; gest.rotOff = dA; gest.rotAt = Date.now(); }
+      var late = gest.rotOff ? Math.max(0, 1 - (Date.now() - gest.rotAt) / 120) : 0; // (3.77, #254) then it turns as far as the fingers have, over the next tenth of a second
+      if (gest.rotOff && late) { var gg = gest; requestAnimationFrame(function () { if (gest === gg && tcount() >= 2) moveGesture(); }); } else gest.rotOff = 0;
       if (view.lk) { // locked: two fingers only move, along the page's lines or columns
         var lt = axisLock(c1[0] - gest.c0[0], c1[1] - gest.c0[1], gest, c1[0] - gest.c0[0], c1[1] - gest.c0[1]);
         view.x = v0.x + lt[0]; view.y = v0.y + lt[1]; gest.transformed = false; applyView(); return;
       }
-      var r = v0.r + (gest.rotOn ? dA - gest.rotOff : 0), z = clampZ(v0.z * d1 / gest.d0);
+      var r = v0.r + (gest.rotOn ? dA - gest.rotOff * late * late : 0), z = clampZ(v0.z * d1 / gest.d0);
       // Keep the page point that was under the fingers under the fingers.
       var dx = gest.c0[0] - v0.x, dy = gest.c0[1] - v0.y, c = Math.cos(-v0.r), sn = Math.sin(-v0.r);
       var wx = (dx * c - dy * sn) / v0.z, wy = (dx * sn + dy * c) / v0.z;
