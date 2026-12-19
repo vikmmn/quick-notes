@@ -1614,19 +1614,6 @@
     for (var i = 1; i < p.length; i++) if (segDist(x, y, p[i - 1][0], p[i - 1][1], p[i][0], p[i][1]) <= w) return true;
     return false;
   }
-  // Adds points on segments near (x, y), so cuts and nudges are smooth and precise.
-  function densify(p, x, y, R, step) {
-    var out = [p[0]];
-    for (var i = 1; i < p.length; i++) {
-      var a = p[i - 1], b = p[i], len = Math.hypot(b[0] - a[0], b[1] - a[1]);
-      if (len > step && segDist(x, y, a[0], a[1], b[0], b[1]) <= R) {
-        var n = Math.ceil(len / step);
-        for (var k = 1; k < n; k++) { var t = k / n; out.push([a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t, a[2] + ((b[2] || 0.5) - (a[2] || 0.5)) * t]); }
-      }
-      out.push(b);
-    }
-    return out;
-  }
   // The slicer: removes the part of a stroke under the eraser, leaving the rest as separate strokes.
   function slice(it, x, y, r) {
     // The line keeps its own points; only where it crosses the edge of the eraser's circle is a point added. (Before 3.18
@@ -1717,15 +1704,72 @@
   // (For text, its corners: looking at them is fine, but moving text is done with x and y.)
   function eachPoint(it, fn) { if (it.t === 'b') it.k.forEach(function (p) { eachPoint(p, fn); }); else if (it.t === 'f') it.d.forEach(function (ring) { ring.forEach(fn); }); else if (boxy(it)) textCorners(it).forEach(fn); else it.p.forEach(fn); }
   function shiftItem(it, dx, dy) { if (it.t === 'b') { it.k.forEach(function (p) { shiftItem(p, dx, dy); invalidate(p); }); return; } if (boxy(it)) { it.x += dx; it.y += dy; if (it.tp && it.tp.k) { shiftItem(it.tp.k, dx, dy); it.tp = Object.assign({}, it.tp); } } else { eachPoint(it, function (q) { q[0] += dx; q[1] += dy; }); if (it.cv) { it.cv.c = it.cv.c.map(function (q) { return [q[0] + dx, q[1] + dy]; }); delete it.cva; } } }
-  function nudge(it, x, y, dx, dy, R, k) {
-    if (it.t !== 'f') it.p = densify(it.p, x, y, R, Math.max(2, R / 10));
-    var moved = false;
-    eachPoint(it, function (q) {
-      var d = Math.hypot(q[0] - x, q[1] - y);
-      if (d < R) { var w = Math.pow(1 - d / R, 2) * k; q[0] += dx * w; q[1] += dy * w; moved = true; }
+  // ---- (3.77, #250/#251) Nudge: grab and pull. What is under the circle when the pen touches down is held and follows the
+  // pen's whole move; the pull fades along the line from the spot that was grabbed (never straight across to another part of
+  // the same line lying close by). Every move is worked out from the line as it was when grabbed, so nothing slips behind the
+  // pen and pulling back gives the line back exactly.
+  function pullW(t, k) { return t < 1 ? Math.pow(0.5 + 0.5 * Math.cos(Math.PI * t), 0.8 / Math.max(0.05, k)) : 0; } // round on top and as soft at the edge; Strength: how broad the top is
+  // One line (shut: 0 open, 1 a ring of a fill, 2 a pen line drawn back to its start): its points, with more added near the
+  // spot, and for each point that moves [its number, x, y, how far along the line it is from the spot]. null: not under the circle.
+  function pullLine(P, tl, shut, x, y, R) {
+    var n = P.length, m = shut === 1 ? n : n - 1, step = Math.max(R / 12, 0.2), best = Infinity, g = 0, L = [0], out = [], ot = tl ? [] : null, mv = [], i, j;
+    if (n === 1) best = Math.hypot(P[0][0] - x, P[0][1] - y);
+    for (i = 0; i < m; i++) {
+      var a = P[i], b = P[(i + 1) % n], vx = b[0] - a[0], vy = b[1] - a[1], l2 = vx * vx + vy * vy, l = Math.sqrt(l2);
+      var t = l2 ? Math.max(0, Math.min(1, ((x - a[0]) * vx + (y - a[1]) * vy) / l2)) : 0, d = Math.hypot(a[0] + vx * t - x, a[1] + vy * t - y);
+      if (d < best) { best = d; g = L[i] + l * t; }
+      L.push(L[i] + l);
+    }
+    if (best >= R) return null;
+    var T = L[L.length - 1] + (shut === 2 ? Math.hypot(P[0][0] - P[n - 1][0], P[0][1] - P[n - 1][1]) : 0);
+    var add = function (q, tv, at) { var s = Math.abs(at - g); if (shut) s = Math.min(s, T - s); if (s < R) mv.push([out.length, q[0], q[1], s]); out.push(q); if (ot) ot.push(tv); };
+    for (i = 0; i < n; i++) {
+      var u = P[i]; add(u.slice(), tl && tl[i], L[i]); if (i >= m) continue;
+      var v = P[(i + 1) % n], len = L[i + 1] - L[i]; if (len <= step) continue;
+      var lo = L[i], hi = L[i + 1], near = function (c) { return lo < c + R && hi > c - R; };
+      if (!near(g) && !(shut && (near(g - T) || near(g + T)))) continue;
+      var N = Math.min(600, Math.ceil(len / step));
+      for (j = 1; j < N; j++) {
+        var f = j / N, at = lo + len * f, ds = Math.abs(at - g); if (shut) ds = Math.min(ds, T - ds); if (ds > R + step) continue;
+        var q = [u[0] + (v[0] - u[0]) * f, u[1] + (v[1] - u[1]) * f];
+        if (u.length > 2) q.push(wNum(u) + (wNum(v) - wNum(u)) * f);
+        if (u[3] != null) q.push(u[3] + ((v[3] == null ? u[3] : v[3]) - u[3]) * f);
+        add(q, tl && tl[i] + (tl[(i + 1) % n] - tl[i]) * f, at);
+      }
+    }
+    return { P: out, tl: ot, d: best, mv: mv };
+  }
+  function pullHold(it, x, y, R) { // what of this pen line or fill is held at (x, y) (d: how near it lies), or null
+    if (it.t === 'f') {
+      var d = Infinity, rings = it.d.map(function (ring) { var h = ring.length ? pullLine(ring, null, 1, x, y, R) : null; if (h && h.d < d) d = h.d; return h; });
+      return d < R ? { rings: rings, d: d } : null;
+    }
+    var P = it.p, n = P ? P.length : 0; if (!n) return null;
+    var tl = Array.isArray(it.tl) && it.tl.length === n ? it.tl : null, gap = Math.hypot(P[0][0] - P[n - 1][0], P[0][1] - P[n - 1][1]);
+    var h1 = pullLine(P, tl, n > 3 && gap <= Math.max(3, widthOf(it)) && wAlong(P)[n - 1] > gap * 4 ? 2 : 0, x, y, R); // a loop drawn back to its start stays shut
+    return h1 && { line: h1, d: h1.d };
+  }
+  function pullSolid(it, H, x, y, R) { // a fill held with no line: its area moves as one piece, both edges of a narrow part together
+    H.solid = true; if (hits(it, x, y, 0)) H.d = 0;
+    H.rings = it.d.map(function (ring) {
+      var out = [], mv = [], n = ring.length, step = Math.max(R / 12, 0.2), add = function (q) { var s = Math.hypot(q[0] - x, q[1] - y); if (s < R) mv.push([out.length, q[0], q[1], s]); out.push(q); };
+      for (var i = 0; i < n; i++) {
+        var u = ring[i], v = ring[(i + 1) % n], len = Math.hypot(v[0] - u[0], v[1] - u[1]); add(u.slice());
+        if (len <= step || segDist(x, y, u[0], u[1], v[0], v[1]) >= R) continue;
+        for (var j = 1, N = Math.min(600, Math.ceil(len / step)); j < N; j++) { var q = [u[0] + (v[0] - u[0]) * j / N, u[1] + (v[1] - u[1]) * j / N]; if (Math.hypot(q[0] - x, q[1] - y) < R + step) add(q); }
+      }
+      return mv.length ? { P: out, mv: mv } : null;
     });
-    if (moved) invalidate(it);
-    return moved;
+  }
+  function pullTo(it, H, dx, dy, R, k, top) { // the held item with the pen (dx, dy) away from where it took hold; top: pullW of the nearest thing held, which follows fully
+    var run = function (h) {
+      var a = (H.solid ? 1 : pullW(h.d / R, k)) / top;
+      h.mv.forEach(function (m) { var w = Math.min(1, a * pullW(m[3] / R, k)), q = h.P[m[0]]; q[0] = m[1] + dx * w; q[1] = m[2] + dy * w; });
+      return h.P;
+    };
+    if (H.rings) it.d = it.d.map(function (ring, i) { return H.rings[i] ? run(H.rings[i]) : ring; });
+    else { it.p = run(H.line); if (H.line.tl) it.tl = H.line.tl; }
+    invalidate(it);
   }
   function smooth(it, x, y, R, k) {
     if (it.cv) return false; // (3.42) a curve's shape is its points: Smooth leaves it alone
@@ -5799,6 +5843,36 @@
       }
       return false;
     };
+    // (3.77, #250/#251) Nudge: the first move takes hold of what lay under the circle when the pen touched down (or, if that was
+    // empty page, of the first things the circle comes to); from then on only those follow the pen.
+    function pull(p, R, k, nsc) {
+      var H = drag.hold0, x = drag.last[0], y = drag.last[1], near = Infinity;
+      if (!H) {
+        H = [];
+        layers.forEach(function (l) {
+          if (!editable(l)) return;
+          l.items.forEach(function (it) {
+            if (boxy(it) || it.t === 'b') return; // nudging bends lines; text, images and shapes are moved with Select
+            if (nsc === 'first' && it.id !== drag.only) return;
+            if (nsc === 'sel' && !(nudgeSel && nudgeSel[it.id])) return;
+            var b = itemBox(it); if (x < b.x - R || x > b.x + b.w + R || y < b.y - R || y > b.y + b.h + R) return;
+            if (it.cv) { var gi = CV().nearest(it.cv, x, y, R); if (gi >= 0) H.push({ it: it, gi: gi }); return; } // (3.42) a curve doesn't bend: its nearest control point (or line end) takes the whole move
+            var h = pullHold(it, x, y, R); if (h) H.push({ it: it, h: h });
+          });
+        });
+        if (!H.length) return;
+        if (!H.some(function (e) { return e.h && e.h.line; })) H.forEach(function (e) { if (e.h) pullSolid(e.it, e.h, x, y, R); });
+        H.forEach(function (e) { if (e.h && e.h.d < near) near = e.h.d; });
+        H.top = Math.max(1e-200, pullW(near / R, k)); H.R = R; H.x = x; H.y = y; drag.hold0 = H;
+      }
+      H.forEach(function (e) {
+        var t = e.it = own(e.it);
+        if (e.h) pullTo(t, e.h, p[0] - H.x, p[1] - H.y, H.R, k, H.top);
+        else { CV().movePt(t.cv, e.gi, p[0] - x, p[1] - y); delete t.cva; cvApply(t); invalidate(t); }
+        patch([t]);
+      });
+      drag.any = true;
+    }
     // (3.76, #279) Nudge › Width on one item under the circle: rub it thicker or thinner, or give the line a shape (once a stroke)
     function widthAt(it, p, R, k, mv) {
       if (it.t !== 's' || !it.p) return;
@@ -5917,6 +5991,7 @@
             for (var ii = l0.items.length - 1; ii >= 0; ii--) { var c0 = l0.items[ii]; if (!boxy(c0) && c0.t !== 'b' && hits(c0, drag.last[0], drag.last[1], R)) { drag.only = c0.id; break; } } }
           if (!drag.only) { drag.last = p; drawUi(); return; }
         }
+        if (opt.nudge.m !== 'smooth' && opt.nudge.m !== 'width') { pull(p, R, k, nsc); drag.last = p; drawUi(); return; } // (3.77, #250/#251)
         layers.forEach(function (l) {
           if (!editable(l)) return;
           l.items.forEach(function (it) {
@@ -5926,18 +6001,12 @@
             var b = itemBox(it);
             if (p[0] < b.x - R || p[0] > b.x + b.w + R || p[1] < b.y - R || p[1] > b.y + b.h + R) return;
             if (opt.nudge.m === 'width') { widthAt(it, p, R, k, drag.wTap ? R * 0.25 : Math.hypot(dx, dy)); return; } // (3.76, #279)
-            if (it.cv) { // (3.42) a curve doesn't bend: the control point (or line end) nearest takes the whole move
-              if (opt.nudge.m === 'smooth') { // (#255) say why nothing changes, once a stroke
-                if (!drag.toldCv && hits(it, p[0], p[1], R)) { drag.toldCv = true; o.notice('Smooth works on pen lines. A curve is shaped by its points: use Nudge or Vector › Nodes.'); }
-                return;
-              }
-              var gr = drag.grab || (drag.grab = {}), gi = gr[it.id];
-              if (gi == null) { gi = gr[it.id] = CV().nearest(it.cv, drag.last[0], drag.last[1], R); }
-              if (gi < 0) return;
-              var tc = own(it); CV().movePt(tc.cv, gi, dx, dy); delete tc.cva; cvApply(tc); invalidate(tc); drag.any = true; patch([tc]); return;
+            if (it.cv) { // (#255) say why nothing changes, once a stroke
+              if (!drag.toldCv && hits(it, p[0], p[1], R)) { drag.toldCv = true; o.notice('Smooth works on pen lines. A curve is shaped by its points: use Nudge or Vector › Nodes.'); }
+              return;
             }
             var t = own(it);
-            if (opt.nudge.m === 'smooth' ? smooth(t, p[0], p[1], R, k) : nudge(t, drag.last[0], drag.last[1], dx, dy, R, k)) { drag.any = true; patch([t]); }
+            if (smooth(t, p[0], p[1], R, k)) { drag.any = true; patch([t]); }
           });
         });
         drag.last = p; drawUi(); return;
@@ -6442,5 +6511,5 @@
   }
   function boundsOf(layers) { var all = []; layers.forEach(function (l) { all = all.concat(l.items); }); return unionBox(all); }
   window.QNInk = { inkText: inkText, inkPieces: inkPieces, recognize: recognize, pictureAuto: pictureAuto, Engine: Engine, addDefs: addDefs, defs: DEFS, itemSvg: function (it) { return itemSvg(it); }, patternDef: patternDef, widthOf: widthOf, shiftAll: shiftAll, freshIds: freshIds, boundsOf: boundsOf, svgFor: function (layers, prefix, dx, dy, plain) { return markup(layers, prefix, dx, dy, plain); }, normalize: normalize, hasInk: hasInk, toJSON: toJSON, thumb: thumb, BRUSH: BRUSH, BLENDS: BLENDS, newLayer: newLayer,
-    _test: { slice: slice, nudge: nudge, smooth: smooth, wRel: wRel, wTake: wTake, widthRub: widthRub, widthShape: widthShape, outline: outline, floodOutline: floodOutline, trace: trace, hits: hits, inPoly: inPoly } };
+    _test: { slice: slice, pullHold: pullHold, pullSolid: pullSolid, pullTo: pullTo, pullW: pullW, smooth: smooth, wRel: wRel, wTake: wTake, widthRub: widthRub, widthShape: widthShape, outline: outline, floodOutline: floodOutline, trace: trace, hits: hits, inPoly: inPoly } };
 })();

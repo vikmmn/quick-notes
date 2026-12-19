@@ -2010,7 +2010,7 @@
         G(HINT('Works on') + chip('All under the circle', 'data-set="nudge.sc" data-v="all"', (o.nudge.sc || 'all') === 'all') + // (3.50.0, #139/#140)
           chip('First thing touched', 'data-set="nudge.sc" data-v="first" title="Only the line the circle touched first in each stroke"', o.nudge.sc === 'first') +
           chip('Only the selection', 'data-set="nudge.sc" data-v="sel" title="Pick lines with Select first, then choose Nudge / Smooth: only those change"', o.nudge.sc === 'sel')) +
-        (o.nudge.m === 'width' ? G(HINT('Width: Thicker and Thinner change a line where you rub; the shapes change the whole line the circle touches. Works on pen lines and vector paths.')) : '');
+        (o.nudge.m === 'width' ? G(HINT('Width: Thicker and Thinner change a line where you rub; the shapes change the whole line the circle touches. Works on pen lines and vector paths.')) : : o.nudge.m === 'smooth' ? '' : G(HINT('Nudge: what is under the circle when you touch down follows your pen, and the pull fades along the line. Reach: how far along. Strength: how broad the pull is.')));
     } else if (t === 'fill') {
       html = G(chip('Draw a shape', 'data-k="fill" data-m="lasso"', o.fill.m === 'lasso') + chip('Tap an area', 'data-k="fill" data-m="tap"', o.fill.m === 'tap')) +
         G(swatches(o.fill.c, 'fill')) + '<div class="osec">Pattern</div>' + G(styleChips('fill', o.fill.pt, 'data-pt')) +
