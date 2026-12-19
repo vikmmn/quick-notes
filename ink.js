@@ -2929,7 +2929,7 @@
       h = abSvg() + h; // (3.52, #145) artboard edges under the rest of the overlay
       fillPreview(fillLp);
       if (h !== uiLast) { ui.innerHTML = h; uiLast = h; } // (3.44.4, #175) unchanged: not written again (this runs on every frame the view moves)
-      placeBar(); abLabels(); abPlaceBar();
+      placeBar(); abLabels(); abPlaceBar(); placeNodeBar();
     }
     // (3.48.0, #175) Only when the size really changes: setting the same width again still made the browser lay out every
     // line of the page at the next measurement (after each layer tap, stroke or undo on a busy page).
@@ -4145,6 +4145,51 @@
     self.vectorState = vInfo;
     self.vectorStop = function () { if (vedit) vEnd(); if (cedit && tool === 'vector') { cStop(); curveInfo(); } };
     self.editPath = function (id) { var e = byId(id); if (!e || !e.it.cv) return; vStart(e.it); vInfo('node'); drawUi(); };
+    // (3.77, #258) A small bar beside the picked nodes (or points): Sharp, Smooth, Symmetric, Delete, Break. The card keeps them all too.
+    var nodeBar = document.createElement('div'), nbKey = '', nbSize = null, nbObs = null, nbAt = 0; nodeBar.className = 'inkbar nodebar hidden'; (o.uiHost || stage).appendChild(nodeBar);
+    nodeBar.addEventListener('pointerdown', function (e) { e.stopPropagation(); });
+    nodeBar.addEventListener('click', function (e) { var b = e.target.closest('button'); if (b) self.vectorAct(b.dataset.nb, b.dataset.v); });
+    setTimeout(function () { barTips(nodeBar); }, 0); // set up further down
+    function nodeBarHide() { if (nbKey) { nbKey = ''; nodeBar.classList.add('hidden'); hideTip(); } }
+    function placeNodeBar() {
+      if (tool !== 'vector' || (drag && drag.vec && drag.far) || !o.toScreen) return nodeBarHide();
+      var pts = null, key = '', brk = false;
+      if (vedit && !vedit.build && vedit.picks.length) {
+        var s = vN(), pk = s ? vedit.picks.filter(function (k) { return s.n[k]; }) : []; if (!pk.length) return nodeBarHide();
+        var ty = s.n[pk[0]].t; if (!pk.every(function (k) { return s.n[k].t === ty; })) ty = '';
+        brk = pk.length === 1 && (s.cl || (pk[0] > 0 && pk[0] < s.n.length - 1)); key = 'v' + ty + brk; pts = [];
+        pk.forEach(function (k) { pts.push(s.n[k].a); if (pk.length < 4) pts.push(s.n[k].i, s.n[k].o); });
+      } else if (cedit && !cedit.building && (cedit.picks || []).length) {
+        var ce = cAct(), cv = ce && ce.it.cv, pc = cv ? cedit.picks.filter(function (i) { return cv.c[i]; }) : []; if (!pc.length) return nodeBarHide();
+        brk = pc.length === 1 && !!(cv.cl || (pc[0] > 0 && pc[0] < cv.c.length - 1)); key = 'c' + brk; pts = pc.map(function (i) { return cv.c[i]; });
+      } else return nodeBarHide();
+      if (key !== nbKey) {
+        var B = function (act, v, name, d, on, off) { return '<button type="button" class="ib" data-nb="' + act + '"' + (v ? ' data-v="' + v + '" aria-pressed="' + on + '"' : '') + (off ? ' style="opacity:.4"' : '') + ' data-tip="' + name + '" aria-label="' + name + '"><svg viewBox="0 0 24 24" width="21" height="21" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">' + d + '</svg></button>'; };
+        nodeBar.innerHTML = (key.charAt(0) === 'v' ? B('type', 'c', 'Sharp', '<path d="M4 20L12 7l8 13"/><path d="M12 3l3.2 3.5L12 10 8.8 6.5z" fill="var(--surface)"/>', ty === 'c') +
+            B('type', 's', 'Smooth', '<path d="M3 20C4 10 8 7 12 7s8 3 9 13"/><path d="M6 7h13" stroke-width="1.2"/><circle cx="12" cy="7" r="3" fill="var(--surface)"/>', ty === 's') +
+            B('type', 'y', 'Symmetric', '<path d="M3 20C4 10 8 7 12 7s8 3 9 13"/><path d="M3 7h18" stroke-width="1.2"/><circle cx="12" cy="7" r="3" fill="var(--surface)"/><circle cx="3" cy="7" r="1.2" fill="currentColor"/><circle cx="21" cy="7" r="1.2" fill="currentColor"/>', ty === 'y') : '') +
+          B('del', '', 'Delete', '<path d="M4 7h16M10 11v6M14 11v6M6 7l1 13h10l1-13M9 7V4h6v3"/>') +
+          B('break', '', brk ? 'Break: opens the path here' : 'Break (pick one node between the ends)', '<path d="M3 17c3-6 5-8 7-9M21 17c-3-6-5-8-7-9"/><path d="M10.5 3.5l3 9" stroke-dasharray="2 2"/>', false, !brk);
+        nodeBar.classList.remove('hidden'); nbKey = key; nbSize = [nodeBar.offsetWidth, nodeBar.offsetHeight]; nbObs = null;
+      }
+      var host = o.uiHost || stage, now = Date.now();
+      if (!nbObs || now - nbAt > 400) { // what to keep clear of, not measured again on every frame of a pan or a pinch
+        var hr = host.getBoundingClientRect(); nbAt = now; nbObs = { W: host.clientWidth, H: host.clientHeight, r: [] };
+        [].slice.call(document.querySelectorAll('#penOpts:not(.hidden), #toolQuick:not(.hidden), #tools:not(.hidden) .tool-row, .tl-wheel:not(.mini), .tl-wscol, .tl-wslayers')).forEach(function (e) {
+          var r = e.getBoundingClientRect(); if (r.width && r.height && getComputedStyle(e).display !== 'none') nbObs.r.push([r.left - hr.left - 6, r.top - hr.top - 6, r.right - hr.left + 6, r.bottom - hr.top + 6]);
+        });
+      }
+      var sc = pts.map(function (q) { return o.toScreen(q[0], q[1]); }), xs = sc.map(function (q) { return q[0]; }), ys = sc.map(function (q) { return q[1]; });
+      var x0 = Math.min.apply(null, xs), x1 = Math.max.apply(null, xs), y0 = Math.min.apply(null, ys), y1 = Math.max.apply(null, ys), w = nbSize[0], h = nbSize[1], g = 26, W = nbObs.W, H = nbObs.H;
+      var fx = function (x) { return Math.max(6, Math.min(W - w - 6, x)); }, fy = function (y) { return Math.max(6, Math.min(H - h - 6, y)); }, mx = fx((x0 + x1 - w) / 2), my = fy((y0 + y1 - h) / 2);
+      var best = null, bs = Infinity;
+      [[mx, y1 + g], [mx, y0 - g - h], [x1 + g, my], [x0 - g - w, my]].concat(nbObs.r.reduce(function (l, r) { l.push([r[0] - w, y1 + g], [r[0] - w, y0 - g - h], [r[2], y1 + g], [r[2], y0 - g - h]); return l; }, [])).forEach(function (c, i) { // under, over, beside; then the same next to whatever is in the way
+        var x = fx(c[0]), y = fy(c[1]), over = 0;
+        nbObs.r.concat([[x0 - 14, y0 - 14, x1 + 14, y1 + 14]]).forEach(function (r) { over += Math.max(0, Math.min(x + w, r[2]) - Math.max(x, r[0])) * Math.max(0, Math.min(y + h, r[3]) - Math.max(y, r[1])); });
+        var sco = over * 10 + i; if (sco < bs) { bs = sco; best = [x, y]; }
+      });
+      nodeBar.style.left = Math.round(best[0]) + 'px'; nodeBar.style.top = Math.round(best[1]) + 'px';
+    }
     function vectorUi() {
       var h = '', k = 1 / Z(), P = function (q) { return (q[0] + M).toFixed(1) + ' ' + (q[1] + M).toFixed(1); };
       var e = vAct(), s = e && nodesFor(e.it);
@@ -4698,23 +4743,26 @@
     var tipTimer = 0, swallow = false;
     function showTip(b) {
       var hr = (o.uiHost || stage).getBoundingClientRect(), r = b.getBoundingClientRect();
-      tipEl.textContent = b.dataset.tip; tipEl.classList.remove('hidden');
+      tipEl.textContent = b.dataset.tip || b.title; tipEl.classList.remove('hidden');
       var W = (o.uiHost || stage).clientWidth, w = tipEl.offsetWidth;
       tipEl.style.left = Math.max(6, Math.min(W - w - 6, r.left - hr.left + r.width / 2 - w / 2)) + 'px';
       tipEl.style.top = Math.max(4, r.top - hr.top - tipEl.offsetHeight - 8) + 'px';
     }
     function hideTip() { clearTimeout(tipTimer); if (tipEl) tipEl.classList.add('hidden'); }
     var tipOn = null;
+    function barTips(bar) { // the selection bar, the node bar
     bar.addEventListener('pointerover', function (e) { var b = e.target.closest('[data-tip]'); if (b && e.pointerType !== 'touch') { tipOn = b; showTip(b); } });
     // (3.37, #96) Some pens send only moves while hovering: the name shows at once then too.
     bar.addEventListener('pointermove', function (e) { if (e.pointerType === 'touch' || e.buttons) return; var b = e.target.closest('[data-tip]'); if (b && b !== tipOn) { tipOn = b; showTip(b); } });
     bar.addEventListener('pointerout', function (e) { if (e.pointerType !== 'touch') { tipOn = null; hideTip(); } });
     bar.addEventListener('pointerdown', function (e) {
-      var b = e.target.closest('[data-tip]'); swallow = false; hideTip();
-      if (b && e.pointerType === 'touch') tipTimer = setTimeout(function () { swallow = true; showTip(b); }, 450);
+      var b = e.target.closest('[data-tip], button[title]'); swallow = false; hideTip();
+      if (b && e.pointerType !== 'mouse') tipTimer = setTimeout(function () { swallow = true; showTip(b); }, 450); // (3.77, #256) the pen too, and the buttons with words
     });
-    bar.addEventListener('pointerup', function (e) { if (e.pointerType === 'touch') { clearTimeout(tipTimer); if (swallow) setTimeout(hideTip, 1200); } });
+    bar.addEventListener('pointerup', function (e) { if (e.pointerType !== 'mouse') { clearTimeout(tipTimer); if (swallow) setTimeout(hideTip, 1200); } });
     bar.addEventListener('click', function (e) { if (swallow) { swallow = false; e.stopImmediatePropagation(); } }, true);
+    }
+    barTips(bar);
     bar.addEventListener('input', function (e) { // (3.69) where the text on a path starts, its lift
       var ds = e.target.dataset; if (!sel || (ds.tpo == null && ds.tplf == null)) return;
       var v = +e.target.value; if (!isFinite(v)) return;
@@ -6345,7 +6393,7 @@
       if (any) { soon(); if (sel) { refreshBox(); drawUi(); } }
     }
     if (document.fonts && document.fonts.addEventListener) document.fonts.addEventListener('loadingdone', onFonts);
-    self.destroy = function () { clearTimeout(movT); abHostEl.remove(); abBar.remove(); var li = inkLive.indexOf(ownedNow); if (li > -1) inkLive.splice(li, 1); if (document.fonts && document.fonts.removeEventListener) document.fonts.removeEventListener('loadingdone', onFonts); };
+    self.destroy = function () { clearTimeout(movT); abHostEl.remove(); abBar.remove(); nodeBar.remove(); var li = inkLive.indexOf(ownedNow); if (li > -1) inkLive.splice(li, 1); if (document.fonts && document.fonts.removeEventListener) document.fonts.removeEventListener('loadingdone', onFonts); };
     self.bounds = function () {
       var all = []; layers.forEach(function (l) { all = all.concat(l.items); });
       var b = unionBox(all), r = b ? { r: b.x + b.w, b: b.y + b.h } : { r: 0, b: 0 };

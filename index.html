@@ -774,6 +774,7 @@ try { (function () { var p = JSON.parse(localStorage.getItem('qn-pen') || '{}'),
   .stage > .sel { z-index: 100002; }
   .inktip { position: absolute; z-index: 9; max-width: 260px; padding: 6px 10px; border-radius: 8px; background: var(--ink); color: var(--paper); font: 500 12.5px/1.3 var(--font); pointer-events: none; box-shadow: var(--shadow); }
   .inkbar .ib { width: 38px; height: 38px; min-height: 0 !important; padding: 0 !important; display: inline-grid; place-items: center; border-radius: 10px; }
+  .nodebar { flex-wrap: nowrap; gap: 2px; padding: 4px; } .nodebar .ib[aria-pressed=true] { background: var(--accent-soft); color: var(--accent); } /* (3.77, #258) beside the picked nodes */
   .inkbar .bt { font: 600 11.5px/1 var(--font); letter-spacing: .06em; text-transform: uppercase; color: var(--muted); padding: 0 6px 0 4px; width: 100%; }
   .inkbar .ptsw { padding: 3px !important; min-height: 0 !important; line-height: 0; border-radius: 9px; } .inkbar .ptsw[aria-pressed=true] { outline: 2px solid var(--accent); outline-offset: 1px; }
   /* (3.65, #147/#148) the Mask card: small pictures of what is inside (tap one to edit it), Show the shape; an artboard's Clip contents */
