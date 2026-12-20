@@ -3341,7 +3341,7 @@
       }
       return false;
     }
-    self.artboards = function () { return abList().map(function (a) { var r = abR(a); return { id: a.id, n: abNm(a), x: r.x, y: r.y, w: r.w, h: r.h, paper: a.st || '' }; }); };
+    self.artboards = function () { return abList().map(function (a) { var r = abR(a); return { id: a.id, n: abNm(a), x: r.x, y: r.y, w: r.w, h: r.h, paper: a.st || '', named: !!a.n }; }); };
     self.abSelect = function (id) { abSel = abGet(id) ? id : null; drawUi(); };
     self.abRename = function (id, n) { n = String(n || '').replace(/\s+/g, ' ').trim().slice(0, 60); if (!n || !abGet(id)) return; abPut(abList().map(function (a) { return a.id === id ? abWith(a, { n: n }) : a; })); drawUi(); commit(); };
     self.abDelete = function (id, all) {
@@ -6322,17 +6322,93 @@
     self.viewChanged = function () { if (sel || !nodeBar.classList.contains('hidden')) barHold(); picView(); drawUi(); if (lockHost.firstChild) drawLocks(); };
     self.redraw = function () { layers.forEach(function (l) { l.items.forEach(invalidate); }); lastSig = null; render(); }; // a tip, line style or pattern changed
     self.box = function () { var all = []; layers.forEach(function (l) { if (l.vis) all = all.concat(l.items); }); return unionBox(all); };
-    // Where the drawings are, coarsely (3.25; the navigator map's parts): visible items gathered into grid cells, one box per cell.
-    self.blocks = function (cell) {
-      var cells = {}, out = [];
-      layers.forEach(function (l) { if (l.vis === false) return; l.items.forEach(function (it) {
-        var b = itemBox(it); if (!b || (!b.w && !b.h)) return;
-        var k = Math.floor((b.x + b.w / 2) / cell) + ',' + Math.floor((b.y + b.h / 2) / cell), c = cells[k];
-        if (!c) cells[k] = { x: b.x, y: b.y, r: b.x + b.w, b: b.y + b.h };
-        else { c.x = Math.min(c.x, b.x); c.y = Math.min(c.y, b.y); c.r = Math.max(c.r, b.x + b.w); c.b = Math.max(c.b, b.y + b.h); }
-      }); });
-      for (var k in cells) { var c = cells[k]; out.push({ x: c.x, y: c.y, w: c.r - c.x, h: c.b - c.y }); }
-      return out;
+    // (3.82, #290) The drawings for the map, painted on a canvas with the page picture's parts (no second copy of every line on
+    // the page). Gives back a function that paints for about so many ms and says whether it is done, so a busy page never holds
+    // the app up. m: page to canvas pixels, R: the part that shows. Thin lines are drawn as their own points, a pixel wide at
+    // least. Masks, clipping artboards and clipping layers count. st.miss: pictures that are not loaded yet.
+    self.mapPaint = function (ctx, m, R, st) {
+      var k = Math.hypot(m[0], m[1]), x1 = R.x + R.w, y1 = R.y + R.h, ids = null, css = getComputedStyle(svg), cv1 = null, cv2 = null;
+      var v = function (n, d) { return css.getPropertyValue(n).trim() || d; }, inkC = v('--ink', '#202124'), surf = v('--surface', '#fff'), rule = v('--rule', '#ccc');
+      var solid = function (c) { return c && c !== 'ink' ? c : inkC; };
+      function shapeOf(id) { if (!ids) { ids = {}; layers.forEach(function (l) { l.items.forEach(function (it) { if (it.mh || CLIPSH[it.id]) ids[it.id] = it; }); }); } return ids[id]; }
+      function clipTo(c, it) {
+        var r = it.ab && CLIPAB[it.ab], mi = it.mi, n = 0;
+        if (r) { c.beginPath(); c.rect(r.x, r.y, r.w, r.h); c.clip(); }
+        while (mi && CLIPSH[mi] && n++ < 8) { var sh = shapeOf(mi); if (!sh) break; c.clip(new Path2D(maskGeo(sh)), sh.t === 'f' || sh.sp ? 'evenodd' : 'nonzero'); mi = sh.mi; }
+      }
+      function spare(c) { if (!c) c = document.createElement('canvas'); if (c.width !== ctx.canvas.width || c.height !== ctx.canvas.height) { c.width = ctx.canvas.width; c.height = ctx.canvas.height; } else { var g = c.getContext('2d'); g.setTransform(1, 0, 0, 1, 0, 0); g.clearRect(0, 0, c.width, c.height); } return c; }
+      function frame(c, it, label) { // a live window, or a picture not here yet
+        c.fillStyle = surf; c.strokeStyle = rule; c.lineWidth = 1 / k; c.fillRect(0, 0, it.w, it.h); c.strokeRect(0, 0, it.w, it.h);
+        if (label && 16 * k > 4) { c.fillStyle = inkC; c.font = '16px sans-serif'; c.fillText(label, 14, Math.min(30, it.h / 2 + 6), Math.max(10, it.w - 20)); }
+      }
+      function one(c, it, al) {
+        var a = (it.o == null ? 1 : it.o) * (it.co || 1) * al, i;
+        c.globalAlpha = a;
+        if (it.t === 'i') {
+          c.translate(it.x, it.y); if (it.r) c.rotate(it.r);
+          if (it.mk && it.mk !== 'pdf') { frame(c, it, it.ttl || ''); return; }
+          var u = imageUrl(it.src), far = u && /^https?:/i.test(u) && u.indexOf(location.origin + '/') !== 0, im = u && !far && picImage(u); // (a picture from another site would lock the canvas, and the feedback picture with it)
+          if (!im) { if (!far) st.miss = (st.miss || 0) + 1; frame(c, it); return; }
+          if (it.cp) { var q = it.cp; c.drawImage(im, q[0] * im.naturalWidth, q[1] * im.naturalHeight, (1 - q[0] - q[2]) * im.naturalWidth, (1 - q[1] - q[3]) * im.naturalHeight, 0, 0, it.w, it.h); }
+          else c.drawImage(im, 0, 0, it.w, it.h);
+          return;
+        }
+        if (it.t === 'x') {
+          c.fillStyle = solid(it.c); c.font = it.fs + 'px ' + (it.font || 'sans-serif');
+          if (tpOk(it)) { tpLayout(it).ch.forEach(function (q) { c.save(); c.translate(q.x, q.y); c.rotate(q.a * Math.PI / 180); c.fillText(q.c, 0, 0); c.restore(); }); return; }
+          c.translate(it.x, it.y); if (it.r) c.rotate(it.r);
+          String(it.txt || '').split('\n').forEach(function (l, j) { c.fillText(l, 0, it.fs * (0.93 + 1.25 * j)); });
+          return;
+        }
+        if (it.t === 'b') { combined(c, it, a); return; }
+        var B = BRUSH[it.b] || {}, col = solid(it.c), fcv = it.vs && it.vs.fc;
+        if (B.blend) c.globalCompositeOperation = B.blend;
+        if (vsOf(it)) { vecCanvas(c, it, col, solid(fcv), (it.co || 1) * al, solid); if (widthOf(it) * k < 1 && !it.vs.n) { c.lineWidth = 1 / k; c.strokeStyle = col; c.stroke(new Path2D(vecD(it))); } return; }
+        if (it.t === 's' && it.p && widthOf(it) * k < 1.6) {
+          var p = it.p, gap = 0.6 / k, lx = p[0][0], ly = p[0][1];
+          c.beginPath(); c.moveTo(lx, ly); if (p.length === 1) c.lineTo(lx + 0.01, ly);
+          for (i = 1; i < p.length; i++) if (i === p.length - 1 || Math.abs(p[i][0] - lx) + Math.abs(p[i][1] - ly) > gap) { lx = p[i][0]; ly = p[i][1]; c.lineTo(lx, ly); }
+          c.lineWidth = Math.max(1 / k, widthOf(it)); c.lineCap = c.lineJoin = 'round'; c.strokeStyle = col; c.stroke(); return;
+        }
+        var P = picPaths(it); if (!P) return;
+        var pat = it.t === 'f' && it.pt && DEFS[it.pt] && picPattern(c, it); if (it.t === 'f' && it.pt && DEFS[it.pt] && !pat) c.globalAlpha *= 0.3;
+        c.fillStyle = pat || col; c.fill(P, it.t === 'f' ? 'evenodd' : 'nonzero');
+      }
+      function combined(c, it, a) { // shapes put together: the parts over, out of or inside each other, on a canvas of their own
+        var b = itemBox(it), T = c.getTransform(), w = Math.ceil(b.w * k) + 4, h = Math.ceil(b.h * k) + 4; if (w < 2 || h < 2 || w > 4096 || h > 4096) return;
+        var t = document.createElement('canvas'); t.width = w; t.height = h; var g = t.getContext('2d');
+        it.k.forEach(function (p, i) {
+          g.save(); g.setTransform(k, 0, 0, k, 2 - b.x * k, 2 - b.y * k);
+          var t2 = null, g2 = g; if (i) { t2 = document.createElement('canvas'); t2.width = w; t2.height = h; g2 = t2.getContext('2d'); g2.setTransform(k, 0, 0, k, 2 - b.x * k, 2 - b.y * k); }
+          one(g2, p, 1); g.restore();
+          if (t2) { g.save(); g.setTransform(1, 0, 0, 1, 0, 0); g.globalAlpha = 1; g.globalCompositeOperation = { subtract: 'destination-out', intersect: 'destination-in', exclude: 'xor' }[it.op] || 'source-over'; g.drawImage(t2, 0, 0); g.restore(); }
+        });
+        if (it.op !== 'subtract' && it.op !== 'intersect') { var ld = it.k.filter(function (p) { return p.t !== 'i' && p.t !== 'b'; })[0]; if (ld || it.op === 'exclude') { g.setTransform(1, 0, 0, 1, 0, 0); g.globalAlpha = 1; g.globalCompositeOperation = 'source-in'; g.fillStyle = solid(it.c && it.c !== 'ink' ? it.c : ld && ld.c); g.fillRect(0, 0, w, h); } }
+        c.setTransform(T); c.globalAlpha = a; c.drawImage(t, b.x - 2 / k, b.y - 2 / k, w / k, h / k);
+      }
+      function item(c, it, al, lb) {
+        if (it.mh && CLIPSH[it.id]) return;
+        var b = itemBox(it); if (!b || b.x > x1 || b.y > y1 || b.x + b.w < R.x || b.y + b.h < R.y) return;
+        c.save(); c.setTransform(m[0], m[1], m[2], m[3], m[4], m[5]);
+        try { if (it.mi || it.ab) clipTo(c, it); if (lb) c.globalCompositeOperation = lb; one(c, it, al); } catch (e) {}
+        c.restore();
+      }
+      var li = 0, i = 0;
+      return function (ms) {
+        var t0 = performance.now(), n = 0;
+        for (; li < layers.length; li++, i = 0) {
+          var l = layers[li]; if (!l || !l.vis) continue;
+          var op = l.op == null ? 1 : l.op, lb = l.blend && l.blend !== 'normal' ? l.blend : '';
+          if (l.clip && li > 0) { // only where the layer below has something
+            cv1 = spare(cv1); cv2 = spare(cv2); var g1 = cv1.getContext('2d'), g2 = cv2.getContext('2d');
+            l.items.forEach(function (it) { item(g1, it, 1, ''); }); layers[li - 1].items.forEach(function (it) { item(g2, it, 1, ''); });
+            g1.save(); g1.setTransform(1, 0, 0, 1, 0, 0); g1.globalCompositeOperation = 'destination-in'; g1.drawImage(cv2, 0, 0); g1.restore();
+            ctx.save(); ctx.setTransform(1, 0, 0, 1, 0, 0); ctx.globalAlpha = op; if (lb) ctx.globalCompositeOperation = lb; ctx.drawImage(cv1, 0, 0); ctx.restore();
+          } else for (; i < l.items.length; i++) { if ((n++ & 7) === 7 && performance.now() - t0 > ms) return false; item(ctx, l.items[i], op, lb); }
+          if (performance.now() - t0 > ms && li < layers.length - 1) { li++; i = 0; return false; }
+        }
+        return true;
+      };
     };
     var nudgeSel = null; // (3.50.0, #140) what was picked when Nudge / Smooth was chosen: ids
     self.setTool = function (t) {

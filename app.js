@@ -1274,13 +1274,16 @@
       INKOPT.vector.tpl = tpl; if (pen) { INKOPT.pen.c = pen.c; INKOPT.pen.s = Math.round(pen.s * 100) / 100; INKOPT.pen.o = pen.o; }
       applyInk(); if (!live) { savePref(); if (PREF.tool === 'vector') setTool('vector'); }
     },
-    navPref: function (on) { if (!!PREF.nav !== !!on) { PREF.nav = !!on; savePref(); } }, // (3.39) the navigator button
+    navPref: function (on) { if (!!PREF.nav !== !!on) { PREF.nav = !!on; savePref(); } }, // (3.39) the map left open
+    mapBox: function (v) { // (3.82, #290) the small map's size and place, for each kind of screen
+      var k = devClass(); if (!v) return PREF.mapBox && PREF.mapBox[k]; PREF.mapBox = PREF.mapBox || {}; PREF.mapBox[k] = Object.assign(PREF.mapBox[k] || {}, v); savePref();
+    },
     imageUrl: function (src) { return isLocalRef(src) ? attachmentUrl(refName(src)) : Promise.resolve(src); },
     textLook: function (t) { Object.assign(INKOPT.text, t); savePref(); if (PREF.tool === 'text') setTool('text'); } // tapped text: the card shows its look
   };
   // (3.33, #90) While a pen line or a moved thing passes under a button, a tab, the tool rail or another floating
   // control, that control fades out; it comes back a moment after the pen or finger lifts.
-  var DODGE = '#topChrome .bar > :not(.spacer), #tabBar, #tools .tool-row, #tools .tool-opts:not(.shv), #tools .shelf, #menuFab, #viewCtl, #toolQuick, #penQuick, .qn-nav, .qn-modebtn, .qn-scrollbtn, .tl-wheel, .tl-puck, .tl-corner, .tl-pal, #fbSlotNote';
+  var DODGE = '#topChrome .bar > :not(.spacer), #tabBar, #tools .tool-row, #tools .tool-opts:not(.shv), #tools .shelf, #menuFab, #viewCtl, #toolQuick, #penQuick, .qn-map:not(.full), .qn-modebtn, .qn-scrollbtn, .tl-wheel, .tl-puck, .tl-corner, .tl-pal, #fbSlotNote';
   var dodged = [], dodgeT = 0, dodgeLast = 0, dodgeRects = null;
   function uiDodge(x, y) {
     if (x == null) {
@@ -1625,6 +1628,7 @@
       return;
     }
     if (S.view === 'note' && S.vo) { viewOnly(false); try { history.pushState({ v: 'note' }, ''); } catch (x) {} return; } // (3.81, #290) back leaves View only and stays in the note
+    if (S.view === 'note' && S.canvas && S.canvas.viewOps.mapFull(false)) { try { history.pushState({ v: 'note' }, ''); } catch (x) {} return; } // (3.82, #290) back from the full-screen map: the small one
     if (S.view === 'note') { closeNote(); showList(); }
     if (st.v === 'list') { if ((st.f || null) !== S.folder || (st.l || null) !== S.label || !!st.r !== !!S.recent) nav(st.f, st.l, undefined, st.r); return; }
     if (st.v === 'exit') { // at the start screen: back once more to leave
@@ -4021,7 +4025,7 @@
     if (PREF.ringHold !== true) return; // (3.40, #116) holding a finger on the page no longer brings the tools; the button does
     if (e.pointerType !== 'touch' || PREF.tool === 'lasso' || PREF.tool === 'type' || PREF.tool === 'paper' || e.target.closest('.box, .ProseMirror')) return;
     // (3.40, #111) Only on the page itself: a finger resting on a slider, button or bar is not a hold.
-    if (!e.target.closest('#canvasHost') || e.target.closest('button, input, label, select, textarea, a, .inkbar, .pkbar, .linkbar, .qn-side, .qn-nav, .qn-scrollbtn, .qn-modebtn, .tool-opts, #penOpts')) return;
+    if (!e.target.closest('#canvasHost') || e.target.closest('button, input, label, select, textarea, a, .inkbar, .pkbar, .linkbar, .qn-scrollbtn, .qn-modebtn, .tool-opts, #penOpts')) return;
     if (TL.hold) { clearTimeout(TL.hold.t); TL.hold = null; return; } // a second finger: a gesture, not a hold
     var h = TL.hold = { x: e.clientX, y: e.clientY, id: e.pointerId, target: e.target };
     h.t = setTimeout(function () {
@@ -4362,6 +4366,7 @@
     var tl = PREF.tl || 'rail'; if (window.QNUsage) QNUsage.layout('reset');
     if (PREF.mv) Object.keys(PREF.mv).forEach(function (k) { if (k.split('.')[0] === tl) delete PREF.mv[k]; });
     if (tl === 'wheel') delete PREF.wheelAt;
+    delete PREF.mapBox;
     if (PREF.shelf && PREF.shelf.dev) Object.keys(PREF.shelf.dev).forEach(function (k) { if (k.split('.')[0] === tl) delete PREF.shelf.dev[k]; }); // (3.79) where the shelves were put and how wide (what is on them stays)
     savePref();
     mvItems().forEach(function (it) { it.m.classList.remove('mv-free'); it.g.classList.remove('mv-flow', 'mv-box'); });
@@ -4371,7 +4376,7 @@
   // ---------- Zoom, navigator and turning ----------
   function applyViewPrefs() {
     if (!S.canvas) return;
-    S.canvas.viewOps.navigator(!!PREF.nav); S.canvas.viewOps.rotate(PREF.rotate !== false);
+    S.canvas.viewOps.map(!!PREF.nav); S.canvas.viewOps.rotate(PREF.rotate !== false);
     $('rotState').textContent = PREF.rotate !== false ? 'On' : 'Off';
     window.QNPageMode = PREF.pageMode || 'auto';
     $('pageState').textContent = { auto: 'Phone upright', on: 'Always', off: 'Never (free canvas)' }[window.QNPageMode];
@@ -4402,6 +4407,7 @@
     if (e.target !== $('voExit') || e.ctrlKey || e.metaKey) e.stopImmediatePropagation();
   }, true);
   ['paste', 'drop'].forEach(function (k) { window.addEventListener(k, function (e) { if (S.vo) { e.preventDefault(); e.stopImmediatePropagation(); } }, true); });
+  window.addEventListener('keydown', function (e) { if (e.key === 'Escape' && S.view === 'note' && S.canvas && S.canvas.viewOps.mapFull(false)) { e.preventDefault(); e.stopImmediatePropagation(); } }, true); // (3.82)
   $('compass').onclick = function () { if (S.canvas) S.canvas.viewOps.straighten(); };
   $('viewMenu').addEventListener('click', function (e) {
     var b = e.target.closest('[data-v]'); if (!b || !S.canvas) return;
@@ -7146,6 +7152,8 @@
   var A = 'var(--accent)', Y = '#f2c94c', INKC = 'var(--ink)', MUT = 'var(--muted)', SOFT = 'var(--accent-soft)', SURF = 'var(--surface)', RULE = 'var(--rule)';
   function art(inner) { return '<svg viewBox="0 0 240 140" class="wn-art" aria-hidden="true">' + inner + '</svg>'; }
   var SLIDES = [
+    { t: 'A new map of the page', d: 'The Map button opens a small live map in the corner. The frame is your screen: drag it and the page moves with it, or tap anywhere to go there; your zoom stays as it is. Pinch the map to zoom it, and move it with two fingers; a button at its top shows the whole page again. Drag the map by its name, and pull the curve at its corner to resize it. The button with four corners fills the screen: headings and sticky notes can be read, a tap takes you there, and below is a row of headings and artboards to jump to.',
+      a: art('<g transform="translate(40 0)"><rect x="8" y="10" width="144" height="120" rx="12" fill="' + SURF + '" stroke="' + INKC + '" stroke-width="2"/><path d="M20 24h26M122 20l8 8M130 20l-8 8M102 20h5M102 20v5M113 28h-5M113 28v-5" stroke="' + MUT + '" stroke-width="2.5" stroke-linecap="round" fill="none"/><path d="M8 38h144" stroke="' + MUT + '" stroke-width="1"/><path d="M22 50h24M22 57h18M112 52h26M112 59h20M96 110h28M96 117h20" stroke="' + MUT + '" stroke-width="3" stroke-linecap="round"/><rect x="22" y="78" width="16" height="13" rx="2" fill="#ffe680"/><rect x="120" y="76" width="16" height="13" rx="2" fill="#cfe5ff"/><path d="M22 112c10-14 18 10 30-6M62 58c8-12 16 12 24 0" fill="none" stroke="' + INKC + '" stroke-width="2" stroke-linecap="round"/><rect x="54" y="66" width="50" height="38" rx="5" fill="' + SOFT + '" stroke="' + A + '" stroke-width="3"/><path d="M72 85h14M79 78v14" stroke="' + A + '" stroke-width="2.5" stroke-linecap="round"/></g>') },
     { t: 'Your open notes in a list, and View only', d: 'The number after the back arrow opens a list of your open notes: the eye shows a note without leaving this one, \u00d7 closes it, and at the foot are Open a note, Close all and Reopen. The pin keeps a note as a tab: With this note (the two show each other) or Always. Settings \u203a Look \u203a Open notes brings the strip of tabs back. View only, in the zoom menu, hides every button so you can just look: move, zoom and turn. Shake the phone to start it and again to leave; a shake no longer switches Scroll and Free, that button does.',
       a: art('<circle cx="24" cy="20" r="10" fill="' + SURF + '" stroke="' + INKC + '" stroke-width="2"/><path d="M27 15l-5 5 5 5" fill="none" stroke="' + INKC + '" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/><path d="M42 12v16" stroke="' + MUT + '" stroke-width="2"/><rect x="50" y="10" width="34" height="20" rx="10" fill="' + SOFT + '"/><text x="67" y="25" text-anchor="middle" font-size="13" font-weight="700" fill="' + A + '">4</text><rect x="14" y="38" width="126" height="90" rx="10" fill="' + SURF + '" stroke="' + INKC + '" stroke-width="2"/><rect x="19" y="43" width="116" height="22" rx="6" fill="' + SOFT + '"/><path d="M28 54h40M28 78h48M28 101h34" stroke="' + MUT + '" stroke-width="4" stroke-linecap="round"/><path d="M122 50l8 8M130 50l-8 8M122 74l8 8M130 74l-8 8M122 97l8 8M130 97l-8 8" stroke="' + MUT + '" stroke-width="2" stroke-linecap="round"/><path d="M102 72h8l-1 6 3 3h-12l3-3ZM106 81v6" fill="' + A + '" stroke="' + A + '" stroke-width="1.500"/><rect x="160" y="12" width="64" height="116" rx="10" fill="' + Y + '" opacity=".35"/><rect x="160" y="12" width="64" height="116" rx="10" fill="none" stroke="' + INKC + '" stroke-width="2"/><path d="M170 52c10-20 18 16 28-2s12-8 18 4" fill="none" stroke="' + A + '" stroke-width="3" stroke-linecap="round"/><rect x="174" y="108" width="36" height="13" rx="6.500" fill="' + INKC + '"/>') },
     { t: 'What you pick has shelves too', d: 'The bar of a picked thing is now one slim row: Colour, Duplicate, Delete, Collective. Its arrows open the rest, sorted: Colour and line, Place and size, Shapes and paths, Keep and send. Most buttons are one tap now, with no smaller bar to open and close. The open shelf goes to the side away from the thing, so you see what changes. Hold a button for its name, hold an arrow to look, pin a shelf to keep it, pull a corner to resize. \u2022\u2022\u2022 has Arrange and Reset, and can keep the shelves beside the tools instead.',

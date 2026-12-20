@@ -120,7 +120,7 @@
         var h = headH; placeHead();
         if (h === headH) return;
         if (!h && view) { view.y += headH; applyView(); } // measured for the first time: show it
-        drawNavSoon(true); refreshSideSoon(true);
+        mapChanged();
       });
       if (headRO) headRO.observe(head);
     }
@@ -133,7 +133,7 @@
       var sv = JSON.parse(localStorage.getItem(VKEY) || 'null');
       if (sv && isFinite(sv.z)) { view = sv; if (!sv.h) { view.y += headH; view.h = 1; } if (view.h === 1) { view.y += topIn(); view.h = 2; } } // saved before the title moved onto the page (h 1) / before the top buttons floated over it (h 2)
     } catch (e) {}
-    var ZMIN = 0.01, ZMAX = 12, viewTimer = null, navRaf = 0;
+    var ZMIN = 0.01, ZMAX = 12, viewTimer = null;
     function clampZ(z) { return Math.max(ZMIN, Math.min(ZMAX, z)); }
     function toWorld(sx, sy) { var dx = sx - view.x, dy = sy - view.y, c = Math.cos(-view.r), s = Math.sin(-view.r); return [(dx * c - dy * s) / view.z, (dx * s + dy * c) / view.z]; }
     function toScreen(wx, wy) { var c = Math.cos(view.r), s = Math.sin(view.r); return [view.x + (wx * c - wy * s) * view.z, view.y + (wx * s + wy * c) * view.z]; }
@@ -192,7 +192,7 @@
       var sr = selected && itemRect(selected); if (sr) placeSelBar(sr);
       if (hooks.view) hooks.view({ z: view.z, r: view.r });
       clearTimeout(viewTimer); viewTimer = setTimeout(function () { try { localStorage.setItem(VKEY, JSON.stringify(view)); } catch (e) {} }, 400);
-      drawNavSoon(); refreshSideSoon();
+      if (MP) { MP.vt = performance.now(); mapSoon(); }
     }
     var eng = null;
     eng = new window.QNInk.Engine({
@@ -297,7 +297,6 @@
       record();
     }
     function changed(kind) {
-      blocksC = null;
       if (eng && eng.abSync) { // (3.63, #238) paper and artboards kept in step; new things join what they were put on
         eng.abSync();
         var lids = {}; boxes.forEach(function (b) { lids[b.id] = 1; }); eng.abIds().forEach(function (id) { lids[id] = 1; });
@@ -353,7 +352,7 @@
       stage.style.width = W + 'px'; stage.style.height = H + 'px';
       placeHead();
       if (svg.getAttribute('width') !== String(W)) svg.setAttribute('width', W); if (svg.getAttribute('height') !== String(H)) svg.setAttribute('height', H); eng.size(W, H); // (3.48.0, #175) only when changed
-      drawSelection(); drawNavSoon(true); refreshSideSoon(true);
+      drawSelection(); mapChanged();
     }
 
     // ---- Text boxes ----
@@ -1194,7 +1193,7 @@
     on(host, 'pointerup', endPointer);
     // (3.43, #166) Holding the pen or a finger still on the page makes Android open its long-press menu, which takes the
     // pointer away and drops the stroke half way. Not on text (where it selects words) and not on the navigator map.
-    on(host, 'contextmenu', function (ev) { if (!ev.target.closest || !ev.target.closest('.box, .ProseMirror, input, textarea, .qn-side')) ev.preventDefault(); }, true);
+    on(host, 'contextmenu', function (ev) { if (!ev.target.closest || !ev.target.closest('.box, .ProseMirror, input, textarea')) ev.preventDefault(); }, true);
     on(host, 'pointercancel', function (ev) { if (drag && drag.type === 'ink') { eng.cancel(); drag = null; } else endPointer(ev); });
     on(host, 'pointerleave', function () { eng.leave(); });
 
@@ -1280,7 +1279,7 @@
     }
     on(host, 'pointerdown', function (ev) {
       if (ev.pointerType === 'pen') penAt = Date.now(); // (3.44.1) a hand resting by the pen is not a tap
-      if (ev.pointerType !== 'touch' || ev.target.closest('.qn-nav, .inkbar, .pkbar, .selbar, .qn-side, .qn-scrollbtn, .qn-modebtn')) return;
+      if (ev.pointerType !== 'touch' || ev.target.closest('.inkbar, .pkbar, .selbar, .qn-scrollbtn, .qn-modebtn')) return;
       touches[ev.pointerId] = { x0: ev.clientX, y0: ev.clientY, x: ev.clientX, y: ev.clientY, t0: Date.now() };
       if (tcount() >= 2) {
         if (!gest) startGesture(); else { gest.max = Math.max(gest.max, tcount()); gest.last = Date.now(); if (!gest.moved) startPair(); }
@@ -1384,7 +1383,7 @@
     // ---- Zoom into an area: drag a box across it ----
     var areaEl = null;
     on(host, 'pointerdown', function (ev) {
-      if (!areaMode || ev.target.closest('.qn-nav, .qn-side, .qn-modebtn, .qn-scrollbtn')) return;
+      if (!areaMode || ev.target.closest('.qn-modebtn, .qn-scrollbtn')) return;
       ev.stopImmediatePropagation(); ev.preventDefault();
       var l = local(ev);
       areaEl = el('div', 'qn-area', host);
@@ -1422,295 +1421,287 @@
       return [qx * c2 - qy * s2, qx * s2 + qy * c2];
     }
 
-    var blocksC = null; // (3.45) the navigator's parts; Linear mode's arrows that also used them are gone
-    function blocks() { // everything there is, in stage coordinates: text boxes one by one, drawings by area
-      if (blocksC) return blocksC;
-      var out = [];
-      boxes.forEach(function (b) {
-        var e = editors[b.id]; if (!e || !(b.md && b.md.trim())) return;
-        var L = layerOfBox(b); if (L && L.vis === false) return;
-        out.push({ x: b.x + M, y: b.y + M, w: e.el.offsetWidth, h: e.el.offsetHeight, box: b });
-      });
-      eng.blocks(320).forEach(function (q) { out.push({ x: q.x + M, y: q.y + M, w: q.w, h: q.h }); });
-      eng.artboards().forEach(function (a) { out.push({ x: a.x + M, y: a.y + M, w: a.w, h: a.h, ab: a }); }); // (3.52, #145)
-      return (blocksC = out);
-    }
-    // ---- The navigator: a map of the whole page with a frame for the screen (3.27 to 3.44 also had a map per side,
-    // opened from Linear mode's arrows; gone with Linear mode in 3.45) ----
-    var sideEl = null;
-    function hideSide() { if (sideEl) { sideEl.remove(); sideEl = null; } }
-    // (3.43, #154/#157) The navigator map (d 'all') is the same in Linear mode and on the free canvas, and it follows the
-    // screen: when the page moves under it, it is made again a moment later at the same size and scroll.
-    // (3.70, #60) Scrolling with the navigator open was jerky: the whole map (every line of the page and every text box,
-    // measured) was made again 250 ms after each pause in the move, often while the finger was still on the page. Now a
-    // move only shifts the outline of the screen and the frame on the map, once per frame; the map is made again only
-    // when the screen goes past its edge (after the move ends), or a moment after the page itself changes.
-    var sideTimer = 0, sideRaf = 0;
-    function refreshSideSoon(content) {
-      if (!sideEl || sideEl.dataset.d !== 'all' || !sideEl._re) return;
-      if (content) { clearTimeout(sideTimer); sideTimer = setTimeout(function () { if (sideEl && sideEl._re) sideEl._re(); }, 700); return; }
-      if (sideRaf) return;
-      sideRaf = requestAnimationFrame(function () {
-        sideRaf = 0;
-        if (!sideEl || !sideEl._re) return;
-        if (sideEl._view && sideEl._view()) return;
-        clearTimeout(sideTimer); sideTimer = setTimeout(function () { if (sideEl && sideEl._re) sideEl._re(); }, 250);
-      });
-    }
-    function centerOn(px, py) { // free canvas: bring this point of the page to the middle of the screen (zoom and turn kept)
+    // ---- The map (3.82, #290; it replaces the navigator of 3.27 to 3.81): a small live map of the whole page, and the same map
+    // filling the screen. The frame is the screen: drag it and the page moves with it; a tap anywhere goes there, the zoom kept;
+    // one finger beside the frame moves the map, two fingers (or the wheel) zoom and move it. The page is painted on a canvas,
+    // a few ms at a time and never while a pen or finger is on the page; moving only shifts that picture and the frame.
+    function centerOn(px, py) { // bring this point of the page to the middle of the screen (zoom and turn kept)
       var W = host.clientWidth / 2, H = host.clientHeight / 2, c = Math.cos(view.r), sn = Math.sin(view.r);
       view.x = W - (px * c - py * sn) * view.z; view.y = H - (px * sn + py * c) * view.z; applyView();
     }
-    function wrapLines(t, n) { // a box's text as lines of about n characters, for the map
-      var out = [];
-      String(t || '').split('\n').forEach(function (para) {
-        if (!para) { out.push(''); return; }
-        while (para.length > n) { var cut = para.lastIndexOf(' ', n); if (cut < n * 0.5) cut = n; out.push(para.slice(0, cut)); para = para.slice(cut).replace(/^ /, ''); }
-        out.push(para);
+    var MP = null, MHEAD = 44, navOpen = false;
+    function mapIcon(d) { return '<svg viewBox="0 0 24 24" width="19" height="19" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">' + d + '</svg>'; }
+    function mapParts() { // what is on the page, in stage coordinates; worked out again only after a change
+      if (MP.parts) return MP.parts;
+      var out = { box: contentBox(), boxes: [], abs: [], links: [], places: [], title: null };
+      boxes.forEach(function (b) {
+        var e = editors[b.id]; if (!e || !(b.st || b.md && b.md.trim())) return;
+        var L = layerOfBox(b); if (L && L.vis === false) return;
+        var q = { x: b.x + M, y: b.y + M, w: e.el.offsetWidth, h: e.el.offsetHeight, st: b.st || '', col: b.st ? (b.st === 'sticky' ? b.sc || '#ffe680' : { card: '#fffefa', sheet: '#fffdf7', kraft: '#c9a47a' }[b.st] || '#fffefa') : '', t: [], im: [] };
+        function at(n) { var x = 0, y = 0, c = n; while (c && c !== e.el && e.el.contains(c)) { x += c.offsetLeft; y += c.offsetTop; c = c.offsetParent; } return [x, y]; }
+        var ls = e.el.querySelectorAll('.ProseMirror :is(h1,h2,h3,h4,h5,h6,p,pre)');
+        for (var i = 0; i < ls.length && i < 400; i++) {
+          var n = ls[i], s = n.textContent.replace(/\s+/g, ' ').trim(); if (!s || !n.offsetHeight) continue;
+          var p = at(n), hd = /^H/.test(n.tagName), o = { x: p[0], y: p[1], w: n.offsetWidth, h: n.offsetHeight, s: s.slice(0, 600), hd: hd };
+          q.t.push(o); if (hd) out.places.push({ n: s.slice(0, 40), x: q.x + o.x, y: q.y + o.y, w: o.w, h: o.h });
+        }
+        [].forEach.call(e.el.querySelectorAll('.ProseMirror img'), function (n) { var p = at(n); if (n.offsetWidth) q.im.push({ el: n, x: p[0], y: p[1], w: n.offsetWidth, h: n.offsetHeight }); });
+        out.boxes.push(q);
       });
-      return out;
+      eng.artboards().forEach(function (a) { if (!a.paper || a.named) out.abs.push({ id: a.id, n: a.n, x: a.x + M, y: a.y + M, w: a.w, h: a.h, paper: a.paper }); });
+      [].forEach.call(lkG.querySelectorAll('.lline'), function (l) { out.links.push(l.getAttribute('d')); });
+      var t = hooks.noteTitle ? hooks.noteTitle() : ''; if (t && head && headH) out.title = { s: t, x: 12, y: -headH + 4, w: Math.min(head.offsetWidth, 480) };
+      return (MP.parts = out);
     }
-    function escX(s) { return String(s).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;'); }
-    // (3.44) The drawings for the map. Zoomed out, a pen line is far thinner than a pixel and the map looked empty:
-    // below half size every shape gets a hairline edge in its own colour, one pixel wide at any zoom.
-    function mapInk(s) {
-      var m = window.QNInk.svgFor(ink, 'sd-', M, M, true);
-      if (s >= 0.5) return m;
-      return m.replace(/<path([^>]*?) fill="(#[0-9a-fA-F]{3,8}|rgba?\([^)"]*\)|var\(--[^)"]*\)|[a-z]+)"/g, function (all, pre, col) {
-        return col === 'none' || /stroke=/.test(pre) ? all : '<path' + pre + ' fill="' + col + '" stroke="' + col + '" stroke-width="1" vector-effect="non-scaling-stroke"';
+    function mapScreen() { // the screen on the page: its middle, size and the box around it when the page is turned
+      var W = MP.W / view.z, H = MP.H / view.z, c = toWorld(MP.W / 2, MP.H / 2), a = Math.abs(Math.cos(view.r)), b = Math.abs(Math.sin(view.r));
+      return { x: c[0], y: c[1], w: W, h: H, bw: W * a + H * b, bh: W * b + H * a };
+    }
+    function mapFit() { // the whole page and the screen, as big as they go
+      var S = mapScreen(), B = mapParts().box, x0 = S.x - S.bw / 2, y0 = S.y - S.bh / 2, x1 = S.x + S.bw / 2, y1 = S.y + S.bh / 2;
+      if (B) { x0 = Math.min(x0, B.x); y0 = Math.min(y0, B.y); x1 = Math.max(x1, B.x + B.w); y1 = Math.max(y1, B.y + B.h); }
+      return { x: (x0 + x1) / 2, y: (y0 + y1) / 2, s: Math.max(0.0005, Math.min(0.6, MP.w * 0.94 / (x1 - x0), MP.h * 0.94 / (y1 - y0))) };
+    }
+    function mapSoon() { if (MP && !MP.raf) MP.raf = requestAnimationFrame(function () { if (MP) { MP.raf = 0; mapShow(); } }); }
+    function mapSet(e, k, v) { var o = e._mp || (e._mp = {}); if (o[k] !== v) { o[k] = v; e.style[k] = v; } } // only what changed
+    function mapShow() { // the picture and the frame where they belong now; nothing is painted or measured here
+      if (MP.aside) return;
+      var S = mapScreen();
+      if (MP.auto && !MP.act) { var f = mapFit(); MP.x = f.x; MP.y = f.y; MP.s = f.s; }
+      else if (!MP.act) { // zoomed in: the map goes along with the screen when it leaves
+        var hx = MP.w / MP.s * 0.35, hy = MP.h / MP.s * 0.35;
+        MP.x = Math.max(S.x - hx, Math.min(S.x + hx, MP.x)); MP.y = Math.max(S.y - hy, Math.min(S.y + hy, MP.y));
+      }
+      var s = MP.s, P = MP.pic, ox = MP.w / 2 - MP.x * s, oy = MP.h / 2 - MP.y * s;
+      if (P) mapSet(P.el, 'transform', 'translate(' + (ox + P.x * s).toFixed(2) + 'px,' + (oy + P.y * s).toFixed(2) + 'px) scale(' + (s / P.s).toFixed(5) + ')');
+      var fw = Math.max(12, S.w * s), fh = Math.max(12, S.h * s);
+      mapSet(MP.fr, 'width', fw.toFixed(1) + 'px'); mapSet(MP.fr, 'height', fh.toFixed(1) + 'px'); mapSet(MP.fr, 'transform', 'translate(' + (ox + S.x * s - fw / 2).toFixed(2) + 'px,' + (oy + S.y * s - fh / 2).toFixed(2) + 'px) rotate(' + (-view.r) + 'rad)');
+      MP.fr.classList.toggle('big', Math.min(fw, MP.w) * Math.min(fh, MP.h) > MP.w * MP.h * 0.55); // it covers most of the map: only its edge
+      MP.fitBtn.classList.toggle('hidden', MP.auto);
+      if (!P || Math.abs(s / P.s - 1) > 0.02 || MP.x - MP.w / 2 / s < P.x || MP.y - MP.h / 2 / s < P.y || MP.x + MP.w / 2 / s > P.x + P.w || MP.y + MP.h / 2 / s > P.y + P.h) mapPaintSoon(MP.act ? 90 : 60);
+    }
+    function mapChanged() { if (!MP) return; MP.dirty = true; mapPaintSoon(900); } // the page itself changed
+    function mapPaintSoon(ms) { if (MP && !(MP.pt && MP.ptAt <= performance.now() + ms && !MP.dirty)) { clearTimeout(MP.pt); MP.ptAt = performance.now() + ms; MP.pt = setTimeout(function () { if (MP) { MP.pt = 0; mapPaint(); } }, ms); } }
+    function mapBusy() { return Object.keys(hostDown).length > 0 || !!drag || !!gest || !MP.act && performance.now() - (MP.vt || 0) < 220; } // a pen or finger is at work on the page, or it is still moving
+    function mapPaint(now) { // paints the page afresh, beside the picture that shows, and then takes its place
+      if (MP.aside) return; if (!now && mapBusy()) { mapPaintSoon(250); return; }
+      if (MP.dirty) { MP.parts = null; MP.dirty = false; mapRow(); if (MP.auto && !MP.act) { var f = mapFit(); MP.x = f.x; MP.y = f.y; MP.s = f.s; } }
+      var job = MP.job = {}, D = mapParts(), s = MP.s, mg = MP.auto ? 0.04 : 0.4, dpr = Math.min(2, window.devicePixelRatio || 1), st = { miss: 0 };
+      var pw = Math.round(MP.w * (1 + 2 * mg)), ph = Math.round(MP.h * (1 + 2 * mg)), R = { x: MP.x - pw / 2 / s, y: MP.y - ph / 2 / s, w: pw / s, h: ph / s };
+      var cv = document.createElement('canvas'); cv.width = Math.round(pw * dpr); cv.height = Math.round(ph * dpr); cv.style.width = pw + 'px'; cv.style.height = ph + 'px';
+      var c = cv.getContext('2d'), k = s * dpr, css = getComputedStyle(stage), v = function (n) { return css.getPropertyValue(n).trim(); };
+      var C = { ink: v('--ink') || '#222', rule: v('--rule') || '#ccc', surf: v('--surface') || '#fff', acc: v('--accent') || '#c0392b', font: getComputedStyle(document.body).fontFamily, own: stage.classList.contains('on-paper'), own0: getComputedStyle(MP.el).color };
+      c.setTransform(k, 0, 0, k, -R.x * k, -R.y * k);
+      D.boxes.forEach(function (q) { if (q.x < R.x + R.w && q.y < R.y + R.h && q.x + q.w > R.x && q.y + q.h > R.y) mapBox(c, q, s, C); });
+      c.globalAlpha = 0.7; c.strokeStyle = C.ink; c.lineWidth = Math.max(1 / s, 2); D.links.forEach(function (d) { c.stroke(new Path2D(d)); }); c.globalAlpha = 1;
+      var step = eng.mapPaint(c, [k, 0, 0, k, (M - R.x) * k, (M - R.y) * k], { x: R.x - M, y: R.y - M, w: R.w, h: R.h }, st);
+      function go() {
+        if (!MP || MP.job !== job) return;
+        if (mapBusy() && MP.pic) { job.t = setTimeout(go, 200); return; }
+        if (!step(7)) { job.t = setTimeout(go, 4); return; }
+        c.setTransform(dpr, 0, 0, dpr, 0, 0); mapNames(c, D, R, s, C, pw, ph);
+        if (MP.pic) MP.pic.el.remove();
+        cv.className = 'mp-pic'; MP.view.insertBefore(cv, MP.fr); MP.pic = { el: cv, x: R.x, y: R.y, w: R.w, h: R.h, s: s }; MP.job = null; mapShow();
+        if (st.miss && (MP.tries = (MP.tries || 0) + 1) < 12) mapPaintSoon(1200); else if (!st.miss) MP.tries = 0; // pictures still on their way
+      }
+      go();
+    }
+    function mapBox(c, q, s, C) { // a text box or paper: its colour, its words, or a bar for each line when they would be too small
+      var ink = q.st ? '#2b2723' : C.ink;
+      c.globalAlpha = q.st || !C.own ? 1 : 0.06; c.fillStyle = q.st ? q.col : C.own ? C.ink : C.surf; c.beginPath(); if (c.roundRect) c.roundRect(q.x, q.y, q.w, q.h, q.st ? 4 : 12); else c.rect(q.x, q.y, q.w, q.h); c.fill();
+      c.globalAlpha = q.st ? 0.22 : 0.16; c.strokeStyle = ink; c.lineWidth = 1 / s; c.stroke();
+      q.im.forEach(function (m) { var u = m.el.currentSrc || m.el.src || ''; c.globalAlpha = 1; if (m.el.complete && m.el.naturalWidth && (/^(blob|data):/.test(u) || u.indexOf(location.origin + '/') === 0)) c.drawImage(m.el, q.x + m.x, q.y + m.y, m.w, m.h); else { c.globalAlpha = 0.12; c.fillStyle = ink; c.fillRect(q.x + m.x, q.y + m.y, m.w, m.h); } });
+      c.fillStyle = ink;
+      q.t.forEach(function (t) {
+        var n = Math.max(1, Math.round(t.h / (t.hd ? 34 : 25))), lh = t.h / n, i, x = q.x + t.x, y = q.y + t.y;
+        if (16 * s >= 6) { // big enough to read
+          var fs = Math.min(lh * 0.72, t.hd ? 30 : 17); c.font = (t.hd ? '700 ' : '') + fs + 'px ' + C.font; c.globalAlpha = 1;
+          var ws = t.s.split(' '), l = '', j = 0; for (i = 0; i <= ws.length && j < n; i++) { var w2 = l ? l + ' ' + ws[i] : ws[i]; if (i === ws.length || l && c.measureText(w2).width > t.w) { c.fillText(l, x, y + lh * (j + 0.74), t.w); l = ws[i]; j++; } else l = w2; }
+          return;
+        }
+        c.globalAlpha = t.hd ? 0.75 : 0.22; // bars, never closer than 3 px on the screen
+        var len = Math.min(t.w, t.s.length * (t.hd ? 11 : 8)), gap = Math.max(lh, 3 / s);
+        if (n === 1) { c.fillRect(x, y + t.h * 0.25, len, Math.max(1.2 / s, t.h * (t.hd ? 0.5 : 0.36))); return; }
+        for (i = 0; i * gap < t.h - gap * 0.3; i++) c.fillRect(x, y + i * gap + gap * 0.25, t.w * [0.96, 0.88, 0.98, 0.91][i & 3], Math.max(1.1 / s, gap * 0.36));
+      });
+      c.globalAlpha = 1;
+    }
+    function mapNames(c, D, R, s, C, pw, ph) { // headings, artboards' names and a sticky's words, at a size that can be read
+      var used = [], fs = MP.full ? 13 : 11, real = 16 * s >= 6;
+      var fits = function (x, y, w, h) { if (used.some(function (u) { return x < u[0] + u[2] && x + w > u[0] && y < u[1] + u[3] && y + h > u[1]; })) return false; used.push([x, y, w, h]); return true; };
+      function name(t, X, Y, room, col) {
+        if (X > pw || Y > ph || X < -200 || Y < -30) return;
+        c.font = '700 ' + fs + 'px ' + C.font; var max = Math.max(MP.full ? 170 : 64, room), l = t;
+        if (c.measureText(l).width > max) { while (l.length > 3 && c.measureText(l + '…').width > max) l = l.slice(0, -1); l = l.trim() + '…'; }
+        var w = c.measureText(l).width + 8, h = fs + 6; if (!fits(X, Y, w, h)) return;
+        c.globalAlpha = 0.92; c.fillStyle = C.surf; c.beginPath(); if (c.roundRect) c.roundRect(X, Y, w, h, 4); else c.rect(X, Y, w, h); c.fill();
+        c.globalAlpha = 1; c.fillStyle = col || C.own0; c.fillText(l, X + 4, Y + fs);
+      }
+      c.strokeStyle = C.acc; c.lineWidth = 1.5;
+      D.abs.forEach(function (a) { var X = (a.x - R.x) * s, Y = (a.y - R.y) * s; if (!a.paper) c.strokeRect(X, Y, a.w * s, a.h * s); if (MP.full || a.w * s > 50) name(a.n, X, a.paper ? Y + 1 : Y - fs - 7, a.w * s, C.acc); });
+      if (D.title && MP.full && !D.places.some(function (p) { return p.n === D.title.s.slice(0, 40); })) name(D.title.s, (D.title.x - R.x) * s, (D.title.y - R.y) * s, 150);
+      if (!real) D.places.forEach(function (p) { if (MP.full || p.w * s > 60) name(p.n, (p.x - R.x) * s - 3, (p.y - R.y) * s - 2, p.w * s + (MP.full ? 24 : 0)); });
+      if (!real) D.boxes.forEach(function (q) {
+        var w = q.w * s, h = q.h * s, X = (q.x - R.x) * s, Y = (q.y - R.y) * s, f = fs - 2; if (!q.st || !q.t.length || q.t[0].hd || w < 40 || h < f * 1.4 || X > pw || Y > ph || X + w < 0 || Y + h < 0) return;
+        c.save(); c.beginPath(); c.rect(X + 1, Y + 1, w - 2, h - 2); c.clip(); c.fillStyle = q.col; c.fillRect(X + 1, Y + 1, w - 2, h - 2); c.fillStyle = '#2b2723'; c.font = '600 ' + f + 'px ' + C.font;
+        var ws = q.t.map(function (t) { return t.s; }).join(' ').split(' '), l = '', j = 0, n = Math.max(1, Math.floor((h - 3) / (f * 1.2)));
+        for (var i = 0; i <= ws.length && j < n; i++) { var w2 = l ? l + ' ' + ws[i] : ws[i]; if (i === ws.length || l && c.measureText(w2).width > w - 8) { c.fillText(l, X + 4, Y + 2 + f * (1.2 * j + 0.95)); l = ws[i]; j++; } else l = w2; }
+        c.restore();
       });
     }
-    function showSide(d, sv) {
-      // (3.37, #94) sv: how far the map was widened with its arrows (screens each way) and zoomed with two fingers.
-      sv = sv || { n: 0, s: 0, e: 0, w: 0, z: 1, fr: null };
-      hideSide();
-      var W = host.clientWidth, H = host.clientHeight, pad = 24;
-      var c4 = [toWorld(0, 0), toWorld(W, 0), toWorld(W, H), toWorld(0, H)]; // the part on screen now, in page coordinates
-      var a = [Math.min(c4[0][0], c4[1][0], c4[2][0], c4[3][0]), Math.min(c4[0][1], c4[1][1], c4[2][1], c4[3][1])];
-      var b = [Math.max(c4[0][0], c4[1][0], c4[2][0], c4[3][0]), Math.max(c4[0][1], c4[1][1], c4[2][1], c4[3][1])];
-      var R = { x0: Infinity, y0: Infinity, x1: -Infinity, y1: -Infinity };
-      // (3.39, #98) The map takes in the whole page, not just that side: one finger moves around it to the parts
-      // round about, two fingers zoom it (the ‹ ˄ ˅ › buttons are gone). It opens looking at that side.
-      blocks().forEach(function (q) { R.x0 = Math.min(R.x0, q.x); R.y0 = Math.min(R.y0, q.y); R.x1 = Math.max(R.x1, q.x + q.w); R.y1 = Math.max(R.y1, q.y + q.h); });
-      // (3.27.1, #82/#83) The map always takes in the screen you are on too, so a part that lies half here and half
-      // to the side can be picked as a whole, and the outline of "here" is never cut off at the map's edge.
-      R.x0 = Math.min(R.x0, a[0]); R.x1 = Math.max(R.x1, b[0]); R.y0 = Math.min(R.y0, a[1]); R.y1 = Math.max(R.y1, b[1]);
-      R.x0 -= pad; R.y0 -= pad; R.x1 += pad; R.y1 += pad;
-      var sw0 = b[0] - a[0], sh0 = b[1] - a[1];
-      R.x0 -= sv.w * sw0; R.x1 += sv.e * sw0; R.y0 -= sv.n * sh0; R.y1 += sv.s * sh0;
-      var rw = R.x1 - R.x0, rh = R.y1 - R.y0;
-      var hr0 = host.getBoundingClientRect(), tl0 = document.getElementById('tools'), tr0 = tl0 && !tl0.classList.contains('hidden') ? tl0.getBoundingClientRect() : null;
-      var dr = tr0 && tr0.width ? Math.max(8, hr0.right - tr0.left + 6) : 8; // the tool rail's room on the right
-      var pw = sv.pw || Math.max(200, Math.min(W - dr - 64, 360)), ph = sv.ph || Math.round(H * (d === 'all' ? 0.5 : 0.62));
-      // (3.40, #115) The navigator opens showing the whole page (width and height); two fingers zoom in from there.
-      var fit = d === 'all' ? Math.min((pw - 2) / rw, (ph - 50) / rh) : (pw - 2) / rw;
-      var s = sv.s ? Math.max(0.004, Math.min(4, sv.s)) : Math.max(0.004, Math.min(2, Math.max(d === 'all' ? 0.004 : 0.12, Math.min(1, fit)) * sv.z)); // (3.43, #154/#156) sv.s: the map's own scale, kept as it was // (3.41.3, #130) a very large page still fits in the map (before: stopped at 3%, so the map came out cropped and scrolled)
-      // (3.44, #184) Never zoomed in so far that the frame (the screen) is bigger than the map's window: a frame that
-      // covered the whole window took every touch, so the map could not be moved or a new place picked.
-      if (d === 'all') s = Math.max(Math.min(s, 0.75 * Math.min((pw - 2) / (b[0] - a[0]), (ph - 50) / (b[1] - a[1]))), Math.min(s, 0.004));
-      var txt = boxes.map(function (bx) {
-        var e = editors[bx.id]; if (!e || !(bx.md && bx.md.trim())) return '';
-        var L = layerOfBox(bx); if (L && L.vis === false) return '';
-        var x = bx.x + M, y = bx.y + M, w = e.el.offsetWidth, h = e.el.offsetHeight;
-        if (x > R.x1 || x + w < R.x0 || y > R.y1 || y + h < R.y0) return '';
-        var fs = 16, lines = wrapLines(e.el.innerText, Math.max(8, Math.floor(w / (fs * 0.52)))), maxL = Math.max(1, Math.floor(h / (fs * 1.45)));
-        return '<rect x="' + x + '" y="' + y + '" width="' + w + '" height="' + h + '" rx="6" fill="var(--rule)" opacity=".45"/>' +
-          '<text x="' + (x + 4) + '" y="' + y + '" font-size="' + fs + '" fill="var(--ink)">' + lines.slice(0, maxL).map(function (l) { return '<tspan x="' + (x + 4) + '" dy="' + (fs * 1.4) + '">' + escX(l) + '</tspan>'; }).join('') + '</text>';
-      }).join('');
-      // (3.33, #86) Where the screen is now: a faint outline. The frame on top of it can be moved (drag it, or tap a
-      // part to bring it there) to choose what the screen will show; a double tap goes there.
-      var here = '<rect class="sd-here" x="' + a[0] + '" y="' + a[1] + '" width="' + (b[0] - a[0]) + '" height="' + (b[1] - a[1]) + '" fill="none" stroke="var(--muted, #888)" stroke-opacity=".5" stroke-width="' + (1.5 / s) + '" stroke-dasharray="' + (4 / s) + ' ' + (4 / s) + '" rx="' + (8 / s) + '"/>';
-      // (3.52, #145) Artboards on the map: their edges and names, and a row of them to jump to.
-      var abs = eng.artboards();
-      var abMap = abs.map(function (q) {
-        return '<rect x="' + (q.x + M) + '" y="' + (q.y + M) + '" width="' + q.w + '" height="' + q.h + '" fill="none" stroke="var(--accent)" stroke-width="' + (1.5 / s) + '"/>' +
-          '<text x="' + (q.x + M) + '" y="' + (q.y + M - 4 / s) + '" font-size="' + (12 / s) + '" fill="var(--accent)">' + escX(q.n || 'Artboard') + '</text>';
-      }).join('');
-      sideEl = el('div', 'qn-side', host);
-      sideEl.dataset.d = d;
-      sideEl.innerHTML = '<div class="sd-head">' + '<b>Map</b>' + '<span>Drag the frame, double tap</span>' +
-        ('<button type="button" class="sd-z" data-g="zo" aria-label="Zoom the map out">−</button><button type="button" class="sd-z" data-g="zi" aria-label="Zoom the map in">+</button>') + // (3.44, #183) Linear mode: two fingers zoom the map, no buttons
-        '<button type="button" class="sd-x" aria-label="' + (d === 'all' ? 'Close the navigator' : 'Close') + '">×</button></div>' +
-        '<div class="sd-scroll"><svg width="' + Math.round(rw * s) + '" height="' + Math.round(rh * s) + '" viewBox="' + R.x0 + ' ' + R.y0 + ' ' + rw + ' ' + rh + '">' +
-        txt + mapInk(s) + abMap + here + '</svg></div>' +
-        (abs.length ? '<div class="sd-abs"><span>Artboards</span>' + abs.map(function (q) { return '<button type="button" data-abgo="' + escX(q.id) + '">' + escX(q.n || 'Artboard') + '</button>'; }).join('') + '</div>' : '');
-      // (3.44, #182) The window keeps one size whatever the map's zoom; a smaller map sits in its middle.
-      sideEl.style.width = pw + 'px';
-      var sc = sideEl.querySelector('.sd-scroll'); sc.style.height = (ph - 50 - (abs.length ? 36 : 0)) + 'px';
-      Array.prototype.forEach.call(sideEl.querySelectorAll('[data-abgo]'), function (bt) {
-        bt.addEventListener('click', function () { swallowTap(); hideSide(); self.goArtboard(bt.dataset.abgo); if (d === 'all') setTimeout(function () { if (navOpen && !sideEl) showSide('all', { s: s, pw: pw, ph: ph }); }, 520); });
-      });
-      var svW = Math.round(rw * s), svH = Math.round(rh * s), ox = Math.max(0, Math.floor((sc.clientWidth - svW) / 2)), oy = Math.max(0, Math.floor((sc.clientHeight - svH) / 2));
-      sc.querySelector('svg').style.margin = oy + 'px 0 0 ' + ox + 'px'; sc.querySelector('svg').style.display = 'block';
-      var v = d.charAt(0), h0 = d.length === 2 ? d.charAt(1) : d;
-      if (v === 'n') sideEl.style.top = (topIn() + 52) + 'px'; else if (v === 's') sideEl.style.bottom = '64px'; else sideEl.style.top = Math.max(topIn() + 8, (H - ph) / 2) + 'px';
-      // Beside its arrow, and never under the tool rail or off the screen.
-      var lx = h0 === 'e' ? W - dr - 48 - pw : h0 === 'w' ? 56 : (W - dr - pw) / 2;
-      sideEl.style.left = Math.max(8, Math.min(W - dr - pw - 4, lx)) + 'px';
-      if (d === 'all') { sideEl.style.top = ''; sideEl.style.bottom = '64px'; sideEl.style.left = Math.max(8, W - dr - pw - 12) + 'px'; }
-      // Open where the screen meets that side: the edge of "here" a third of the way in, the side beyond it.
-      var cw = sc.clientWidth, ch = sc.clientHeight;
-      var cx = ox + ((a[0] + b[0]) / 2 - R.x0) * s - cw / 2, cy = oy + ((a[1] + b[1]) / 2 - R.y0) * s - ch / 2;
-      if (h0 === 'e') cx = ox + (b[0] - R.x0) * s - cw * 0.3; else if (h0 === 'w') cx = ox + (a[0] - R.x0) * s - cw * 0.7;
-      if (v === 's') cy = oy + (b[1] - R.y0) * s - ch * 0.3; else if (v === 'n') cy = oy + (a[1] - R.y0) * s - ch * 0.7;
-      sc.scrollTop = Math.max(0, cy); sc.scrollLeft = Math.max(0, cx);
-      sideEl.addEventListener('pointerdown', function (ev) { ev.stopPropagation(); if (ev.pointerType !== 'mouse') ev.preventDefault(); }); // (3.32, #87) no stray tap events reach the page under the map
-      sideEl.querySelector('.sd-x').addEventListener('click', function () { if (d === 'all') setNav(false); else hideSide(); });
-      function again(ch) { var n = Object.assign({}, sv, ch, { fr: { x: fr.x, y: fr.y }, pw: pw, ph: ph }); showSide(d, n); }
-      Array.prototype.forEach.call(sideEl.querySelectorAll('.sd-head [data-g]'), function (bt) {
-        bt.addEventListener('click', function () {
-          var g = bt.dataset.g, ch = {};
-          if (g === 'zi') ch.s = s * 1.5; else if (g === 'zo') ch.s = s / 1.5; else ch[g] = sv[g] + 1;
-          again(ch);
+    function mapRow() { // full screen: the headings and artboards to jump to
+      var r = MP.row, D = MP.full ? mapParts() : null, list = D ? D.abs.concat(D.places).slice(0, 80) : []; MP.list = list;
+      var h = list.map(function (p, i) { return '<button type="button" data-go="' + i + '"' + (p.id ? ' class="ab"' : '') + '></button>'; }).join(''); r.innerHTML = h;
+      [].forEach.call(r.children, function (b, i) { b.textContent = list[i].n; }); r.classList.toggle('hidden', !list.length);
+    }
+    function mapStop() { panV = null; cancelAnimationFrame(anim); }
+    function mapGo(x, y) { mapStop(); animateView(view.z, view.r, [x, y]); if (MP.full) mapFull(false, true); }
+    function mapPlace() { // the small map: where it was put, or the bottom right corner clear of the bars and buttons
+      if (!MP) return;
+      var W = innerWidth, H = innerHeight, sv = hooks.mapBox && hooks.mapBox() || {}, el0 = MP.el, vc = document.getElementById('viewCtl'), vr = vc && vc.getBoundingClientRect(), base = vr && vr.height ? vr.top - 8 : H - 80;
+      MP.W = host.clientWidth; MP.H = host.clientHeight; // (asking for them on every frame of a move would make the browser lay the page out each time)
+      if (MP.kw !== W) { MP.kw = W; MP.kh = 0; } MP.kh = Math.max(MP.kh, H);
+      var aside = !MP.full && MP.kh - H > 120; // the keyboard is up: the small map steps aside
+      if (aside !== MP.aside) { MP.aside = aside; el0.classList.toggle('aside', aside); }
+      if (MP.full) { el0.style.cssText = ''; mapSize(); return; }
+      var w = Math.max(176, Math.min(W - 16, sv.w || (W < 700 ? Math.min(206, Math.round(W * 0.44)) : 270))), h = Math.max(120, Math.min(H - 170 - MHEAD, sv.h || (W < 700 ? 206 : 190))), fullH = h + MHEAD, x, y;
+      if (sv.x != null) { x = 8 + Math.max(0, Math.min(1, sv.x)) * Math.max(0, W - 16 - w); y = 8 + Math.max(0, Math.min(1, sv.y)) * Math.max(0, H - 16 - fullH); }
+      else {
+        var obs = [].map.call(document.querySelectorAll('#tools .tool-row, .tl-wscol, .tl-wslayers, .tl-wstop, .tl-pal, .tl-pucks-l, .tl-pucks-r, .tl-wheel, .tl-corner, #menuFab, .qn-modebtn, .qn-scrollbtn'), function (e) { return e.getBoundingClientRect(); }).filter(function (r) { return r.width && r.height; });
+        var clear = function (a, b) { return !obs.some(function (r) { return a < r.right + 4 && a + w > r.left - 4 && b < r.bottom + 4 && b + fullH > r.top - 4; }); };
+        var found = [h, Math.min(h, 160), 120].some(function (hh) { // less high when a low screen has no room for it
+          h = hh; fullH = h + MHEAD; y = Math.max(8, base - fullH);
+          for (var dy = 0; y - dy > 56 || !dy; dy += 12) for (x = W - 12 - w; x >= 8; x -= 8) if (clear(x, y - dy)) { y -= dy; return true; }
+          return false;
         });
-      });
-      var lastTap = null;
-      // The frame: what the screen will show; a double tap brings its middle to the middle of the screen.
-      sc.style.position = 'relative';
-      var fw = b[0] - a[0], fh = b[1] - a[1], fr = sv.fr ? { x: sv.fr.x, y: sv.fr.y } : { x: a[0], y: a[1] };
-      var frEl = el('div', 'sd-frame', sc); frEl.innerHTML = '<span>Double tap to go</span>';
-      frEl.style.width = (fw * s) + 'px'; frEl.style.height = (fh * s) + 'px';
-      function placeFr() {
-        fr.x = Math.max(R.x0 - fw / 2, Math.min(R.x1 - fw / 2, fr.x));
-        fr.y = Math.max(R.y0 - fh / 2, Math.min(R.y1 - fh / 2, fr.y));
-        frEl.style.left = (ox + (fr.x - R.x0) * s) + 'px'; frEl.style.top = (oy + (fr.y - R.y0) * s) + 'px';
-        frEl.classList.toggle('moved', Math.abs(fr.x - a[0]) > 2 || Math.abs(fr.y - a[1]) > 2);
+        if (!found) { x = W - 12 - w; y = Math.max(8, base - fullH); }
       }
-      placeFr();
-      if (sv.keep) { sc.scrollLeft = Math.max(0, ox + (sv.keep.x - R.x0) * s); sc.scrollTop = Math.max(0, oy + (sv.keep.y - R.y0) * s); sideEl.style.animation = 'none'; }
-      if (sv.fr) { sc.scrollLeft = Math.max(0, ox + (fr.x + fw / 2 - R.x0) * s - sc.clientWidth / 2); sc.scrollTop = Math.max(0, oy + (fr.y + fh / 2 - R.y0) * s - sc.clientHeight / 2); }
-      function goFr() { lastTap = null; swallowTap(); hideSide(); centerOn(fr.x + fw / 2, fr.y + fh / 2); if (d === 'all') setTimeout(function () { if (navOpen && !sideEl) showSide('all', { s: s, pw: pw, ph: ph }); }, 520); } // the navigator stays open, at the same zoom (3.43, #154)
-      function mapTap(ev, inFrame) {
-        var t = Date.now();
-        if (lastTap && t - lastTap.t < 420 && Math.hypot(ev.clientX - lastTap.x, ev.clientY - lastTap.y) < 40) { goFr(); return; }
-        lastTap = { t: t, x: ev.clientX, y: ev.clientY };
-        if (inFrame) return;
-        // A tap brings the frame there, centred on the tap.
-        var r = sc.querySelector('svg').getBoundingClientRect();
-        var px = R.x0 + (ev.clientX - r.left) / s, py = R.y0 + (ev.clientY - r.top) / s;
-        fr.x = px - fw / 2; fr.y = py - fh / 2; placeFr();
-      }
-      var fd = null;
-      frEl.addEventListener('pointerdown', function (ev) {
-        ev.stopPropagation(); ev.preventDefault();
-        frEl.setPointerCapture(ev.pointerId);
-        fd = { id: ev.pointerId, sx: ev.clientX, sy: ev.clientY, ox: fr.x, oy: fr.y, moved: false };
-      });
-      frEl.addEventListener('pointermove', function (ev) {
-        if (!fd || ev.pointerId !== fd.id) return;
-        var dx = ev.clientX - fd.sx, dy = ev.clientY - fd.sy;
-        if (!fd.moved && Math.hypot(dx, dy) < 6) return;
-        fd.moved = true; lastTap = null;
-        fr.x = fd.ox + dx / s; fr.y = fd.oy + dy / s; placeFr();
-        // Near the map's edge, the map scrolls along.
-        var cr = sc.getBoundingClientRect(), e = 28;
-        if (ev.clientY > cr.bottom - e) sc.scrollTop += 8; else if (ev.clientY < cr.top + e) sc.scrollTop -= 8;
-        if (ev.clientX > cr.right - e) sc.scrollLeft += 8; else if (ev.clientX < cr.left + e) sc.scrollLeft -= 8;
-      });
-      function frUp(ev) { if (!fd || ev.pointerId !== fd.id) return; var m = fd.moved; fd = null; if (!m && ev.type === 'pointerup') mapTap(ev, true); }
-      frEl.addEventListener('pointerup', frUp); frEl.addEventListener('pointercancel', frUp);
-      // Two fingers on the map: zoom it (the map is made again at the new size when the fingers lift).
-      var pins = {}, pinch = null, svgEl = sc.querySelector('svg');
-      function pd(q) { var k = Object.keys(q); return k.length < 2 ? 0 : Math.hypot(q[k[0]].x - q[k[1]].x, q[k[0]].y - q[k[1]].y); }
-      sc.addEventListener('pointerdown', function (ev) {
-        pins[ev.pointerId] = { x: ev.clientX, y: ev.clientY }; sc._down = { x: ev.clientX, y: ev.clientY };
-        if (Object.keys(pins).length === 2) sc._down = null; // (3.40) the pinch itself is read from touches below
-      });
-      sc.addEventListener('pointermove', function (ev) {
-        if (!pins[ev.pointerId]) return; pins[ev.pointerId] = { x: ev.clientX, y: ev.clientY };
-        if (pinch && pinch.d0 > 10) { ev.preventDefault(); pinch.k = Math.max(0.2, Math.min(5, pd(pins) / pinch.d0)); svgEl.style.transformOrigin = '50% 50%'; svgEl.style.transform = 'scale(' + pinch.k + ')'; }
-      });
-      function pinEnd(ev) {
-        delete pins[ev.pointerId];
-        if (pinch && !Object.keys(pins).length) { var k = pinch.k; pinch = null; if (Math.abs(k - 1) > 0.05) again({ s: s * k }); else svgEl.style.transform = ''; }
-      }
-      sc.addEventListener('pointercancel', pinEnd);
-      // (3.40, #115) Two fingers anywhere on the map, the frame too, zoom it: read from touch events, because the
-      // browser takes a pointer away as soon as the map starts to scroll and the frame keeps its own pointers.
-      var tp = null;
-      function tdist(t) { return Math.hypot(t[0].clientX - t[1].clientX, t[0].clientY - t[1].clientY); }
-      sideEl.addEventListener('touchstart', function (ev) {
-        if (ev.touches.length !== 2 || !ev.target.closest || !ev.target.closest('.sd-scroll')) return;
-        ev.preventDefault(); fd = null; lastTap = null;
-        var r = svgEl.getBoundingClientRect(), mx = (ev.touches[0].clientX + ev.touches[1].clientX) / 2, my = (ev.touches[0].clientY + ev.touches[1].clientY) / 2;
-        tp = { d0: Math.max(10, tdist(ev.touches)), k: 1, ox: r.width ? (mx - r.left) / r.width * 100 : 50, oy: r.height ? (my - r.top) / r.height * 100 : 50 };
-      }, { passive: false, capture: true });
-      sideEl.addEventListener('touchmove', function (ev) {
-        if (!tp || ev.touches.length < 2) return; ev.preventDefault();
-        tp.k = Math.max(0.2, Math.min(5, tdist(ev.touches) / tp.d0));
-        svgEl.style.transformOrigin = tp.ox + '% ' + tp.oy + '%'; svgEl.style.transform = 'scale(' + tp.k + ')';
-      }, { passive: false, capture: true });
-      function tEnd(ev) {
-        if (!tp || ev.touches.length >= 2) return; var k = tp.k; tp = null;
-        if (Math.abs(k - 1) > 0.05) again({ s: s * k }); else svgEl.style.transform = '';
-      }
-      sideEl.addEventListener('touchend', tEnd, true); sideEl.addEventListener('touchcancel', tEnd, true);
-      sc.style.touchAction = 'pan-x pan-y';
-      sc.addEventListener('pointerup', function (ev) {
-        if (pinch || Object.keys(pins).length > 1) { pinEnd(ev); return; }
-        delete pins[ev.pointerId];
-        var dn = sc._down; sc._down = null;
-        if (!dn || Math.hypot(ev.clientX - dn.x, ev.clientY - dn.y) > 10) return; // it scrolled
-        mapTap(ev, false);
-      });
-      // (3.43, #154) Arrows at the map's edges show there is more that way; a tap scrolls the map along.
-      var edges = {};
-      ['n', 's', 'e', 'w'].forEach(function (k) {
-        var eb = el('button', 'sd-edge hidden', sideEl); eb.type = 'button'; eb.dataset.e = k; eb.textContent = { n: '˄', s: '˅', e: '›', w: '‹' }[k];
-        eb.setAttribute('aria-label', 'More this way');
-        eb.addEventListener('click', function (ev) { ev.stopPropagation(); sc.scrollBy({ left: (k === 'e' ? 1 : k === 'w' ? -1 : 0) * sc.clientWidth * 0.6, top: (k === 's' ? 1 : k === 'n' ? -1 : 0) * sc.clientHeight * 0.6, behavior: 'smooth' }); });
-        edges[k] = eb;
-      });
-      function edgesUp() {
-        var t = sc.offsetTop, h = sc.clientHeight;
-        edges.n.style.top = (t + 4) + 'px'; edges.s.style.top = (t + h - 30) + 'px'; edges.e.style.top = edges.w.style.top = (t + h / 2 - 13) + 'px';
-        edges.n.classList.toggle('hidden', sc.scrollTop <= 2); edges.s.classList.toggle('hidden', sc.scrollTop + sc.clientHeight >= sc.scrollHeight - 2);
-        edges.w.classList.toggle('hidden', sc.scrollLeft <= 2); edges.e.classList.toggle('hidden', sc.scrollLeft + sc.clientWidth >= sc.scrollWidth - 2);
-      }
-      sc.addEventListener('scroll', edgesUp); edgesUp();
-      // (3.70, #60) The page moved: the outline of the screen and the frame follow, nothing else is made again (false: the
-      // screen is past the map's edge, so the map must be made again).
-      if (d === 'all') sideEl._view = function () {
-        var W2 = host.clientWidth, H2 = host.clientHeight, q4 = [toWorld(0, 0), toWorld(W2, 0), toWorld(W2, H2), toWorld(0, H2)];
-        var na = [Math.min(q4[0][0], q4[1][0], q4[2][0], q4[3][0]), Math.min(q4[0][1], q4[1][1], q4[2][1], q4[3][1])];
-        var nb = [Math.max(q4[0][0], q4[1][0], q4[2][0], q4[3][0]), Math.max(q4[0][1], q4[1][1], q4[2][1], q4[3][1])];
-        if (na[0] < R.x0 || na[1] < R.y0 || nb[0] > R.x1 || nb[1] > R.y1) return false;
-        var hr = svgEl.querySelector('.sd-here');
-        if (hr) { hr.setAttribute('x', na[0]); hr.setAttribute('y', na[1]); hr.setAttribute('width', nb[0] - na[0]); hr.setAttribute('height', nb[1] - na[1]); }
-        var moved = frEl.classList.contains('moved');
-        a = na; b = nb;
-        if (!moved && !fd) { fw = b[0] - a[0]; fh = b[1] - a[1]; frEl.style.width = (fw * s) + 'px'; frEl.style.height = (fh * s) + 'px'; fr.x = a[0]; fr.y = a[1]; placeFr(); }
-        return true;
-      };
-      if (d === 'all') sideEl._re = function () {
-        if (fd || tp || frEl.classList.contains('moved')) return; // not while the frame is being placed or the map pinched
-        showSide('all', { s: s, pw: pw, ph: ph, keep: { x: R.x0 + (sc.scrollLeft - ox) / s, y: R.y0 + (sc.scrollTop - oy) / s } });
-      };
+      el0.style.left = Math.round(x) + 'px'; el0.style.top = Math.round(y) + 'px'; el0.style.width = w + 'px'; el0.style.height = fullH + 'px';
+      mapSize();
     }
-    // (3.32, #87) The double tap that jumps there must not also start typing in the text box now under the finger:
-    // for a moment, the page ignores the click that follows and takes the focus back if a box grabbed it.
-    function swallowTap() {
-      var eat = function (e) { e.preventDefault(); e.stopPropagation(); };
-      var had = !!(document.activeElement && stage.contains(document.activeElement) && document.activeElement.closest('.box'));
-      ['click', 'mousedown', 'mouseup', 'dblclick'].forEach(function (k) { document.addEventListener(k, eat, true); });
-      setTimeout(function () {
-        ['click', 'mousedown', 'mouseup', 'dblclick'].forEach(function (k) { document.removeEventListener(k, eat, true); });
-        var ae = document.activeElement; if (ae && stage.contains(ae) && ae.closest('.box') && !had) ae.blur();
-      }, 450);
+    function mapSize() { var w = MP.view.clientWidth, h = MP.view.clientHeight; if (w === MP.w && h === MP.h) { mapSoon(); return; } MP.w = w; MP.h = h; mapSoon(); if (MP.pic) mapPaintSoon(120); }
+    function mapFull(on, landed) { // the map fills the screen, or goes back to its corner
+      if (!MP || MP.full === !!on) return false;
+      if (landed) { // a second tap out of habit must not reach the page under the map (#87): it stays there, unseen, for a moment
+        var sh = el('div', 'qn-map-shield', document.body); sh.addEventListener('pointerdown', function (e) { e.preventDefault(); e.stopPropagation(); }); setTimeout(function () { sh.remove(); }, 450);
+      }
+      MP.full = !!on; MP.act = null; MP.auto = true; MP.el.classList.toggle('full', MP.full); MP.sizeBtn.innerHTML = MP.full ? MP.icS : MP.icF; MP.sizeBtn.setAttribute('aria-label', MP.full ? 'Back to the small map' : 'Map on the full screen'); MP.sizeBtn.title = MP.sizeBtn.getAttribute('aria-label');
+      MP.nm.textContent = MP.full && hooks.noteTitle && hooks.noteTitle() ? 'Map · ' + hooks.noteTitle() : 'Map';
+      if (MP.full && document.activeElement && document.activeElement.blur) document.activeElement.blur(); // the keyboard goes
+      if (MP.pic) { MP.pic.el.remove(); MP.pic = null; }
+      mapRow(); mapPlace(); mapShow(); mapPaint(true);
+      return true;
     }
-    // ---- The navigator's button, and the Scroll / Free button beside it (3.45), bottom right ----
+    function mapClose() {
+      if (!MP) return;
+      clearTimeout(MP.pt); if (MP.job) clearTimeout(MP.job.t); cancelAnimationFrame(MP.raf); if (MP.mo) MP.mo.disconnect(); clearTimeout(MP.mt); MP.el.remove(); MP = null;
+    }
+    function mapOpen() {
+      mapClose();
+      var e = el('div', 'qn-map', document.body), icF = mapIcon('<path d="M4 9V4h5M20 9V4h-5M4 15v5h5M20 15v5h-5"/>'), icS = mapIcon('<path d="M9 4v5H4M15 4v5h5M9 20v-5H4M15 20v-5h5"/>');
+      e.setAttribute('role', 'region'); e.setAttribute('aria-label', 'Map of the page');
+      e.innerHTML = '<div class="mp-head"><b>Map</b><button type="button" class="mp-fit hidden" aria-label="Show the whole page" title="Show the whole page">' + mapIcon('<rect x="3.5" y="5.5" width="17" height="13" rx="2"/><path d="M7.5 12h9M9.5 10l-2 2 2 2M14.5 10l2 2-2 2"/>') + '</button>' +
+        '<button type="button" class="mp-size" aria-label="Map on the full screen" title="Map on the full screen">' + icF + '</button><button type="button" class="mp-x" aria-label="Close the map" title="Close the map">' + mapIcon('<path d="M6 6l12 12M18 6L6 18"/>') + '</button></div>' +
+        '<div class="mp-view"><div class="mp-frame"></div></div><div class="mp-row hidden"></div>';
+      MP = { el: e, nm: e.querySelector('b'), view: e.querySelector('.mp-view'), fr: e.querySelector('.mp-frame'), row: e.querySelector('.mp-row'), fitBtn: e.querySelector('.mp-fit'), sizeBtn: e.querySelector('.mp-size'), icF: icF, icS: icS, full: false, auto: true, w: 0, h: 0, x: 0, y: 0, s: 0.1, act: null, aside: false };
+      e.addEventListener('pointerdown', function (ev) { ev.stopPropagation(); });
+      e.addEventListener('mousedown', function (ev) { if (!ev.target.closest('button')) ev.preventDefault(); }); // what is being typed keeps the caret
+      e.querySelector('.mp-x').addEventListener('click', function () { setNav(false); });
+      MP.sizeBtn.addEventListener('click', function () { mapFull(!MP.full); });
+      MP.fitBtn.addEventListener('click', function () { MP.auto = true; mapSoon(); });
+      MP.row.addEventListener('click', function (ev) {
+        var b = ev.target.closest('[data-go]'), p = b && MP.list[+b.dataset.go]; if (!p) return;
+        mapStop(); mapFull(false, true);
+        if (p.id) { self.goArtboard(p.id); return; }
+        var F = freeArea(), z = view.z, over = p.w * z > F.w - 24; // the heading near the top, from its start when it is wider than the screen
+        animateView(z, view.r, over && !view.r ? [p.x + (F.w / 2 - 12) / z, p.y] : [p.x + p.w / 2, p.y], [F.x + F.w / 2, F.y + F.h * 0.22]);
+      });
+      mapTouch(MP.view); mapMove(e.querySelector('.mp-head'));
+      // The bars may move (another workspace or layout, the voice bar) and the colours change while it is open.
+      if (window.MutationObserver) { MP.mo = new MutationObserver(function () { clearTimeout(MP.mt); MP.mt = setTimeout(function again() { if (!MP) return; if (mapBusy() || MP.act) { MP.mt = setTimeout(again, 300); return; } mapPlace(); var sig = getComputedStyle(stage).getPropertyValue('--ink') + getComputedStyle(stage).getPropertyValue('--paper'); if (sig !== MP.sig) { MP.sig = sig; mapPaintSoon(10); } }, 220); }); MP.mo.observe(document.documentElement, { attributes: true, attributeFilter: ['class', 'data-tl', 'data-dev', 'data-skin', 'data-shade', 'data-ws'] }); }
+      MP.sig = getComputedStyle(stage).getPropertyValue('--ink') + getComputedStyle(stage).getPropertyValue('--paper');
+      mapPlace(); mapShow();
+      var me = MP; [260, 900].forEach(function (ms) { setTimeout(function () { if (MP === me && !MP.act && MP.el.className.indexOf('dragging') < 0) mapPlace(); }, ms); }); // a note that opens is still rising for a moment, its buttons with it
+    }
+    function mapTouch(vw) { // fingers, pen, mouse and wheel on the map
+      var pt = {}, n = function () { return Object.keys(pt).length; }, raf = 0;
+      function at(ev) { var r = MP.rect; return [ev.clientX - r.left, ev.clientY - r.top]; }
+      function world(p) { return [MP.x + (p[0] - MP.w / 2) / MP.s, MP.y + (p[1] - MP.h / 2) / MP.s]; }
+      function onFrame(p) { // the frame, at least as big as a fingertip
+        var S = mapScreen(), w = world(p), dx = w[0] - S.x, dy = w[1] - S.y, c = Math.cos(view.r), s = Math.sin(view.r), x = dx * c - dy * s, y = dx * s + dy * c, g = 22 / MP.s;
+        return Math.abs(x) <= Math.max(g, S.w / 2) && Math.abs(y) <= Math.max(g, S.h / 2);
+      }
+      function pair() { var k = Object.keys(pt), a = pt[k[0]], b = pt[k[1]]; return { d: Math.max(10, Math.hypot(a[0] - b[0], a[1] - b[1])), m: [(a[0] + b[0]) / 2, (a[1] + b[1]) / 2] }; }
+      function start2() { var q = pair(); MP.act = { k: 'pinch', d: q.d, s: MP.s, w: world(q.m) }; }
+      function zoomTo(s, p, w) { // the page point w stays under p
+        var f = mapFit(); MP.s = Math.max(f.s * 0.8, Math.min(2, s)); MP.auto = false; MP.x = w[0] - (p[0] - MP.w / 2) / MP.s; MP.y = w[1] - (p[1] - MP.h / 2) / MP.s;
+      }
+      function keep() { var B = mapParts().box, S = mapScreen(); if (!B) return; MP.x = Math.max(Math.min(B.x, S.x), Math.min(Math.max(B.x + B.w, S.x), MP.x)); MP.y = Math.max(Math.min(B.y, S.y), Math.min(Math.max(B.y + B.h, S.y), MP.y)); }
+      function dragFrame() { // the page goes where the frame goes; near the edge of a zoomed map the map goes along
+        var a = MP && MP.act; raf = 0; if (!a || a.k !== 'frame' || !a.on) return;
+        var p = a.p, e = 22, ex = p[0] < e ? p[0] - e : p[0] > MP.w - e ? p[0] - MP.w + e : 0, ey = p[1] < e ? p[1] - e : p[1] > MP.h - e ? p[1] - MP.h + e : 0;
+        if (!MP.auto && (ex || ey)) { MP.x += Math.max(-9, Math.min(9, ex / 2)) / MP.s; MP.y += Math.max(-9, Math.min(9, ey / 2)) / MP.s; raf = requestAnimationFrame(dragFrame); }
+        var w = world(p); centerOn(w[0] - a.o[0], w[1] - a.o[1]); cancelAnimationFrame(MP.raf); MP.raf = 0; mapShow();
+      }
+      vw.addEventListener('pointerdown', function (ev) {
+        if (ev.button > 0 || n() >= 2) return; ev.preventDefault();
+        MP.rect = vw.getBoundingClientRect(); var p = at(ev); pt[ev.pointerId] = p; try { vw.setPointerCapture(ev.pointerId); } catch (x) {}
+        mapStop();
+        if (n() === 2) { start2(); return; }
+        var S = mapScreen(), w = world(p); MP.act = { k: onFrame(p) ? 'frame' : 'pan', p0: p, p: p, o: [w[0] - S.x, w[1] - S.y], x: MP.x, y: MP.y, on: false };
+      });
+      vw.addEventListener('pointermove', function (ev) {
+        if (!pt[ev.pointerId] || !MP.act) return; ev.preventDefault(); var p = at(ev), a = MP.act; pt[ev.pointerId] = p;
+        if (a.k === 'pinch') { if (n() < 2) return; var q = pair(); zoomTo(a.s * q.d / a.d, q.m, a.w); mapSoon(); return; }
+        a.p = p; if (!a.on) { if (Math.hypot(p[0] - a.p0[0], p[1] - a.p0[1]) < 7) return; a.on = true; }
+        if (a.k === 'frame') { if (!raf) raf = requestAnimationFrame(dragFrame); return; }
+        if (MP.auto) return; // the whole page shows: nothing to move
+        MP.x = a.x - (p[0] - a.p0[0]) / MP.s; MP.y = a.y - (p[1] - a.p0[1]) / MP.s; keep(); mapSoon();
+      });
+      function up(ev) {
+        if (!pt[ev.pointerId]) return; delete pt[ev.pointerId]; var a = MP.act; if (!a) return;
+        if (a.k === 'pinch') { if (n()) return; if (MP.s <= mapFit().s * 1.06) MP.auto = true; else keep(); MP.act = null; mapSoon(); return; }
+        if (n()) return; MP.act = null;
+        if (!a.on && ev.type === 'pointerup') { var w = world(a.p0); mapGo(w[0], w[1]); return; }
+        if (a.k === 'frame' && a.on) { cancelAnimationFrame(raf); raf = 0; var e = world(a.p); centerOn(e[0] - a.o[0], e[1] - a.o[1]); }
+        mapSoon();
+      }
+      vw.addEventListener('pointerup', up); vw.addEventListener('pointercancel', up);
+      vw.addEventListener('wheel', function (ev) { ev.preventDefault(); ev.stopPropagation(); MP.rect = vw.getBoundingClientRect(); var p = at(ev); zoomTo(MP.s * Math.exp(-Math.max(-60, Math.min(60, ev.deltaY)) * (ev.ctrlKey ? 0.01 : 0.004)), p, world(p)); if (MP.s <= mapFit().s * 1.02) MP.auto = true; else keep(); mapSoon(); }, { passive: false });
+    }
+    function mapMove(hd) { // the small map: dragged by its name, pulled bigger or smaller by the curve at its top left corner
+      var d = null;
+      hd.addEventListener('pointerdown', function (ev) {
+        if (MP.full || ev.button > 0 || ev.target.closest('button')) return; ev.preventDefault(); var r = MP.el.getBoundingClientRect();
+        d = { id: ev.pointerId, x: ev.clientX, y: ev.clientY, l: r.left, t: r.top, w: r.width, h: r.height, size: ev.clientX - r.left < 30, on: false }; try { hd.setPointerCapture(ev.pointerId); } catch (x) {}
+      });
+      hd.addEventListener('pointermove', function (ev) {
+        if (!d || ev.pointerId !== d.id) return; var dx = ev.clientX - d.x, dy = ev.clientY - d.y, st = MP.el.style; if (!d.on && Math.hypot(dx, dy) < 5) return; d.on = true;
+        if (d.size) {
+          var w = Math.max(176, Math.min(d.l + d.w - 8, d.w - dx)), h = Math.max(120 + MHEAD, Math.min(d.t + d.h - 8, innerHeight - 126, d.h - dy));
+          st.left = (d.l + d.w - w) + 'px'; st.top = (d.t + d.h - h) + 'px'; st.width = w + 'px'; st.height = h + 'px'; MP.w = MP.view.clientWidth; MP.h = MP.view.clientHeight; mapSoon();
+        } else { st.left = Math.max(8, Math.min(innerWidth - 8 - d.w, d.l + dx)) + 'px'; st.top = Math.max(8, Math.min(innerHeight - 8 - d.h, d.t + dy)) + 'px'; }
+      });
+      function up(ev) {
+        if (!d || ev.pointerId !== d.id) return; var on = d.on, sz = d.size; d = null; if (!on) return;
+        var r = MP.el.getBoundingClientRect(), W = innerWidth - 16 - r.width, H = innerHeight - 16 - r.height, v = { x: W > 0 ? (r.left - 8) / W : 0, y: H > 0 ? (r.top - 8) / H : 0 };
+        if (sz) { v.w = Math.round(r.width); v.h = Math.round(r.height - MHEAD); }
+        if (hooks.mapBox) hooks.mapBox(v); mapPlace();
+      }
+      hd.addEventListener('pointerup', up); hd.addEventListener('pointercancel', up);
+    }
+    // ---- The Map button, and the Scroll / Free button beside it (3.45), bottom right ----
     var scrollBtn = el('button', 'qn-scrollbtn hidden', host);
     scrollBtn.type = 'button';
     scrollBtn.addEventListener('pointerdown', function (ev) { ev.stopPropagation(); });
     scrollBtn.addEventListener('click', function () { toggleMode(); });
     var modeBtn = el('button', 'qn-modebtn hidden', host);
-    // (3.39, #100) One button, bottom right, always there: it opens and closes the navigator.
-    modeBtn.type = 'button'; modeBtn.title = 'Navigator: a map of the page';
-    modeBtn.setAttribute('aria-label', 'Navigator: a map of the page');
+    // (3.39, #100) One button, bottom right, always there: it opens and closes the map.
+    modeBtn.type = 'button'; modeBtn.title = 'Map of the page';
+    modeBtn.setAttribute('aria-label', 'Map of the page');
     modeBtn.innerHTML = '<svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linejoin="round"><path d="M3 6l6-2 6 2 6-2v14l-6 2-6-2-6 2z"/><path d="M9 4v14M15 6v14"/></svg><span>Map</span>';
     modeBtn.addEventListener('pointerdown', function (ev) { ev.stopPropagation(); });
     modeBtn.addEventListener('click', function () { setNav(!navOpen); });
-    var navOpen = false;
     function drawBtnsSoon() { requestAnimationFrame(drawBtns); }
     function drawBtns() { // the Scroll / Free button says which one this note is in
       modeBtn.classList.remove('hidden'); scrollBtn.classList.remove('hidden');
@@ -1721,9 +1712,7 @@
         (sm ? '<path d="M12 3v18M3 12h18M9 6l3-3 3 3M9 18l3 3 3-3M6 9l-3 3 3 3M18 9l3 3-3 3"/>' : '<path d="M5 19L19 5M5 5l14 14M12 3v18M3 12h18"/>') + '</svg><span>' + (sm ? 'Scroll' : 'Free') + '</span>';
     }
     function setNav(on) {
-      navOpen = !!on; hideSide();
-      navOn = false; navEl.classList.add('hidden'); navContent = null;
-      if (navOpen) showSide('all');
+      navOpen = !!on; if (navOpen) mapOpen(); else mapClose();
       modeBtn.setAttribute('aria-pressed', navOpen ? 'true' : 'false');
       if (hooks.navPref) hooks.navPref(navOpen);
     }
@@ -1747,49 +1736,6 @@
       if (shk.n >= 3 && t - shk.last > 1500 && !drag && !gest) { shk.n = 0; shk.last = t; if (hooks.shake) hooks.shake(); } // (3.81, #290) a shake starts and leaves View only (it switched Scroll / Free before)
     });
 
-    // ---- The navigator: a small map of the whole page; tap or drag in it to go there ----
-    var navOn = false, navEl = el('div', 'qn-nav hidden', host), navContent = null, navBox = null;
-    navEl.innerHTML = '<div class="nv-head"></div><svg preserveAspectRatio="xMidYMid meet"></svg>';
-    var navSvg = navEl.querySelector('svg');
-    // The map's picture of the page is rebuilt a moment after drawing stops, not after every stroke.
-    var navTimer = null;
-    function drawNavSoon(contentToo) {
-      if (!navOn) return;
-      if (contentToo) { clearTimeout(navTimer); navTimer = setTimeout(function () { navContent = null; drawNavSoon(); }, 700); return; }
-      if (!navRaf) navRaf = requestAnimationFrame(drawNav);
-    }
-    function drawNav() {
-      navRaf = 0;
-      if (!navOn) return;
-      var W = host.clientWidth, H = host.clientHeight;
-      var vp = [toWorld(0, 0), toWorld(W, 0), toWorld(W, H), toWorld(0, H)];
-      if (!navContent) {
-        navBox = contentBox();
-        navContent = boxes.map(function (b) {
-          var e = editors[b.id]; if (!e || !(b.md && b.md.trim())) return '';
-          return '<rect x="' + (b.x + M) + '" y="' + (b.y + M) + '" width="' + e.el.offsetWidth + '" height="' + e.el.offsetHeight + '" rx="6" fill="var(--rule)"/>';
-        }).join('') + window.QNInk.svgFor(ink, 'nv-', M, M, true);
-      }
-      var xs = vp.map(function (q) { return q[0]; }), ys = vp.map(function (q) { return q[1]; });
-      var b = navBox || { x: xs[0], y: ys[0], w: 1, h: 1 };
-      var x0 = Math.min(b.x, Math.min.apply(null, xs)), y0 = Math.min(b.y, Math.min.apply(null, ys));
-      var x1 = Math.max(b.x + b.w, Math.max.apply(null, xs)), y1 = Math.max(b.y + b.h, Math.max.apply(null, ys));
-      var pad = Math.max(x1 - x0, y1 - y0) * 0.06;
-      navSvg.setAttribute('viewBox', (x0 - pad) + ' ' + (y0 - pad) + ' ' + (x1 - x0 + 2 * pad) + ' ' + (y1 - y0 + 2 * pad));
-      var sw = (x1 - x0 + 2 * pad) / 160;
-      navSvg.innerHTML = navContent + '<polygon points="' + vp.map(function (q) { return q[0] + ',' + q[1]; }).join(' ') + '" fill="var(--accent)" fill-opacity=".12" stroke="var(--accent)" stroke-width="' + (2 * sw) + '"/>';
-    }
-    function navGo(ev) {
-      var m = navSvg.getScreenCTM(); if (!m) return;
-      var pt = new DOMPoint(ev.clientX, ev.clientY).matrixTransform(m.inverse());
-      var W = host.clientWidth / 2, H = host.clientHeight / 2, c = Math.cos(view.r), s = Math.sin(view.r);
-      view.x = W - (pt.x * c - pt.y * s) * view.z; view.y = H - (pt.x * s + pt.y * c) * view.z; applyView();
-    }
-    var navDrag = false;
-    navEl.addEventListener('pointerdown', function (ev) { ev.stopImmediatePropagation(); if (ev.target.closest('.nv-head')) return; ev.preventDefault(); navDrag = true; navEl.setPointerCapture(ev.pointerId); navGo(ev); });
-    navEl.addEventListener('pointermove', function (ev) { ev.stopImmediatePropagation(); if (navDrag) navGo(ev); });
-    navEl.addEventListener('pointerup', function (ev) { ev.stopImmediatePropagation(); navDrag = false; });
-
     self.viewOps = {
       fit: function () { var b = contentBox(); if (b) fitStage({ x: b.x - 16, y: b.y - 16, w: b.w + 32, h: b.h + 32 }, 0); else animateView(1, 0, [host.clientWidth / 2, host.clientHeight / 2]); },
       actual: function () { animateView(1, view.r, toWorld(host.clientWidth / 2, host.clientHeight / 2)); },
@@ -1797,7 +1743,8 @@
       zoomIn: function () { animateView(view.z * 1.5, view.r, toWorld(host.clientWidth / 2, host.clientHeight / 2)); },
       zoomOut: function () { animateView(view.z / 1.5, view.r, toWorld(host.clientWidth / 2, host.clientHeight / 2)); },
       area: function () { areaMode = true; host.classList.add('picking'); },
-      navigator: function (on) { setNav(on && !scrollMode()); }, // (a note opening in Scroll mode, as on an upright phone, doesn't open the big map by itself)
+      map: function (on) { if (navOpen !== !!on) setNav(on); }, // left open, it is open in the next note too
+      mapFull: function (on) { return mapFull(on); }, mapPlace: function () { mapPlace(); },
       gestures: function () { return 'pinch to zoom, two fingers to move, twist to turn, two-finger double tap to undo, three-finger double tap to redo'; },
       rotate: function (on) { rotateOn = !!on; },
       info: function () { return { z: view.z, r: view.r, lk: !!view.lk, scroll: scrollMode() }; },
@@ -1821,7 +1768,7 @@
     self.ink = function () { return eng; };
     // (3.81, #290) View only: the app hides its buttons; here nothing on the page can be touched. Picked things are let go first.
     self.viewOnly = function (on, back) {
-      if (on) { clearHold(); self.setTool('hand'); areaMode = false; host.classList.remove('picking'); if (document.activeElement && host.contains(document.activeElement)) document.activeElement.blur(); }
+      if (on) { mapFull(false); clearHold(); self.setTool('hand'); areaMode = false; host.classList.remove('picking'); if (document.activeElement && host.contains(document.activeElement)) document.activeElement.blur(); }
       viewOnly = !!on; host.classList.toggle('view-only', viewOnly);
       if (!on && back) self.setTool(back);
     };
@@ -2155,7 +2102,7 @@
       flushAll();
       dropEditors();
       if (head) { if (headRO) headRO.disconnect(); head.classList.remove('in-page'); head.style.width = head.style.top = ''; wrap.insertBefore(head, host); }
-      clearTimeout(navTimer); clearTimeout(viewTimer);
+      mapClose(); clearTimeout(viewTimer);
       if (eng && eng.destroy) eng.destroy();
       try { localStorage.setItem(VKEY, JSON.stringify(view)); } catch (e) {} // the view as left, Linear or free (3.27)
       editors = {}; host.innerHTML = ''; if (self._unbind) self._unbind();
@@ -2168,7 +2115,7 @@
     renderAll(true);
     applyView();
     if (eng.abInit && eng.abInit()) { hist[0] = snapshot(); hist[0].at = Date.now(); } // (3.63, #238) paper as artboards, and what artboards from before hold (nothing to undo)
-    on(window, 'resize', function () { layout(); drawBtnsSoon(); }); // an upright phone follows View › Scroll mode
+    on(window, 'resize', function () { layout(); drawBtnsSoon(); mapPlace(); }); // an upright phone follows View › Scroll mode
     self._unbind = function () { offs.forEach(function (f) { f(); }); offs = []; };
   }
 
