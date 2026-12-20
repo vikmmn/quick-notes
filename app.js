@@ -1810,6 +1810,7 @@
   var INKOPT = { guide: { snap: true }, pen: { b: 'pen', c: 'ink', s: 3, o: 1 }, erase: { m: 'stroke', s: 14 }, nudge: { m: 'nudge', r: 48, k: 0.8 }, fill: { m: 'lasso', c: '#f2c94c', o: 1 },
     lasso: { m: 'most', how: 'loop', sc: 'all' }, curve: { k: 'bspline', how: 'points' }, vector: { m: 'curve', k: 'bezier', how: 'points' }, artboard: { m: 'mid' }, snap: { on: false, n: true, e: true, c: true, g: true, gd: true }, text: { font: '"Google Sans", Roboto, system-ui, sans-serif', fs: 32, c: 'ink', o: 1 } };
   (function migrate() { // settings saved by earlier versions
+    if (typeof PREF.pal === 'string') { PREF.palLay = PREF.palLay || PREF.pal; delete PREF.pal; } // (3.78.1) 3.75 to 3.78 kept the palette's layout where the colour palettes are
     if (PREF.ink) { Object.keys(INKOPT).forEach(function (k) { Object.assign(INKOPT[k], PREF.ink[k] || {}); }); }
     else if (PREF.pen) { INKOPT.pen.c = PREF.pen.c || 'ink'; INKOPT.pen.s = PREF.pen.s || 3; }
     if (PREF.tool === 'highlighter') { PREF.tool = 'pen'; INKOPT.pen.b = 'highlighter'; INKOPT.pen.c = PREF.hl || '#f2c94c'; INKOPT.pen.o = 1; }
@@ -2478,7 +2479,7 @@
   // what comes before its first heading = the sub-tools (on top); each heading starts a tab; help text goes behind an i.
   var PALREN = { 'My tips & lines': 'Line & tips', 'Speed, taper and minimum size': 'Speed & taper', 'Tilt': 'Tilt', 'Stroke and fill': 'Stroke & fill', 'Belongs to an artboard when': 'Belongs when' };
   var PALTOP = { vector: ['Kind'] }; // groups that are sub-tools too (the old quick panel had them)
-  function palMode() { var m = PREF.pal || 'beside'; return m === 'off' ? '' : m; }
+  function palMode() { var m = PREF.palLay || 'beside'; /* (3.78.1) its own place: PREF.pal holds the colour palettes */ return m === 'off' ? '' : m; }
   function palPhone() { return (TL.dev || '').indexOf('phone') === 0 || innerWidth < 700; }
   function palettize(t) {
     var card = $('penOpts'), m = palMode(), pop = $('palPop');
@@ -6003,7 +6004,7 @@
       '<p style="margin-top:10px !important">Palette (one tap on a tool opens its sub-tools and settings; try each)</p><div class="pick" style="margin:0">' +
       [['beside', 'A · Beside the tools', 'settings in tabs under the sub-tools; ▾ folds it to the sub-tools'], ['sheet', 'B · Sheet at the bottom', 'on a phone, along the bottom within thumb reach; on a tablet as A'],
        ['bar', 'C · Slim bar', 'the sub-tools in a bar; each group of settings pops up from its button'], ['off', 'As before', 'a small quick panel; tap the tool again for its card']]
-        .map(function (o) { return opt('pal', o[0], o[1], (PREF.pal || 'beside') === o[0], o[2]); }).join('') + '</div>' +
+        .map(function (o) { return opt('pal', o[0], o[1], (PREF.palLay || 'beside') === o[0], o[2]); }).join('') + '</div>' +
       '<p style="margin-top:10px !important">Full screen on this device (hides the phone\u2019s own top bar with the clock and battery too; a swipe in from the edge shows it for a moment)</p><div class="pick" style="margin:0">' +
         opt('fs', 'on', 'On', fsOn(), 'entered at your first tap after opening') + opt('fs', 'off', 'Off', !fsOn(), '') + '</div>' + // (3.76, item 9)
       '<p style="margin-top:10px !important">Android\u2019s own text menu (trial: Serendipity\u2019s own menu shows when you pick words; tell us whether Android\u2019s still shows beside it)</p><div class="pick" style="margin:0">' +
@@ -6115,7 +6116,7 @@
       if (act === 'rings') { PREF.rings = b.dataset.v; savePref(); settingsSheet(); return; }
       if (act === 'osmenu') { PREF.osMenu = b.dataset.v; savePref(); settingsSheet(); return; } // (3.76, item 8)
       if (act === 'fs') { PREF.fs = b.dataset.v; savePref(); fsApply(); settingsSheet(); return; } // (3.76, item 9)
-      if (act === 'pal') { PREF.pal = b.dataset.v; S.palPop = false; savePref(); if (S.view === 'note') { showOpts(false); setTool(PREF.tool); updatePenQuick(); } settingsSheet(); return; } // (3.75, #282)
+      if (act === 'pal') { PREF.palLay = b.dataset.v; S.palPop = false; savePref(); if (S.view === 'note') { showOpts(false); setTool(PREF.tool); updatePenQuick(); } settingsSheet(); return; } // (3.75, #282)
       if (act === 'tl') { PREF.tl = b.dataset.v; savePref(); applyLayout(); settingsSheet(); toast({ rail: 'Rail: tap a tool again for its settings.', wheel: 'Wheel: tap the middle for settings; drag the ring to move it; it shrinks to a dot while you draw.', pucks: 'Pucks: drag the left puck up/down for size, sideways for opacity; the right one is colour.', pen1: 'Pen first: tap the tool button for all the tools. Settings › Tool layout › Rings has three kinds to try.', ws: 'Workspaces: tap Write, Draw, Board, Talk or All on the left edge. Tap a tool again for its sub-tools.' }[PREF.tl], null, null, 5000); return; }
       if (act === 'pickdefault') return pickFolder('Default folder', defaultFolder() || sync.inbox(), function (id) {
         PREF.defaultFolder = id === sync.inbox() ? '' : id; savePref(); settingsSheet();
