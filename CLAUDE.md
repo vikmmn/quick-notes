@@ -10,7 +10,7 @@ section marker or function, then read ~100 lines around it. (`app.js` ≈ 4,000 
 | Notes grid, folders, tabs, search box, menus, settings, What's new, updates | `app.js`: `// ---------- Home`, `Folders drawer`, `Tabs`, `Settings`, `Updates` |
 | Toolbars, tool layouts, workspaces, wheel, pucks, quick corner | `app.js`: `Tool layouts`, `Workspaces`, `The quick corner`, `Wheel`, `Pucks` |
 | Layers panel, formatting bar, fonts, images in notes | `app.js`: `Layers panel`, `Formatting bar`, `Fonts`, `Images:` |
-| Zoom, pan, turn, linear mode, navigator, text boxes, touch gestures | `canvas.js`: `The view`, `Text boxes`, `Fingers`, `Linear mode`, `The navigator` |
+| Zoom, pan, turn, linear mode, the map, text boxes, touch gestures | `canvas.js`: `The view`, `Text boxes`, `Fingers`, `Linear mode`, `The map` |
 | Drawing, brushes, lasso, fills, shapes, transforms, undo, curves | `ink.js`: `The engine`, `Selection (Lasso`, `Pointer input`; curves math in `curves.js` |
 | Saving, Drive sync, outbox, "changed on another device" | `notes.js`: `Syncing with Google Drive`, `The outbox`, `Changed on another device`; merging in `merge.js` |
 | Google sign-in, Drive API, demo mode | `drive.js` |

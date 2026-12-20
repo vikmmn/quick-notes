@@ -7,8 +7,10 @@ It asks Google only for the files it makes (`drive.file`), never the rest of Dri
 - Opens on the notes grid. The grid shows first and the page pictures of drawings fill in a moment later, those near the screen first (3.78). Folders (nested, real Drive folders inside Notes) and labels. Opening a folder shows the folders inside it above its notes (3.46); tap one to open it. The drawer's Recent row (3.61) lists the notes you opened or edited last (and the folders you were in, kept on this device). A New folder tile is always in that row, even in a folder with none yet (3.54.1).
 - Each note is an endless page: pinch to zoom, two fingers to move, twist to turn (snaps straight; the compass
   straightens it), two-finger tap to undo, three-finger tap to redo (a quick tap with all fingers down together; not after a pinch or move, nor next to a pen stroke); Fit everything, Zoom into an area, zoom to a
-  lasso selection, and a Navigator map (the Map button, bottom right; double tap to jump, arrows at its edges
-  show where there is more). Mouse wheel moves, Ctrl + wheel zooms.
+  lasso selection, and a map (3.82: the Map button, bottom right).
+  The map is small and live: its frame is the screen, drag it and the page follows; a tap goes there with the zoom kept; pinch,
+  two fingers or the wheel zoom and move the map; drag it by its name, pull its top left corner to resize; its place and size
+  are kept per kind of screen (`PREF.mapBox`). Full screen it shows headings and a row of headings and artboards to jump to. Mouse wheel moves, Ctrl + wheel zooms.
 - Tools: the Hand only moves the page (double tap a thing to pick it with Select; triple tap to type there), Text
   types (tap text to type in it, double-tap empty space for new text). Two fingers move, zoom and turn with every tool. On a phone, a one-finger swipe that starts at the very left or right edge is left to Android's back gesture and doesn't move the page (3.54.1).
   Typing carries on after coming back from another app.
@@ -458,9 +460,8 @@ change is never sent twice. Where Background Sync isn't available (iPhone), the 
   shapes, live windows, clipping layers), make the page its own layer for the graphics chip while it moves. Either way
   the lines are not drawn again on every frame; a moment after the view stops, the page is drawn sharp again.
   Smaller pages are drawn as before.
-  (3.70, #60) With the navigator open, a move only shifts the screen's outline and the frame on the map; the map is
-  made again when the screen goes past its edge or a moment after the page changes (before: after every pause in a
-  move, often while the finger was still down). (3.70, #59/#60) The Fill tool's shape being drawn has its own layer,
+  (3.82, #290) The map is one picture on a canvas, painted a few ms at a time (`mapPaint` in ink.js) and only while no pen or
+  finger is on the page and it is still; a move of the page shifts only the frame. (3.70, #59/#60) The Fill tool's shape being drawn has its own layer,
   made once per shape, so its pattern's picture is not made again on every pen move.
 - **Opening the app.** The copy on this device is read in batches of 300 notes with a moment for the screen in
   between, and a note's drawing is turned from stored text back into lines only when something first needs it (its
