@@ -297,8 +297,10 @@
   }
   // A note with drawings shows a small picture of its page (text where it sits, drawings over it), so it can be
   // recognised while scrolling (3.18; before, the text came first and a little drawing under it).
-  function pagePreview(n, region) {
-    var I = window.QNInk, layers = I.normalize(n.ink), ib = I.boundsOf(layers.filter(function (l) { return l.vis; })), parts = [];
+  // (3.78, #285) In two steps, so the list can keep the place of a picture and draw it a moment later: pageBox (where
+  // everything on the page is) and pageInner (what is drawn there).
+  function pageBox(n, region) {
+    var I = window.QNInk, layers = I.normalize(n.ink), ib = I.boundsOf(layers.filter(function (l) { return l.vis; }));
     var bx = (n.boxes || []).filter(function (b) { return b.md && b.md.trim(); }).map(function (b) {
       var w = b.w || 560, per = Math.max(10, w / 8.6), h = 8;
       String(b.md).split('\n').forEach(function (l) { h += Math.max(1, Math.ceil(l.length / per)) * (/^#/.test(l) ? 30 : 24); });
@@ -306,16 +308,23 @@
     });
     var x0 = Infinity, y0 = Infinity, x1 = -Infinity, y1 = -Infinity;
     bx.concat(ib ? [ib] : []).forEach(function (r) { x0 = Math.min(x0, r.x); y0 = Math.min(y0, r.y); x1 = Math.max(x1, r.x + r.w); y1 = Math.max(y1, r.y + r.h); });
-    if (x0 === Infinity) return '';
+    if (x0 === Infinity) return null;
     var pad = 12; x0 -= pad; y0 -= pad; x1 += pad; y1 += pad;
     var W = x1 - x0, H = y1 - y0; // the whole page; two fingers zoom into it and move it (3.19)
     if (region) { x0 = region.x; y0 = region.y; W = Math.max(1, region.w); H = Math.max(1, region.h); } // a part of it (a link)
-    bx.forEach(function (r) {
+    return { vb: x0 + ' ' + y0 + ' ' + W + ' ' + H, bx: bx, layers: layers };
+  }
+  function pageInner(p) {
+    var parts = [];
+    p.bx.forEach(function (r) {
       parts.push('<foreignObject x="' + r.x + '" y="' + r.y + '" width="' + r.w + '" height="' + r.h + '"><div xmlns="http://www.w3.org/1999/xhtml" class="mp-box">' +
         LIB.md.render(String(r.b.md).slice(0, 1500).replace(/<\/?(u|mark|span|s|sub|sup)[^>]*>/gi, '')).replace(/<img[^>]*>/g, '') + '</div></foreignObject>');
     });
-    return '<svg class="mini-page" viewBox="' + x0 + ' ' + y0 + ' ' + W + ' ' + H + '" preserveAspectRatio="xMidYMin meet">' + parts.join('') +
-      I.svgFor(layers, 'mp' + (++pagePreview.n) + '-', 0, 0, true) + '</svg>';
+    return parts.join('') + window.QNInk.svgFor(p.layers, 'mp' + (++pagePreview.n) + '-', 0, 0, true);
+  }
+  function pagePreview(n, region) {
+    var p = pageBox(n, region);
+    return p ? '<svg class="mini-page" viewBox="' + p.vb + '" preserveAspectRatio="xMidYMin meet">' + pageInner(p) + '</svg>' : '';
   }
   pagePreview.n = 0;
   // ---- Links between notes (3.21): a note, or a part of one, shown live inside another; tap Open to go there ----
@@ -482,14 +491,15 @@
       return (BGKP[pk] = ' data-bgk="' + key + '"');
     } catch (e) { return ''; }
   }
-  function card(n, extra, where) {
+  function card(n, extra, where, later) { // later: only the place of the page picture; the list draws it (drawPics)
     var inner = '';
     if (n.pinned) inner += '<span class="pin">' + icon('pin-fill') + '</span>';
     if (n.title) inner += '<h3>' + esc(n.title) + '</h3>';
     if (where) inner += '<div class="where">' + esc(where) + '</div>';
     if (extra) inner += extra;
     else {
-      var mini = N.hasInk(n) ? pagePreview(n) : '', zs = pzGet(n.id);
+      var vb0 = later ? picBox(n) : '', zs = pzGet(n.id);
+      var mini = later ? (vb0 ? '<svg class="mini-page off" style="aspect-ratio:' + vb0.split(' ').slice(2).join('/') + '" viewBox="' + vb0 + '" preserveAspectRatio="xMidYMin meet"></svg>' : '') : N.hasInk(n) ? pagePreview(n) : '';
       if (mini && zs.vb) mini = mini.replace(/viewBox="([^"]*)"/, function (m0, v0) { return 'data-vb0="' + v0 + '" viewBox="' + zs.vb + '"'; }); // kept as you enlarged it (3.24.1)
       if (mini) inner += mini;
       else if (n.body) { var pv = preview(n); if (zs.fs) pv = pv.replace('<div class="prev', '<div data-fs="' + zs.fs + '" style="font-size:' + zs.fs + 'px" class="prev'); inner += pv; }
@@ -497,7 +507,102 @@
     var foot = (n.labels || []).map(function (l) { return '<span class="chip">' + esc(l) + '</span>'; });
     if (n.conflict) foot.push('<span class="flag">Changed elsewhere</span>');
     if (foot.length) inner += '<div class="foot">' + foot.join('') + '</div>';
-    return '<article class="card' + (S.pick && S.pick.ids[n.id] ? ' picked' : '') + ((PREF.voiceNew || []).indexOf(n.id) > -1 ? ' voice-new' : '') + '" tabindex="0" data-id="' + esc(n.id) + '"' + (extra ? '' : cardBg(n)) + '>' + (inner || '<p class="where">Empty note</p>') + '</article>';
+    return '<article class="' + cardClass(n) + '" tabindex="0" data-id="' + esc(n.id) + '"' + (extra ? '' : cardBg(n)) + '>' + (inner || '<p class="where">Empty note</p>') + '</article>';
+  }
+  // ---------- The list keeps its cards (3.78, #285, #286) ----------
+  // Going back from a note, opening a folder, every sync and the start of the app made up to 300 cards again from nothing,
+  // with every drawing on them: up to 2.2 s with the screen frozen on a phone with 5,431 notes. Now a card is kept and used
+  // again until something it shows has changed, and the page pictures are drawn after the list is on the screen, a few
+  // milliseconds at a time: those near the screen first, the rest when the phone is idle. The place of each picture is
+  // known before it is drawn, so nothing jumps.
+  var CARDS = new Map(); // note id -> { el, n, sig, body, svg, key: the page it should show, pic: the page it shows }
+  // Where each page picture lies (its viewBox), kept on this device, so that a drawing needn't be read to leave room for it.
+  var PBOX = {}, pboxT = 0;
+  try { PBOX = JSON.parse(localStorage.getItem('qn-pbox') || '{}') || {}; } catch (e) {}
+  function pboxSave() {
+    pboxT = 0; Object.keys(PBOX).forEach(function (id) { if (!notes[id]) delete PBOX[id]; });
+    try { localStorage.setItem('qn-pbox', JSON.stringify(PBOX)); } catch (e) {}
+  }
+  function picKey(n) { return n.updated + '|' + (n.v || 0); }
+  function picBox(n) { // '' when the note has no page picture
+    var k = picKey(n), c = PBOX[n.id];
+    if (c && c[0] === k) return c[1];
+    if (!N.hasInk(n)) { delete PBOX[n.id]; return ''; }
+    var p = pageBox(n), vb = p ? p.vb : '';
+    PBOX[n.id] = [k, vb]; if (!pboxT) pboxT = setTimeout(pboxSave, 1500);
+    return vb;
+  }
+  function cardClass(n) { return 'card' + (S.pick && S.pick.ids[n.id] ? ' picked' : '') + ((PREF.voiceNew || []).indexOf(n.id) > -1 ? ' voice-new' : ''); }
+  function cardEls(list, whereOf) {
+    var make = [], out = list.map(function (n) {
+      var zs = pzGet(n.id), where = whereOf(n), c = CARDS.get(n.id);
+      var sig = [n.v, n.updated, n.title, n.pinned ? 1 : 0, n.conflict ? 1 : 0, where, cardBg(n), zs.vb || '', zs.fs || '', (n.labels || []).join('\u0001')].join('\u0002');
+      if (c && c.n === n && c.sig === sig && c.body === n.body && !c.el.querySelector('img.pending')) { c.el.className = cardClass(n); return c; }
+      c = { n: n, sig: sig, body: n.body, where: where, old: c, el: null, svg: null, key: '', pic: '' };
+      make.push(c); return c;
+    });
+    if (make.length) {
+      var t = document.createElement('template');
+      t.innerHTML = make.map(function (c) { return card(c.n, null, c.where, true); }).join('');
+      var els = Array.prototype.slice.call(t.content.children);
+      make.forEach(function (c, i) {
+        c.el = els[i]; c.svg = c.el.querySelector(':scope > .mini-page');
+        if (c.svg) {
+          c.key = picKey(c.n);
+          var o = c.old; // the picture it had stays until the new one is drawn, or for good if the page is the same
+          if (o && o.svg && o.pic) { while (o.svg.firstChild) c.svg.appendChild(o.svg.firstChild); if (o.n === c.n) c.pic = o.pic; }
+        }
+        delete c.old; CARDS.set(c.n.id, c);
+      });
+    }
+    return out;
+  }
+  function fillGrid(box, list, whereOf, more) {
+    var cs = cardEls(list, whereOf), keep = new Set(cs.map(function (c) { return c.el; })), k = box.firstChild, nx;
+    while (k) { nx = k.nextSibling; if (!keep.has(k)) box.removeChild(k); k = nx; }
+    k = box.firstChild;
+    cs.forEach(function (c) { if (c.el === k) k = k.nextSibling; else box.insertBefore(c.el, k); });
+    if (more) box.insertAdjacentHTML('beforeend', more);
+    return cs;
+  }
+  // Drawing the pictures still missing. Never while a note is open; going back to the list carries on.
+  var picWant = [], picNear = new Set(), picOn = false;
+  var picObs = window.IntersectionObserver ? new IntersectionObserver(function (es) {
+    es.forEach(function (e) { if (e.isIntersecting) picNear.add(e.target); else picNear.delete(e.target); });
+    if (picNear.size) picSoon(true);
+  }, { rootMargin: '700px 0px' }) : null;
+  function drawPics(cs) {
+    if (picObs) picObs.disconnect();
+    picNear.clear();
+    picWant = cs.filter(function (c) { return c.svg && c.pic !== c.key; });
+    if (!picWant.length) return;
+    if (picObs) picWant.forEach(function (c) { picObs.observe(c.svg); }); // tells which are near the screen, once the list is drawn
+    picSoon(false);
+  }
+  function picSoon(near) {
+    if (picOn && !(near && picOn === 'idle')) return;
+    picOn = near || !window.requestIdleCallback ? 'near' : 'idle';
+    if (picOn === 'near') requestAnimationFrame(function () { setTimeout(picStep, 0); }); // after a frame: the screen goes first
+    else requestIdleCallback(function (d) { if (picOn !== 'idle') return; if (d.timeRemaining() < 6) { picOn = false; picSoon(false); return; } picStep(); });
+  }
+  function picStep() {
+    picOn = false;
+    if (S.view !== 'list') return;
+    var end = performance.now() + 8, I = window.QNInk;
+    while (picWant.length) {
+      var i = -1; if (picNear.size) i = picWant.findIndex(function (c) { return picNear.has(c.svg); });
+      var c = picWant[i < 0 ? 0 : i];
+      if (!c.todo) { c.todo = []; (c.n.ink || []).forEach(function (l) { if (l.vis !== false) c.todo = c.todo.concat(l.items || []); }); c.at = 0; }
+      while (c.at < c.todo.length && performance.now() < end) I.warm(c.todo[c.at++]); // the outline of each line, a few at a time
+      if (c.at < c.todo.length) break;
+      picWant.splice(i < 0 ? 0 : i, 1); picNear.delete(c.svg); if (picObs) picObs.unobserve(c.svg);
+      delete c.todo; delete c.at;
+      var p = pageBox(c.n), h = p ? pageInner(p) : '';
+      c.svg.innerHTML = h;
+      c.pic = h.indexOf('stroke-dasharray="6 5"') > -1 ? '-' : c.key; // a file in it has not come yet: drawn again with the next list
+      if (performance.now() >= end) break;
+    }
+    if (picWant.length) picSoon(picNear.size > 0);
   }
   function renderList() {
     var words = S.q.trim();
@@ -548,7 +653,8 @@
     }
     var shown = S.folder && !labelView ? pool.filter(function (n) { return folderOf(n) === S.folder; }) : pool;
     var whereOf = function (n) { return labelView || S.recent ? pathOf(folderOf(n)).map(function (f) { return f.name; }).join(' / ') : ''; };
-    shown.sort(function (a, b) { return listKey(b) - listKey(a); });
+    var lk = new Map(); shown.forEach(function (n) { lk.set(n, listKey(n)); });
+    shown.sort(function (a, b) { return lk.get(b) - lk.get(a); });
     var recentNotes = [];
     if (S.recent) { shown = shown.slice().sort(function (a, b) { return recentKey(b) - recentKey(a); }).slice(0, 60); recentNotes = shown; } // (3.61, #229) the notes opened or edited last
     var pinned = S.recent ? [] : shown.filter(function (n) { return n.pinned; }), others = S.recent ? shown : shown.filter(function (n) { return !n.pinned; });
@@ -564,18 +670,20 @@
       return '<div class="folder" data-folder="' + esc(f.id) + '">' + icon('folder') + '<span>' + esc(f.name) + '</span><small>' + countIn(f.id) + '</small></div>';
     }).join('') + (S.recent ? '' : '<div class="folder" data-newfolder="1" style="color:var(--muted)">' + icon('plus') + '<span>New folder</span></div>') : '';
     var plimit = S.plimit || 100;
-    $('pinned').innerHTML = pinned.slice(0, plimit).map(function (n) { return card(n, null, whereOf(n)); }).join('') +
-      (pinned.length > plimit ? '<div style="column-span:all;text-align:center;padding:12px"><button type="button" id="morePinned">Show more pinned (' + (pinned.length - plimit) + ' left)</button></div>' : '');
+    var cs = fillGrid($('pinned'), pinned.slice(0, plimit), whereOf,
+      (pinned.length > plimit ? '<div style="column-span:all;text-align:center;padding:12px"><button type="button" id="morePinned">Show more pinned (' + (pinned.length - plimit) + ' left)</button></div>' : ''));
     var mp = $('morePinned'); if (mp) mp.onclick = function (e) { e.stopPropagation(); S.plimit = plimit + 100; renderList(); };
     // Big folders (thousands of Keep notes) show 200 at a time.
     var limit = S.limit || 200;
-    $('others').innerHTML = others.slice(0, limit).map(function (n) { return card(n, null, whereOf(n)); }).join('') +
-      (others.length > limit ? '<div style="column-span:all;text-align:center;padding:12px"><button type="button" id="moreBtn">Show more (' + (others.length - limit) + ' left)</button></div>' : '');
+    cs = cs.concat(fillGrid($('others'), others.slice(0, limit), whereOf,
+      (others.length > limit ? '<div style="column-span:all;text-align:center;padding:12px"><button type="button" id="moreBtn">Show more (' + (others.length - limit) + ' left)</button></div>' : '')));
     var mb = $('moreBtn'); if (mb) mb.onclick = function (e) { e.stopPropagation(); S.limit = limit + 200; renderList(); };
     $('pinnedHead').classList.toggle('hidden', !pinned.length);
     $('othersHead').classList.toggle('hidden', !pinned.length || !others.length);
     $('emptyMsg').classList.toggle('hidden', !!shown.length);
     resolveImagesIn($('browse'));
+    drawPics(cs);
+    if (CARDS.size > 900) CARDS.forEach(function (c, id) { if (!c.el.isConnected) CARDS.delete(id); });
     $('emptyMsg').textContent = S.recent ? 'Nothing opened or edited yet.' : S.label ? 'No notes with this label here.' : S.folder ? 'No notes in this folder yet. Tap + to write one here.' : 'No notes yet. Tap + to write one.';
   }
   $('crumbs').addEventListener('click', function (e) { var a = e.target.closest('[data-go]'); if (a) goFolder(a.dataset.go || null); });
@@ -6067,6 +6175,8 @@
   var A = 'var(--accent)', Y = '#f2c94c', INKC = 'var(--ink)', MUT = 'var(--muted)', SOFT = 'var(--accent-soft)', SURF = 'var(--surface)', RULE = 'var(--rule)';
   function art(inner) { return '<svg viewBox="0 0 240 140" class="wn-art" aria-hidden="true">' + inner + '</svg>'; }
   var SLIDES = [
+    { t: 'Quicker back to your notes', d: 'Going back from a note, opening a folder and starting the app are much quicker when you have thousands of notes. The list shows at once and the little page pictures fill in a moment later, those on the screen first. Nothing looks or works differently otherwise.',
+      a: art('<rect x="34" y="22" width="78" height="96" rx="10" fill="' + SURF + '" stroke="' + RULE + '" stroke-width="2"/><rect x="128" y="22" width="78" height="60" rx="10" fill="' + SURF + '" stroke="' + RULE + '" stroke-width="2"/><rect x="128" y="92" width="78" height="26" rx="10" fill="' + SOFT + '"/><path d="M44 96 C56 60 70 70 78 84 S96 100 102 58" fill="none" stroke="' + INKC + '" stroke-width="4" stroke-linecap="round"/><path d="M44 38h40M138 38h50M138 52h36" stroke="' + MUT + '" stroke-width="4" stroke-linecap="round"/><path d="M186 70l-18 0M174 62l-8 8 8 8" fill="none" stroke="' + A + '" stroke-width="4" stroke-linecap="round" stroke-linejoin="round"/>') },
     { t: 'Nudge grabs and pulls, pinch stays under your fingers', d: 'Nudge now holds what is under its circle when you touch down and it follows your pen all the way, in a round bend; another part of the same line close by stays put. Pinch and twist keep the page exactly under your fingers. In Vector \u203a Nodes a small bar stands beside the picked nodes. Paper: double tap empty space to add one, drag its name to move it. The tool rail turns into two columns when its tools don\u2019t fit, buttons are bigger on touch screens, and Settings has \u2715 and the names of its parts at the top. Hold a button on the bar of picked things to see its name.',
       a: art('<path d="M24 100 H84 C104 100 104 44 122 44 S140 100 160 100 H216" fill="none" stroke="' + INKC + '" stroke-width="5" stroke-linecap="round"/><path d="M24 118 H216" fill="none" stroke="' + INKC + '" stroke-width="5" stroke-linecap="round"/><circle cx="122" cy="44" r="26" fill="none" stroke="' + MUT + '" stroke-width="1.5" stroke-dasharray="4 3"/><path d="M122 92 V62 M115 69 L122 61 L129 69" fill="none" stroke="' + A + '" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"/>') },
     { t: 'Width in Nudge, tabs tucked away, your own text menu', d: 'Nudge has a third chip, Width: rub along a line to make it Thicker or Thinner just there, or tap a line for a shape (Taper, Thin start, Thin end, Swell, Pinch, Even). It works on pen lines and vector paths. Tabs now start hidden as a small pill (count, +, Close all); tap the count to show them and \u2303 to hide them again. Settings \u203a Look also has Full screen for this device, and a trial: Serendipity\u2019s own text menu (Cut, Copy, Paste, Select all, \u22ee Share, Search, Translate, Collect, Link) with Android\u2019s own hidden.',

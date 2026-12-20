@@ -4,7 +4,7 @@ A quick-capture notes app (a Google Keep replacement) that saves every note as a
 Google Drive › Serendipity (made on first sign-in). Installable on phone, tablet and laptop; works offline.
 It asks Google only for the files it makes (`drive.file`), never the rest of Drive.
 
-- Opens on the notes grid. Folders (nested, real Drive folders inside Notes) and labels. Opening a folder shows the folders inside it above its notes (3.46); tap one to open it. The drawer's Recent row (3.61) lists the notes you opened or edited last (and the folders you were in, kept on this device). A New folder tile is always in that row, even in a folder with none yet (3.54.1).
+- Opens on the notes grid. The grid shows first and the page pictures of drawings fill in a moment later, those near the screen first (3.78). Folders (nested, real Drive folders inside Notes) and labels. Opening a folder shows the folders inside it above its notes (3.46); tap one to open it. The drawer's Recent row (3.61) lists the notes you opened or edited last (and the folders you were in, kept on this device). A New folder tile is always in that row, even in a folder with none yet (3.54.1).
 - Each note is an endless page: pinch to zoom, two fingers to move, twist to turn (snaps straight; the compass
   straightens it), two-finger tap to undo, three-finger tap to redo (a quick tap with all fingers down together; not after a pinch or move, nor next to a pen stroke); Fit everything, Zoom into an area, zoom to a
   lasso selection, and a Navigator map (the Map button, bottom right; double tap to jump, arrows at its edges
