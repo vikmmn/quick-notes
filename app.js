@@ -47,7 +47,7 @@
   function hideToast() { $('toast').classList.add('hidden'); clearInterval(toast.p); }
   // (#268) While a menu or a tool's card is open, a message shows above it (or below, if it is at the top), never over it.
   function placeToast() {
-    var t = $('toast'), open = document.querySelectorAll('#pop:not(.hidden), #newMenu:not(.hidden), #noteMenu:not(.hidden), #viewMenu:not(.hidden), .tool-opts:not(.hidden)');
+    var t = $('toast'), open = document.querySelectorAll('#pop:not(.hidden), #newMenu:not(.hidden), #noteMenu:not(.hidden), #viewMenu:not(.hidden), #tabList:not(.hidden), #voExit:not(.hidden), .tool-opts:not(.hidden)');
     t.style.bottom = '';
     if (!open.length) return;
     var H = window.innerHeight;
@@ -1252,7 +1252,8 @@
     head: function () { return $('noteHead'); },
     linkStyle: function () { return { e: PREF.linkE == null ? '>' : PREF.linkE, k: PREF.linkK || 'curve' }; },
     // (3.33, #90) The top buttons and tabs float over the page; the page keeps its title clear of them.
-    topInset: function () { var b = document.querySelector('#topChrome .bar'), t = $('tabBar'); var inRow = t && getComputedStyle(t).position === 'absolute'; var w = (PREF.tl || 'rail') === 'ws' && $('tools').querySelector('.tl-wstop'); // (#272) the workspace row floats there too
+    shake: function () { if (V.on || !$('sheetBack').classList.contains('hidden')) return; if (navigator.vibrate) try { navigator.vibrate(12); } catch (x) {} viewOnly(!S.vo); }, // (3.81, #290) not while recording: walking with the phone shakes it too
+    topInset: function () { var b = document.querySelector('#topChrome .bar'), t = $('tabBar'); var inRow = t && getComputedStyle(t).position === 'absolute' || tabLay() === 'list' && (innerWidth >= 700 || !pinTabs().length); /* (3.81) no pinned tabs: nothing under the top row */ var w = (PREF.tl || 'rail') === 'ws' && $('tools').querySelector('.tl-wstop'); // (#272) the workspace row floats there too
       return (b ? b.offsetHeight : 0) + (inRow ? 0 : (t && t.offsetHeight ? t.offsetHeight : 38)) + 6 + (w && w.offsetHeight && !mvFree(w) ? w.offsetHeight + 8 : 0); }, // (3.39) tabs in the top row add nothing
     dodge: uiDodge,
     autoTool: function (t) { setTool(t); },
@@ -1325,16 +1326,16 @@
     $('undoBtn').disabled = true; $('redoBtn').disabled = true;
     if (isNew) setTimeout(function () { S.canvas.focusStart(); }, 50);
   }
-  function reopen() { var n = S.cur, top = $('canvasWrap').scrollTop, oh = S.canvas.history && S.canvas.history(); S.canvas.destroy(); S.canvas = new window.QNCanvas.NoteCanvas($('canvasHost'), $('canvasWrap'), n, canvasHooks); if (S.canvas.adoptHistory) S.canvas.adoptHistory(oh); applyViewPrefs(); applyInk(); S.canvas.setTool(cvTool(PREF.tool)); renderLayers(); $('noteTitle').value = n.title || ''; setPin(n.pinned); renderLabelsRow(); renderConflict(); renderMeta(); $('canvasWrap').scrollTop = top; }
+  function reopen() { var n = S.cur, top = $('canvasWrap').scrollTop, oh = S.canvas.history && S.canvas.history(); S.canvas.destroy(); S.canvas = new window.QNCanvas.NoteCanvas($('canvasHost'), $('canvasWrap'), n, canvasHooks); if (S.canvas.adoptHistory) S.canvas.adoptHistory(oh); applyViewPrefs(); applyInk(); S.canvas.setTool(cvTool(PREF.tool)); if (S.vo) S.canvas.viewOnly(true); renderLayers(); $('noteTitle').value = n.title || ''; setPin(n.pinned); renderLabelsRow(); renderConflict(); renderMeta(); $('canvasWrap').scrollTop = top; }
   var openNote0 = openNote, showList0 = null;
   openNote = function () { var r = openNote0.apply(this, arguments); renderImportBar(); return r; };
   // ---------- Tabs (3.29, #53): several notes open at once ----------
   // A note opened from the list goes in the tab in use; a note link (in text, or Open ↗ on a linked note) opens in a
   // new tab next to it, and so does ••• › Open another note in a new tab. The strip shows from two tabs on. The tabs
   // (and the note you were in) come back when the app opens again.
-  var TABS = { ids: [], cur: null, inNote: false, newNext: false };
-  try { var tj = JSON.parse(localStorage.getItem('qn-tabs') || '{}'); TABS.ids = (tj.ids || []).map(String); TABS.cur = tj.cur || null; TABS.inNote = !!tj.inNote; } catch (e) {}
-  function saveTabs() { try { localStorage.setItem('qn-tabs', JSON.stringify({ ids: TABS.ids, cur: TABS.cur, inNote: S.view === 'note' })); } catch (e) {} }
+  var TABS = { ids: [], cur: null, inNote: false, newNext: false, closed: [] }; // closed (3.81): what was closed, newest last, each time as a group
+  try { var tj = JSON.parse(localStorage.getItem('qn-tabs') || '{}'); TABS.ids = (tj.ids || []).map(String); TABS.cur = tj.cur || null; TABS.inNote = !!tj.inNote; TABS.closed = (tj.cl || []).filter(Array.isArray); } catch (e) {}
+  function saveTabs() { try { localStorage.setItem('qn-tabs', JSON.stringify({ ids: TABS.ids, cur: TABS.cur, inNote: S.view === 'note', cl: TABS.closed })); } catch (e) {} }
   function tabName(n) {
     var t = (n.title || '').trim();
     if (!t) {
@@ -1349,6 +1350,8 @@
     // Only a deleted note leaves the tabs; one not loaded yet (before the first sync) keeps its place.
     TABS.ids = TABS.ids.filter(function (id, i, all) { return all.indexOf(id) === i && !(notes[id] && notes[id].deleted); });
     var shown = TABS.ids.filter(function (id) { return noteById(id) || (S.cur && S.cur.id === id); });
+    if (tabLay() === 'list') { renderTabList(bar, shown); saveTabs(); return; } // (3.81, #292 #296)
+    $('tabCntW').classList.add('hidden'); closeTabList(); bar.classList.remove('pins');
     var show = S.view === 'note' && shown.length > 0, mini = show && !PREF.tabsOn; // (3.76, items 10–11) hidden at first: a small pill instead
     bar.classList.toggle('hidden', !show);
     bar.classList.toggle('mini', mini);
@@ -1367,10 +1370,99 @@
         '<button type="button" class="tab-add tab-hide" data-thide aria-label="Hide the tabs" title="Hide the tabs"><svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M6 15l6-6 6 6"/></svg></button></div>';
       var on = bar.querySelector('.tab.on'); if (on && on.scrollIntoView) on.scrollIntoView({ block: 'nearest', inline: 'nearest' });
     }
-    var pill = $('tabsPill');
-    if (pill) { var others = shown.length; pill.classList.toggle('hidden', S.view === 'note' || others < 1); pill.textContent = 'Open tabs (' + others + ')'; }
+    tabsPillNow(shown);
     saveTabs();
   }
+  function tabsPillNow(shown) { var pill = $('tabsPill'); if (pill) { var others = shown.length; pill.classList.toggle('hidden', S.view === 'note' || others < 1); pill.textContent = 'Open tabs (' + others + ')'; } }
+  // (3.81, #292 #293 #296) The open notes as a list: their number sits after the back arrow, a tap opens the list. The strip of
+  // 3.76 is still there: Settings › Look › Open notes. Pins are kept on this device, never in a note: PREF.tabPin.a = shown with
+  // every note, PREF.tabPin.w = pairs of notes that show each other. A pin stays when the note's tab is closed.
+  function tabLay() { return PREF.tabLay === 'strip' ? 'strip' : 'list'; }
+  function tabPins() { var p = PREF.tabPin || {}; return { a: (p.a || []).slice(), w: (p.w || []).filter(function (x) { return x && x[0] && x[1]; }) }; }
+  function liveNote(id) { var n = S.cur && S.cur.id === id ? S.cur : notes[id]; return n && !n.deleted ? n : null; }
+  function pinKind(id) { // 'a' always, 'w' with the note that is open, or ''
+    var p = tabPins(), c = S.cur && S.cur.id;
+    return p.a.indexOf(id) >= 0 ? 'a' : p.w.some(function (x) { return c && c !== id && (x[0] === id && x[1] === c || x[1] === id && x[0] === c); }) ? 'w' : '';
+  }
+  function pinSet(id, k) {
+    var p = tabPins(), c = S.cur && S.cur.id;
+    p.a = p.a.filter(function (x) { return x !== id; });
+    p.w = p.w.filter(function (x) { return !(x[0] === id && x[1] === c || x[1] === id && x[0] === c); });
+    if (k === 'a') p.a.push(id); else if (k === 'w' && c && c !== id) p.w.push([c, id]);
+    PREF.tabPin = p; savePref();
+  }
+  function pinTabs() { // the pinned notes to show with the open one (none if that would only be the open note itself)
+    var c = S.cur && S.cur.id; if (!c) return [];
+    var p = tabPins(), ids = p.a.slice();
+    p.w.forEach(function (x) { var o = x[0] === c ? x[1] : x[1] === c ? x[0] : null; if (o && ids.indexOf(o) < 0) ids.push(o); });
+    ids = ids.filter(function (id) { return liveNote(id); });
+    return ids.some(function (id) { return id !== c; }) ? ids : [];
+  }
+  var TLI = { peek: null, ask: null };
+  function renderTabList(bar, shown) {
+    var note = S.view === 'note' && !!S.cur, pins = note ? pinTabs() : [], had = bar.classList.contains('pins') && !bar.classList.contains('hidden');
+    $('tabCntW').classList.toggle('hidden', !note);
+    var b = $('tabCnt'), say = shown.length === 1 ? '1 open note: show the list' : shown.length + ' open notes: show the list';
+    b.innerHTML = '<svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="8" width="13" height="12" rx="2"/><path d="M8 8V6a2 2 0 012-2h9a2 2 0 012 2v8a2 2 0 01-2 2h-3"/></svg><b>' + shown.length + '</b>';
+    b.setAttribute('aria-label', say); b.title = say;
+    bar.classList.remove('mini'); bar.classList.toggle('pins', pins.length > 0); bar.classList.toggle('hidden', !pins.length);
+    bar.style.right = ''; bar.style.top = '';
+    document.body.classList.toggle('has-tabs', pins.length > 0 && innerWidth < 700);
+    bar.innerHTML = pins.length ? '<div class="tab-scroll">' + pins.map(function (id) {
+      var on = S.cur.id === id;
+      return '<button type="button" class="tab' + (on ? ' on' : '') + '" role="tab" aria-selected="' + on + '" data-tab="' + esc(id) + '">' + icon('pin-fill') + '<span>' + esc(tabName(liveNote(id))) + '</span></button>';
+    }).join('') + '</div>' : '';
+    if (had !== pins.length > 0 && S.canvas && S.canvas.relayout) { S.canvas.relayout(); setTimeout(function () { if (S.canvas && S.canvas.clearTop) S.canvas.clearTop(); }, 80); } // the title stays clear of the tabs and what moves down with them
+    tabsPillNow(shown);
+    if (!note) closeTabList(); else if (tabListOpen()) drawTabList();
+  }
+  function tabListOpen() { return !$('tabList').classList.contains('hidden'); }
+  function closeTabList() { if (!tabListOpen()) return; $('tabList').classList.add('hidden'); $('tabList').innerHTML = ''; $('tabCnt').setAttribute('aria-expanded', 'false'); TLI.peek = TLI.ask = null; }
+  function lastClosed() { // the newest group that can still come back
+    for (var i = TABS.closed.length - 1; i >= 0; i--) { var g = TABS.closed[i].filter(function (id) { return liveNote(id) && TABS.ids.indexOf(id) < 0; }); if (g.length) return { i: i, ids: g }; }
+    return null;
+  }
+  function drawTabList() {
+    var L = $('tabList'), old = L.querySelector('.tr-rows'), y = old ? old.scrollTop : 0, c = S.cur.id;
+    var open = TABS.ids.filter(liveNote), rows = open.concat(pinTabs().filter(function (id) { return open.indexOf(id) < 0; })), lc = lastClosed();
+    L.innerHTML = '<div class="tr-rows">' + rows.map(function (id) {
+      var n = liveNote(id), nm = tabName(n), k = pinKind(id), isOpen = open.indexOf(id) >= 0, a = ' data-tid="' + esc(id) + '"', h;
+      h = '<div class="tr' + (id === c ? ' on' : '') + (isOpen ? '' : ' off') + '"><button type="button" class="tr-n" data-tl="go"' + a + (id === c ? ' aria-current="true"' : '') + '>' + esc(nm) + '</button>' +
+        '<button type="button" class="tr-b" data-tl="peek"' + a + ' aria-expanded="' + (TLI.peek === id) + '" aria-label="Look at ' + esc(nm) + '" title="Look at it here"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round">' + LIC.eye + '</svg></button>' +
+        '<button type="button" class="tr-b" data-tl="ask"' + a + ' aria-pressed="' + !!k + '" aria-expanded="' + (TLI.ask === id) + '" aria-label="Pin ' + esc(nm) + '" title="Pin it as a tab">' + icon(k ? 'pin-fill' : 'pin') + '</button>' +
+        (isOpen ? '<button type="button" class="tr-b" data-tl="x"' + a + ' aria-label="Close ' + esc(nm) + '" title="Close it (the note stays)">\u00d7</button>' : '<span class="tr-b" aria-hidden="true"></span>') + '</div>';
+      if (TLI.ask === id) h += '<div class="tr-pin" role="group" aria-label="Pin">' + (id === c ? '' : '<button type="button" data-tl="pw"' + a + ' aria-pressed="' + (k === 'w') + '" title="Each of the two shows as a tab while the other is open">With this note</button>') +
+        '<button type="button" data-tl="pa"' + a + ' aria-pressed="' + (k === 'a') + '" title="It shows as a tab whichever note is open">Always</button>' + (k ? '<button type="button" data-tl="p0"' + a + '>Unpin</button>' : '') + '</div>';
+      if (TLI.peek === id) h += '<div class="tr-pic"' + cardBg(n) + '>' + (N.hasInk(n) ? pagePreview(n) : n.body ? preview(n) : '<p class="where">Empty note</p>') + '</div>';
+      return h;
+    }).join('') + '</div><div class="tr-foot"><button type="button" data-tl="add"><em>+</em><span>Open a note</span></button>' +
+      (open.length ? '<button type="button" data-tl="all"><em>\u00d7</em><span>Close all</span></button>' : '') +
+      (lc ? '<button type="button" data-tl="re"><em>' + icon('undo') + '</em><span>' + (lc.ids.length === 1 ? 'Reopen \u201c' + esc(tabName(liveNote(lc.ids[0]))) + '\u201d' : 'Reopen closed tabs (' + lc.ids.length + ')') + '</span></button>' : '') + '</div>';
+    var r = document.querySelector('#topChrome .bar').getBoundingClientRect(), cr = $('tabCnt').getBoundingClientRect();
+    L.style.top = Math.round(r.bottom) + 'px'; L.style.left = (innerWidth >= 700 ? Math.round(cr.left) : 8) + 'px'; L.style.maxHeight = Math.max(160, innerHeight - r.bottom - 14) + 'px';
+    L.querySelector('.tr-rows').scrollTop = y;
+    var sp = TLI.show && L.querySelector('[data-tl="' + (TLI.show === 'ask' ? 'ask' : 'peek') + '"][aria-expanded="true"]'); TLI.show = null;
+    if (sp) { var nx = sp.closest('.tr').nextElementSibling; if (nx && nx.scrollIntoView) nx.scrollIntoView({ block: 'nearest' }); }
+  }
+  $('tabCnt').onclick = function () {
+    if (tabListOpen()) { closeTabList(); return; }
+    closeMenu(); closeViewMenu(); if (S.canvas) S.canvas.flush();
+    $('tabList').classList.remove('hidden'); $('tabCnt').setAttribute('aria-expanded', 'true'); drawTabList();
+  };
+  $('tabList').addEventListener('click', function (e) {
+    var b = e.target.closest('[data-tl]'); if (!b) return;
+    var a = b.dataset.tl, id = b.dataset.tid, n = id && liveNote(id);
+    if (a === 'go') { closeTabList(); if (n && n !== S.cur) { if (S.canvas) S.canvas.flush(); openNote(n); } return; }
+    if (a === 'peek' || a === 'ask') { TLI[a] = TLI[a] === id ? null : id; TLI[a === 'peek' ? 'ask' : 'peek'] = null; TLI.show = a; drawTabList(); return; }
+    if (a === 'pw' || a === 'pa' || a === 'p0') { pinSet(id, a === 'p0' ? '' : a.charAt(1)); TLI.ask = null; renderTabs(); return; }
+    if (a === 'x') { if (TLI.peek === id) TLI.peek = null; if (TLI.ask === id) TLI.ask = null; closeTab(id); return; }
+    if (a === 'add') { closeTabList(); newTabPick(); return; }
+    if (a === 'all') { closeTabList(); closeAllTabs(); return; }
+    if (a === 're') { var g = lastClosed(); if (!g) return; TABS.closed.splice(g.i); TABS.ids = TABS.ids.concat(g.ids).slice(0, 12); renderTabs(); }
+  });
+  document.addEventListener('pointerdown', function (e) { if (tabListOpen() && !e.target.closest('#tabList, #tabCnt, #toast')) closeTabList(); }, true);
+  document.addEventListener('keydown', function (e) { if (e.key === 'Escape' && tabListOpen()) { closeTabList(); $('tabCnt').focus(); } });
+  addEventListener('resize', function () { if (tabLay() !== 'list' || S.view !== 'note') return; document.body.classList.toggle('has-tabs', innerWidth < 700 && $('tabBar').classList.contains('pins')); if (tabListOpen()) drawTabList(); });
   // (3.76) Where the tabs' pill goes: on the tablet in the top row, just before its buttons; on the phone at the top right,
   // clear of the tool rail and the workspace row (beside them if it fits, else under them).
   function placeMini() {
@@ -1391,7 +1483,7 @@
     var bar = $('tabBar'), dg = null;
     function clear() { if (!dg) return; clearTimeout(dg.t); if (dg.on) { dg.el.classList.remove('dragging'); dg.el.style.transform = ''; bar.style.touchAction = ''; } dg = null; }
     bar.addEventListener('pointerdown', function (e) {
-      var t = e.target.closest('.tab[data-tab]'); if (!t || e.target.closest('[data-tclose]')) return;
+      var t = e.target.closest('.tab[data-tab]'); if (!t || e.target.closest('[data-tclose]') || bar.classList.contains('pins')) return;
       dg = { el: t, id: t.dataset.tab, x0: e.clientX, id2: e.pointerId, on: false, mouse: e.pointerType === 'mouse' };
       if (!dg.mouse) dg.t = setTimeout(function () { if (dg) { dg.on = true; t.classList.add('dragging'); bar.style.touchAction = 'none'; try { bar.setPointerCapture(dg.id2); } catch (x) {} if (navigator.vibrate) navigator.vibrate(8); } }, 350);
     });
@@ -1437,12 +1529,14 @@
     var prev = TABS.ids.slice(), cur = TABS.cur, n = prev.filter(function (id) { return noteById(id) || (S.cur && S.cur.id === id); }).length;
     if (!n) return;
     hideOverview();
-    TABS.ids = []; TABS.cur = null;
+    TABS.ids = []; TABS.cur = null; tabClosed(prev);
     if (S.view === 'note') { if (history.state && history.state.v === 'note') history.back(); else { closeNote(); showList(); } } else renderTabs();
-    toast(n === 1 ? 'Closed the tab' : 'Closed ' + n + ' tabs', 'Undo', function () { TABS.ids = prev; TABS.cur = cur; renderTabs(); var m = cur && noteById(cur); if (m && S.view === 'note') openNote(m); }, 6000);
+    toast(n === 1 ? 'Closed the tab' : 'Closed ' + n + ' tabs', 'Undo', function () { TABS.ids = prev.concat(TABS.ids.filter(function (id) { return prev.indexOf(id) < 0; })).slice(0, 12); TABS.cur = cur; TABS.closed.pop(); renderTabs(); var m = cur && noteById(cur); if (m && S.view === 'note') openNote(m); }, 6000);
   }
+  function tabClosed(ids) { TABS.closed.push(ids); if (TABS.closed.length > 10) TABS.closed.shift(); } // (3.81, #293) for Reopen in the list
   function closeTab(id) {
     var i = TABS.ids.indexOf(id); if (i < 0) return;
+    tabClosed([id]);
     TABS.ids.splice(i, 1);
     if (S.cur && S.cur.id === id) {
       var next = TABS.ids[Math.min(i, TABS.ids.length - 1)], n = next && noteById(next);
@@ -1497,6 +1591,7 @@
   function closeNote() {
     var n = S.cur;
     if (!n) return;
+    if (S.vo) viewOnly(false);
     if (window.QNUsage) QNUsage.leave(); // (3.62, #242) the note's size as counts, before the page is taken down
     if (S.canvas) { S.canvas.flush(); S.canvas.destroy(); S.canvas = null; }
     saveNow();
@@ -1529,6 +1624,7 @@
       try { history.pushState(navState(), ''); } catch (x) {}
       return;
     }
+    if (S.view === 'note' && S.vo) { viewOnly(false); try { history.pushState({ v: 'note' }, ''); } catch (x) {} return; } // (3.81, #290) back leaves View only and stays in the note
     if (S.view === 'note') { closeNote(); showList(); }
     if (st.v === 'list') { if ((st.f || null) !== S.folder || (st.l || null) !== S.label || !!st.r !== !!S.recent) nav(st.f, st.l, undefined, st.r); return; }
     if (st.v === 'exit') { // at the start screen: back once more to leave
@@ -4287,6 +4383,25 @@
     var open = $('viewMenu').classList.contains('hidden');
     $('viewMenu').classList.toggle('hidden', !open); $('zoomBtn').setAttribute('aria-expanded', open ? 'true' : 'false');
   };
+  // (3.81, #290) View only: just the page. Fingers, pen, mouse and wheel move, zoom and turn it; nothing can be typed, drawn or picked.
+  // From the zoom menu or a shake of the phone; Exit, another shake, Back or Esc leaves it. Closing the note ends it.
+  function viewOnly(on) {
+    on = !!on; if (on === !!S.vo || on && (S.view !== 'note' || !S.canvas)) return;
+    S.vo = on;
+    if (on) {
+      closeMenu(); closeViewMenu(); closeTabList(); $('pop').classList.add('hidden');
+      if (document.activeElement && document.activeElement.blur) document.activeElement.blur();
+      showFmt(false); S.canvas.flush(); S.canvas.viewOnly(true);
+    } else if (S.canvas) S.canvas.viewOnly(false, cvTool(PREF.tool));
+    document.body.classList.toggle('view-only', on); $('voExit').classList.toggle('hidden', !on);
+  }
+  $('voExit').onclick = function () { viewOnly(false); };
+  window.addEventListener('keydown', function (e) { // no key changes the note meanwhile
+    if (!S.vo || !$('sheetBack').classList.contains('hidden')) return;
+    if (e.key === 'Escape') { e.preventDefault(); viewOnly(false); }
+    if (e.target !== $('voExit') || e.ctrlKey || e.metaKey) e.stopImmediatePropagation();
+  }, true);
+  ['paste', 'drop'].forEach(function (k) { window.addEventListener(k, function (e) { if (S.vo) { e.preventDefault(); e.stopImmediatePropagation(); } }, true); });
   $('compass').onclick = function () { if (S.canvas) S.canvas.viewOps.straighten(); };
   $('viewMenu').addEventListener('click', function (e) {
     var b = e.target.closest('[data-v]'); if (!b || !S.canvas) return;
@@ -4294,6 +4409,7 @@
     if (v === 'rot') { PREF.rotate = PREF.rotate === false; savePref(); applyViewPrefs(); return; }
     if (v === 'page') { var nx = { auto: 'off', off: 'on', on: 'auto' }; PREF.pageMode = nx[PREF.pageMode || 'auto']; savePref(); applyViewPrefs(); ops.followPref(); ops.actual(); return; }
     if (v === 'lock') { var lk = ops.lock(); applyViewPrefs(); closeViewMenu(); toast(lk ? 'Zoom and turn locked for this note: fingers only scroll.' : 'Zoom and turn unlocked.', null, null, 2500); return; }
+    if (v === 'viewonly') { viewOnly(true); return; }
     if (v === 'area') { closeViewMenu(); ops.area(); toast('Drag across the part you want to zoom into', null, null, 2500); return; }
     ops[v]();
     if (v !== 'zoomIn' && v !== 'zoomOut') closeViewMenu();
@@ -4707,7 +4823,7 @@
     tip.style.cssText = 'position:fixed;z-index:210;left:0;top:0;';
     var nm = document.createElement('b'), ds = document.createElement('span'); tip.appendChild(nm); tip.appendChild(ds); document.body.appendChild(tip);
     var SEL = 'button, [role="button"], input[type="range"], .swatch, [data-tip]';
-    var SCOPE = '#pickBar, #tools, #penOpts, #penQuick, #toolQuick, #layersPanel, #histPanel, #noteMenu, #fmtBar, #topChrome, #topBar, #tabBar, #viewCtl, #menuFab, .tl-wspop, .tl-wheel, .tl-puck, .tl-radial, .inkbar, .pkbar, .selbar, .linkbar, .qn-bugview, #editorView header';
+    var SCOPE = '#pickBar, #tools, #penOpts, #penQuick, #toolQuick, #layersPanel, #histPanel, #noteMenu, #fmtBar, #topChrome, #topBar, #tabBar, #tabList, #viewCtl, #menuFab, .tl-wspop, .tl-wheel, .tl-puck, .tl-radial, .inkbar, .pkbar, .selbar, .linkbar, .qn-bugview, #editorView header';
     var on = null, pend = null, dwellT = 0, hideT = 0, px = -1, py = -1, DWELL = 260, GRACE = 320, WOB = 16;
     function nameOf(b) {
       var al = (b.getAttribute('aria-label') || '').trim(), ti = (b.getAttribute('title') || '').trim(), dt = (b.getAttribute('data-tip') || '').trim();
@@ -4719,7 +4835,7 @@
     function hide() { clearTimeout(dwellT); clearTimeout(hideT); hideT = 0; on = null; pend = null; tip.classList.add('hidden'); }
     function ownLabelShown() { var o = document.querySelectorAll('.inktip:not(.hidden)'); for (var i = 0; i < o.length; i++) if (o[i] !== tip) return true; return false; }
     function show(b) {
-      var t = nameOf(b); if (!t[0] || b.dataset.sharr) return hide(); // (3.79) an arrow shows the shelf itself
+      var t = nameOf(b); if (!t[0] || b.dataset.sharr || b.id === 'tabCnt' && tabListOpen()) return hide(); // (3.79) an arrow shows the shelf itself
       if (b.dataset.tip && ownLabelShown()) return; // the selection icons have a label of their own
       on = b; pend = null;
       nm.textContent = t[0].length > 90 ? t[0].slice(0, 87) + '…' : t[0]; ds.textContent = t[1].length > 150 ? t[1].slice(0, 147) + '…' : t[1];
@@ -4739,7 +4855,7 @@
     // moment the finger lifts (the bar may rebuild itself when the tool changes), and it costs one class test per tap.
     var tapT = 0, tapD = null, TAPMS = 1100;
     window.tapNamesOn = function () { return PREF.tapNames != null ? !!PREF.tapNames : !!(window.matchMedia && matchMedia('(any-pointer: coarse)').matches); };
-    function tapOk(b) { return !!b && ((!!b.closest('#tools') && !b.closest('#penOpts, .tl-colpop')) || !!b.closest('#toolQuick, #penQuick, #topChrome, #viewCtl, #menuFab')); }
+    function tapOk(b) { return !!b && b.id !== 'tabCnt' && !b.closest('.tabbar.pins') && ((!!b.closest('#tools') && !b.closest('#penOpts, .tl-colpop')) || !!b.closest('#toolQuick, #penQuick, #topChrome, #viewCtl, #menuFab')); }
     document.addEventListener('pointerdown', function (e) {
       tapD = null; if (e.pointerType === 'mouse' || !window.tapNamesOn()) return;
       var b = e.target.closest && e.target.closest(SEL); if (tapOk(b)) tapD = { b: b, id: e.pointerId, x: e.clientX, y: e.clientY, t: e.timeStamp };
@@ -6856,6 +6972,8 @@
       [['shelves', 'Shelves', 'narrow shelves beside the tools: the most used on the first, arrows for the rest; pin, move, resize and arrange them'], ['beside', 'A · Beside the tools', 'settings in tabs under the sub-tools; ▾ folds it to the sub-tools'], ['sheet', 'B · Sheet at the bottom', 'on a phone, along the bottom within thumb reach; on a tablet as A'],
        ['bar', 'C · Slim bar', 'the sub-tools in a bar; each group of settings pops up from its button'], ['off', 'As before', 'a small quick panel; tap the tool again for its card']]
         .map(function (o) { return opt('pal', o[0], o[1], (PREF.palLay || 'shelves') === o[0], o[2]); }).join('') + '</div>' +
+      '<p style="margin-top:10px !important">Open notes (at the top of a note)</p><div class="pick" style="margin:0">' +
+        opt('tablay', 'list', 'List', tabLay() === 'list', 'the number after the back arrow opens it; look, pin, close, reopen') + opt('tablay', 'strip', 'Strip of tabs', tabLay() === 'strip', 'a small pill; its number shows the tabs, \u2303 hides them') + '</div>' + // (3.81, #292)
       '<p style="margin-top:10px !important">Full screen on this device (hides the phone\u2019s own top bar with the clock and battery too; a swipe in from the edge shows it for a moment)</p><div class="pick" style="margin:0">' +
         opt('fs', 'on', 'On', fsOn(), 'entered at your first tap after opening') + opt('fs', 'off', 'Off', !fsOn(), '') + '</div>' + // (3.76, item 9)
       '<p style="margin-top:10px !important">Android\u2019s own text menu (trial: Serendipity\u2019s own menu shows when you pick words; tell us whether Android\u2019s still shows beside it)</p><div class="pick" style="margin:0">' +
@@ -6966,6 +7084,7 @@
       if (act === 'skin' || act === 'shade' || act === 'motion') { PREF[act] = b.dataset.v; savePref(); applyLook(); settingsSheet(); return; }
       if (act === 'rings') { PREF.rings = b.dataset.v; savePref(); settingsSheet(); return; }
       if (act === 'osmenu') { PREF.osMenu = b.dataset.v; savePref(); settingsSheet(); return; } // (3.76, item 8)
+      if (act === 'tablay') { PREF.tabLay = b.dataset.v; savePref(); renderTabs(); if (S.canvas && S.canvas.relayout) S.canvas.relayout(); settingsSheet(); return; } // (3.81, #292)
       if (act === 'fs') { PREF.fs = b.dataset.v; savePref(); fsApply(); settingsSheet(); return; } // (3.76, item 9)
       if (act === 'pal') { PREF.palLay = b.dataset.v; S.palPop = false; savePref(); if (S.view === 'note') { showOpts(false); setTool(PREF.tool); updatePenQuick(); } settingsSheet(); return; } // (3.75, #282)
       if (act === 'tl') { PREF.tl = b.dataset.v; savePref(); applyLayout(); settingsSheet(); toast({ rail: 'Rail: tap a tool again for its settings.', wheel: 'Wheel: tap the middle for settings; drag the ring to move it; it shrinks to a dot while you draw.', pucks: 'Pucks: drag the left puck up/down for size, sideways for opacity; the right one is colour.', pen1: 'Pen first: tap the tool button for all the tools. Settings › Tool layout › Rings has three kinds to try.', ws: 'Workspaces: tap Write, Draw, Board, Talk or All on the left edge. Tap a tool again for its sub-tools.' }[PREF.tl], null, null, 5000); return; }
@@ -7027,6 +7146,8 @@
   var A = 'var(--accent)', Y = '#f2c94c', INKC = 'var(--ink)', MUT = 'var(--muted)', SOFT = 'var(--accent-soft)', SURF = 'var(--surface)', RULE = 'var(--rule)';
   function art(inner) { return '<svg viewBox="0 0 240 140" class="wn-art" aria-hidden="true">' + inner + '</svg>'; }
   var SLIDES = [
+    { t: 'Your open notes in a list, and View only', d: 'The number after the back arrow opens a list of your open notes: the eye shows a note without leaving this one, \u00d7 closes it, and at the foot are Open a note, Close all and Reopen. The pin keeps a note as a tab: With this note (the two show each other) or Always. Settings \u203a Look \u203a Open notes brings the strip of tabs back. View only, in the zoom menu, hides every button so you can just look: move, zoom and turn. Shake the phone to start it and again to leave; a shake no longer switches Scroll and Free, that button does.',
+      a: art('<circle cx="24" cy="20" r="10" fill="' + SURF + '" stroke="' + INKC + '" stroke-width="2"/><path d="M27 15l-5 5 5 5" fill="none" stroke="' + INKC + '" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/><path d="M42 12v16" stroke="' + MUT + '" stroke-width="2"/><rect x="50" y="10" width="34" height="20" rx="10" fill="' + SOFT + '"/><text x="67" y="25" text-anchor="middle" font-size="13" font-weight="700" fill="' + A + '">4</text><rect x="14" y="38" width="126" height="90" rx="10" fill="' + SURF + '" stroke="' + INKC + '" stroke-width="2"/><rect x="19" y="43" width="116" height="22" rx="6" fill="' + SOFT + '"/><path d="M28 54h40M28 78h48M28 101h34" stroke="' + MUT + '" stroke-width="4" stroke-linecap="round"/><path d="M122 50l8 8M130 50l-8 8M122 74l8 8M130 74l-8 8M122 97l8 8M130 97l-8 8" stroke="' + MUT + '" stroke-width="2" stroke-linecap="round"/><path d="M102 72h8l-1 6 3 3h-12l3-3ZM106 81v6" fill="' + A + '" stroke="' + A + '" stroke-width="1.500"/><rect x="160" y="12" width="64" height="116" rx="10" fill="' + Y + '" opacity=".35"/><rect x="160" y="12" width="64" height="116" rx="10" fill="none" stroke="' + INKC + '" stroke-width="2"/><path d="M170 52c10-20 18 16 28-2s12-8 18 4" fill="none" stroke="' + A + '" stroke-width="3" stroke-linecap="round"/><rect x="174" y="108" width="36" height="13" rx="6.500" fill="' + INKC + '"/>') },
     { t: 'What you pick has shelves too', d: 'The bar of a picked thing is now one slim row: Colour, Duplicate, Delete, Collective. Its arrows open the rest, sorted: Colour and line, Place and size, Shapes and paths, Keep and send. Most buttons are one tap now, with no smaller bar to open and close. The open shelf goes to the side away from the thing, so you see what changes. Hold a button for its name, hold an arrow to look, pin a shelf to keep it, pull a corner to resize. \u2022\u2022\u2022 has Arrange and Reset, and can keep the shelves beside the tools instead.',
       a: art('<rect x="30" y="70" width="180" height="26" rx="10" fill="' + SURF + '" stroke="' + INKC + '" stroke-width="2"/><circle cx="46" cy="83" r="6" fill="' + A + '"/><rect x="60" y="77" width="11" height="11" rx="3" fill="none" stroke="' + INKC + '" stroke-width="2"/><path d="M82 78h10M84 78l1 11h6l1-11" fill="none" stroke="' + INKC + '" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/><path d="M108 74v18" stroke="' + RULE + '" stroke-width="2"/><rect x="138" y="73" width="20" height="20" rx="6" fill="' + SOFT + '"/><path d="M121 86l5-5 5 5M143 86l5-5 5 5M165 86l5-5 5 5M187 86l5-5 5 5" fill="none" stroke="' + A + '" stroke-width="2.500" stroke-linecap="round" stroke-linejoin="round"/><rect x="96" y="14" width="114" height="50" rx="10" fill="' + SURF + '" stroke="' + INKC + '" stroke-width="2"/><path d="M106 28h30M146 28h30M106 40h18M134 40h18M162 40h18M106 52h60" stroke="' + MUT + '" stroke-width="3" stroke-linecap="round"/><path d="M70 106c14-10 34-8 40 6s-8 20-22 18-32-12-18-24Z" fill="' + Y + '"/><rect x="58" y="101" width="60" height="33" rx="3" fill="none" stroke="' + A + '" stroke-width="2" stroke-dasharray="4 3"/>') },
     { t: 'Shelves: your tools beside the page, not over it', d: 'A tool now opens one narrow shelf with what you use most; the arrows at its foot open the rest, one at a time. Hold an arrow to look, pin a shelf to keep it. When you start a line, a shelf that isn\u2019t pinned closes. Hold a button for its name; drag a slider button up or down, or tap it. Drag a shelf by its name to put it below or on the other side, pull its corner to resize it, and \u2022\u2022\u2022 \u203a Arrange moves the buttons about. While you type on a phone, the Text shelf lies just above the keys. The bar of picked things stays where it is while you move them. Every colour button opens the Colours card. The old palettes are in Settings \u203a Look \u203a Palette.',

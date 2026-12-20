@@ -749,6 +749,56 @@ try { (function () { var p = JSON.parse(localStorage.getItem('qn-pen') || '{}'),
   #topChrome .tabbar.mini .tab-cnt { width: auto; padding: 0 10px; }
   #topChrome .tabbar.mini .tab-add::after { inset: -2px -2px; }
   @media (min-width: 700px) { #topChrome .tabbar.mini { top: 9px; } }
+  /* (3.81, #292 #293 #296) the count after the back arrow, the list it opens, and the pinned notes' tabs */
+  #tabCntW { display: flex; align-items: center; flex: none; }
+  #tabCntW.hidden { display: none; }
+  #tabCntW > i { width: 2px; height: 24px; border-radius: 1px; background: var(--muted); opacity: .55; margin: 0 5px 0 3px; }
+  #tabCnt { display: inline-flex; align-items: center; justify-content: center; gap: 5px; min-width: 44px; min-height: 44px; padding: 0 10px; border: 0; border-radius: 22px; background: var(--paper); color: var(--ink); font-size: 15px; font-weight: 700; }
+  #tabCnt[aria-expanded=true] { background: var(--accent-soft); color: var(--accent); }
+  #tabCnt b { font-weight: 700; }
+  #tabList { position: fixed; z-index: 37; box-sizing: border-box; width: min(340px, calc(100vw - 16px)); display: flex; flex-direction: column; background: var(--surface); border: 1px solid var(--rule); border-radius: 16px; box-shadow: var(--shadow); padding: 6px; }
+  #tabList.hidden { display: none; }
+  #tabList .tr-rows { overflow-y: auto; min-height: 0; overscroll-behavior: contain; }
+  #tabList .tr { display: flex; align-items: center; border-radius: 11px; }
+  #tabList .tr.on { background: var(--accent-soft); }
+  #tabList button { border: 0; background: transparent; color: var(--ink); }
+  #tabList .tr-n { flex: 1; min-width: 0; min-height: 48px; padding: 0 4px 0 12px; text-align: left; font-size: 15px; font-weight: 500; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  #tabList .tr.on .tr-n { font-weight: 700; }
+  #tabList .tr.off .tr-n { color: var(--muted); }
+  #tabList .tr-b { flex: none; width: 44px; height: 46px; padding: 0; display: grid; place-items: center; color: var(--muted); font-size: 22px; }
+  #tabList .tr-b svg { width: 21px; height: 21px; }
+  #tabList .tr-b[aria-pressed=true], #tabList .tr-b[aria-expanded=true] { color: var(--accent); }
+  #tabList .tr-pic { margin: 2px 8px 8px; height: min(34vh, 220px); overflow: hidden; border: 1px solid var(--rule); border-radius: 10px; padding: 8px 10px; pointer-events: none; background-color: var(--paper); font-size: 14px; }
+  #tabList .tr-pic svg.mini-page { width: 100%; height: 100%; }
+  #tabList .tr-pic p { margin: 0 0 6px; }
+  #tabList .tr-pin { display: flex; flex-wrap: wrap; gap: 6px; padding: 2px 8px 9px 12px; }
+  #tabList .tr-pin button { min-height: 44px; padding: 0 13px; border: 1px solid var(--rule); border-radius: 22px; font-size: 14px; }
+  #tabList .tr-pin button[aria-pressed=true] { background: var(--accent); border-color: var(--accent); color: #fff; }
+  #tabList .tr-foot { flex: none; border-top: 1px solid var(--rule); margin-top: 5px; padding-top: 5px; }
+  #tabList .tr-foot button { display: flex; align-items: center; gap: 10px; width: 100%; min-height: 46px; padding: 0 12px; font-size: 15px; text-align: left; border-radius: 10px; }
+  #tabList .tr-foot em { flex: none; width: 22px; display: grid; place-items: center; font-style: normal; font-size: 22px; color: var(--muted); }
+  #tabList .tr-foot em svg { width: 19px; height: 19px; }
+  #tabList .tr-foot span { min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .tabbar.pins .tab svg { flex: none; width: 15px; height: 15px; color: var(--accent); }
+  .tabbar.pins .tab { gap: 6px; min-height: 38px; padding: 4px 13px 4px 10px; position: relative; }
+  .tabbar.pins .tab::after { content: ''; position: absolute; inset: -4px 0; }
+  @media (min-width: 700px) { #topChrome .tabbar.pins { left: 138px; max-width: calc(100% - 138px - 330px); } }
+  @media (max-width: 459px) { /* no room for the icon: the number in a little square, and no gaps between the buttons */
+    #topChrome .bar { gap: 0; }
+    #topChrome .bar > .icon { flex: 0 1 44px; min-width: 0; padding: 0; }
+    #tabCntW > i { margin: 0 1px 0 1px; }
+    #tabCnt { padding: 0; width: 42px; min-width: 42px; }
+    #tabCnt svg { display: none; }
+    #tabCnt b { display: grid; place-items: center; box-sizing: border-box; min-width: 21px; height: 21px; padding: 0 3px; border: 2px solid currentColor; border-radius: 6px; font-size: 12px; line-height: 1; }
+  }
+  /* (3.81, #290) View only: everything but the page and its way out is gone (hidden, not removed, so the page stays exactly where it is) */
+  #canvasHost.view-only { cursor: grab; }
+  #canvasHost.view-only * { pointer-events: none !important; }
+  body.view-only :is(#topChrome, #tools, .tlx, #menuFab, #viewCtl, #viewMenu, #tabList, #toolQuick, #penQuick, #fmtBar, #layersPanel, #histPanel, #noteMenu, #pop, #pickBar, #collectBar, #importBar, #conflict, .shelf, .shpop, .pal-pop, .tl-wheel, .tl-puck, .tl-corner, .tl-radial, .tl-wspop, .tl-colpop, .inkbar, .pkbar, .selbar, .linkbar, .qn-modebtn, .qn-scrollbtn, .qn-nav, .qn-side, .ink-ui, .txt-menu, .inktip),
+  body.view-only :is(#topChrome, #tools, .tlx, #viewCtl, #fmtBar, #layersPanel, #histPanel, .shelf, .qn-side, .qn-nav) * { visibility: hidden !important; pointer-events: none !important; }
+  body.view-only #noteHead :is(input, button, a) { pointer-events: none; }
+  #voExit { position: fixed; z-index: 34; left: 50%; transform: translateX(-50%); bottom: calc(22px + env(safe-area-inset-bottom)); display: flex; align-items: center; gap: 8px; min-height: 46px; padding: 0 18px 0 14px; border: 0; border-radius: 23px; background: #26272c; color: #fff; font-size: 15px; font-weight: 600; white-space: nowrap; box-shadow: 0 4px 16px rgba(0,0,0,.3), 0 0 0 1px rgba(255,255,255,.14); }
+  #voExit.hidden { display: none; }
   .tabbar .tab { flex: none; display: inline-flex; align-items: center; gap: 8px; max-width: 190px; min-height: 32px; padding: 4px 6px 4px 12px; border-radius: 10px; background: var(--field); color: var(--ink); font-size: 13px; border: 1px solid transparent; }
   .tabbar .tab span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   .tabbar .tab.on { background: var(--surface); border-color: var(--accent); font-weight: 600; }
@@ -1340,6 +1390,7 @@ try { (function () { var p = JSON.parse(localStorage.getItem('qn-pen') || '{}'),
   <div id="topChrome">
   <header class="bar">
     <button id="backBtn" class="icon" type="button" aria-label="Back to notes"><svg class="i"><use href="#i-back"/></svg></button>
+    <span id="tabCntW" class="hidden"><i aria-hidden="true"></i><button id="tabCnt" type="button" aria-haspopup="menu" aria-expanded="false"></button></span>
     <span class="spacer"></span>
     <span id="fbSlotNote" class="fbslot"></span>
     <button id="syncPill2" class="icon cloud ok" type="button"></button>
@@ -1398,15 +1449,18 @@ try { (function () { var p = JSON.parse(localStorage.getItem('qn-pen') || '{}'),
     <button id="compass" type="button" class="hidden" aria-label="Straighten the page" title="Straighten"><svg class="i" viewBox="0 0 24 24"><path d="M12 3l3.5 9h-7z" fill="var(--bad)" stroke="none"/><path d="M12 21l-3.5-9h7z" fill="var(--muted)" stroke="none"/></svg></button>
     <button id="zoomBtn" type="button" aria-label="Zoom and view" aria-expanded="false">100%</button>
   </div>
+  <div id="tabList" class="hidden" role="dialog" aria-label="Open notes"></div>
+  <button id="voExit" class="hidden" type="button"><svg viewBox="0 0 24 24" width="19" height="19" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18"/></svg>Exit view only</button>
   <div id="viewMenu" class="hidden" role="menu">
     <div class="zrow"><button type="button" data-v="zoomOut" aria-label="Zoom out">−</button><span id="zoomVal" class="zval" aria-live="off">100%</span><button type="button" data-v="zoomIn" aria-label="Zoom in">+</button></div>
     <button type="button" data-v="actual">Back to 100%</button>
     <button type="button" data-v="fit">Fit everything on screen</button>
     <button type="button" data-v="area">Zoom into an area…</button>
     <button type="button" data-v="straighten">Straighten the page</button>
+    <button type="button" data-v="viewonly" title="Hides every button; fingers only move, zoom and turn the page. A shake of the phone starts and leaves it too.">View only</button>
     <hr>
     <button type="button" data-v="rot">Turn with two fingers <span id="rotState">On</span></button>
-    <button type="button" data-v="page" title="Scroll mode: one finger moves the page only straight up and down or straight across the screen; zooming and turning stay. When notes open in it; the Scroll / Free button (or a shake of the phone) switches each note.">Scroll mode <span id="pageState">Phone upright</span></button>
+    <button type="button" data-v="page" title="Scroll mode: one finger moves the page only straight up and down or straight across the screen; zooming and turning stay. When notes open in it; the Scroll / Free button switches each note.">Scroll mode <span id="pageState">Phone upright</span></button>
     <button type="button" data-v="lock" title="Keep this note's zoom and turn; fingers only scroll, along the lines or down the columns">Lock zoom and turn <span id="lockState">Off</span></button>
   </div>
   <div id="noteMenu" class="hidden" role="menu">

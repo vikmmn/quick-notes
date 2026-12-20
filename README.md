@@ -73,7 +73,7 @@ It asks Google only for the files it makes (`drive.file`), never the rest of Dri
 - Scroll mode (3.45, in place of Linear mode): the free canvas with zoom, turning and everything else, but one finger
   (and the mouse wheel) moves the page only straight up and down or straight across the screen, whichever way the move
   starts, even on a turned page. Two fingers still zoom, turn and move freely. The Scroll / Free button next to Map
-  switches it for the note (a shake does too, on a phone); an upright phone opens notes in Scroll mode (Settings › View ›
+  switches it for the note (a shake did too until 3.81, where it starts View only); an upright phone opens notes in Scroll mode (Settings › View ›
   Scroll mode: Phone upright, Always or Never). A note reopens in the mode it was left in; notes left in Linear mode open
   in Scroll mode. Linear mode's code (column, edge arrows, side maps) is kept in the branch `archive/linear-mode`.
 - Each note is a canvas: a text box at the top left like Keep; double-tap anywhere for another text box;
@@ -337,6 +337,16 @@ It asks Google only for the files it makes (`drive.file`), never the rest of Dri
   at the width it has now. Pen lines keep exact widths per point (the line looks the same when Width first takes it over;
   a line rubbed past the widest number gets a bigger size); vector paths keep them in Width along, which may now hold up
   to 64 values along the path (start, middle, end = 3). Curves with the pen look are left alone, with a message.
+- (3.81) **Open notes as a list** (#292 #293 #296): their number sits in the top row after the back arrow and a "|"; a tap
+  opens the list: tap a name to go there, the eye shows the note under its name, the pin, and × closes it (the note stays).
+  At the foot: Open a note, Close all (a message offers Undo), and Reopen (the last thing closed; again for the one before;
+  the last 10 are kept). **Pins**: "With this note" (the two notes show each other as a tab) and "Always" (with every note).
+  Pinned notes show as tabs under the top row on a phone, in it on a tablet. A pin stays when the note is closed, also with
+  Close all; Unpin is behind the pin. Kept on this device (`PREF.tabPin`), never in a note. Settings › Look › **Open notes** ›
+  Strip of tabs brings back the pill and strip of 3.76, described next.
+- (3.81) **View only** (#290): in the zoom menu, or shake the phone (not while recording). Every button goes but "Exit view
+  only"; one finger, the pen or the mouse moves the page, two fingers move, zoom and turn it (Scroll mode, the lock and Turn
+  with two fingers still count). Nothing can be typed, drawn, ticked, picked or undone. Exit, another shake, Back or Esc leaves it.
 - (3.76) **Tabs start hidden** as a small pill at the top right (tab count, +, Close all; on a phone it keeps clear of
   the tool rail and the workspace row, on a tablet it sits in the top row). Tap the count to show the strip; +, Close all
   and ⌃ (hide) stay at the strip's end while the tabs scroll. Kept on each device.
