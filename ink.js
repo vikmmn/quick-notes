@@ -4179,7 +4179,7 @@
       var host = o.uiHost || stage, now = Date.now();
       if (!nbObs || now - nbAt > 400) { // what to keep clear of, not measured again on every frame of a pan or a pinch
         var hr = host.getBoundingClientRect(); nbAt = now; nbObs = { W: host.clientWidth, H: host.clientHeight, r: [] };
-        [].slice.call(document.querySelectorAll('#penOpts:not(.hidden):not(.shv), #tools.opts .shelf, #toolQuick:not(.hidden), #tools:not(.hidden) .tool-row, .tl-wheel:not(.mini), .tl-wscol, .tl-wslayers')).forEach(function (e) {
+        [].slice.call(document.querySelectorAll('#penOpts:not(.hidden):not(.shv), #tools.opts #penOpts .shelf, #toolQuick:not(.hidden), #tools:not(.hidden) .tool-row, .tl-wheel:not(.mini), .tl-wscol, .tl-wslayers')).forEach(function (e) {
           var r = e.getBoundingClientRect(); if (r.width && r.height && getComputedStyle(e).display !== 'none') nbObs.r.push([r.left - hr.left - 6, r.top - hr.top - 6, r.right - hr.left + 6, r.bottom - hr.top + 6]);
         });
       }
@@ -4477,7 +4477,7 @@
     }
     function setSel(items, bids, raw) {
       items = (items || []).filter(function (it) { return !lockedS(it); }); bids = BX ? (bids || []) : [];
-      if (!items.length && !bids.length) { sel = null; bar.classList.add('hidden'); hideTip(); drawUi(); return; }
+      if (!items.length && !bids.length) { sel = null; bar.classList.add('hidden'); hideTip(); if (o.shelves) o.shelves.off(); drawUi(); return; }
       // A collective (items grouped across layers, text boxes too) comes along as one.
       var gs = {}, any = false; items.forEach(function (it) { if (it.g) { gs[it.g] = 1; any = true; } });
       bids.forEach(function (id) { var g = BX.groupOf(id); if (g) { gs[g] = 1; any = true; } });
@@ -4520,6 +4520,44 @@
       hideTip();
       var wasCrop = !!sel.crop; sel.crop = mode === 'crop' && sel.items.length === 1 && sel.items[0].t === 'i';
       if (wasCrop !== sel.crop) setTimeout(drawUi, 0);
+      if (mode !== 'offset' && offPrev) { offPrev = null; setTimeout(drawUi, 0); } // (3.69) the preview goes with its part
+      var pk = pkOn(); if (pk && mode === 'mask') { var ms = maskState(); if (!ms.S && !ms.inside) pk = false; } // which shape is the mask: asked in a line of its own
+      if (pk && mode !== 'crop') { // (3.80) on shelves: every part at once, so nothing has to be opened and closed again
+        bar.classList.remove('inkbar', 'vtall', 'hidden'); bar.classList.add('pkbar', 'shv'); bar.style.left = bar.style.top = bar.style.maxWidth = '';
+        o.shelves.fill(bar, barParts(), { mode: mode, key: sel.items.map(function (it) { return it.id; }).concat(sel.boxes).sort().join(), warp: !!sel.warp, colour: selColour(), api: pkApi }); return;
+      }
+      if (bar.classList.contains('pkbar')) { bar.classList.remove('pkbar', 'shv', 'edit'); bar.classList.add('inkbar'); barPos = null; if (o.shelves) o.shelves.off(true); }
+      if (mode === 'color') sel.lw0 = sel.lw1 = null;
+      var h = barHtml(mode);
+      bar.classList.toggle('vtall', mode === 'vstyle' || mode === 'vshape' || mode === 'xf'); // (3.66) a long part scrolls instead of running off the screen
+      bar.innerHTML = h; bar.classList.remove('hidden'); placeBar();
+    }
+    // (3.80) The bar as shelves (app.js, "The shelves of what is picked"): its buttons and what they do stay here; the
+    // shelves only decide where each one sits.
+    function pkOn() { return !!(o.shelves && o.toScreen && o.shelves.on()); }
+    var PKSUB = { color: 1, vstyle: 1, vshape: 1, xf: 1, align: 1, arrange: 1, flip: 1, offset: 1, bool: 1, cop: 1, newnote: 1, layer: 1, webmodes: 'webmode', lock: 1, tpath: 1, combine: 1, mask: 1 };
+    function barParts() { // the bar's own buttons, and what each of its smaller bars holds in the place of the button that opened it
+      var d = document.createElement('div'), out = []; d.innerHTML = barHtml(sel.pp ? 'part' : undefined);
+      [].slice.call(d.querySelectorAll('[data-act]')).forEach(function (b) {
+        var a = b.dataset.act, m = PKSUB[a]; if (!m) return; if (m === 1) m = a;
+        if (a === 'mask') { var ms = maskState(); if (!ms.S && !ms.inside) return; }
+        b.remove(); out.push(barHtml(m));
+      });
+      return [d.innerHTML].concat(out);
+    }
+    function selColour() { // the colour shown on the Colour button: the one most of what is picked has
+      var n = {}, best = ''; sel.items.forEach(function (it) { if (it.t === 'i') return; n[it.c] = (n[it.c] || 0) + (it.t === 'f' ? 1.5 : 1); if (!best || n[it.c] > n[best]) best = it.c; }); return best;
+    }
+    var pkApi = {
+      place: function () { placeBar(true); }, refill: function () { if (sel) renderBar(); }, vec: function (k, v, phase) { self.vecSet(k, v, 'sel', phase); },
+      paint: function (c, end) { if (sel) paintSel(c, end); }, fresh: function () { barPos = null; placeBar(true); }
+    };
+    function paintSel(c, end) {
+      var paint = function (it) { it.c = c; if (it.pt) it.pc = c; if (it.t === 'b') it.k.forEach(function (p) { if (p.t !== 'i') paint(p); }); };
+      sel.items.slice().forEach(function (it) { var t = own(it); paint(t); invalidate(t); });
+      if (end) { done(); renderBar('color'); } else patchSoon(sel.items);
+    }
+    function barHtml(mode) {
       var g0 = sel.items.length ? sel.items[0].g : sel.boxes.length ? BX.groupOf(sel.boxes[0]) : null;
       var grouped = !!g0 && sel.items.every(function (it) { return it.g === g0; }) && sel.boxes.every(function (id) { return BX.groupOf(id) === g0; });
       var count = sel.items.length + sel.boxes.length;
@@ -4527,14 +4565,13 @@
       var hasArt = sel.items.some(function (it) { return it.t === 'x'; });
       var isShape = sel.items.length === 1 && sel.items[0].t === 'b';
       var T = function (name) { return '<b class="bt">' + name + '</b>'; }; // the name of the part that is open
-      if (mode === 'color') sel.lw0 = null;
       if (mode === 'color') {
         var onlyImg = sel.items.every(function (it) { return it.t === 'i'; });
         var strokes = sel.items.filter(function (it) { return it.t === 's'; }), pfills = sel.items.filter(function (it) { return it.t === 'f' && it.pt; }), fillsAll = sel.items.filter(function (it) { return it.t === 'f'; });
         h = T(onlyImg ? 'Opacity' : 'Colour') + (onlyImg ? '' : SW.map(function (c) { return '<button type="button" class="sw" data-c="' + c + '" style="background:' + colorOf(c) + '" aria-label="Colour"></button>'; }).join('')) +
           '<label class="op">Opacity <input type="range" min="5" max="100" value="' + Math.round((sel.items[0].o == null ? 1 : sel.items[0].o) * 100) + '" data-op></label>' +
           // Lines (outlines from Text art too): thinner or thicker, all by the same amount.
-          (strokes.length ? '<label class="op">Line width <input type="range" min="10" max="400" value="100" data-lw></label>' : '') +
+          (strokes.length ? '<label class="op">Line width <input type="range" min="10" max="400" value="' + (sel.lw1 || 100) + '" data-lw></label>' : '') +
           (pfills.length ? '<label class="op">Pattern size <input type="range" min="20" max="400" value="' + Math.round((pfills[0].ps || 1) * 100) + '" data-ps></label>' +
             '<label class="op">Turn <input type="range" min="0" max="180" value="' + Math.round(pfills[0].pr || 0) + '" data-pr></label>' +
             '<label class="op">Spacing <input type="range" min="100" max="400" value="' + Math.round((pfills[0].pd || 1) * 100) + '" data-pd></label>' : '') +
@@ -4703,9 +4740,7 @@
           (o.zoomTo ? B('zoom', 'Zoom to', '<circle cx="11" cy="11" r="6"/><path d="M20 20l-4.5-4.5M11 8v6M8 11h6"/>') : '') +
           ((sel.items.some(function (it) { return boxy(it) && it.r; }) || (sel.boxes.length && BX.turned(sel.boxes))) ? B('straight', 'Straighten', '<path d="M3 18h18"/><path d="M5 13l14-5" stroke-dasharray="2 2.5"/>') : '');
       }
-      bar.classList.toggle('vtall', mode === 'vstyle' || mode === 'vshape' || mode === 'xf'); // (3.66) a long part scrolls instead of running off the screen
-      if (mode !== 'offset' && offPrev) { offPrev = null; setTimeout(drawUi, 0); } // (3.69) the preview goes with its part
-      bar.innerHTML = h; bar.classList.remove('hidden'); placeBar();
+      return h;
     }
     function esc(s) { return String(s).replace(/[&<>"]/g, function (c) { return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]; }); }
     // (3.79) The bar stays where it is. While something is moved, sized or turned it doesn't move at all and turns faint;
@@ -4713,11 +4748,14 @@
     // the edge of the screen, and to the nearest place that is free.
     var barPos = null, barWait = 0;
     function barHold() { clearTimeout(barWait); barWait = setTimeout(function () { barWait = 0; placeBar(); placeNodeBar(); }, 170); } // the page is being moved or zoomed
-    function placeBar() {
-      if (!sel || !sel.box) { bar.classList.add('hidden'); bar.classList.remove('still'); barPos = null; return; }
+    function placeBar(now) {
+      var PS = pkOn() && bar.classList.contains('pkbar') ? o.shelves : null;
+      if (!sel || !sel.box) { bar.classList.add('hidden'); bar.classList.remove('still'); barPos = null; if (PS) PS.off(); return; }
       if (!o.toScreen) { var b0 = sel.crop && sel.items[0] ? cropBounds(sel.items[0]) : sel.box; bar.style.left = Math.max(4, b0.x + M - 6) + 'px'; bar.style.top = (b0.y + b0.h + M + 14) + 'px'; return; }
       var moving = !!(drag && barPos); if (bar.classList.contains('still') !== moving) bar.classList.toggle('still', moving);
-      if (barPos && (moving || barWait)) return;
+      if (barPos && (moving || barWait) && !now) return;
+      if (PS) pkNums();
+      if (PS && PS.rail(bar)) { barPos = [0, 0]; return; } // (3.80, B) beside the tools: placed like a tool's shelves
       var b = sel.crop && sel.items[0] ? cropBounds(sel.items[0]) : sel.box; // on the screen, whatever the zoom and turn
       var pts = [[b.x, b.y], [b.x + b.w, b.y], [b.x, b.y + b.h], [b.x + b.w, b.y + b.h]].map(function (q) { return o.toScreen(q[0], q[1]); }), xs = pts.map(function (q) { return q[0]; }), ys = pts.map(function (q) { return q[1]; });
       var x0 = Math.min.apply(null, xs), x1 = Math.max.apply(null, xs), y0 = Math.min.apply(null, ys), y1 = Math.max.apply(null, ys);
@@ -4727,19 +4765,28 @@
       var lane = [6, W - 6];
       [].slice.call(document.querySelectorAll('#tools:not(.hidden) .tool-row, .tl-wheel:not(.mini), .tl-wscol, .tl-wslayers, #tools.opts .shelf[data-sh="0"]')).forEach(function (e) {
         var r = e.getBoundingClientRect(); if (!r.width || !r.height || r.width > W * 0.4 || getComputedStyle(e).display === 'none') return;
+        if (PS && r.height < H * 0.25) return; // (3.80) a small pill (Layers) is kept clear of, not given the whole side
         var l = r.left - hr0.left, rr = r.right - hr0.left;
         if (l + rr > W) lane[1] = Math.min(lane[1], l - 8); else lane[0] = Math.max(lane[0], rr + 8);
       });
       if (lane[1] - lane[0] < 200) lane = [6, W - 6];
-      bar.style.maxWidth = Math.min(520, lane[1] - lane[0]) + 'px';
-      var bw = bar.offsetWidth, bh = bar.offsetHeight, fx = function (x) { return Math.max(lane[0], Math.min(lane[1] - bw, x)); }, fy = function (y) { return Math.max(6, Math.min(H - bh - 6, y)); };
-      var obs = [].slice.call(document.querySelectorAll('#penOpts:not(.hidden):not(.shv), #tools.opts .shelf, #toolQuick:not(.hidden), #tools')).map(function (e) {
+      var pe = PS ? PS.fit(bar, lane[1] - lane[0]) : null; // (3.80) the primary shelf, as many rows as it needs here
+      if (!PS) bar.style.maxWidth = Math.min(520, lane[1] - lane[0]) + 'px';
+      var bw = (pe || bar).offsetWidth, bh = (pe || bar).offsetHeight, fx = function (x) { return Math.max(lane[0], Math.min(lane[1] - bw, x)); }, fy = function (y) { return Math.max(6, Math.min(H - bh - 6, y)); };
+      var obs = [].slice.call(document.querySelectorAll('#penOpts:not(.hidden):not(.shv), #tools.opts #penOpts .shelf, #toolQuick:not(.hidden), #tools' + (PS ? ', .tl-wslayers, .tl-wstop, #topChrome .bar, #tabBar, #menuFab, #viewCtl' : ''))).map(function (e) {
         var r = e.getBoundingClientRect(); return r.width && r.height ? { l: r.left - hr0.left, t: r.top - hr0.top, r: r.right - hr0.left, b: r.bottom - hr0.top } : null;
       }).filter(Boolean);
       var hit = function (l, t) { return obs.some(function (r) { return l < r.r && l + bw > r.l && t < r.b && t + bh > r.t; }); };
       var over = function (l, t, g) { return Math.max(0, Math.min(l + bw, x1 + g) - Math.max(l, x0 - g)) * Math.max(0, Math.min(t + bh, y1 + g) - Math.max(t, y0 - g)); };
-      if (barPos && Math.abs(fx(barPos[0]) - barPos[0]) < 1 && Math.abs(fy(barPos[1]) - barPos[1]) < 1 && !hit(barPos[0], barPos[1]) && !over(barPos[0], barPos[1], 2)) return; // nothing in its way: it stays
-      var bl = fx(x0), cands = [[bl, y1 + 16], [bl, y0 - bh - 16 - (y0 - bh - 40 > 6 ? 24 : 0)], [x1 + 16, fy((y0 + y1 - bh) / 2)], [x0 - bw - 16, fy((y0 + y1 - bh) / 2)]];
+      var put = function () {
+        if (!pe) { bar.style.left = barPos[0] + 'px'; bar.style.top = barPos[1] + 'px'; return; }
+        pe.style.left = Math.round(barPos[0] + hr0.left) + 'px'; pe.style.top = Math.round(barPos[1] + hr0.top) + 'px';
+        PS.rest(bar, { l: x0 + hr0.left, t: y0 + hr0.top, r: x1 + hr0.left, b: y1 + hr0.top }, [lane[0] + hr0.left, lane[1] + hr0.left]);
+      };
+      var at = PS && PS.at(); if (at) { barPos = [6 + at.x * Math.max(0, W - 12 - bw), 6 + at.y * Math.max(0, H - 12 - bh)]; put(); return; } // (3.80) put there by hand: it stays there
+      if (barPos && Math.abs(fx(barPos[0]) - barPos[0]) < 1 && Math.abs(fy(barPos[1]) - barPos[1]) < 1 && !hit(barPos[0], barPos[1]) && !over(barPos[0], barPos[1], 2)) { put(); return; } // nothing in its way: it stays
+      var bl = fx(x0), up1 = y0 - bh - 16 - (y0 - bh - 40 > 6 ? PS ? 30 : 24 : 0), cands = [[bl, y1 + 16], [bl, up1], [x1 + 16, fy((y0 + y1 - bh) / 2)], [x0 - bw - 16, fy((y0 + y1 - bh) / 2)]];
+      if (PS && !barPos && H - y1 - 16 - bh < 290 && y0 - 40 - bh - 60 > H - y1 - 16 - bh) cands.splice(0, 2, cands[1], cands[0]); // (3.80) the side with room for a second shelf first
       if (barPos) cands.push([fx(barPos[0]), y1 + 16], [fx(barPos[0]), y0 - bh - 40], [fx(barPos[0]), fy(barPos[1])]);
       obs.forEach(function (r) { cands.push([bl, r.t - bh - 6], [bl, r.b + 6]); });
       var best = null, bs = Infinity;
@@ -4748,8 +4795,12 @@
         var s = over(l, t, 2) * 10 + (barPos ? Math.hypot(l - barPos[0], t - barPos[1]) : i * 10); if (s < bs) { bs = s; best = c; }
       });
       if (!best) best = barPos && !hit(fx(barPos[0]), fy(barPos[1])) ? [fx(barPos[0]), fy(barPos[1])] : [bl, fy(y1 + 16)];
-      barPos = [Math.round(best[0]), Math.round(best[1])];
-      bar.style.left = barPos[0] + 'px'; bar.style.top = barPos[1] + 'px';
+      barPos = [Math.round(best[0]), Math.round(best[1])]; put();
+    }
+    function pkNums() { // (3.80) the exact place and size on an open shelf follow what was moved
+      var xi = bar.querySelector('input[data-vk=x]'); if (!xi || bar.contains(document.activeElement)) return;
+      var d = document.createElement('div'); d.innerHTML = self.vecPanel('xf', 'sel');
+      [].slice.call(d.querySelectorAll('input[data-vk]')).forEach(function (i) { var e = bar.querySelector('input[type=number][data-vk=' + i.dataset.vk + ']'); if (e) e.value = i.value; });
     }
     bar.addEventListener('pointerdown', function (e) { e.stopPropagation(); });
     // A symbol's name: shown while the pen (or mouse) hovers over it, or after a long press with a finger.
@@ -4787,7 +4838,7 @@
     bar.addEventListener('input', function (e) { // (3.69) the offset, previewed while it changes
       var ds = e.target.dataset; if (!sel || (ds.off == null && ds.offr == null)) return;
       var v = +e.target.value; if (!isFinite(v) || !v) return;
-      offSt.d = Math.max(-500, Math.min(500, Math.round(v * 10) / 10)); offKeep();
+      offSt.d = Math.max(-500, Math.min(500, Math.round(v * 10) / 10)); offKeep(); if (pkOn()) sel.bm = 'offset';
       var other = bar.querySelector(ds.off != null ? '[data-offr]' : '[data-off]'); if (other) other.value = ds.off != null ? Math.max(-60, Math.min(60, offSt.d)) : offSt.d;
       offPreviewSoon();
     });
@@ -4821,6 +4872,7 @@
       if (ds.pr != null) { sel.items.forEach(function (it) { if (it.t === 'f' && it.pt) { var f = own(it); f.pr = +e.target.value; if (!f.pr) delete f.pr; invalidate(f); } }); patchSoon(sel.items); return; }
       var v = +e.target.value / 100;
       sel.items.slice().forEach(function (it) {
+        if (ds.lw != null) sel.lw1 = +e.target.value;
         if (ds.lw != null && it.t === 's') { if (!sel.lw0) sel.lw0 = {}; if (sel.lw0[it.id] == null) sel.lw0[it.id] = it.s; var t = own(it); t.s = Math.max(0.05, sel.lw0[it.id] * v); invalidate(t); }
         if ((ds.ps != null || ds.pd != null) && it.t === 'f' && it.pt) { var f = own(it); if (ds.ps != null) f.ps = v; else f.pd = v; if (f.ps === 1) delete f.ps; if (f.pd === 1) delete f.pd; invalidate(f); }
       });
@@ -4847,8 +4899,7 @@
         renderBar('lock'); return;
       }
       if (b.dataset.c) {
-        var paint = function (it) { it.c = b.dataset.c; if (it.pt) it.pc = b.dataset.c; if (it.t === 'b') it.k.forEach(function (p) { if (p.t !== 'i') paint(p); }); };
-        sel.items.slice().forEach(function (it) { paint(own(it)); }); done(); renderBar('color'); return;
+        paintSel(b.dataset.c, true); return;
       }
       if (b.dataset.spt != null) {
         var pv = b.dataset.spt;
@@ -6408,7 +6459,7 @@
       if (any) { soon(); if (sel) { refreshBox(); drawUi(); } }
     }
     if (document.fonts && document.fonts.addEventListener) document.fonts.addEventListener('loadingdone', onFonts);
-    self.destroy = function () { clearTimeout(movT); abHostEl.remove(); abBar.remove(); nodeBar.remove(); var li = inkLive.indexOf(ownedNow); if (li > -1) inkLive.splice(li, 1); if (document.fonts && document.fonts.removeEventListener) document.fonts.removeEventListener('loadingdone', onFonts); };
+    self.destroy = function () { clearTimeout(movT); if (o.shelves) o.shelves.off(); abHostEl.remove(); abBar.remove(); nodeBar.remove(); var li = inkLive.indexOf(ownedNow); if (li > -1) inkLive.splice(li, 1); if (document.fonts && document.fonts.removeEventListener) document.fonts.removeEventListener('loadingdone', onFonts); };
     self.bounds = function () {
       var all = []; layers.forEach(function (l) { all = all.concat(l.items); });
       var b = unionBox(all), r = b ? { r: b.x + b.w, b: b.y + b.h } : { r: 0, b: 0 };
@@ -6441,7 +6492,7 @@
     self.reset = function () { // after undo/redo replaced the layers
       if (!layers.length) layers.push(newLayer());
       if (!active() || active().id !== activeId) activeId = layers.filter(function (l) { return l.id === activeId; }).length ? activeId : layers[layers.length - 1].id;
-      sel = null; bar.classList.add('hidden'); owned = new WeakSet(); if (abSel && !abGet(abSel)) abSel = null; abMv = null; render(); drawUi();
+      sel = null; bar.classList.add('hidden'); if (o.shelves) o.shelves.off(); owned = new WeakSet(); if (abSel && !abGet(abSel)) abSel = null; abMv = null; render(); drawUi();
     };
     // Little pictures of each layer, all at the same scale, for the layers panel.
     // (3.44.6, #175) Each layer's picture is kept and given again (the same text) while the layer holds the same items,
