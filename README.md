@@ -235,7 +235,7 @@ It asks Google only for the files it makes (`drive.file`), never the rest of Dri
   item inside a mask has `mi` (the shape's id), a shape that only clips `mh: 1`, an artboard that clips `cl: 1`; versions from
   3.46 keep these fields untouched and draw everything whole. A shape that is gone (erased, sliced) clips nothing.
   Movable bars (3.51): every tool bar and card has a grip (the short line on its top, or on its left for a bar lying across) to
-  move it, and a resize mark at its bottom where it makes sense: a tool bar flows into more columns or rows (every tool stays
+  move it, and a resize mark at its bottom right corner (since 3.79 a curve along the corner) where it makes sense: a tool bar flows into more columns or rows (every tool stays
   visible), a card (a tool's settings, Layers, History) gets wider or taller. Kept on the device for each layout and each screen
   kind upright and sideways, always on the screen; a bar dropped on another steps aside. Settings › Tool layout › Reset positions.
   The Wheel moves by its ring as before; the Pucks corner menu stays in its corner.
@@ -298,11 +298,28 @@ It asks Google only for the files it makes (`drive.file`), never the rest of Dri
   3,000 events, written in batches when the app is idle (never while a pen or finger is down). A short summary goes with every
   feedback report; Settings › Usage › Send summary now posts one feedback issue labelled `usage` in the private feedback
   repository only. The relay (`server/sign-in-helper.js`) must be redeployed once for the label to be applied.
-- (3.75, #282/#284) One tap on a tool opens its **palette**: the sub-tools (what the quick panel held) on top, the card's
+- (3.79) One tap on a tool opens its **shelves** (the default; Settings › Look › Palette): a narrow **primary** shelf beside the
+  rail with the most used sub-tools and sliders, and an arrow at its foot for each further shelf (up to five in all). One
+  further shelf is open at a time; a **pinned** one stays and opens with the primary. Hold an arrow (or hover with a pen or
+  mouse) to look at its shelf. Starting a line closes the shelf that isn't pinned. Icons only: hold a button for its name.
+  On a one-column shelf a slider is a button with its number: drag it, or tap it for a full slider. **Moving:** drag a shelf by
+  its name (the primary by its •••) beside or below the primary, to the other side, or anywhere; a side chosen once is used by
+  every tool with no place of its own. The app moves a shelf only when the keyboard or the screen's edge would hide it, and it
+  goes back after. **Resizing:** pull the corner; what doesn't fit scrolls. **•••** holds the help, Arrange (drag buttons within
+  a shelf, to another one over its arrow, + adds a shelf, an empty one goes), Reset, Tools to the other side, Close. While typing
+  on a phone with the Text tool the primary lies above the keys and the formatting bar stays away (its buttons are all on the
+  shelves). Kept on the device in `PREF.shelf` (`order` per tool; `dev` per layout and screen kind); nothing goes into a note.
+  In app.js: `SHELF` (what sits where at first), `shKey` (a control's key), `shTake` (lifts the controls out of the card that
+  setTool makes, so what they do is unchanged), `shPlace` (where each shelf goes). A control not in `SHELF` lands on the last shelf.
+- (3.79) The **selection bar** (and the bar beside picked nodes) stays where it is while things or the page are moved, faint while
+  dragging; afterwards it moves only if it would cover what is picked, a tool bar or the screen's edge, to the nearest free place.
+- (3.79) Every "any colour" button (Pen, Fill, Text art, Vector and Select's stroke and fill, gradients, words in a text box, the
+  page's grid and texture) opens the app's own Colours card: `colourPop(anchor, target)`.
+- (3.75, #282/#284; since 3.79 under Settings › Look › Palette) One tap on a tool opens its **palette**: the sub-tools (what the quick panel held) on top, the card's
   settings in tabs below (one tab per heading of the card; Vector's Kind stays with the sub-tools), 44 px buttons, and every
   help text behind an **i** (tap it, or hover with the pen). It stays open while you draw; the tool again or × closes it,
-  ▾ folds it to the sub-tools; the last tab is kept per tool. Settings › Look › Palette: **Beside the tools** (the
-  default; at most 60% of a phone's height, 72% of a tablet's), **Sheet** (along the bottom of a phone, beside the tools on
+  ▾ folds it to the sub-tools; the last tab is kept per tool. Settings › Look › Palette: **Beside the tools** (at
+  most 60% of a phone's height, 72% of a tablet's), **Sheet** (along the bottom of a phone, beside the tools on
   a tablet), **Slim bar** (the sub-tools and one button per tab; the tab's settings pop up from it; a tap on the page closes
   the pop-up) or **As before** (quick panel, card on a second tap). The card's html is built as before and regrouped
   (`palettize` in app.js), so every setting and its handler is unchanged; the quick panel is not shown while a palette is on.

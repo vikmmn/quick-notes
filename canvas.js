@@ -215,6 +215,7 @@
       toTool: function (t) { if (hooks.autoTool) hooks.autoTool(t); else self.setTool(t); },
       toNewNote: hooks.toNewNote ? function (d, move) { return hooks.toNewNote(d, move); } : null,
       copyLink: hooks.copyLink ? function (b) { return hooks.copyLink(b); } : null,
+      pickColour: hooks.pickColour ? function (btn, T) { hooks.pickColour(btn, T); } : null, // (3.79) the Colours card for a path's stroke or fill
       newPattern: hooks.newPattern ? function () { hooks.newPattern(); } : null,
       imageUrl: function (src) { return hooks.imageUrl ? hooks.imageUrl(src) : null; },
       grid: function () { // (3.68) the page's grid, for snapping: one tile's size in page units (null: no grid shown)
