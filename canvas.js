@@ -885,6 +885,12 @@
       }, 450) };
     }
     on(host, 'pointerdown', function (ev) {
+      if (viewOnly) { // (3.81, #290) View only: whatever is under it, a finger, the pen or the mouse moves the page and nothing else
+        if (ev.button && ev.pointerType === 'mouse') return;
+        ev.preventDefault(); if (drag) return;
+        startPan(ev, true); try { host.setPointerCapture(ev.pointerId); } catch (x) {}
+        return;
+      }
       if (hold && ev.pointerId !== hold.id) clearHold();
       // With the Hand, a video's buttons, a sound's player, a link and a live page work as themselves.
       if ((tool === 'type' || tool === 'hand') && ev.target.closest && ev.target.closest('.emb-live')) return;
@@ -1081,7 +1087,7 @@
     if ('onpointerrawupdate' in window) on(host, 'pointerrawupdate', function (ev) { if (drag && drag.type === 'ink') inkMove(ev); });
     on(host, 'pointermove', function (ev) {
       if (hold && ev.pointerId === hold.id && Math.hypot(ev.clientX - hold.x, ev.clientY - hold.y) > 10) clearHold();
-      if (!drag) { if (INK[tool]) eng.move(point(ev), ev); return; } // the eraser/nudge circle follows a hovering pen
+      if (!drag) { if (INK[tool] && !viewOnly) eng.move(point(ev), ev); return; } // the eraser/nudge circle follows a hovering pen
       // (3.33, #90) Drawing or moving something under a button: that button steps aside until you lift.
       if (hooks.dodge && ev.pointerId === drag.id && (drag.type === 'ink' && !drag.pickPan || drag.type === 'move' || drag.type === 'resize' || drag.type === 'link')) hooks.dodge(ev.clientX, ev.clientY);
       if (drag.type === 'link') { if (ev.pointerId === drag.id) linkMove(ev); return; }
@@ -1193,6 +1199,7 @@
     on(host, 'pointerleave', function () { eng.leave(); });
 
     // ---- Fingers: two to move, zoom and turn the page; a quick two-finger double tap undoes, three-finger double tap redoes ----
+    var viewOnly = false; // (3.81, #290)
     var touches = {}, gest = null, rotateOn = true, areaMode = false, penAt = 0;
     function tcount() { return Object.keys(touches).length; }
     function pairNow() {
@@ -1258,7 +1265,7 @@
       // (Drawing with a finger and then adding another one is slower than 200 ms, so it is no tap either.)
       if (!g.moved && !g.transformed) {
         var now = Date.now(), n = Math.min(3, g.max);
-        if (n >= 2 && !g.pen && !g.bad && g.last - g.first < 200 && now - g.first < 400 && now - penAt > 600) {
+        if (n >= 2 && !viewOnly && !g.pen && !g.bad && g.last - g.first < 200 && now - g.first < 400 && now - penAt > 600) {
           if (n === 2) { self.undo(); if (hooks.gesture) hooks.gesture('undo'); }
           else { self.redo(); if (hooks.gesture) hooks.gesture('redo'); }
         }
@@ -1737,7 +1744,7 @@
       if (t - shk.t < 110) return; // the same jolt
       if (t - shk.t > 800) shk.n = 0;
       shk.t = t; shk.n++;
-      if (shk.n >= 3 && t - shk.last > 1500 && !drag && !gest) { shk.n = 0; shk.last = t; toggleMode(); }
+      if (shk.n >= 3 && t - shk.last > 1500 && !drag && !gest) { shk.n = 0; shk.last = t; if (hooks.shake) hooks.shake(); } // (3.81, #290) a shake starts and leaves View only (it switched Scroll / Free before)
     });
 
     // ---- The navigator: a small map of the whole page; tap or drag in it to go there ----
@@ -1812,6 +1819,12 @@
       if (t !== 'type' && ae && stage.contains(ae) && !(t === 'text' && ae.classList.contains('ink-textedit'))) ae.blur();
     };
     self.ink = function () { return eng; };
+    // (3.81, #290) View only: the app hides its buttons; here nothing on the page can be touched. Picked things are let go first.
+    self.viewOnly = function (on, back) {
+      if (on) { clearHold(); self.setTool('hand'); areaMode = false; host.classList.remove('picking'); if (document.activeElement && host.contains(document.activeElement)) document.activeElement.blur(); }
+      viewOnly = !!on; host.classList.toggle('view-only', viewOnly);
+      if (!on && back) self.setTool(back);
+    };
     // (3.52, #145) Exporting one artboard: a PNG picture of the page cut to its edge, made from the page itself by
     // html-to-image (screenshot.js, loaded the first time), at twice the size (at most 4096 px a side). Only the lines and
     // text boxes that show inside it are copied for the picture, so a busy page is still quick.

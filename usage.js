@@ -149,7 +149,7 @@
     if (el.classList.contains('swatch')) return 'swatch';
     return '';
   }
-  var REG = [['#penOpts', 'card'], ['#penQuick', 'quick'], ['#toolQuick', 'quick'], ['#layersPanel', 'layers'], ['#histPanel', 'history'], ['#tools', 'rail'], ['#tabBar', 'tabs'], ['#topChrome', 'top'], ['#fmtBar', 'format'], ['#viewCtl', 'view'], ['#viewMenu', 'viewmenu'],
+  var REG = [['#penOpts', 'card'], ['#penQuick', 'quick'], ['#toolQuick', 'quick'], ['#layersPanel', 'layers'], ['#histPanel', 'history'], ['#tools', 'rail'], ['#tabBar', 'tabs'], ['#tabList', 'tabs'], ['#tabCntW', 'tabs'], ['#topChrome', 'top'], ['#fmtBar', 'format'], ['#viewCtl', 'view'], ['#viewMenu', 'viewmenu'],
     ['#noteMenu', 'notemenu'], ['#sheet', 'sheet'], ['#drawer', 'drawer'], ['#collectBar', 'collect'], ['#vbar', 'voicebar'], ['#whatsNew', 'whatsnew'], ['#menuFab', 'menu'], ['#canvasWrap', 'page'], ['#listView', 'list']];
   function region(t) { if (!t || !t.closest) return 'other'; for (var i = 0; i < REG.length; i++) if (t.closest(REG[i][0])) return REG[i][1]; return 'other'; }
   var BARS = { rail: 1, top: 1, tabs: 1, format: 1, view: 1 };
