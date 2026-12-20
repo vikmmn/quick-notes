@@ -597,6 +597,7 @@ try { (function () { var p = JSON.parse(localStorage.getItem('qn-pen') || '{}'),
   .tool-opts .osec small { text-transform: none; letter-spacing: 0; font-weight: 400; }
   /* (3.79) Shelves: a tool's sub-tools on narrow shelves beside the rail */
   .tools.opts .tool-opts.shv { display: block; position: static; width: 0; height: 0; min-width: 0; padding: 0; margin: 0; border: 0; background: none; box-shadow: none; overflow: visible !important; animation: none; }
+  :root:not([data-motion=off]) .tools.opts .tool-opts.shv { animation: none; }
   .shelf { position: fixed; z-index: 32; box-sizing: border-box; padding: 4px; background: var(--surface); border: 1px solid var(--rule); border-radius: 16px; box-shadow: 0 6px 22px rgba(0,0,0,.2); color: var(--ink); font: 500 12px var(--font); touch-action: manipulation; user-select: none; -webkit-user-select: none; }
   :root:not([data-motion=off]) .shelf { animation: shIn .12s ease-out; } @keyframes shIn { from { opacity: 0; } to { opacity: 1; } }
   .shelf.pv { border: 2px dashed var(--accent); padding: 3px; opacity: .95; }
@@ -646,7 +647,7 @@ try { (function () { var p = JSON.parse(localStorage.getItem('qn-pen') || '{}'),
   .shzone { position: fixed; z-index: 30; box-sizing: border-box; display: grid; place-items: center; text-align: center; border: 2.5px dashed var(--accent); border-radius: 16px; background: color-mix(in srgb, var(--accent) 8%, transparent); color: var(--accent); font: 700 13px var(--font); } .shzone.on { background: color-mix(in srgb, var(--accent) 24%, transparent); }
   .shpop { position: fixed; z-index: 35; box-sizing: border-box; padding: 8px 12px 4px; background: var(--surface); border: 1px solid var(--rule); border-radius: 14px; box-shadow: 0 10px 30px rgba(0,0,0,.3); color: var(--ink); font: 600 12.5px var(--font); } .shpop b { float: right; } .shpop input { display: block; width: 100%; height: 34px; margin: 0; accent-color: var(--accent); }
   .shv.edit .shbd .shc, .shv.edit .shbd .shs, .shv.edit .shbd .shn, .shv.edit .shbd .shtx, .shv.edit .shbd .shw { outline: 1.5px dashed var(--rule); outline-offset: -3px; touch-action: none; cursor: grab; } .shv.edit .shbd input { pointer-events: none; } .shv .from { opacity: .25; } .shv .into { box-shadow: inset 4px 0 0 var(--accent); } .shv .into.aft { box-shadow: inset -4px 0 0 var(--accent); } .shv .sh1 .into { box-shadow: inset 0 4px 0 var(--accent); } .shv .sh1 .into.aft { box-shadow: inset 0 -4px 0 var(--accent); }
-  .ghost { position: fixed !important; z-index: 60; pointer-events: none; width: 44px; height: 44px; display: grid; place-items: center; background: var(--surface); color: var(--ink); border: 0; border-radius: 12px; box-shadow: 0 8px 22px rgba(0,0,0,.35); transform: rotate(-4deg); } .ghost svg { width: 24px; height: 24px; fill: none; stroke: currentColor; stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; } .ghost input { display: none; }
+  .shgh { position: fixed !important; z-index: 60; pointer-events: none; width: 44px; height: 44px; display: grid; place-items: center; background: var(--surface); color: var(--ink); border: 0; border-radius: 12px; box-shadow: 0 8px 22px rgba(0,0,0,.35); transform: rotate(-4deg); } .shgh svg { width: 24px; height: 24px; fill: none; stroke: currentColor; stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; } .shgh input { display: none; }
   .shmenu { width: 100%; box-sizing: border-box; max-width: 280px; font: 400 13px/1.45 var(--font); color: var(--muted); white-space: normal; } .shmenu b { color: var(--ink); font-size: 14px; } .shmenu p { margin: 4px 0 6px; max-height: 34vh; overflow-y: auto; }
   .inkbar { transition: opacity .12s; } .inkbar.still { opacity: .3; pointer-events: none; } /* (3.79) while what is picked moves, its bar stays put and lets you see through it */
   /* (3.75, #282/#284) one palette per tool: sub-tools on top, settings in tabs, help behind an i */
@@ -732,7 +733,8 @@ try { (function () { var p = JSON.parse(localStorage.getItem('qn-pen') || '{}'),
   .tabbar .tab-scroll::-webkit-scrollbar { display: none; }
   .tabbar .tab-end { display: flex; gap: 4px; flex: none; }
   .tabbar .tab-add { position: relative; } /* its 44 px touch area (was sticky before 3.76) */
-  .tabbar .tab-hide, .tabbar .tab-cnt { display: inline-grid; place-items: center; }
+  .tabbar .tab-hide, .tabbar .tab-cnt, .tabbar .tab-all { display: inline-grid; place-items: center; }
+  .tabbar .tab-hide, .tabbar .tab-all { padding: 0; } /* (3.79.1, #291) the default 16 px side padding put their icons 8–9 px right of centre */
   .tabbar .tab-cnt { grid-auto-flow: column; gap: 3px; width: auto; padding: 0 9px; font-size: 14px; }
   #topChrome .tabbar.mini { position: absolute; top: 54px; right: 70px; left: auto; height: auto; width: max-content; max-width: none; padding: 2px; gap: 4px; border-radius: 22px; align-items: center;
     background: var(--paper); box-shadow: 0 1px 4px rgba(0,0,0,.18); }
@@ -740,7 +742,7 @@ try { (function () { var p = JSON.parse(localStorage.getItem('qn-pen') || '{}'),
   #topChrome .tabbar.mini .tab-cnt { width: auto; padding: 0 10px; }
   #topChrome .tabbar.mini .tab-add::after { inset: -2px -2px; }
   @media (min-width: 700px) { #topChrome .tabbar.mini { top: 9px; } }
-  .tabbar .tab { flex: none; display: inline-flex; align-items: center; gap: 6px; max-width: 190px; min-height: 32px; padding: 4px 6px 4px 12px; border-radius: 10px; background: var(--field); color: var(--ink); font-size: 13px; border: 1px solid transparent; }
+  .tabbar .tab { flex: none; display: inline-flex; align-items: center; gap: 8px; max-width: 190px; min-height: 32px; padding: 4px 6px 4px 12px; border-radius: 10px; background: var(--field); color: var(--ink); font-size: 13px; border: 1px solid transparent; }
   .tabbar .tab span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   .tabbar .tab.on { background: var(--surface); border-color: var(--accent); font-weight: 600; }
   .tabbar .tab i { font-style: normal; width: 22px; height: 22px; display: grid; place-items: center; border-radius: 6px; color: var(--muted); font-size: 16px; }
@@ -814,18 +816,19 @@ try { (function () { var p = JSON.parse(localStorage.getItem('qn-pen') || '{}'),
     body:has(#compass:not(.hidden)) .qn-scrollbtn { right: 210px; }
   }
   .qn-area { position: absolute; z-index: 9; border: 2px dashed var(--accent); background: rgba(0,121,107,.08); border-radius: 6px; pointer-events: none; }
-  #viewCtl { position: fixed; right: 16px; z-index: 25; bottom: calc(22px + env(safe-area-inset-bottom)); display: flex; gap: 8px; align-items: center; }
+  #viewCtl { position: fixed; right: 16px; z-index: 25; bottom: calc(32px + env(safe-area-inset-bottom)); display: flex; gap: 8px; align-items: center; }
   #viewCtl.lift { bottom: calc(70px + env(safe-area-inset-bottom) + var(--fmt-x, 0px)); }
   #viewCtl button { min-height: 40px; height: 40px; padding: 0 14px; border-radius: 20px; background: var(--surface); box-shadow: var(--shadow); border-color: transparent; color: var(--ink); font-size: 14px; }
   #viewCtl #compass { width: 40px; padding: 0; display: grid; place-items: center; }
   #viewCtl #compass svg { transition: transform .1s; }
   #viewMenu { position: fixed; right: 16px; z-index: 36; bottom: calc(72px + env(safe-area-inset-bottom)); min-width: 230px; background: var(--surface); border: 1px solid var(--rule); border-radius: 14px; box-shadow: var(--shadow); padding: 6px; }
   #viewMenu.lift { bottom: calc(120px + env(safe-area-inset-bottom) + var(--fmt-x, 0px)); }
-  #viewMenu button { display: flex; width: 100%; justify-content: space-between; border: 0; background: transparent; padding: 12px; text-align: left; font-size: 15px; color: var(--ink); border-radius: 10px; }
+  #viewMenu button { display: flex; width: 100%; justify-content: space-between; gap: 16px; align-items: center; border: 0; background: transparent; padding: 12px; text-align: left; font-size: 15px; color: var(--ink); border-radius: 10px; }
   #viewMenu button:hover { background: var(--field); }
   #viewMenu hr { border: 0; border-top: 1px solid var(--rule); margin: 4px 0; }
   #viewMenu .zrow { display: flex; gap: 4px; padding: 2px 4px 6px; }
-  #viewMenu .zrow button { justify-content: center; background: var(--field); font-size: 18px; padding: 8px; }
+  #viewMenu .zrow button { justify-content: center; background: var(--field); font-size: 18px; padding: 8px; width: 56px; flex: none; }
+  #viewMenu .zrow .zval { flex: 1; display: grid; place-items: center; font-size: 17px; font-weight: 700; color: var(--ink); }
   #noteTitle { display: block; width: 100%; outline: 0; color: var(--ink); font: 400 22px/1.3 var(--font); }
   #noteMeta { font-size: 12px; color: var(--muted); }
   #noteLabels { display: flex; flex-wrap: wrap; gap: 4px; margin-top: 4px; }
@@ -1111,7 +1114,7 @@ try { (function () { var p = JSON.parse(localStorage.getItem('qn-pen') || '{}'),
   .pop .swatch.none { background: linear-gradient(to top right, transparent calc(50% - 1.5px), var(--muted) calc(50% - 1.5px), var(--muted) calc(50% + 1.5px), transparent calc(50% + 1.5px)), var(--surface); }
 
   /* The note menu: a round button in the bottom-left corner */
-  #menuFab { left: 16px; width: 48px; height: 48px; border-radius: 16px; }
+  #menuFab { left: 16px; width: 48px; height: 48px; border-radius: 16px; bottom: calc(28px + env(safe-area-inset-bottom)); } /* (3.79.1, #289 B) its middle on the top edge of Scroll / Map */
   #menuFab.lift { bottom: calc(66px + env(safe-area-inset-bottom) + var(--fmt-x, 0px)); }
   /* Feedback conversations */
   .fbc { border: 1px solid var(--rule); border-radius: 14px; padding: 10px 12px; margin: 0 0 10px; }
@@ -1194,7 +1197,7 @@ try { (function () { var p = JSON.parse(localStorage.getItem('qn-pen') || '{}'),
   .pickbar .pk-ic, .qn-bugview .bt button, #vbar button.vb-x { position: relative; }
   .tabbar .tab i::after, .tabbar .tab-add::after, .ed .ProseMirror ul[data-type="taskList"] li > label::after, .card .tk::after, .to-card .tk::after, .tool-opts .ohead button::after,
   .tree-row button.tw::after, .tree-row .more::after, .pickbar .pk-ic::after, .qn-bugbtn::after, .qn-bugview .bt button::after, #vbar button.vb-x::after { content: ''; position: absolute; }
-  .tabbar .tab i::after { inset: -11px -8px -11px -14px; }
+  .tabbar .tab i::after { inset: -11px -4px -11px -6px; } /* (3.79.1, #291) 32 px wide, none of it on the name (the gap is 8) */
   .tabbar .tab-add::after { inset: -6px -4px; }
   .ed .ProseMirror ul[data-type="taskList"] li > label::after { inset: -4px -8px -4px -16px; }
   .card .tk::after, .to-card .tk::after { inset: -2px -12px; }
@@ -1389,12 +1392,12 @@ try { (function () { var p = JSON.parse(localStorage.getItem('qn-pen') || '{}'),
     <button id="zoomBtn" type="button" aria-label="Zoom and view" aria-expanded="false">100%</button>
   </div>
   <div id="viewMenu" class="hidden" role="menu">
-    <div class="zrow"><button type="button" data-v="zoomOut" aria-label="Zoom out">−</button><button type="button" data-v="actual" aria-label="Actual size">100%</button><button type="button" data-v="zoomIn" aria-label="Zoom in">+</button></div>
+    <div class="zrow"><button type="button" data-v="zoomOut" aria-label="Zoom out">−</button><span id="zoomVal" class="zval" aria-live="off">100%</span><button type="button" data-v="zoomIn" aria-label="Zoom in">+</button></div>
+    <button type="button" data-v="actual">Back to 100%</button>
     <button type="button" data-v="fit">Fit everything on screen</button>
     <button type="button" data-v="area">Zoom into an area…</button>
     <button type="button" data-v="straighten">Straighten the page</button>
     <hr>
-    <button type="button" data-v="nav">Navigator <span id="navState">Off</span></button>
     <button type="button" data-v="rot">Turn with two fingers <span id="rotState">On</span></button>
     <button type="button" data-v="page" title="Scroll mode: one finger moves the page only straight up and down or straight across the screen; zooming and turning stay. When notes open in it; the Scroll / Free button (or a shake of the phone) switches each note.">Scroll mode <span id="pageState">Phone upright</span></button>
     <button type="button" data-v="lock" title="Keep this note's zoom and turn; fingers only scroll, along the lines or down the columns">Lock zoom and turn <span id="lockState">Off</span></button>

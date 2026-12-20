@@ -1209,7 +1209,7 @@
     change: function (kind) { if (kind === 'typing') return; if (S.cur) touchNote(S.cur); if (kind === 'ink' || kind === 'restore') renderLayers(true); }, // (3.44.6, #175) quick: pictures refresh once the pen rests
     notice: function (t) { toast(t, null, null, 3500); },
     view: function (v) { // (3.44.4, #175) runs on every frame of a pan or pinch: only what really changed is written
-      var zt = Math.round(v.z * 100) + '%', zb = $('zoomBtn'); if (zb.textContent !== zt) zb.textContent = zt;
+      var zt = Math.round(v.z * 100) + '%', zb = $('zoomBtn'), zv = $('zoomVal'); if (zb.textContent !== zt) { zb.textContent = zt; zv.textContent = zt; }
       var turned = Math.abs(Math.atan2(Math.sin(v.r), Math.cos(v.r))) > 0.01, cp = $('compass');
       if (cp.classList.contains('hidden') === turned) cp.classList.toggle('hidden', !turned);
       var ct = 'rotate(' + v.r + 'rad)'; if (cp.firstChild.dataset.tf !== ct) { cp.firstChild.style.transform = ct; cp.firstChild.dataset.tf = ct; }
@@ -1272,7 +1272,7 @@
       INKOPT.vector.tpl = tpl; if (pen) { INKOPT.pen.c = pen.c; INKOPT.pen.s = Math.round(pen.s * 100) / 100; INKOPT.pen.o = pen.o; }
       applyInk(); if (!live) { savePref(); if (PREF.tool === 'vector') setTool('vector'); }
     },
-    navPref: function (on) { if (!!PREF.nav !== !!on) { PREF.nav = !!on; savePref(); if ($('navState')) $('navState').textContent = on ? 'On' : 'Off'; } }, // (3.39) the navigator button
+    navPref: function (on) { if (!!PREF.nav !== !!on) { PREF.nav = !!on; savePref(); } }, // (3.39) the navigator button
     imageUrl: function (src) { return isLocalRef(src) ? attachmentUrl(refName(src)) : Promise.resolve(src); },
     textLook: function (t) { Object.assign(INKOPT.text, t); savePref(); if (PREF.tool === 'text') setTool('text'); } // tapped text: the card shows its look
   };
@@ -1454,7 +1454,11 @@
   }
   document.addEventListener('click', function (e) {
     var c = e.target.closest && e.target.closest('#tabBar [data-tclose]');
-    if (c) { e.stopPropagation(); closeTab(c.dataset.tclose); return; }
+    if (c) { // (3.79.1, #291) a tab cut off by the strip's edge only switches: its × is not for the taking
+      var tb = c.closest('.tab'), sc = tb && tb.parentNode, cut = false;
+      if (tb && sc) { var ta = tb.getBoundingClientRect(), sa = sc.getBoundingClientRect(); cut = ta.left < sa.left - 1 || ta.right > sa.right + 1; }
+      if (!cut) { e.stopPropagation(); closeTab(c.dataset.tclose); return; }
+    }
     var t = e.target.closest && e.target.closest('#tabBar [data-tab]');
     if (t) { var n = noteById(t.dataset.tab); if (n && (!S.cur || S.cur.id !== n.id)) { if (S.canvas) S.canvas.flush(); openNote(n); } return; }
     if (e.target.closest && e.target.closest('#tabBar [data-tadd]')) { newTabPick(); return; }
@@ -2218,7 +2222,7 @@
   }
   function updatePenQuick() {
     var on = S.view === 'note' && !!S.cur && !!PREF.showTools, t = PREF.tool;
-    var q = $('penQuick'), sized = on && (t === 'pen' || t === 'text') && !(shOn() && $('tools').classList.contains('opts') && !S.cardAct);
+    var q = $('penQuick'), sized = on && (t === 'pen' || t === 'text') && !(shOn() && (S.shTap || $('tools').classList.contains('opts') && !S.cardAct));
     q.classList.toggle('hidden', !sized);
     placeMini(); // (3.76) the tabs' pill keeps clear of the rail and the workspace row
     var tq = $('toolQuick'), Q = on && !palMode() && QUICK[t]; // (3.75, #282) the palette holds the sub-tools
@@ -3178,7 +3182,7 @@
       if (!D.on) { if (Math.hypot(dx, dy) < (D.k === 'size' ? 3 : 8)) return; D.on = true; clearTimeout(hold); document.documentElement.classList.add('sh-drag'); shPop(null); try { D.sh.setPointerCapture(D.id); } catch (x) {}
         if (D.k === 'move' && D.i) { D.z = zones(D).map(function (q) { var b = document.createElement('div'); b.className = 'shzone'; b.textContent = { beside: 'Beside', below: 'Below', other: 'Other side' }[q[0]]; b.style.cssText = 'left:' + q[1] + 'px;top:' + q[2] + 'px;width:' + q[3] + 'px;height:' + q[4] + 'px'; $('tools').insertBefore(b, card); return { k: q[0], b: b, r: q }; }); }
         if (D.k === 'move') D.sh.classList.add('lift');
-        if (D.k === 'cell') { D.g = D.cell.cloneNode(true); D.g.className += ' ghost'; D.g.style.width = D.cell.offsetWidth + 'px'; $('tools').appendChild(D.g); D.cell.classList.add('from'); } }
+        if (D.k === 'cell') { D.g = D.cell.cloneNode(true); D.g.className += ' shgh'; D.g.style.width = D.cell.offsetWidth + 'px'; $('tools').appendChild(D.g); D.cell.classList.add('from'); } }
       e.preventDefault(); e.stopPropagation();
       if (D.k === 'size') {
         var n = Math.max(1, Math.min(Math.floor((innerWidth - 22) / 44), Math.round(D.n + (D.sh.classList.contains('shr') ? -dx : dx) / 44))), h = Math.round(D.r.height + dy);
@@ -3408,6 +3412,7 @@
     var cr = col.getBoundingClientRect(); root.style.setProperty('--ws-rr', Math.round(cr.right) + 'px');
   }
   var wsFitT = 0; function wsFitSoon() { cancelAnimationFrame(wsFitT); wsFitT = requestAnimationFrame(wsFit); }
+  $('editorView').addEventListener('animationend', function (e) { if (e.target === this && (PREF.tl || 'rail') === 'ws') wsFitSoon(); }); // (3.79.1) a note opens with a 180 ms rise: the rail and the workspace row were placed while it was still moving and sat 14–21 px too low until the first tool tap
   window.addEventListener('resize', function () { if ((PREF.tl || 'rail') === 'ws') wsFitSoon(); }); // (3.44.1) turning the tablet or the keyboard coming up
   if (window.MutationObserver) setTimeout(function () {
     var mo = new MutationObserver(function () { if ((PREF.tl || 'rail') === 'ws') wsFitSoon(); });
@@ -3881,9 +3886,11 @@
     if (b.dataset.act === 'side') return setSide(!PREF.toolsLeft);
     if (b.dataset.tool) {
       if (b.dataset.tool === PREF.tool) return showOpts(!!S.cardAct || !$('tools').classList.contains('opts'));
-      PREF.picked = b.dataset.tool; S.palPop = false; setTool(b.dataset.tool);
-      if (palMode()) { var pc = $('penOpts'); if (shOn() ? (SH.map ? !SH.none : /<(button|input)(?![^>]*data-act=)/.test(S.rawCard || '')) : pc.querySelector('button:not([data-act]), input, select')) showOpts(true); else showOpts(false); return; } // (3.75, #282) one tap: sub-tools and settings
-      showOpts(false);
+      PREF.picked = b.dataset.tool; S.palPop = false;
+      S.shTap = shOn(); setTimeout(function () { S.shTap = false; }, 0); // (3.79.1) with shelves the size slider on the page must not show for the moment before the shelf opens: the rail made room for it and hopped
+      setTool(b.dataset.tool);
+      if (palMode()) { var pc = $('penOpts'); if (shOn() ? (SH.map ? !SH.none : /<(button|input)(?![^>]*data-act=)/.test(S.rawCard || '')) : pc.querySelector('button:not([data-act]), input, select')) showOpts(true); else { S.shTap = false; showOpts(false); } S.shTap = false; return; } // (3.75, #282) one tap: sub-tools and settings
+      S.shTap = false; showOpts(false);
       if (!PREF.optsHint && $('penOpts').innerHTML) { PREF.optsHint = true; savePref(); toast('Tap the tool again for its settings.', null, null, 3000); }
       return;
     }
@@ -4134,7 +4141,7 @@
   function applyViewPrefs() {
     if (!S.canvas) return;
     S.canvas.viewOps.navigator(!!PREF.nav); S.canvas.viewOps.rotate(PREF.rotate !== false);
-    $('navState').textContent = PREF.nav ? 'On' : 'Off'; $('rotState').textContent = PREF.rotate !== false ? 'On' : 'Off';
+    $('rotState').textContent = PREF.rotate !== false ? 'On' : 'Off';
     window.QNPageMode = PREF.pageMode || 'auto';
     $('pageState').textContent = { auto: 'Phone upright', on: 'Always', off: 'Never (free canvas)' }[window.QNPageMode];
     $('lockState').textContent = S.canvas.viewOps.locked() ? 'On' : 'Off';
@@ -4149,7 +4156,6 @@
   $('viewMenu').addEventListener('click', function (e) {
     var b = e.target.closest('[data-v]'); if (!b || !S.canvas) return;
     var v = b.dataset.v, ops = S.canvas.viewOps;
-    if (v === 'nav') { PREF.nav = !PREF.nav; savePref(); applyViewPrefs(); return; }
     if (v === 'rot') { PREF.rotate = PREF.rotate === false; savePref(); applyViewPrefs(); return; }
     if (v === 'page') { var nx = { auto: 'off', off: 'on', on: 'auto' }; PREF.pageMode = nx[PREF.pageMode || 'auto']; savePref(); applyViewPrefs(); ops.followPref(); ops.actual(); return; }
     if (v === 'lock') { var lk = ops.lock(); applyViewPrefs(); closeViewMenu(); toast(lk ? 'Zoom and turn locked for this note: fingers only scroll.' : 'Zoom and turn unlocked.', null, null, 2500); return; }
@@ -7315,7 +7321,14 @@
       });
       S.fbConvos = res.conversations || [];
       QNBug.badge(unread > 0);
-      if (unread && !force) toast(unread === 1 ? 'The developer answered your feedback' : 'The developer answered your feedback (' + unread + ')', 'Read', function () { repliesSheet(); }, 9000);
+      if (unread && !force) { // (3.79.1, #294) the message shows at most twice for the same answers, then stays quiet until a new answer comes; the dot on the feedback button stays
+        var sig = 0, nag = { sig: 0, n: 0 };
+        (res.conversations || []).forEach(function (c) { sig += c.messages.filter(function (m) { return m.from === 'dev'; }).length + (c.state === 'closed' ? 1 : 0); });
+        try { nag = JSON.parse(localStorage.getItem('qn-fbnag') || 'null') || nag; } catch (e) {}
+        if (sig > nag.sig) nag = { sig: sig, n: 0 }; else if (sig < nag.sig) nag.sig = sig;
+        if (nag.n < 2) { nag.n++; toast(unread === 1 ? 'The developer answered your feedback' : 'The developer answered your feedback (' + unread + ')', 'Read', function () { repliesSheet(); }, 9000); }
+        try { localStorage.setItem('qn-fbnag', JSON.stringify(nag)); } catch (e) {}
+      }
       return S.fbConvos;
     }
     function msgHtml(m) { return '<div class="fbm ' + (m.from === 'me' ? 'me' : 'dev') + '">' + esc(m.text).replace(/\n/g, '<br>') + '<small>' + (m.from === 'me' ? 'You' : 'Developer') + ' · ' + new Date(m.at).toLocaleDateString() + '</small></div>'; }
