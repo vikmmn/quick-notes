@@ -1918,6 +1918,13 @@
   (function migrate() { // settings saved by earlier versions
     if (typeof PREF.pal === 'string') { PREF.palLay = PREF.palLay || PREF.pal; delete PREF.pal; } // (3.78.1) 3.75 to 3.78 kept the palette's layout where the colour palettes are
     if (!PREF.shelfSeen) { PREF.shelfSeen = true; PREF.palLay = 'shelves'; } // (3.79) shelves are the way now; the old palettes are still in Settings › Look › Palette
+    if (!PREF.penShelf) { // (3.83) My pens is the Pen's second shelf: what was arranged, pinned, moved or resized for the shelves after it moves along
+      PREF.penShelf = 1; var ps = PREF.shelf, po = ps && ps.order && ps.order.pen;
+      if (ps && !(Array.isArray(po) && po.length > 4)) {
+        if (Array.isArray(po) && po.length) po.splice(1, 0, { n: 'My pens', k: ['rp:*', 'rpsave'] });
+        Object.keys(ps.dev || {}).forEach(function (d) { var a = ps.dev[d] && ps.dev[d].pen; if (a) ['w', 'h', 'pin', 'at'].forEach(function (f) { if (!a[f]) return; var b = {}; Object.keys(a[f]).forEach(function (i) { b[+i ? +i + 1 : 0] = a[f][i]; }); a[f] = b; }); });
+      }
+    }
     if (PREF.ink) { Object.keys(INKOPT).forEach(function (k) { Object.assign(INKOPT[k], PREF.ink[k] || {}); }); }
     else if (PREF.pen) { INKOPT.pen.c = PREF.pen.c || 'ink'; INKOPT.pen.s = PREF.pen.s || 3; }
     if (PREF.tool === 'highlighter') { PREF.tool = 'pen'; INKOPT.pen.b = 'highlighter'; INKOPT.pen.c = PREF.hl || '#f2c94c'; INKOPT.pen.o = 1; }
@@ -1959,7 +1966,7 @@
     if (!inkRaf) inkRaf = requestAnimationFrame(function () { inkRaf = 0; applyInk(); if (inkQuick) updatePenQuick(); inkQuick = false; });
     clearTimeout(prefT); prefT = setTimeout(savePref, 400);
   }
-  function applyInk() { if (S.canvas) Object.keys(INKOPT).forEach(function (k) { S.canvas.ink().opts(k, INKOPT[k]); }); }
+  function applyInk() { if (S.canvas) Object.keys(INKOPT).forEach(function (k) { S.canvas.ink().opts(k, INKOPT[k]); }); rpMark(); }
   // (3.28, #80) The Text tool's card: a short set of text tools in three parts, Letters, Paragraph and Spacing (like
   // Affinity's Character and Paragraph panels, kept small). It works on the box being typed in, or the one typed in last.
   // (3.35) Paper: sticky notes, index cards, sheets and cardboard on the page; the Text card adds them and turns the
@@ -2100,11 +2107,97 @@
     else if (P.b === 'highlighter' && !P.cs && P.c === 'ink') P.c = '#f2c94c';
     applyInk(); savePref();
   }
+  // ---------- Ready pens (3.83): a pen with its colour, size and settings, saved under a name ----------
+  // PREF.pens = [{ id, n: name, v: what RPF lists }], on this device only, never in a note. The one in hand is INKOPT.pen.rp;
+  // its saved settings change only by "Keep the new settings". What the pen was before a ready pen was taken waits in
+  // INKOPT.pen.plain: tapping a brush (Pen, Pencil…) brings it back.
+  var RPF = ['b', 'cs', 'c', 's', 'o', 'st', 'stab', 'avg', 'snap', 'th', 'po', 'dk', 'pc', 'pcv', 'spd', 'tap', 'mnz', 'tw', 'to'];
+  var RPN = { b: 'Brush', cs: 'Tip', c: 'Colour', s: 'Size', o: 'Opacity', st: 'Smoothing', stab: 'Stabiliser', avg: 'Averaging', snap: 'Hold to make shapes', th: 'Pressure: thickness', po: 'Pressure: opacity', dk: 'Pressure: darkness', pc: 'Pressure curve', spd: 'Faster = thinner', tap: 'Taper', mnz: 'Minimum size', tw: 'Tilt: thickness', to: 'Tilt: opacity' };
+  function rpAll() { return Array.isArray(PREF.pens) ? PREF.pens : (PREF.pens = []); }
+  function rpGet(id) { return id ? rpAll().filter(function (r) { return r.id === id; })[0] : null; }
+  function rpCur() { return rpGet(INKOPT.pen.rp); }
+  function rpStyle(id) { return id ? MYSTYLES.filter(function (d) { return d.id === id; })[0] : null; }
+  function rpSnap() { var P = INKOPT.pen, v = {}; RPF.forEach(function (k) { if (P[k] != null) v[k] = Array.isArray(P[k]) ? P[k].slice() : P[k]; }); return v; }
+  function rpPut(v) { var P = INKOPT.pen; RPF.forEach(function (k) { if (v[k] == null) delete P[k]; else P[k] = Array.isArray(v[k]) ? v[k].slice() : v[k]; }); if (!window.QNInk.BRUSH[P.b]) P.b = 'pen'; if (P.cs && !rpStyle(P.cs)) delete P.cs; }
+  function rpNorm(v) { // every setting with its default filled in, so two pens can be compared
+    var B = window.QNInk.BRUSH[v.b] || window.QNInk.BRUSH.pen, q = function (x, d) { return Math.round((x == null ? d : x) * 100) / 100; };
+    return { b: v.b, cs: rpStyle(v.cs) ? v.cs : '', c: String(v.c).toLowerCase(), s: q(v.s, 3), o: q(v.o, 1), st: q(v.st, B.stream), stab: q(v.stab, 0), avg: q(v.avg, 0), snap: v.snap !== false, th: q(v.th, Math.min(0.7, B.thin + 0.1)), po: q(v.po, 0), dk: q(v.dk, 0),
+      pc: (v.pc || 'normal') + (v.pc === 'custom' ? String(v.pcv) : ''), spd: q(v.spd, 0), tap: q(v.tap, 0), mnz: q(v.mnz, 0), tw: q(v.tw, 0), to: q(v.to, 0) };
+  }
+  function rpDiff(r) { var a = rpNorm(r.v), b = rpNorm(INKOPT.pen); return Object.keys(a).filter(function (k) { return a[k] !== b[k]; }); }
+  function rpUse(id) { var r = rpGet(id); if (!r) return; var P = INKOPT.pen; if (!rpCur()) P.plain = rpSnap(); P.rp = id; rpPut(r.v); applyInk(); savePref(); setTool('pen'); }
+  function rpLeave() { var P = INKOPT.pen; if (!P.rp) return; delete P.rp; if (P.plain) { rpPut(P.plain); delete P.plain; } }
+  function rpMark() { // the dot: the pen in hand isn't as it was saved
+    var P = INKOPT.pen; if (!P.rp) return; var r = rpCur(), b = $('penOpts').querySelector('[data-rp="' + P.rp + '"]'); if (r && b) b.classList.toggle('chg', rpDiff(r).length > 0);
+  }
+  function rpSvg(v) { // a stroke of the pen: its brush, colour and (roughly) its size
+    var st = rpStyle(v.cs), c = v.c === 'ink' || !hexOk(v.c) ? 'var(--ink)' : v.c, B = window.QNInk.BRUSH[v.b] || window.QNInk.BRUSH.pen, op = Math.max(0.35, v.o == null ? 1 : v.o);
+    if (st) return defPreview(st).replace('color:var(--ink)', 'color:' + c + ';opacity:' + op);
+    var w = Math.max(1.3, Math.min(v.b === 'highlighter' ? 12 : 8, 0.4 + 0.75 * Math.sqrt((v.s || 3) * B.size))), halo = '';
+    var d = { marker: 'M4 17C9 5 13 20 20 8', highlighter: 'M3 12H21', brush: 'M2 18C7 2 10 21 22 5C15 18 8 27 2 18Z' }[v.b] || 'M3 18C8 4 12 22 21 6';
+    if (hexOk(v.c)) { var n = parseInt(v.c.slice(1), 16), l = (0.3 * (n >> 16) + 0.59 * (n >> 8 & 255) + 0.11 * (n & 255)) / 255; if (l < 0.42 || l > 0.8) halo = 'var(--muted)'; } // a colour near the shelf's own gets a faint edge (in the grey and dark looks, and white)
+    var P = function (col, ww, o) { return '<path d="' + d + '" style="fill:' + (v.b === 'brush' ? col : 'none') + ';stroke:' + (v.b === 'brush' && ww < 0.1 ? 'none' : col) + ';stroke-width:' + ww.toFixed(1) + ';stroke-linecap:' + (v.b === 'highlighter' || v.b === 'pencil' ? 'butt' : 'round') + ';opacity:' + o + (v.b === 'pencil' ? ';stroke-dasharray:1.2 1.1' : '') + '"/>'; };
+    return '<svg viewBox="0 0 24 24" width="24" height="24" aria-hidden="true">' + (halo ? P(halo, (v.b === 'brush' ? 0 : w) + 1.3, 0.55) : '') + P(c, v.b === 'brush' ? 0 : w, op) + '</svg>';
+  }
+  function rpChips() {
+    var cur = rpCur();
+    return rpAll().map(function (r) { var on = r === cur; return '<button type="button" class="ochip' + (on && rpDiff(r).length ? ' chg' : '') + '" data-rp="' + esc(r.id) + '" aria-label="' + esc(r.n) + '" aria-pressed="' + on + '">' + rpSvg(r.v) + '<span>' + esc(r.n) + '</span></button>'; }).join('') +
+      '<button type="button" class="ochip" data-rpsave title="Keeps the pen as it is now (brush, colour, size and every setting) under a name">+ Save this pen</button>';
+  }
+  function rpName(n) { var k = n, i = 1; while (rpAll().some(function (r) { return r.n === k; })) k = n + ' ' + (++i); return k; }
+  function rpAdd(n, v, after) { var r = { id: 'p' + Math.random().toString(36).slice(2, 9), n: rpName(n), v: v }, L = rpAll(), i = after ? L.indexOf(after) : -1; L.splice(i < 0 ? L.length : i + 1, 0, r); return r; }
+  function rpSave() { // the pen in hand under a new name; its card opens for the name
+    var st = rpStyle(INKOPT.pen.cs), c = rpCur(), r = rpAdd(c ? c.n : st && st.name || window.QNInk.BRUSH[INKOPT.pen.b].label, rpSnap());
+    if (window.QNUsage) QNUsage.layout('ready-pen:save', {}); rpUse(r.id); rpCard(r.id, true);
+  }
+  function rpSay(k, v) { return k === 'b' ? window.QNInk.BRUSH[v].label : k === 'c' || k === 'cs' || k === 'pc' || k === 'snap' ? '' : k === 's' ? String(Math.round(v * 10) / 10) : Math.round(v * 100) + '%'; }
+  function rpCard(id, fresh) { // hold a ready pen: its name, what it is, keep or drop what was changed, duplicate, remove
+    var r = rpGet(id), b = $('penOpts').querySelector('[data-rp="' + id + '"]') || $('penOpts'); if (!r) return;
+    var a = rpNorm(r.v), st = rpStyle(r.v.cs), df = r === rpCur() ? rpDiff(r) : [], now = rpNorm(INKOPT.pen);
+    var say = df.slice(0, 3).map(function (k) { var x = rpSay(k, now[k]); return RPN[k] + (x ? ' ' + x + ' (saved: ' + rpSay(k, a[k]) + ')' : ''); }).join(', ') + (df.length > 3 ? ' and ' + (df.length - 3) + ' more' : '');
+    var B = function (v, l, cls) { return '<button type="button" data-v="' + v + '"' + (cls ? ' class="' + cls + '"' : '') + '>' + l + '</button>'; };
+    popAt(b, '<div class="rpcard"><label><span>Name</span><input type="text" maxlength="24" autocomplete="off" enterkeyhint="done" value="' + esc(r.n) + '"></label><p>' + esc((st ? st.name || DEFKIND[st.k] : window.QNInk.BRUSH[a.b].label) + ', size ' + rpSay('s', a.s) + (a.o < 1 ? ', opacity ' + rpSay('o', a.o) : '')) + (df.length ? '<br><b>Changed now:</b> ' + esc(say) : '') + '</p>' +
+      (df.length ? B('keep', 'Keep the new settings', 'go') + B('back', 'Back to how it was saved') : '') + (fresh ? B('ok', 'Done', 'go') : B('dup', 'Duplicate') + B('del', 'Remove', 'bad')) + '</div>', function (x) {
+      var v = x.dataset.v; $('pop').classList.add('hidden');
+      if (v === 'keep') { r.v = rpSnap(); savePref(); setTool('pen'); toast('\u201c' + r.n + '\u201d keeps the new settings.', null, null, 2500); }
+      else if (v === 'back') rpUse(r.id);
+      else if (v === 'dup') { var d = rpAdd(r.n, JSON.parse(JSON.stringify(r.v)), r); savePref(); setTool('pen'); rpCard(d.id); }
+      else if (v === 'del') rpDel(r);
+    });
+    var pop = $('pop'), i = pop.querySelector('input'), br = b.getBoundingClientRect(), sr = (b.closest('.shelf') || b).getBoundingClientRect(), pw = pop.offsetWidth, ph = pop.offsetHeight, top0;
+    if (sr.left >= pw + 16 || innerWidth - sr.right >= pw + 16) pop.style.left = (sr.left >= pw + 16 ? sr.left - pw - 8 : sr.right + 8) + 'px'; // beside its shelf; with no room there, under the pen (or over it), so the pen stays in view
+    else { pop.style.left = Math.max(8, Math.min(innerWidth - pw - 8, sr.left + sr.width / 2 > innerWidth / 2 ? sr.right - pw : sr.left)) + 'px'; pop.style.top = (br.bottom + 8 + ph <= innerHeight - 8 || br.top < ph + 16 ? Math.min(br.bottom + 8, innerHeight - ph - 8) : br.top - ph - 8) + 'px'; }
+    top0 = parseFloat(pop.style.top);
+    i.addEventListener('input', function () { var n = i.value.trim().slice(0, 24); if (!n) return; r.n = n; clearTimeout(prefT); prefT = setTimeout(savePref, 400); [].forEach.call($('penOpts').querySelectorAll('[data-rp="' + id + '"]'), function (q) { q.setAttribute('aria-label', n); var sp = q.querySelector('span'); if (sp) sp.textContent = n; }); if (SH.map) SH.sig = ''; });
+    i.addEventListener('change', savePref);
+    i.addEventListener('keydown', function (e) { e.stopPropagation(); if (e.key === 'Enter' || e.key === 'Escape') { e.preventDefault(); i.blur(); if (e.key === 'Escape' || fresh) pop.classList.add('hidden'); } });
+    var fit = function () { if (!i.isConnected || pop.classList.contains('hidden')) { if (window.visualViewport) visualViewport.removeEventListener('resize', fit); return; } pop.style.top = Math.max(8, Math.min(top0, innerHeight - shKb() - pop.offsetHeight - 8)) + 'px'; }; // above the keyboard
+    if (window.visualViewport) visualViewport.addEventListener('resize', fit);
+    if (fresh) { i.focus({ preventScroll: true }); i.select(); }
+  }
+  function rpDel(r) {
+    var L = rpAll(), at = L.indexOf(r), held = r === rpCur(), was = held ? { v: rpSnap(), plain: INKOPT.pen.plain } : null, p = shPref(), ord = p.order.pen ? JSON.stringify(p.order.pen) : ''; if (at < 0) return;
+    L.splice(at, 1); if (ord) p.order.pen.forEach(function (s) { s.k = s.k.filter(function (k) { return k !== 'rp:' + r.id; }); });
+    if (held) { rpLeave(); applyInk(); } savePref(); setTool('pen'); var now = p.order.pen ? JSON.stringify(p.order.pen) : '';
+    toast('Removed \u201c' + r.n + '\u201d', 'Undo', function () {
+      if (rpGet(r.id)) return; rpAll().splice(at, 0, r); if (ord && now === (shPref().order.pen ? JSON.stringify(shPref().order.pen) : '')) shPref().order.pen = JSON.parse(ord);
+      if (held && !rpCur()) { var P = INKOPT.pen; P.plain = was.plain || rpSnap(); P.rp = r.id; rpPut(was.v); applyInk(); }
+      savePref(); if (S.view === 'note') setTool(PREF.tool); }, 7000);
+  }
+  (function () { // hold a ready pen (or a right click): its card; lifting then does nothing
+    var T = $('tools'), t = 0, at = null, fired = false;
+    function pen(e) { return e.target.closest && !$('penOpts').classList.contains('edit') ? e.target.closest('[data-rp]') : null; }
+    T.addEventListener('pointerdown', function (e) { fired = false; clearTimeout(t); var b = pen(e); if (!b || e.button) return; at = [e.clientX, e.clientY]; t = setTimeout(function () { fired = true; rpCard(b.dataset.rp); }, 450); }, true);
+    T.addEventListener('pointermove', function (e) { if (at && Math.hypot(e.clientX - at[0], e.clientY - at[1]) > 9) clearTimeout(t); }, true);
+    ['pointerup', 'pointercancel'].forEach(function (k) { document.addEventListener(k, function () { clearTimeout(t); at = null; if (fired) setTimeout(function () { fired = false; }, 60); }, true); });
+    T.addEventListener('click', function (e) { if (fired) { fired = false; e.stopPropagation(); e.preventDefault(); } }, true);
+    T.addEventListener('contextmenu', function (e) { var b = pen(e); if (!b) return; e.preventDefault(); e.stopPropagation(); if (!fired && e.pointerType === 'mouse') rpCard(b.dataset.rp); }, true);
+  })();
   var SIZE_MAX = function () { return PREF.bigSize || INKOPT.pen.s > 24 ? 120 : 24; };
   function cvTool(t) { return t === 'paper' ? 'type' : t; } // (3.54) the Paper tool works on the page like Text: tap paper to pick and move it, double tap to write on it
   function setTool(t) {
     S.cardAct = null; // (3.57) another tool's card replaces the Voice or Transcribe card
-    if (t === 'highlighter') { INKOPT.pen.b = 'highlighter'; t = 'pen'; }
+    if (t === 'highlighter') { rpLeave(); INKOPT.pen.b = 'highlighter'; t = 'pen'; }
     PREF.tool = t; savePref(); if (window.QNUsage) QNUsage.tool(t); // (3.62, #242)
     if (S.canvas) { applyInk(); S.canvas.setTool(cvTool(t)); }
     Array.prototype.forEach.call($('tools').querySelectorAll('[data-tool]'), function (b) { b.setAttribute('aria-pressed', b.dataset.tool === t ? 'true' : 'false'); });
@@ -2118,7 +2211,8 @@
     };
     if (t === 'pen') {
       var fm = PREF.finger || 'auto';
-      html = G(Object.keys(window.QNInk.BRUSH).map(function (k) { return chip(window.QNInk.BRUSH[k].label, 'data-brush="' + k + '"', o.pen.b === k); }).join('')) +
+      html = G(Object.keys(window.QNInk.BRUSH).map(function (k) { return chip(window.QNInk.BRUSH[k].label, 'data-brush="' + k + '"', o.pen.b === k && !rpCur()); }).join('')) +
+        G(rpChips()) +
         G(swatches(o.pen.c, 'pen')) + '<div class="osec">My tips &amp; lines</div>' + G(styleChips('pen', o.pen.cs, 'data-cs')) +
         tipSpacing(o.pen.cs) +
         G(slider('Size', 'pen', 's', 1, SIZE_MAX(), o.pen.s) + chip('Bigger sizes', 'data-big title="Sizes up to 120 (or double-tap the size slider on the page)"', SIZE_MAX() > 24) + slider('Opacity', 'pen', 'o', 5, 100, o.pen.o, 100) +
@@ -2930,6 +3024,7 @@
   var SHELF = {
     hand: [['Hand', 1, []]], select: [['Move', 1, []]],
     pen: [['Pen', 1, [['', 'brush:pen brush:pencil brush:marker brush:brush brush:highlighter'], ['', '@pen ~pen.s']]],
+      ['My pens', 3, [['', 'rp:* rpsave']]],
       ['Line', 2, [['', '~pen.o ~pen.st ~pen.stab ~pen.avg'], ['', 'snap big'], ['My tips & lines', 'cs:* editdef:* newdef:tip newdef:line ~tipsp tipspp tipspt']]],
       ['Pressure', 4, [['With pressure', '~pen.th ~pen.po ~pen.dk'], ['Curve', 'pc:soft pc:normal pc:firm pc:custom graph']]],
       ['Speed, tilt, finger', 3, [['Speed and ends', '~pen.spd ~pen.tap ~pen.mnz'], ['Tilt', '~pen.tw ~pen.to act:pencheck'], ['Finger', 'finger:auto finger:draw finger:scroll']]]],
@@ -3006,8 +3101,8 @@
     if (i) { d = i.dataset; for (k in { op: 1, lw: 1, ps: 1, pr: 1, pd: 1, cop: 1, tpo: 1, tplf: 1, off: 1, offr: 1 }) if (d[k] != null) return (i.type === 'number' ? '#' : '~') + 'p.' + k; return d.k ? '~' + d.k + '.' + d.f : d.vk ? (i.type === 'number' ? '#' : '~') + d.vk : d.cw != null ? '~cw' : d.tipsp != null ? '~tipsp' : ''; }
     if (d.set) return d.set + '=' + d.v; if (d.m) return d.k + '.m=' + d.m; if (d.vact) return 'va:' + d.vact + (d.v ? '=' + d.v : ''); if (d.vk) return 'vk:' + d.vk + '=' + d.vv;
     if (d.vq) return 'vq:' + d.vq; if (d.tq) return 'tq:' + d.tq + '=' + (d.v || d.id); if (d.act) return 'act:' + d.act;
-    for (k in { brush: 1, cs: 1, newdef: 1, editdef: 1, finger: 1, pc: 1, vsnap: 1, cact: 1, tf: 1, tls: 1, ttk: 1, tps: 1, guide: 1, pt: 1, tfont: 1, pnew: 1, pset: 1, pcol: 1, lnke: 1, lnkk: 1, abm: 1, abgo: 1, arr: 1, bop: 1, spt: 1, lk: 1, tol: 1, wm: 1, mkp: 1, pp: 1 }) if (d[k] != null) return k + ':' + d[k];
-    for (k in { big: 1, snap: 1, gsnap: 1, gclear: 1, svgin: 1, svgout: 1, tipspp: 1, tipspt: 1 }) if (d[k] != null) return k;
+    for (k in { brush: 1, rp: 1, cs: 1, newdef: 1, editdef: 1, finger: 1, pc: 1, vsnap: 1, cact: 1, tf: 1, tls: 1, ttk: 1, tps: 1, guide: 1, pt: 1, tfont: 1, pnew: 1, pset: 1, pcol: 1, lnke: 1, lnkk: 1, abm: 1, abgo: 1, arr: 1, bop: 1, spt: 1, lk: 1, tol: 1, wm: 1, mkp: 1, pp: 1 }) if (d[k] != null) return k + ':' + d[k];
+    for (k in { rpsave: 1, big: 1, snap: 1, gsnap: 1, gclear: 1, svgin: 1, svgout: 1, tipspp: 1, tipspt: 1 }) if (d[k] != null) return k;
     return '';
   }
   function shSpec(t) { // the shelves as they are at first, with each key's group
@@ -3099,7 +3194,9 @@
     var n = shNm(el, it.g), dim = el.classList.contains('dim') || el.getAttribute('aria-disabled') === 'true';
     if (k.indexOf('pcol:') === 0) { el.className = 'shc'; el.removeAttribute('style'); el.innerHTML = '<i class="shd" style="--c:' + esc(el.dataset.pcol) + '"></i>'; el.setAttribute('aria-label', 'Sticky colour'); return el; }
     el.setAttribute('aria-label', n); el.removeAttribute('style');
-    if (k.indexOf('tfont:') === 0) { el.className = 'shc shp'; el.innerHTML = '<span style="font-family:' + esc(el.dataset.tfont) + '">Aa</span>'; }
+    if (k.indexOf('rp:') === 0) el.className = 'shw rpen' + (el.classList.contains('chg') ? ' chg' : ''); // (3.83) a ready pen: its stroke, and its name where there is room
+    else if (k === 'rpsave') { el.className = 'shw rpen'; el.innerHTML = '<svg viewBox="0 0 24 24" width="24" height="24" aria-hidden="true"><path d="M12 6v12M6 12h12" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/></svg><span>Save this pen</span>'; el.setAttribute('aria-label', 'Save this pen'); }
+    else if (k.indexOf('tfont:') === 0) { el.className = 'shc shp'; el.innerHTML = '<span style="font-family:' + esc(el.dataset.tfont) + '">Aa</span>'; }
     else if (k === 'tf:font') { el.className = 'shtx'; el.innerHTML = '<b>' + el.innerHTML.replace('▾', '').trim() + '</b>'; }
     else if (k === 'tf:size') { el.className = 'shtx big'; el.innerHTML = '<b>' + el.textContent.replace('▾', '').trim() + '</b>'; }
     else if (ic && SHI[ic]) { el.className = 'shc'; el.innerHTML = shIcon(ic); }
@@ -3119,15 +3216,15 @@
     var wc = function (el) { return SH.t === 'pick' ? Math.max(1, Math.min(n, Math.ceil((el.textContent.trim().length * 6.9 + 17) / 44))) : Math.min(3, n); };
     var last = null, gw = null, half = n >= 6 ? n / 2 : n;
     items.forEach(function (it, j) {
-      var el = shCell(it), wide = n > 1 && (el.className === 'shs' || el.className === 'shgr' || el.className === 'shw');
+      var el = shCell(it), wide = n > 1 && (el.className === 'shs' || el.className === 'shgr' || /^shw/.test(el.className));
       if (!last || last !== it.g.id) {
-        last = it.g.id; var run = 0, w = 1; for (var q = j; q < items.length && items[q].g.id === last; q++) { var ce = shCell(items[q]), c = ce.className; if (SH.t === 'pick') run += c === 'shw' ? wc(ce) : c === 'shs' ? Math.ceil(half) : c === 'shn' ? 1.37 : 1; else { run++; if (c === 'shs' || c === 'shgr' || c === 'shw') w = n; } }
+        last = it.g.id; var run = 0, w = 1; for (var q = j; q < items.length && items[q].g.id === last; q++) { var ce = shCell(items[q]), c = ce.className; if (SH.t === 'pick') run += c === 'shw' ? wc(ce) : c === 'shs' ? Math.ceil(half) : c === 'shn' ? 1.37 : 1; else { run++; if (c === 'shs' || c === 'shgr' || /^shw/.test(c)) w = n; } }
         var g = document.createElement('div'); g.className = 'shg'; g.style.width = Math.max(w, Math.min(n, Math.ceil(run))) * 44 + 'px';
         if (n === 1 ? j > 0 : false) bd.insertAdjacentHTML('beforeend', '<hr>');
         if (n > 1 && it.g.n) { var lb = document.createElement('em'); lb.textContent = it.g.n; g.appendChild(lb); } else if (n > 1 && j) g.classList.add('gap');
         gw = document.createElement('div'); g.appendChild(gw); bd.appendChild(g);
       }
-      el.style.width = wide ? (el.className === 'shs' ? half : el.className === 'shw' ? wc(el) : Math.min(n, 5)) * 44 + 'px' : '';
+      el.style.width = wide ? (el.className === 'shs' ? half : /^shw/.test(el.className) ? wc(el) : Math.min(n, 5)) * 44 + 'px' : '';
       gw.appendChild(el);
     });
   }
@@ -4147,12 +4244,14 @@
     if (b.dataset.vsnap) { snapToggle(b.dataset.vsnap); return setTool(PREF.tool); } // (3.68)
     if (b.dataset.abm) { INKOPT.artboard.m = b.dataset.abm; applyInk(); savePref(); return setTool('artboard'); } // (3.52, #145)
     if (b.dataset.abgo) { if (S.canvas) S.canvas.goArtboard(b.dataset.abgo); showOpts(false); return; }
-    if (b.dataset.cs != null) { switchPen(function () { if (b.dataset.cs) INKOPT.pen.cs = b.dataset.cs; else delete INKOPT.pen.cs; }); return setTool('pen'); }
+    if (b.dataset.rp) { e.stopPropagation(); $('pop').classList.add('hidden'); return rpUse(b.dataset.rp); } // (3.83) a ready pen; tapping the one in hand puts it back as saved
+    if (b.dataset.rpsave != null) { e.stopPropagation(); return rpSave(); }
+    if (b.dataset.cs != null) { var csSet = function () { if (b.dataset.cs) INKOPT.pen.cs = b.dataset.cs; else delete INKOPT.pen.cs; }; if (rpCur()) { csSet(); applyInk(); savePref(); } else switchPen(csSet); return setTool('pen'); }
     if (b.dataset.big != null) { PREF.bigSize = SIZE_MAX() <= 24; if (!PREF.bigSize && INKOPT.pen.s > 24) INKOPT.pen.s = 24; applyInk(); savePref(); return setTool('pen'); }
     if (b.dataset.pt != null) { if (b.dataset.pt) INKOPT.fill.pt = b.dataset.pt; else delete INKOPT.fill.pt; applyInk(); savePref(); return setTool('fill'); }
     if (b.dataset.newdef) return editStyle(b.dataset.newdef, null);
     if (b.dataset.editdef) { var dd = MYSTYLES.filter(function (d) { return d.id === b.dataset.editdef; })[0]; if (dd) editStyle(dd.k, dd); return; }
-    if (b.dataset.brush) { switchPen(function () { INKOPT.pen.b = b.dataset.brush; }); return setTool('pen'); }
+    if (b.dataset.brush) { rpLeave(); switchPen(function () { INKOPT.pen.b = b.dataset.brush; }); return setTool('pen'); }
     if (b.dataset.m) { INKOPT[b.dataset.k].m = b.dataset.m; return setTool(PREF.tool); }
     if (b.dataset.set) { var kv = b.dataset.set.split('.'); INKOPT[kv[0]][kv[1]] = b.dataset.v; if (kv[0] === 'curve' && kv[1] === 'k' && S.canvas) { applyInk(); S.canvas.ink().curveAct('kind', b.dataset.v); } if (kv[0] === 'vector' && S.canvas) { applyInk(); S.canvas.ink().vectorAct(kv[1] === 'k' ? 'kind' : kv[1] === 'how' ? 'how' : 'mode', b.dataset.v); } return setTool(PREF.tool); }
     if (b.dataset.cact) { if (S.canvas) S.canvas.ink().curveAct(b.dataset.cact); return; }
@@ -4890,7 +4989,7 @@
     var shT = 0, shB = null, shAt = null, sc = $('penOpts');
     sc.addEventListener('pointerdown', function (e) {
       shB = null; clearTimeout(shT); if (!sc.classList.contains('shv') || sc.classList.contains('edit') || e.pointerType === 'mouse') return;
-      var b = e.target.closest('.shbd button, .shbd label'); if (!b) return; shAt = [e.clientX, e.clientY];
+      var b = e.target.closest('.shbd button, .shbd label'); if (!b || b.dataset.rp) return; shAt = [e.clientX, e.clientY];
       shT = setTimeout(function () { var t = b.dataset.nm ? [b.dataset.nm, 'Drag to change it, or tap for a slider'] : nameOf(b); if (!t[0]) return; shB = b; nm.textContent = t[0]; ds.textContent = t[1].length > 150 ? t[1].slice(0, 147) + '…' : t[1]; tip.classList.remove('hidden'); put(b); if (window.QNUsage) QNUsage.layout('names:hold'); }, 450);
     });
     sc.addEventListener('pointermove', function (e) { if (shAt && Math.hypot(e.clientX - shAt[0], e.clientY - shAt[1]) > 9) clearTimeout(shT); });
@@ -7152,6 +7251,8 @@
   var A = 'var(--accent)', Y = '#f2c94c', INKC = 'var(--ink)', MUT = 'var(--muted)', SOFT = 'var(--accent-soft)', SURF = 'var(--surface)', RULE = 'var(--rule)';
   function art(inner) { return '<svg viewBox="0 0 240 140" class="wn-art" aria-hidden="true">' + inner + '</svg>'; }
   var SLIDES = [
+    { t: 'Your own pens, one tap away', d: 'Set up the Pen as you like it (brush, colour, size, every setting), then open its shelf 2, My pens, and tap Save this pen. Give it a name; from then on one tap brings it all back. Change something while you draw and the saved pen stays as it was: a small dot shows it, and a tap on the pen undoes your changes. Hold a pen to keep the new settings, rename, duplicate or remove it. Pin the shelf to keep it open, or use \u2022\u2022\u2022 \u203a Arrange to drag your favourites to the first shelf. Pens are kept on this device.',
+      a: art('<rect x="52" y="12" width="104" height="116" rx="10" fill="' + SURF + '" stroke="' + INKC + '" stroke-width="2"/><rect x="58" y="46" width="92" height="28" rx="8" fill="' + SOFT + '"/><path d="M66 34C72 18 80 42 92 24" fill="none" stroke="' + INKC + '" stroke-width="3" stroke-linecap="round"/><path d="M67 66C73 50 80 72 91 55" fill="none" stroke="#2b6cb0" stroke-width="7" stroke-linecap="round"/><path d="M66 88H92" stroke="' + Y + '" stroke-width="13"/><path d="M79 106v14M72 113h14" stroke="' + MUT + '" stroke-width="3" stroke-linecap="round"/><path d="M102 30h32M102 60h26M102 88h36M102 113h30" stroke="' + MUT + '" stroke-width="4" stroke-linecap="round"/><circle cx="143" cy="53" r="4" fill="' + A + '"/><rect x="164" y="12" width="26" height="116" rx="9" fill="' + SURF + '" stroke="' + INKC + '" stroke-width="2"/><circle cx="177" cy="60" r="6" fill="#2b6cb0"/><path d="M171 30C174 22 178 36 183 26" fill="none" stroke="' + INKC + '" stroke-width="2" stroke-linecap="round"/><path d="M180 88l-5 4 5 4" fill="none" stroke="' + A + '" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"/>') },
     { t: 'A new map of the page', d: 'The Map button opens a small live map in the corner. The frame is your screen: drag it and the page moves with it, or tap anywhere to go there; your zoom stays as it is. Pinch the map to zoom it, and move it with two fingers; a button at its top shows the whole page again. Drag the map by its name, and pull the curve at its corner to resize it. The button with four corners fills the screen: headings and sticky notes can be read, a tap takes you there, and below is a row of headings and artboards to jump to.',
       a: art('<g transform="translate(40 0)"><rect x="8" y="10" width="144" height="120" rx="12" fill="' + SURF + '" stroke="' + INKC + '" stroke-width="2"/><path d="M20 24h26M122 20l8 8M130 20l-8 8M102 20h5M102 20v5M113 28h-5M113 28v-5" stroke="' + MUT + '" stroke-width="2.5" stroke-linecap="round" fill="none"/><path d="M8 38h144" stroke="' + MUT + '" stroke-width="1"/><path d="M22 50h24M22 57h18M112 52h26M112 59h20M96 110h28M96 117h20" stroke="' + MUT + '" stroke-width="3" stroke-linecap="round"/><rect x="22" y="78" width="16" height="13" rx="2" fill="#ffe680"/><rect x="120" y="76" width="16" height="13" rx="2" fill="#cfe5ff"/><path d="M22 112c10-14 18 10 30-6M62 58c8-12 16 12 24 0" fill="none" stroke="' + INKC + '" stroke-width="2" stroke-linecap="round"/><rect x="54" y="66" width="50" height="38" rx="5" fill="' + SOFT + '" stroke="' + A + '" stroke-width="3"/><path d="M72 85h14M79 78v14" stroke="' + A + '" stroke-width="2.5" stroke-linecap="round"/></g>') },
     { t: 'Your open notes in a list, and View only', d: 'The number after the back arrow opens a list of your open notes: the eye shows a note without leaving this one, \u00d7 closes it, and at the foot are Open a note, Close all and Reopen. The pin keeps a note as a tab: With this note (the two show each other) or Always. Settings \u203a Look \u203a Open notes brings the strip of tabs back. View only, in the zoom menu, hides every button so you can just look: move, zoom and turn. Shake the phone to start it and again to leave; a shake no longer switches Scroll and Free, that button does.',

@@ -313,6 +313,11 @@ It asks Google only for the files it makes (`drive.file`), never the rest of Dri
   shelves). Kept on the device in `PREF.shelf` (`order` per tool; `dev` per layout and screen kind); nothing goes into a note.
   In app.js: `SHELF` (what sits where at first), `shKey` (a control's key), `shTake` (lifts the controls out of the card that
   setTool makes, so what they do is unchanged), `shPlace` (where each shelf goes). A control not in `SHELF` lands on the last shelf.
+- (3.83) **Ready pens**: the Pen's second shelf, My pens. Save this pen keeps the pen as it is (brush, own tip, colour, size and every
+  slider) under a name; a tap brings it all back. Changes made while drawing don't touch the saved pen: a dot shows there are some, a
+  tap on the pen drops them, holding it has Keep the new settings, the name, Duplicate and Remove. Tapping a brush (Pen, Pencil…)
+  goes back to the pen as it was before a ready pen was taken. Arrange can put any pen on any of the Pen's shelves. With an older palette
+  they are in the Pen's card. Kept on the device in `PREF.pens`; nothing goes into a note. In app.js: "Ready pens".
 - (3.80) The **selection bar** is on shelves as well (while Palette is Shelves; with an older palette it is the bar of before): a slim
   row by the picked thing (Colour, Duplicate, Delete, Collective…) with arrows for Colour and line, Place and size, Shapes and
   paths, Keep and send. What the smaller bars held (Arrange, Align, Flip, Lock…) lies on these shelves directly; only Crop and
