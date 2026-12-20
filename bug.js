@@ -186,6 +186,9 @@
       filter: function (n) {
         if (!n.classList) return true;
         if (n.classList.contains('qn-bug-ui')) return false;
+        // (3.79.1, #291) a picture that has no address yet (still coming from Drive) or could not load: the library takes an empty address
+        // for the page itself and fails, and the whole screenshot was lost. Left out, the rest of the page is still copied.
+        if (n.tagName === 'IMG' && (!n.getAttribute('src') || (n.complete && !n.naturalWidth))) return false;
         if (!n.getBoundingClientRect) return true;
         var r = n.getBoundingClientRect();
         // (3.67, #249) nothing drawn at all (display: none, or inside it): left out with everything in it. The notes
