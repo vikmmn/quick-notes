@@ -4148,7 +4148,7 @@
     self.vectorStop = function () { if (vedit) vEnd(); if (cedit && tool === 'vector') { cStop(); curveInfo(); } };
     self.editPath = function (id) { var e = byId(id); if (!e || !e.it.cv) return; vStart(e.it); vInfo('node'); drawUi(); };
     // (3.77, #258) A small bar beside the picked nodes (or points): Sharp, Smooth, Symmetric, Delete, Break. The card keeps them all too.
-    var nodeBar = document.createElement('div'), nbKey = '', nbSize = null, nbObs = null, nbAt = 0; nodeBar.className = 'inkbar nodebar hidden'; (o.uiHost || stage).appendChild(nodeBar);
+    var nodeBar = document.createElement('div'), nbKey = '', nbSize = null, nbObs = null, nbAt = 0, nbAtXY = null; nodeBar.className = 'inkbar nodebar hidden'; (o.uiHost || stage).appendChild(nodeBar);
     nodeBar.addEventListener('pointerdown', function (e) { e.stopPropagation(); });
     nodeBar.addEventListener('click', function (e) { var b = e.target.closest('button'); if (b) self.vectorAct(b.dataset.nb, b.dataset.v); });
     setTimeout(function () { barTips(nodeBar); }, 0); // set up further down
@@ -4165,6 +4165,7 @@
         var ce = cAct(), cv = ce && ce.it.cv, pc = cv ? cedit.picks.filter(function (i) { return cv.c[i]; }) : []; if (!pc.length) return nodeBarHide();
         brk = pc.length === 1 && !!(cv.cl || (pc[0] > 0 && pc[0] < cv.c.length - 1)); key = 'c' + brk; pts = pc.map(function (i) { return cv.c[i]; });
       } else return nodeBarHide();
+      var fresh = nodeBar.classList.contains('hidden');
       if (key !== nbKey) {
         var B = function (act, v, name, d, on, off) { return '<button type="button" class="ib" data-nb="' + act + '"' + (v ? ' data-v="' + v + '" aria-pressed="' + on + '"' : '') + (off ? ' style="opacity:.4"' : '') + ' data-tip="' + name + '" aria-label="' + name + '"><svg viewBox="0 0 24 24" width="21" height="21" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">' + d + '</svg></button>'; };
         nodeBar.innerHTML = (key.charAt(0) === 'v' ? B('type', 'c', 'Sharp', '<path d="M4 20L12 7l8 13"/><path d="M12 3l3.2 3.5L12 10 8.8 6.5z" fill="var(--surface)"/>', ty === 'c') +
@@ -4174,10 +4175,11 @@
           B('break', '', brk ? 'Break: opens the path here' : 'Break (pick one node between the ends)', '<path d="M3 17c3-6 5-8 7-9M21 17c-3-6-5-8-7-9"/><path d="M10.5 3.5l3 9" stroke-dasharray="2 2"/>', false, !brk);
         nodeBar.classList.remove('hidden'); nbKey = key; nbSize = [nodeBar.offsetWidth, nodeBar.offsetHeight]; nbObs = null;
       }
+      var nbOn = nbAtXY && !fresh; if (nbOn && (drag || barWait)) return; // (3.79) it stays while a node or the page is moved
       var host = o.uiHost || stage, now = Date.now();
       if (!nbObs || now - nbAt > 400) { // what to keep clear of, not measured again on every frame of a pan or a pinch
         var hr = host.getBoundingClientRect(); nbAt = now; nbObs = { W: host.clientWidth, H: host.clientHeight, r: [] };
-        [].slice.call(document.querySelectorAll('#penOpts:not(.hidden), #toolQuick:not(.hidden), #tools:not(.hidden) .tool-row, .tl-wheel:not(.mini), .tl-wscol, .tl-wslayers')).forEach(function (e) {
+        [].slice.call(document.querySelectorAll('#penOpts:not(.hidden):not(.shv), #tools.opts .shelf, #toolQuick:not(.hidden), #tools:not(.hidden) .tool-row, .tl-wheel:not(.mini), .tl-wscol, .tl-wslayers')).forEach(function (e) {
           var r = e.getBoundingClientRect(); if (r.width && r.height && getComputedStyle(e).display !== 'none') nbObs.r.push([r.left - hr.left - 6, r.top - hr.top - 6, r.right - hr.left + 6, r.bottom - hr.top + 6]);
         });
       }
@@ -4186,13 +4188,13 @@
       var fx = function (x) { return Math.max(6, Math.min(W - w - 6, x)); }, fy = function (y) { return Math.max(6, Math.min(H - h - 6, y)); }, mx = fx((x0 + x1 - w) / 2), my = fy((y0 + y1 - h) / 2);
       var best = null, bs = Infinity, lp = (byId((vedit || cedit).id) || { it: {} }).it.p || [], see = []; // and, where it can, not on the line being edited
       for (var li = 0, ls = Math.max(1, Math.ceil(lp.length / 60)); li < lp.length; li += ls) see.push(o.toScreen(lp[li][0], lp[li][1]));
-      [[mx, y1 + g], [mx, y0 - g - h], [x1 + g, my], [x0 - g - w, my]].concat(nbObs.r.reduce(function (l, r) { l.push([r[0] - w, y1 + g], [r[0] - w, y0 - g - h], [r[2], y1 + g], [r[2], y0 - g - h]); return l; }, [])).forEach(function (c, i) { // under, over, beside; then the same next to whatever is in the way
+      (nbOn ? [nbAtXY] : []).concat([[mx, y1 + g], [mx, y0 - g - h], [x1 + g, my], [x0 - g - w, my]]).concat(nbObs.r.reduce(function (l, r) { l.push([r[0] - w, y1 + g], [r[0] - w, y0 - g - h], [r[2], y1 + g], [r[2], y0 - g - h]); return l; }, [])).forEach(function (c, i) { // under, over, beside; then the same next to whatever is in the way
         var x = fx(c[0]), y = fy(c[1]), over = 0;
         nbObs.r.concat([[x0 - 14, y0 - 14, x1 + 14, y1 + 14]]).forEach(function (r) { over += Math.max(0, Math.min(x + w, r[2]) - Math.max(x, r[0])) * Math.max(0, Math.min(y + h, r[3]) - Math.max(y, r[1])); });
         see.forEach(function (q) { if (q[0] > x - 6 && q[0] < x + w + 6 && q[1] > y - 6 && q[1] < y + h + 6) over += 12; });
-        var sco = over * 10 + i; if (sco < bs) { bs = sco; best = [x, y]; }
+        var sco = over * 10 + (nbOn ? Math.hypot(x - nbAtXY[0], y - nbAtXY[1]) / 100 : i); if (sco < bs) { bs = sco; best = [x, y]; }
       });
-      nodeBar.style.left = Math.round(best[0]) + 'px'; nodeBar.style.top = Math.round(best[1]) + 'px';
+      nbAtXY = best; nodeBar.style.left = Math.round(best[0]) + 'px'; nodeBar.style.top = Math.round(best[1]) + 'px';
     }
     function vectorUi() {
       var h = '', k = 1 / Z(), P = function (q) { return (q[0] + M).toFixed(1) + ' ' + (q[1] + M).toFixed(1); };
@@ -4395,7 +4397,7 @@
       var L2 = function (t) { return '<span class="olab2">' + t + '</span>'; };
       var row = function (x) { return '<div class="vrow">' + x + '</div>'; };
       var cols = function (k, cur) { var known = SW.indexOf(cur) > -1; return SW.map(function (c) { return '<button type="button" class="swatch" data-vk="' + k + '" data-vv="' + c + '" style="background:' + colorOf(c) + '" aria-label="Colour" aria-pressed="' + (cur === c) + '"></button>'; }).join('') +
-        '<label class="swatch custom" aria-label="Any colour" style="background:' + (known || !cur ? 'conic-gradient(red,yellow,lime,cyan,blue,magenta,red)' : colorOf(cur)) + '"><input type="color" data-vk="' + k + '" value="' + (/^#[0-9a-f]{6}$/i.test(cur || '') ? cur : '#888888') + '"></label>'; };
+'<button type="button" class="swatch custom" data-anyv data-anyc="' + k + '" data-cur="' + (cur || '') + '" aria-label="Any colour (opens Colours)" aria-pressed="' + !!(cur && !known) + '" style="background:' + (known || !cur ? 'conic-gradient(red,yellow,lime,cyan,blue,magenta,red)' : colorOf(cur)) + '"></button>'; }; // (3.79) the app's own Colours card
       if (part === 'shape') {
         var sh = fake ? it.sh : shOf(it); if (!sh) return '';
         var h = '', ck = sh.ck || 'r', CK = function () { return row(L2('Corners') + B('ck', 'r', 'Round', ck === 'r') + B('ck', 's', 'Straight', ck === 's') + B('ck', 'c', 'Concave', ck === 'c')); };
@@ -4706,40 +4708,48 @@
       bar.innerHTML = h; bar.classList.remove('hidden'); placeBar();
     }
     function esc(s) { return String(s).replace(/[&<>"]/g, function (c) { return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]; }); }
+    // (3.79) The bar stays where it is. While something is moved, sized or turned it doesn't move at all and turns faint;
+    // while the page moves under it, it waits. Then it moves, once, only if it would cover what is picked, a tool bar or
+    // the edge of the screen, and to the nearest place that is free.
+    var barPos = null, barWait = 0;
+    function barHold() { clearTimeout(barWait); barWait = setTimeout(function () { barWait = 0; placeBar(); placeNodeBar(); }, 170); } // the page is being moved or zoomed
     function placeBar() {
-      if (!sel || !sel.box) { bar.classList.add('hidden'); return; }
-      var b = sel.crop && sel.items[0] ? cropBounds(sel.items[0]) : sel.box;
-      if (o.toScreen) { // the bar lives on the screen, under the selection, whatever the zoom and turn
-        var pts = [[b.x, b.y], [b.x + b.w, b.y], [b.x, b.y + b.h], [b.x + b.w, b.y + b.h]].map(function (q) { return o.toScreen(q[0], q[1]); });
-        var x0 = Math.min.apply(null, pts.map(function (q) { return q[0]; })), y1 = Math.max.apply(null, pts.map(function (q) { return q[1]; }));
-        var host = o.uiHost, W = host.clientWidth, H = host.clientHeight, hr0 = host.getBoundingClientRect();
-        // (3.40, #120) The bar keeps to the side of the tool rail (or wheel): it gets narrower and wraps into rows
-        // instead of running under the rail or off the screen. (3.41.3, #135) The Workspaces rails count too.
-        var lane = [6, W - 6];
-        [].slice.call(document.querySelectorAll('#tools:not(.hidden) .tool-row, .tl-wheel:not(.mini), .tl-wscol, .tl-wslayers')).forEach(function (e) {
-          var r = e.getBoundingClientRect(); if (!r.width || !r.height || getComputedStyle(e).display === 'none') return;
-          var l = r.left - hr0.left, rr = r.right - hr0.left;
-          if (l + rr > W) lane[1] = Math.min(lane[1], l - 8); else lane[0] = Math.max(lane[0], rr + 8);
-        });
-        if (lane[1] - lane[0] < 200) lane = [6, W - 6];
-        bar.style.maxWidth = Math.min(520, lane[1] - lane[0]) + 'px';
-        var y0 = Math.min.apply(null, pts.map(function (q) { return q[1]; })), bw = bar.offsetWidth, bh = bar.offsetHeight;
-        var bl = Math.max(lane[0], Math.min(lane[1] - bw, x0));
-        // keep clear of the option cards and rails that sit on the screen: try under the selection, above it, then beside the cards
-        var obs = [].slice.call(document.querySelectorAll('#penOpts:not(.hidden), #toolQuick:not(.hidden), #tools')).map(function (e) {
-          var r = e.getBoundingClientRect(); return r.width && r.height ? { l: r.left - hr0.left, t: r.top - hr0.top, r: r.right - hr0.left, b: r.bottom - hr0.top } : null;
-        }).filter(Boolean);
-        var hit = function (t) { return obs.some(function (r) { return bl < r.r && bl + bw > r.l && t < r.b && t + bh > r.t; }); };
-        var cands = [y1 + 16, y0 - bh - 16].concat(obs.map(function (r) { return r.t - bh - 6; }), obs.map(function (r) { return r.b + 6; }));
-        var bt = null;
-        for (var ci = 0; ci < cands.length; ci++) { var tt = cands[ci]; if (tt >= 6 && tt <= H - bh - 6 && !hit(tt)) { bt = tt; break; } }
-        if (bt == null) bt = Math.max(6, Math.min(H - bh - 6, y1 + 16));
-        bar.style.left = bl + 'px';
-        bar.style.top = bt + 'px';
-        return;
-      }
-      bar.style.left = Math.max(4, b.x + M - 6) + 'px';
-      bar.style.top = (b.y + b.h + M + 14) + 'px';
+      if (!sel || !sel.box) { bar.classList.add('hidden'); bar.classList.remove('still'); barPos = null; return; }
+      if (!o.toScreen) { var b0 = sel.crop && sel.items[0] ? cropBounds(sel.items[0]) : sel.box; bar.style.left = Math.max(4, b0.x + M - 6) + 'px'; bar.style.top = (b0.y + b0.h + M + 14) + 'px'; return; }
+      var moving = !!(drag && barPos); if (bar.classList.contains('still') !== moving) bar.classList.toggle('still', moving);
+      if (barPos && (moving || barWait)) return;
+      var b = sel.crop && sel.items[0] ? cropBounds(sel.items[0]) : sel.box; // on the screen, whatever the zoom and turn
+      var pts = [[b.x, b.y], [b.x + b.w, b.y], [b.x, b.y + b.h], [b.x + b.w, b.y + b.h]].map(function (q) { return o.toScreen(q[0], q[1]); }), xs = pts.map(function (q) { return q[0]; }), ys = pts.map(function (q) { return q[1]; });
+      var x0 = Math.min.apply(null, xs), x1 = Math.max.apply(null, xs), y0 = Math.min.apply(null, ys), y1 = Math.max.apply(null, ys);
+      var host = o.uiHost, W = host.clientWidth, H = host.clientHeight, hr0 = host.getBoundingClientRect();
+      // (3.40, #120) The bar keeps to the side of the tool rail (or wheel): it gets narrower and wraps into rows
+      // instead of running under the rail or off the screen. (3.41.3, #135) The Workspaces rails count too. (3.79) And the primary shelf.
+      var lane = [6, W - 6];
+      [].slice.call(document.querySelectorAll('#tools:not(.hidden) .tool-row, .tl-wheel:not(.mini), .tl-wscol, .tl-wslayers, #tools.opts .shelf[data-sh="0"]')).forEach(function (e) {
+        var r = e.getBoundingClientRect(); if (!r.width || !r.height || r.width > W * 0.4 || getComputedStyle(e).display === 'none') return;
+        var l = r.left - hr0.left, rr = r.right - hr0.left;
+        if (l + rr > W) lane[1] = Math.min(lane[1], l - 8); else lane[0] = Math.max(lane[0], rr + 8);
+      });
+      if (lane[1] - lane[0] < 200) lane = [6, W - 6];
+      bar.style.maxWidth = Math.min(520, lane[1] - lane[0]) + 'px';
+      var bw = bar.offsetWidth, bh = bar.offsetHeight, fx = function (x) { return Math.max(lane[0], Math.min(lane[1] - bw, x)); }, fy = function (y) { return Math.max(6, Math.min(H - bh - 6, y)); };
+      var obs = [].slice.call(document.querySelectorAll('#penOpts:not(.hidden):not(.shv), #tools.opts .shelf, #toolQuick:not(.hidden), #tools')).map(function (e) {
+        var r = e.getBoundingClientRect(); return r.width && r.height ? { l: r.left - hr0.left, t: r.top - hr0.top, r: r.right - hr0.left, b: r.bottom - hr0.top } : null;
+      }).filter(Boolean);
+      var hit = function (l, t) { return obs.some(function (r) { return l < r.r && l + bw > r.l && t < r.b && t + bh > r.t; }); };
+      var over = function (l, t, g) { return Math.max(0, Math.min(l + bw, x1 + g) - Math.max(l, x0 - g)) * Math.max(0, Math.min(t + bh, y1 + g) - Math.max(t, y0 - g)); };
+      if (barPos && Math.abs(fx(barPos[0]) - barPos[0]) < 1 && Math.abs(fy(barPos[1]) - barPos[1]) < 1 && !hit(barPos[0], barPos[1]) && !over(barPos[0], barPos[1], 2)) return; // nothing in its way: it stays
+      var bl = fx(x0), cands = [[bl, y1 + 16], [bl, y0 - bh - 16 - (y0 - bh - 40 > 6 ? 24 : 0)], [x1 + 16, fy((y0 + y1 - bh) / 2)], [x0 - bw - 16, fy((y0 + y1 - bh) / 2)]];
+      if (barPos) cands.push([fx(barPos[0]), y1 + 16], [fx(barPos[0]), y0 - bh - 40], [fx(barPos[0]), fy(barPos[1])]);
+      obs.forEach(function (r) { cands.push([bl, r.t - bh - 6], [bl, r.b + 6]); });
+      var best = null, bs = Infinity;
+      cands.forEach(function (c, i) {
+        var l = c[0], t = c[1]; if (l < lane[0] - 0.5 || l > lane[1] - bw + 0.5 || t < 6 || t > H - bh - 6 || hit(l, t)) return;
+        var s = over(l, t, 2) * 10 + (barPos ? Math.hypot(l - barPos[0], t - barPos[1]) : i * 10); if (s < bs) { bs = s; best = c; }
+      });
+      if (!best) best = barPos && !hit(fx(barPos[0]), fy(barPos[1])) ? [fx(barPos[0]), fy(barPos[1])] : [bl, fy(y1 + 16)];
+      barPos = [Math.round(best[0]), Math.round(best[1])];
+      bar.style.left = barPos[0] + 'px'; bar.style.top = barPos[1] + 'px';
     }
     bar.addEventListener('pointerdown', function (e) { e.stopPropagation(); });
     // A symbol's name: shown while the pen (or mouse) hovers over it, or after a long press with a finger.
@@ -4821,6 +4831,7 @@
     bar.addEventListener('click', function (e) {
       var b = e.target.closest('button'); if (!b || !sel) return;
       var act = b.dataset.act;
+      if (b.dataset.anyc && o.pickColour) { var ak = b.dataset.anyc, ac = b.dataset.cur || ''; o.pickColour(b, { k: 'sel:' + ak, get: function () { return ac; }, set: function (c, done) { ac = c; self.vecSet(ak, c, 'sel', done ? 'change' : 'input'); } }); return; } // (3.79)
       if (b.dataset.vk) { self.vecSet(b.dataset.vk, b.dataset.vv, 'sel', 'change'); return; } // (3.66) Stroke and fill, Shape, Size and place
       if (act && act.indexOf('offj-') === 0) { offSt.j = act.slice(5); offKeep(); renderBar('offset'); offPreviewSoon(); return; } // (3.69)
       if (act === 'offmake') { offsetMake(); return; }
@@ -6257,7 +6268,7 @@
 
     // ---- What the canvas and the app can ask ----
     self.render = render;
-    self.viewChanged = function () { picView(); drawUi(); if (lockHost.firstChild) drawLocks(); };
+    self.viewChanged = function () { if (sel || !nodeBar.classList.contains('hidden')) barHold(); picView(); drawUi(); if (lockHost.firstChild) drawLocks(); };
     self.redraw = function () { layers.forEach(function (l) { l.items.forEach(invalidate); }); lastSig = null; render(); }; // a tip, line style or pattern changed
     self.box = function () { var all = []; layers.forEach(function (l) { if (l.vis) all = all.concat(l.items); }); return unionBox(all); };
     // Where the drawings are, coarsely (3.25; the navigator map's parts): visible items gathered into grid cells, one box per cell.

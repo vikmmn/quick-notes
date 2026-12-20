@@ -1204,6 +1204,7 @@
   var canvasHooks = {
     toNewNote: toNewNote,
     copyLink: function (b) { copyNoteLink(S.cur, b); },
+    pickColour: function (btn, T) { colourPop(btn, T); }, // (3.79)
     newPattern: function () { editStyle('pat', null); }, // (3.37) Select › a picked fill › + New
     change: function (kind) { if (kind === 'typing') return; if (S.cur) touchNote(S.cur); if (kind === 'ink' || kind === 'restore') renderLayers(true); }, // (3.44.6, #175) quick: pictures refresh once the pen rests
     notice: function (t) { toast(t, null, null, 3500); },
@@ -1277,7 +1278,7 @@
   };
   // (3.33, #90) While a pen line or a moved thing passes under a button, a tab, the tool rail or another floating
   // control, that control fades out; it comes back a moment after the pen or finger lifts.
-  var DODGE = '#topChrome .bar > :not(.spacer), #tabBar, #tools .tool-row, #tools .tool-opts, #menuFab, #viewCtl, #toolQuick, #penQuick, .qn-nav, .qn-modebtn, .qn-scrollbtn, .tl-wheel, .tl-puck, .tl-corner, .tl-pal, #fbSlotNote';
+  var DODGE = '#topChrome .bar > :not(.spacer), #tabBar, #tools .tool-row, #tools .tool-opts:not(.shv), #tools .shelf, #menuFab, #viewCtl, #toolQuick, #penQuick, .qn-nav, .qn-modebtn, .qn-scrollbtn, .tl-wheel, .tl-puck, .tl-corner, .tl-pal, #fbSlotNote';
   var dodged = [], dodgeT = 0, dodgeLast = 0, dodgeRects = null;
   function uiDodge(x, y) {
     if (x == null) {
@@ -1811,6 +1812,7 @@
     lasso: { m: 'most', how: 'loop', sc: 'all' }, curve: { k: 'bspline', how: 'points' }, vector: { m: 'curve', k: 'bezier', how: 'points' }, artboard: { m: 'mid' }, snap: { on: false, n: true, e: true, c: true, g: true, gd: true }, text: { font: '"Google Sans", Roboto, system-ui, sans-serif', fs: 32, c: 'ink', o: 1 } };
   (function migrate() { // settings saved by earlier versions
     if (typeof PREF.pal === 'string') { PREF.palLay = PREF.palLay || PREF.pal; delete PREF.pal; } // (3.78.1) 3.75 to 3.78 kept the palette's layout where the colour palettes are
+    if (!PREF.shelfSeen) { PREF.shelfSeen = true; PREF.palLay = 'shelves'; } // (3.79) shelves are the way now; the old palettes are still in Settings › Look › Palette
     if (PREF.ink) { Object.keys(INKOPT).forEach(function (k) { Object.assign(INKOPT[k], PREF.ink[k] || {}); }); }
     else if (PREF.pen) { INKOPT.pen.c = PREF.pen.c || 'ink'; INKOPT.pen.s = PREF.pen.s || 3; }
     if (PREF.tool === 'highlighter') { PREF.tool = 'pen'; INKOPT.pen.b = 'highlighter'; INKOPT.pen.c = PREF.hl || '#f2c94c'; INKOPT.pen.o = 1; }
@@ -1904,7 +1906,7 @@
     var known = SWATCH.indexOf(cur) > -1;
     return SWATCH.map(function (c) {
       return '<button class="swatch" type="button" data-sw="' + key + '" data-c="' + c + '" style="background:' + (c === 'ink' ? 'var(--ink)' : c) + '" aria-label="Colour ' + c + '" aria-pressed="' + (cur === c) + '"></button>';
-    }).join('') + '<label class="swatch custom" aria-label="Any colour" style="background:' + (known ? 'conic-gradient(red,yellow,lime,cyan,blue,magenta,red)' : cur) + '"><input type="color" data-cc="' + key + '" value="' + (/^#/.test(cur) ? cur : '#222222') + '"></label>' + eyeBtn('data-eyek="' + key + '"');
+    }).join('') + '<button type="button" class="swatch custom" data-anyc="' + key + '" data-cur="' + cur + '" aria-label="Any colour (opens Colours)" aria-pressed="' + !known + '" style="background:' + (known ? 'conic-gradient(red,yellow,lime,cyan,blue,magenta,red)' : cur) + '"></button>' + eyeBtn('data-eyek="' + key + '"');
   }
   // (3.45.2, #210) The Space key held down (to move the page with a pen or mouse), and a test box in Settings that shows which pen button the app sees.
   (function () {
@@ -2180,9 +2182,10 @@
     var NAMES = { hand: 'Hand', type: 'Text', text: 'Text art', pen: 'Pen', curve: 'Curve', vector: 'Vector', erase: 'Erase', lasso: 'Select', nudge: 'Nudge / Smooth', fill: 'Fill', guide: 'Guides', select: 'Move', artboard: 'Artboard', paper: 'Paper', link: 'Connect' }; // (3.54) Paper's card, and Connect's (its title read "undefined")
     if (html) html = '<div class="ohead"><b>' + NAMES[t] + '</b><button type="button" data-act="side" title="Move the tools to the other side" aria-label="Move the tools to the other side">⇄</button>' +
       '<button type="button" data-act="closeopts" aria-label="Close">×</button></div>' + html;
-    $('penOpts').innerHTML = html; palettize(t);
+    var sg = shOn() ? shSig(t, html) : ''; if (sg && SH.map && SH.sig === sg && $('penOpts').classList.contains('shv') && $('tools').classList.contains('opts')) { updatePenQuick(); return; } // (3.79) nothing on the shelves changed: they are left as they are
+    shScroll(); $('penOpts').innerHTML = html; palettize(t); SH.sig = sg;
     var pd = $('tools').querySelector('.pdot'); if (pd) pd.style.background = INKOPT.pen.c === 'ink' ? 'var(--ink)' : INKOPT.pen.c;
-    placeOpts();
+    if (!shOn()) placeOpts(); // (the shelves were placed as they were made)
     updatePenQuick();
   }
   // The pen size control on the page: shown while the pen tool is on, or in Type mode once a pen has been used
@@ -2215,7 +2218,7 @@
   }
   function updatePenQuick() {
     var on = S.view === 'note' && !!S.cur && !!PREF.showTools, t = PREF.tool;
-    var q = $('penQuick'), sized = on && (t === 'pen' || t === 'text');
+    var q = $('penQuick'), sized = on && (t === 'pen' || t === 'text') && !(shOn() && $('tools').classList.contains('opts') && !S.cardAct);
     q.classList.toggle('hidden', !sized);
     placeMini(); // (3.76) the tabs' pill keeps clear of the rail and the workspace row
     var tq = $('toolQuick'), Q = on && !palMode() && QUICK[t]; // (3.75, #282) the palette holds the sub-tools
@@ -2268,12 +2271,11 @@
       pop.addEventListener('click', function (e) {
         var ey = e.target.closest('[data-eyek]');
         if (ey) { eyedrop(function (c) { INKOPT.pen.c = c; noteColour(c); applyInk(); savePref(); updatePenQuick(); pop.classList.add('hidden'); if (!$('penOpts').classList.contains('hidden') && PREF.tool === 'pen') setTool('pen'); }); return; }
+        var an = e.target.closest('[data-anyc]'); if (an) { pop.classList.add('hidden'); colourPop($('penQuick'), shTarget('@pen', an)); return; } // (3.79)
         var b = e.target.closest('[data-sw]'); if (!b) return;
         INKOPT.pen.c = b.dataset.c; noteColour(b.dataset.c); applyInk(); savePref(); updatePenQuick(); pop.classList.add('hidden');
         if (!$('penOpts').classList.contains('hidden') && PREF.tool === 'pen') setTool('pen');
       });
-      pop.addEventListener('input', function (e) { if (e.target.dataset.cc) { INKOPT.pen.c = e.target.value; applyInk(); savePref(); updatePenQuick(); } });
-      pop.addEventListener('change', function (e) { if (e.target.dataset.cc) { noteColour(e.target.value); savePref(); } });
       document.addEventListener('pointerdown', function (e) { if (!pop.classList.contains('hidden') && !e.target.closest('#penColPop, #penQuick')) pop.classList.add('hidden'); }, true);
     }
     if (!pop.classList.contains('hidden')) { pop.classList.add('hidden'); return; }
@@ -2414,7 +2416,7 @@
     pad.addEventListener('pointermove', function (e) { if (e.buttons || e.pressure) show(e); });
   }
   // The settings card opens beside the tool, when the chosen tool is tapped again.
-  function placeOpts() { placeOpts0(); palPlace(); cardOnScreen(); }
+  function placeOpts() { if (shOn()) return shPlace(); placeOpts0(); palPlace(); cardOnScreen(); }
   // (3.51, #137) With the bars movable, the card can be asked to open where there is no room (a rail moved low, a narrow
   // phone): slide it back onto the screen, and never taller than the screen. A card moved by hand is placed by its own rules.
   function cardOnScreen() {
@@ -2452,22 +2454,23 @@
     else if (on && (PREF.tool === 'type' || PREF.tool === 'paper' || PREF.tool === 'vector') && !$('tools').classList.contains('opts')) setTool(PREF.tool); // the Text card: for the box in use now (3.28)
     if (!on && S.cardAct) { S.cardAct = null; actLit(); }
     $('tools').classList.toggle('opts', !!on);
-    if (on) { oneCard('opts'); placeOpts(); }
+    if (on) { oneCard('opts'); if (shOn() && !SH.map) shTake(shTool()); placeOpts(); } else if (SH.map) { shPop(null); SH.arr = null; SH.open = 0; }
+    fmtShelf(); if (shOn()) updatePenQuick(); // (3.79) the size slider on the page is on the shelf
   }
   // (3.57, #223) One card or panel at a time: opening a tool card, the Colours card, Layers or History closes the one open.
   function oneCard(keep) {
     if (keep !== 'opts' && $('tools').classList.contains('opts')) showOpts(false);
-    if (keep !== 'col') { var cp = $('tools').querySelector('.tl-colpop'); if (cp) cp.remove(); }
+    if (keep !== 'col') { var cp = document.querySelector('.tl-colpop'); if (cp) cp.remove(); }
     if (keep !== 'layers' && !$('layersPanel').classList.contains('hidden')) { $('layersPanel').classList.add('hidden'); layersBtn(); }
     if (keep !== 'hist' && !$('histPanel').classList.contains('hidden')) toggleHist(false);
     if (!$('pop').classList.contains('hidden') && $('pop').dataset.from === 'tools') $('pop').classList.add('hidden');
   }
   // (3.57) A card for a button that is not a tool (Voice, Transcribe): it opens in the tool card's place, beside the button.
   function actCard(act, html) {
-    S.cardAct = act;
+    S.cardAct = act; shScroll();
     $('penOpts').innerHTML = '<div class="ohead"><b>' + html[0] + '</b><button type="button" data-act="side" title="Move the tools to the other side" aria-label="Move the tools to the other side">⇄</button>' +
       '<button type="button" data-act="closeopts" aria-label="Close">×</button></div>' + html[1]; palettize(null);
-    $('tools').classList.add('opts'); oneCard('opts'); actLit(); placeOpts();
+    $('tools').classList.add('opts'); if (shOn() && !SH.map) shTake(act); oneCard('opts'); actLit(); placeOpts(); fmtShelf();
   }
   function actLit() {
     document.querySelectorAll('[data-act=voice]').forEach(function (b) { b.setAttribute('aria-pressed', String(S.cardAct === 'voice' || !!V.on)); });
@@ -2479,10 +2482,17 @@
   // what comes before its first heading = the sub-tools (on top); each heading starts a tab; help text goes behind an i.
   var PALREN = { 'My tips & lines': 'Line & tips', 'Speed, taper and minimum size': 'Speed & taper', 'Tilt': 'Tilt', 'Stroke and fill': 'Stroke & fill', 'Belongs to an artboard when': 'Belongs when' };
   var PALTOP = { vector: ['Kind'] }; // groups that are sub-tools too (the old quick panel had them)
-  function palMode() { var m = PREF.palLay || 'beside'; /* (3.78.1) its own place: PREF.pal holds the colour palettes */ return m === 'off' ? '' : m; }
+  function palMode() { var m = PREF.palLay || 'shelves'; /* (3.78.1) its own place: PREF.pal holds the colour palettes */ return m === 'off' ? '' : m; }
   function palPhone() { return (TL.dev || '').indexOf('phone') === 0 || innerWidth < 700; }
   function palettize(t) {
     var card = $('penOpts'), m = palMode(), pop = $('palPop');
+    if (m === 'shelves') { // (3.79) taken apart only while it shows
+      if (pop) { pop.innerHTML = ''; pop.classList.add('hidden'); }
+      S.rawCard = card.innerHTML; SH.map = null; card.classList.remove('pal');
+      if ($('tools').classList.contains('opts')) shTake(t || S.cardAct); else { card.classList.remove('shv'); card.dataset.pal = ''; }
+      return;
+    }
+    if (card.classList.contains('shv')) { card.classList.remove('shv', 'edit'); SH.map = null; }
     if (pop) { pop.innerHTML = ''; pop.classList.add('hidden'); }
     var on = !!m && !S.cardAct && !!card.firstElementChild;
     card.classList.toggle('pal', on); card.dataset.pal = on ? m : '';
@@ -2577,6 +2587,671 @@
   // Pen hover on the i shows the help while the pen is over it (#284: "tap or hover").
   $('tools').addEventListener('pointerover', function (e) { if (e.pointerType === 'pen' && e.target.closest('[data-pinfo]') && !S.palInfo) { S.palInfo = 'hover'; palShow(); if (palMode() === 'bar') { S.palPop = true; palShow(); palPlace(); } } });
   $('tools').addEventListener('pointerout', function (e) { if (e.pointerType === 'pen' && S.palInfo === 'hover' && e.target.closest('[data-pinfo]')) { S.palInfo = false; palShow(); } });
+  // ---------- Shelves (3.79): a tool's sub-tools on narrow shelves beside the rail ----------
+  // The card of a tool is still made by setTool (its buttons and sliders, and everything they do, are unchanged). Its
+  // controls are then taken apart and put on shelves: the primary (always there while the tool is open) and up to four
+  // more, opened by the arrows at its foot. One at a time, unless pinned. SHELF says what sits where at first; what the
+  // user changes is kept on this device in PREF.shelf: `order` (which control on which shelf, per tool) and `dev` (per
+  // layout and kind of screen, per tool: w columns, h height, pin, at = the place). Nothing goes into a note.
+  var SHI = {
+    pen: '<path d="M3 18C8 4 12 22 21 6" stroke-width="2.2"/>',
+    pencil: '<path d="M3 18C8 4 12 22 21 6" stroke-width="2.6" stroke-dasharray="1.2 1.1" stroke-linecap="butt" opacity=".75"/>',
+    marker: '<path d="M4 17C9 5 13 20 20 8" stroke-width="5.5"/>',
+    brush: '<path d="M2 18C7 2 10 21 22 5C15 18 8 27 2 18Z" fill="currentColor" stroke="none"/>',
+    hi: '<path d="M3 12H21" stroke="#f2c94c" stroke-width="10" stroke-linecap="butt"/><path d="M6 12H18" stroke-width="1.6"/>',
+    opac: '<circle cx="12" cy="12" r="7.5"/><path d="M12 4.5a7.5 7.5 0 0 1 0 15Z" fill="currentColor"/>',
+    smooth: '<path d="M2 15l3-5 3 5 3-5" stroke-width="1.4" opacity=".55"/><path d="M12 12C15 5 18 19 22 11" stroke-width="2.2"/>',
+    stab: '<circle cx="6" cy="17" r="2.5"/><path d="M8 15L17 6" stroke-dasharray="2 2.2"/><path d="M14 5.5h3.5V9"/>',
+    avg: '<path d="M2 14l3-6 3 8 3-9 3 9 3-8 4 6" stroke-width="1.2" opacity=".55"/><path d="M2 12.5H22" stroke-width="2.2"/>',
+    hold: '<path d="M4 17C1 8 8 3 14 5" stroke-dasharray="2 2.2"/><rect x="10" y="10" width="11" height="11" rx="1"/>',
+    plain: '<path d="M4 12H20" stroke-width="2.6"/>',
+    tipadd: '<circle cx="9" cy="14" r="5.5"/><path d="M18 3.5v7M14.5 7h7"/>',
+    lineadd: '<path d="M2 15l3-3 3 3 3-3 3 3"/><path d="M18 3.5v7M14.5 7h7"/>',
+    th: '<path d="M3 12C9 11 15 8 21 6V18C15 16 9 13 3 12Z" fill="currentColor" stroke="none"/>',
+    po: '<circle cx="12" cy="15.5" r="5.5"/><path d="M12 10a5.5 5.5 0 0 1 0 11Z" fill="currentColor"/><path d="M12 2v4.5M9.8 4.5L12 6.7l2.2-2.2"/>',
+    dk: '<circle cx="12" cy="15.5" r="5.5" fill="currentColor"/><path d="M12 2v4.5M9.8 4.5L12 6.7l2.2-2.2"/>',
+    pcs: '<path d="M4 20C5 8 10 4 20 4"/>',
+    pcn: '<path d="M4 20L20 4"/>',
+    pcf: '<path d="M4 20C14 20 19 16 20 4"/>',
+    pcc: '<path d="M4 20C14 20 10 4 20 4"/><circle cx="14" cy="20" r="1.6"/><circle cx="10" cy="4" r="1.6"/>',
+    spd: '<path d="M3 12C9 10 15 11.5 21 12C15 12.5 9 14 3 12Z" fill="currentColor"/><path d="M4 6h9M8 18h9"/>',
+    tap: '<path d="M2 12Q12 5 22 12Q12 19 2 12Z" fill="currentColor" stroke="none"/>',
+    mnz: '<path d="M3 12h7" stroke-width="1.5"/><path d="M14 5v14M10.5 8.5h7M10.5 15.5h7" stroke-width="0"/><path d="M12 12Q17 5 22 12Q17 19 12 12Z" stroke-width="1.5"/>',
+    tw: '<path d="M6 20L15 5"/><path d="M15 5l4 2.5L10 21l-4-1"/><path d="M3 21h18"/>',
+    to: '<path d="M6 19L14 4"/><circle cx="17" cy="15" r="4.5"/><path d="M17 10.5a4.5 4.5 0 0 1 0 9Z" fill="currentColor"/>',
+    chk: '<path d="M15.5 4.5l4 4L10 18H6v-4z"/><path d="M4 21h16"/>',
+    fa: '<path d="M8 12V6.5a1.5 1.5 0 0 1 3 0V11l5 1.2c1.5.3 2 1.2 1.8 2.5L17 20H10l-4-5.5c-1-1.5.5-2.5 2-1"/><text x="18.5" y="8.5" font-size="8.5" font-weight="800" fill="currentColor" stroke="none" text-anchor="middle">A</text>',
+    fd: '<path d="M6 14V8.5a1.5 1.5 0 0 1 3 0V13l4.5 1.2c1.5.3 2 1.2 1.8 2.5L14.5 21H8l-3.5-4.5c-1-1.5.5-2.5 1.5-1.5"/><path d="M13 8c2-5 4 1 8-4"/>',
+    fm: '<path d="M6 14V8.5a1.5 1.5 0 0 1 3 0V13l4.5 1.2c1.5.3 2 1.2 1.8 2.5L14.5 21H8l-3.5-4.5c-1-1.5.5-2.5 1.5-1.5"/><path d="M17.5 2.5v8M15.5 4.5l2-2 2 2M15.5 8.5l2 2 2-2"/>',
+    big: '<circle cx="7" cy="16" r="2.2" fill="currentColor"/><circle cx="15" cy="10" r="6.5"/>',
+    curve: '<path d="M3 19C6 7 17 18 21 5"/><path d="M3 19L9 6.5M21 5l-6 11" stroke-dasharray="1.6 2"/><rect x="7.1" y="4.6" width="3.8" height="3.8" fill="var(--surface)" stroke-width="1.5"/><rect x="13.1" y="14.1" width="3.8" height="3.8" fill="var(--surface)" stroke-width="1.5"/>',
+    node: '<path d="M4 19C5 10 12 5 20 5"/><rect x="1.6" y="16.6" width="4.8" height="4.8" fill="var(--surface)" stroke-width="1.5"/><rect x="17.6" y="2.6" width="4.8" height="4.8" fill="var(--surface)" stroke-width="1.5"/><path d="M11 11l7.5 3-3.3 1.2L14 18.5z" fill="currentColor"/>',
+    rect: '<rect x="4" y="6" width="16" height="12" rx="1"/>',
+    ell: '<ellipse cx="12" cy="12" rx="8.5" ry="6.5"/>',
+    poly: '<path d="M12 3.5l8 5.9-3 9.6H7L4 9.4z"/>',
+    star: '<path d="M12 3l2.7 5.8 6.3.8-4.6 4.3 1.2 6.2L12 17l-5.6 3.1 1.2-6.2L3 9.6l6.3-.8z"/>',
+    kl: '<path d="M4 19L10 7l4 9 6-12"/>',
+    kc: '<path d="M4 18C7 6 10 6 12 12s5 6 8-6"/><circle cx="4" cy="18" r="1.6" fill="currentColor" stroke="none"/><circle cx="12" cy="12" r="1.6" fill="currentColor" stroke="none"/><circle cx="20" cy="6" r="1.6" fill="currentColor" stroke="none"/>',
+    kb: '<path d="M4 18C4 8 20 16 20 6"/><path d="M4 18V7M20 6v11" stroke-width="1.2"/><circle cx="4" cy="7" r="1.5" fill="currentColor" stroke="none"/><circle cx="20" cy="17" r="1.5" fill="currentColor" stroke="none"/>',
+    ks: '<path d="M4 18L8 5l8 14 4-13" stroke-dasharray="1.5 2" stroke-width="1.2"/><path d="M6 12C9 8 14 16 18 12" stroke-width="2.2"/>',
+    kn: '<path d="M3 19h4C7 8 17 8 17 19h4"/><circle cx="12" cy="5.5" r="1.8"/><path d="M12 7.5v2.5" stroke-width="1.2"/>',
+    kt: '<path d="M3 17C8 17 8 7 13 7h8"/><path d="M13 7v11M10.5 18h5"/>',
+    pts: '<path d="M4 18L11 8l8 5" stroke-dasharray="1.6 2.2"/><rect x="2.1" y="16.1" width="3.8" height="3.8" fill="var(--surface)" stroke-width="1.5"/><rect x="9.1" y="6.1" width="3.8" height="3.8" fill="var(--surface)" stroke-width="1.5"/><rect x="17.1" y="11.1" width="3.8" height="3.8" fill="var(--surface)" stroke-width="1.5"/>',
+    trace: '<path d="M3 16c2-7 4 2 6-4s4 3 6-3 4 1 6-3" stroke-width="1.1" opacity=".6"/><path d="M3 18C9 8 15 14 21 8" stroke-width="2.2"/>',
+    cr: '<path d="M4 20V12a8 8 0 0 1 8-8h8"/>',
+    cs: '<path d="M4 20V11l7-7h9"/>',
+    cc: '<path d="M4 20V12a8 8 0 0 0 8-8h8"/>',
+    same: '<rect x="4" y="4" width="16" height="16" rx="5"/>',
+    each: '<path d="M4 9a5 5 0 0 1 5-5h11v11l-5 5H4z"/>',
+    crn: '<path d="M4 20V12a8 8 0 0 1 8-8h8"/><path d="M12 12L6.5 6.5" stroke-width="1.3"/>',
+    path: '<path d="M4 18C6 8 15 16 20 6"/><rect x="1.7999999999999998" y="15.8" width="4.4" height="4.4" fill="var(--surface)" stroke-width="1.5"/><rect x="17.8" y="3.8" width="4.4" height="4.4" fill="var(--surface)" stroke-width="1.5"/>',
+    pie: '<path d="M12 12V4a8 8 0 1 0 8 8z"/>',
+    chord: '<path d="M12 4a8 8 0 1 0 8 8z"/>',
+    arc: '<path d="M12 4a8 8 0 1 0 8 8"/>',
+    sides: '<path d="M12 4l7 4v8l-7 4-7-4V8z"/><text x="12" y="14.879999999999999" text-anchor="middle" font-size="8" font-weight="700" fill="currentColor" stroke="none" >6</text>',
+    inner: '<path d="M12 3l2 7 7 2-7 2-2 7-2-7-7-2 7-2z"/><circle cx="12" cy="12" r="3"/>',
+    sharp: '<path d="M4 20L12 7l8 13"/><path d="M12 3l3.2 3.5L12 10 8.8 6.5z" fill="var(--surface)"/>',
+    smo: '<path d="M3 20C4 10 8 7 12 7s8 3 9 13"/><path d="M6 7h13" stroke-width="1.2"/><circle cx="12" cy="7" r="3" fill="var(--surface)"/>',
+    sym: '<path d="M3 20C4 10 8 7 12 7s8 3 9 13"/><path d="M3 7h18" stroke-width="1.2"/><circle cx="12" cy="7" r="3" fill="var(--surface)"/><circle cx="3" cy="7" r="1.2" fill="currentColor"/><circle cx="21" cy="7" r="1.2" fill="currentColor"/>',
+    strt: '<path d="M5 18L19 6"/><rect x="3.1" y="16.1" width="3.8" height="3.8" fill="var(--surface)" stroke-width="1.5"/><rect x="17.1" y="4.1" width="3.8" height="3.8" fill="var(--surface)" stroke-width="1.5"/>',
+    crv: '<path d="M5 18C5 8 19 16 19 6"/><rect x="3.1" y="16.1" width="3.8" height="3.8" fill="var(--surface)" stroke-width="1.5"/><rect x="17.1" y="4.1" width="3.8" height="3.8" fill="var(--surface)" stroke-width="1.5"/>',
+    all: '<rect x="3" y="3" width="18" height="18" rx="2" stroke-dasharray="2 2.4"/><rect x="6.6" y="13.6" width="3.8" height="3.8" fill="var(--surface)" stroke-width="1.5"/><rect x="13.6" y="6.6" width="3.8" height="3.8" fill="var(--surface)" stroke-width="1.5"/><rect x="13.6" y="13.6" width="3.8" height="3.8" fill="var(--surface)" stroke-width="1.5"/><rect x="6.6" y="6.6" width="3.8" height="3.8" fill="var(--surface)" stroke-width="1.5"/>',
+    del: '<path d="M4 7h16M10 11v6M14 11v6M6 7l1 13h10l1-13M9 7V4h6v3"/>',
+    brk: '<path d="M3 17c3-6 5-8 7-9M21 17c-3-6-5-8-7-9"/><path d="M10.5 3.5l3 9" stroke-dasharray="2 2"/>',
+    join: '<path d="M3 17C5 11 8 9 10 9M21 17c-2-6-5-8-7-8"/><circle cx="12" cy="9" r="2.6" fill="currentColor"/>',
+    close: '<path d="M9 5a8 8 0 1 0 6 0"/><path d="M9 5h6" stroke-dasharray="1.8 1.8"/>',
+    sep: '<rect x="3" y="3" width="9" height="9" rx="1.5"/><rect x="13" y="13" width="8" height="8" rx="1.5"/><path d="M15 9l4-4M16 5h3v3" stroke-width="1.3"/>',
+    topen: '<path d="M3 17C8 5 10 18 14 12"/><path d="M18 8l3 3-5 5h-3v-3z"/>',
+    al: '<path d="M4 3v18"/><rect x="7" y="5.5" width="12" height="4.5"/><rect x="7" y="14" width="7" height="4.5"/>',
+    ac: '<path d="M12 3v18"/><rect x="5" y="5.5" width="14" height="4.5" fill="var(--surface)"/><rect x="8" y="14" width="8" height="4.5" fill="var(--surface)"/>',
+    ar: '<path d="M20 3v18"/><rect x="5" y="5.5" width="12" height="4.5"/><rect x="10" y="14" width="7" height="4.5"/>',
+    at: '<path d="M3 4h18"/><rect x="5.5" y="7" width="4.5" height="12"/><rect x="14" y="7" width="4.5" height="7"/>',
+    am: '<path d="M3 12h18"/><rect x="5.5" y="5" width="4.5" height="14" fill="var(--surface)"/><rect x="14" y="8" width="4.5" height="8" fill="var(--surface)"/>',
+    ab: '<path d="M3 20h18"/><rect x="5.5" y="5" width="4.5" height="12"/><rect x="14" y="10" width="4.5" height="7"/>',
+    dx: '<path d="M4 4v16M20 4v16"/><rect x="9.8" y="7" width="4.4" height="10"/>',
+    dy: '<path d="M4 4h16M4 20h16"/><rect x="7" y="9.8" width="10" height="4.4"/>',
+    pull: '<path d="M3 19C8 19 8 8 12 8s4 11 9 11"/><path d="M12 8V2.5M10 4.5l2-2 2 2"/>',
+    exact: '<path d="M3 17C8 7 15 17 21 7" stroke-width="1.6"/>',
+    pbr: '<path d="M3 17C8 5 15 19 21 7" stroke-width="3.6"/>',
+    son: '<rect x="5" y="5" width="14" height="14" rx="1" stroke-width="3"/>',
+    soff: '<rect x="5" y="5" width="14" height="14" rx="1" stroke-dasharray="2 2.5" opacity=".6"/><path d="M4 20L20 4"/>',
+    solid: '<rect x="4" y="4" width="16" height="16" rx="2" fill="currentColor"/>',
+    lin: '<rect x="4" y="4" width="16" height="16" rx="2"/><path d="M7 4.5v15M10 4.5v15" stroke-width="3" stroke-linecap="butt"/><path d="M14 5v14" stroke-width="1.5"/>',
+    rad: '<rect x="4" y="4" width="16" height="16" rx="2"/><circle cx="12" cy="12" r="5" opacity=".5"/><circle cx="12" cy="12" r="2.5" fill="currentColor"/>',
+    fnone: '<rect x="4" y="4" width="16" height="16" rx="2"/><path d="M5 19L19 5"/>',
+    er: '<path d="M1 12H14" stroke-width="10" stroke-linecap="round" opacity=".45"/><path d="M2 12H14" stroke-width="1.6"/><circle cx="14" cy="12" r="2" fill="currentColor" stroke="none"/>',
+    ef: '<path d="M1 12H14" stroke-width="10" stroke-linecap="butt" opacity=".45"/><path d="M2 12H14" stroke-width="1.6"/><circle cx="14" cy="12" r="2" fill="currentColor" stroke="none"/>',
+    es: '<path d="M1 12H14" stroke-width="10" stroke-linecap="square" opacity=".45"/><path d="M2 12H14" stroke-width="1.6"/><circle cx="14" cy="12" r="2" fill="currentColor" stroke="none"/>',
+    jr: '<path d="M8 22V8.5H22" stroke-width="10" stroke-linecap="butt" stroke-linejoin="round" opacity=".45"/><path d="M8 22V8.5H22" stroke-width="1.6" stroke-linejoin="round"/>',
+    jm: '<path d="M8 22V8.5H22" stroke-width="10" stroke-linecap="butt" stroke-linejoin="miter" opacity=".45"/><path d="M8 22V8.5H22" stroke-width="1.6" stroke-linejoin="miter"/>',
+    jb: '<path d="M8 22V8.5H22" stroke-width="10" stroke-linecap="butt" stroke-linejoin="bevel" opacity=".45"/><path d="M8 22V8.5H22" stroke-width="1.6" stroke-linejoin="bevel"/>',
+    d0: '<path d="M2 12H22" stroke-width="2.6"/>',
+    d1: '<path d="M2 12H22" stroke-width="2.6" stroke-dasharray="5 3.5" stroke-linecap="butt"/>',
+    d2: '<path d="M3 12H22" stroke-width="3" stroke-dasharray=".1 4.5"/>',
+    d3: '<path d="M2 12H22" stroke-width="2.6" stroke-dasharray="6 3 1.5 3" stroke-linecap="butt"/>',
+    w0: '<path d="M2 9H22V15H2Z" fill="currentColor" stroke="none"/>',
+    w1: '<path d="M2 12Q12 4 22 12Q12 20 2 12Z" fill="currentColor" stroke="none"/>',
+    w2: '<path d="M2 12L22 7V17Z" fill="currentColor" stroke="none"/>',
+    w3: '<path d="M22 12L2 7V17Z" fill="currentColor" stroke="none"/>',
+    w4: '<path d="M2 10.5Q12 3 22 10.5V13.5Q12 21 2 13.5Z" fill="currentColor" stroke="none"/>',
+    w5: '<path d="M2 6Q12 14 22 6V18Q12 10 2 18Z" fill="currentColor" stroke="none"/>',
+    wid: '<path d="M3 6H21" stroke-width="1.2"/><path d="M3 11H21" stroke-width="2.6"/><path d="M3 17.5H21" stroke-width="5"/>',
+    ratio: '<path d="M9 8V6a3 3 0 0 1 6 0v2M9 16v2a3 3 0 0 0 6 0v-2M12 9v6"/>',
+    snap: '<path d="M6 4v8a6 6 0 0 0 12 0V4h-4v8a2 2 0 0 1-4 0V4z"/><path d="M6 8h4M14 8h4"/>',
+    sn: '<path d="M4 18L12 7l8 11"/><rect x="9.4" y="4.4" width="5.2" height="5.2" fill="var(--surface)" stroke-width="1.5"/>',
+    se: '<rect x="5" y="5" width="14" height="14" opacity=".45"/><path d="M5 5v14" stroke-width="3"/>',
+    sc: '<rect x="4" y="4" width="16" height="16" opacity=".45"/><path d="M12 8v8M8 12h8" stroke-width="2.2"/>',
+    sg: '<path d="M4 9h16M4 15h16M9 4v16M15 4v16"/>',
+    sgd: '<path d="M3 17L17 3l4 4L7 21z"/><path d="M8.5 11.5l2 2M12 8l2 2"/>',
+    svgin: '<text x="12" y="14.879999999999999" text-anchor="middle" font-size="8" font-weight="700" fill="currentColor" stroke="none" >SVG</text><path d="M4 18h16M12 2v4M10 4.5L12 6.5l2-2"/>',
+    svgout: '<text x="12" y="14.879999999999999" text-anchor="middle" font-size="8" font-weight="700" fill="currentColor" stroke="none" >SVG</text><path d="M4 18h16M12 6.5V2.5M10 4l2-2 2 2"/>',
+    bold: '<text x="12" y="17.4" text-anchor="middle" font-size="15" font-weight="700" fill="currentColor" stroke="none" >B</text>',
+    ital: '<text x="12" y="17.5" text-anchor="middle" font-size="16" font-style="italic" fill="currentColor" stroke="none" font-family="Georgia,serif">I</text>',
+    und: '<text x="12" y="17.04" text-anchor="middle" font-size="14" font-weight="700" fill="currentColor" stroke="none" >U</text><path d="M7 21h10"/>',
+    strike: '<text x="12" y="17.4" text-anchor="middle" font-size="15" font-weight="700" fill="currentColor" stroke="none" >S</text><path d="M5 12h14"/>',
+    sup: '<text x="9" y="18" text-anchor="middle" font-size="14" font-weight="600" fill="currentColor" stroke="none">x</text><text x="17" y="10" text-anchor="middle" font-size="9" font-weight="700" fill="currentColor" stroke="none">2</text>',
+    sub: '<text x="9" y="15" text-anchor="middle" font-size="14" font-weight="600" fill="currentColor" stroke="none">x</text><text x="17" y="20" text-anchor="middle" font-size="9" font-weight="700" fill="currentColor" stroke="none">2</text>',
+    tcol: '<text x="12" y="17.04" text-anchor="middle" font-size="14" font-weight="700" fill="currentColor" stroke="none" dy="-2">A</text><path d="M5 20.5h14" stroke="#c0392b" stroke-width="3.5"/>',
+    thl: '<rect x="3" y="5" width="18" height="14" rx="3" fill="#fde68a" stroke="none"/><text x="12" y="16.5" text-anchor="middle" font-size="12.5" font-weight="700" fill="#222" stroke="none">A</text>',
+    bul: '<path d="M9 6h11M9 12h11M9 18h11"/><circle cx="4.5" cy="6" r="1.6" fill="currentColor" stroke="none"/><circle cx="4.5" cy="12" r="1.6" fill="currentColor" stroke="none"/><circle cx="4.5" cy="18" r="1.6" fill="currentColor" stroke="none"/>',
+    task: '<rect x="3" y="4" width="6.5" height="6.5" rx="1.5"/><path d="M4.8 7.2l1.2 1.2 2-2.4M13 7.2h8"/><rect x="3" y="14" width="6.5" height="6.5" rx="1.5"/><path d="M13 17.2h8"/>',
+    num: '<path d="M10 6h10M10 12h10M10 18h10"/><text x="4.5" y="8.5" text-anchor="middle" font-size="7" font-weight="800" fill="currentColor" stroke="none">1</text><text x="4.5" y="14.5" text-anchor="middle" font-size="7" font-weight="800" fill="currentColor" stroke="none">2</text><text x="4.5" y="20.5" text-anchor="middle" font-size="7" font-weight="800" fill="currentColor" stroke="none">3</text>',
+    outd: '<path d="M11 6h10M11 12h10M11 18h10M7 9l-3.5 3L7 15"/>',
+    ind: '<path d="M11 6h10M11 12h10M11 18h10M3.5 9L7 12l-3.5 3"/>',
+    link: '<path d="M10 14a4 4 0 005.7 0l3-3a4 4 0 00-5.7-5.7l-1 1"/><path d="M14 10a4 4 0 00-5.7 0l-3 3a4 4 0 005.7 5.7l1-1"/>',
+    img: '<rect x="3" y="5" width="18" height="14" rx="2"/><circle cx="9" cy="10" r="1.6"/><path d="M4 18l5-5 4 4 3-3 4 4"/>',
+    clr: '<text x="12" y="17.04" text-anchor="middle" font-size="14" font-weight="700" fill="currentColor" stroke="none" dx="-3">T</text><path d="M15 14l6 6M21 14l-6 6"/>',
+    coll: '<rect x="3" y="3" width="8" height="6" rx="1.5" stroke-dasharray="2 1.8"/><rect x="3" y="14" width="8" height="6" rx="1.5" stroke-dasharray="2 1.8"/><path d="M13 12h4"/><path d="M19 8.5v7M15.5 12h7"/>',
+    ls1: '<text x="11.2" y="14" text-anchor="middle" font-size="10" font-weight="700" letter-spacing="-1.6" fill="currentColor" stroke="none">AV</text><path d="M9.44 19h5.119999999999999" stroke-width="1.3"/>',
+    ls2: '<text x="12" y="14" text-anchor="middle" font-size="10" font-weight="700" letter-spacing="0" fill="currentColor" stroke="none">AV</text><path d="M8 19h8" stroke-width="1.3"/>',
+    ls3: '<text x="13.1" y="14" text-anchor="middle" font-size="10" font-weight="700" letter-spacing="2.2" fill="currentColor" stroke="none">AV</text><path d="M6.02 19h11.96" stroke-width="1.3"/>',
+    ls4: '<text x="14.3" y="14" text-anchor="middle" font-size="10" font-weight="700" letter-spacing="4.6" fill="currentColor" stroke="none">AV</text><path d="M3.8600000000000003 19h16.28" stroke-width="1.3"/>',
+    body: '<path d="M4 6h16M4 10h16M4 14h16M4 18h9"/>',
+    h1: '<text x="12" y="16.32" text-anchor="middle" font-size="12" font-weight="700" fill="currentColor" stroke="none" >H1</text>',
+    h2: '<text x="12" y="15.96" text-anchor="middle" font-size="11" font-weight="700" fill="currentColor" stroke="none" >H2</text>',
+    h3: '<text x="12" y="15.42" text-anchor="middle" font-size="9.5" font-weight="700" fill="currentColor" stroke="none" >H3</text>',
+    quote: '<path d="M5 5v14" stroke-width="3"/><path d="M10 8h10M10 12h10M10 16h6"/>',
+    code: '<path d="M8 7l-5 5 5 5M16 7l5 5-5 5"/>',
+    table: '<rect x="3" y="4.5" width="18" height="15" rx="1.5"/><path d="M3 9.5h18M3 14.5h18M9 4.5v15M15 4.5v15"/>',
+    tl: '<path d="M4 6H20M4 10H14M4 14H20M4 18H12"/>',
+    tc: '<path d="M4 6H20M7 10H17M4 14H20M8 18H16"/>',
+    tr: '<path d="M4 6H20M10 10H20M4 14H20M12 18H20"/>',
+    tj: '<path d="M4 6H20M4 10H20M4 14H20M4 18H20"/>',
+    ln1: '<path d="M9 9.6h12M9 12h12M9 14.4h12" stroke-width="1.7"/><path d="M4 9.6v4.8M2.5 11.1L4 9.6l1.5 1.5M2.5 12.9L4 14.4l1.5-1.5" stroke-width="1.2"/>',
+    ln2: '<path d="M9 8.4h12M9 12h12M9 15.6h12" stroke-width="1.7"/><path d="M4 8.4v7.2M2.5 9.9L4 8.4l1.5 1.5M2.5 14.1L4 15.6l1.5-1.5" stroke-width="1.2"/>',
+    ln3: '<path d="M9 7h12M9 12h12M9 17h12" stroke-width="1.7"/><path d="M4 7v10M2.5 8.5L4 7l1.5 1.5M2.5 15.5L4 17l1.5-1.5" stroke-width="1.2"/>',
+    ln4: '<path d="M9 5.4h12M9 12h12M9 18.6h12" stroke-width="1.7"/><path d="M4 5.4v13.2M2.5 6.9L4 5.4l1.5 1.5M2.5 17.1L4 18.6l1.5-1.5" stroke-width="1.2"/>',
+    ps1: '<path d="M4 9h16M4 6h16M4 12.5h16M4 15.5h10" stroke-width="1.7"/>',
+    ps2: '<path d="M4 8.3h16M4 5.3h16M4 13.2h16M4 16.2h10" stroke-width="1.7"/><path d="M21.5 9v3.4" stroke="var(--accent)" stroke-width="1.6"/>',
+    ps3: '<path d="M4 7.6h16M4 4.6h16M4 13.9h16M4 16.9h10" stroke-width="1.7"/><path d="M21.5 8.299999999999999v4.8" stroke="var(--accent)" stroke-width="1.6"/>',
+    ps4: '<path d="M4 6.8h16M4 3.8h16M4 14.7h16M4 17.7h10" stroke-width="1.7"/><path d="M21.5 7.499999999999999v6.4" stroke="var(--accent)" stroke-width="1.6"/>',
+    vcard: '<rect x="3" y="4" width="18" height="13" rx="2"/><path d="M6 8h8M6 12h5"/><path d="M18 14v7M14.5 17.5h7" stroke-width="2.2"/>',
+    vspot: '<path d="M12 21c-4-5-6-7.5-6-11a6 6 0 0 1 12 0c0 3.5-2 6-6 11z"/><rect x="10.5" y="6.5" width="3" height="5" rx="1.5" fill="currentColor"/>',
+    vaud: '<path d="M3 12h1.5M7 8v8M10.5 4.5v15M14 8.5v7M17.5 6.5v11M21 11v2"/>',
+    gear: '<circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.7 1.7 0 00.3 1.8l.1.1a2 2 0 11-2.8 2.8l-.1-.1a1.7 1.7 0 00-1.8-.3 1.7 1.7 0 00-1 1.5V21a2 2 0 11-4 0v-.1a1.7 1.7 0 00-1.1-1.5 1.7 1.7 0 00-1.8.3l-.1.1a2 2 0 11-2.8-2.8l.1-.1a1.7 1.7 0 00.3-1.8 1.7 1.7 0 00-1.5-1H3a2 2 0 110-4h.1a1.7 1.7 0 001.5-1.1 1.7 1.7 0 00-.3-1.8l-.1-.1a2 2 0 112.8-2.8l.1.1a1.7 1.7 0 001.8.3H9a1.7 1.7 0 001-1.5V3a2 2 0 114 0v.1a1.7 1.7 0 001 1.5 1.7 1.7 0 001.8-.3l.1-.1a2 2 0 112.8 2.8l-.1.1a1.7 1.7 0 00-.3 1.8V9a1.7 1.7 0 001.5 1H21a2 2 0 110 4h-.1a1.7 1.7 0 00-1.5 1z"/>',
+    clip: '<path d="M9 18V5l10-2v13"/><circle cx="6.5" cy="18" r="2.5"/><circle cx="16.5" cy="16" r="2.5"/>',
+    tnew: '<path d="M3 12h1M6 8.5v7M9 10v4"/><rect x="13" y="3.5" width="8" height="7" rx="1.5"/><rect x="13" y="13.5" width="8" height="7" rx="1.5"/>',
+    ttap: '<path d="M3 12h1M6 8.5v7M9 10v4"/><rect x="13" y="6" width="8" height="12" rx="1.5" fill="var(--accent-soft)"/>',
+    ep: '<rect x="7" y="3" width="10" height="18" rx="2"/><path d="M11 18h2"/>',
+    ewipe: '<path d="M3 17C8 5 14 19 21 7" stroke-dasharray=".1 3.6" stroke-width="2.4"/>',
+    slice: '<path d="M3 17C5 12 7 11 9 11.5M15 12.5C18 13 19.5 10 21 7" stroke-width="2.2"/><path d="M10 17l4-10" stroke-width="1.3" stroke-dasharray="2 2"/>',
+    ersz: '<circle cx="12" cy="12" r="8" stroke-dasharray="2.4 2.4"/><circle cx="12" cy="12" r="3"/>',
+    lloop: '<path d="M4 11c0-4 4-6.5 8.5-6.5S21 7 21 11s-4 6.5-8.5 6.5S4 15 4 11z" stroke-dasharray="2.2 2.2"/><path d="M8 17c-2 1-1 4-3.5 4"/>',
+    ltap: '<path d="M9 13V6.5a1.5 1.5 0 0 1 3 0V12l4.5 1.2c1.5.3 2 1.2 1.8 2.5L17.5 20H11l-3.5-4.5c-1-1.5.5-2.5 1.5-1.5"/><path d="M6 5.5C6.5 3.5 8.5 2.5 10.5 2.5s4 1 4.5 3" stroke-width="1.3"/>',
+    lboth: '<path d="M3 8.5C3 5 6.5 3 11 3s8 2 8 5.5" stroke-dasharray="2.2 2.2"/><g transform="translate(1.5 3.5) scale(.9)"><path d="M9 13V6.5a1.5 1.5 0 0 1 3 0V12l4.5 1.2c1.5.3 2 1.2 1.8 2.5L17.5 20H11l-3.5-4.5c-1-1.5.5-2.5 1.5-1.5"/></g>',
+    scall: '<path d="M12 4l8.5 4.5L12 13 3.5 8.5z"/><path d="M3.5 12.5L12 17l8.5-4.5M3.5 16.5L12 21l8.5-4.5"/>',
+    sclay: '<path d="M12 4l8.5 4.5L12 13 3.5 8.5z" fill="currentColor"/><path d="M3.5 13L12 17.5l8.5-4.5" opacity=".4"/>',
+    scgrp: '<path d="M3 7h6l2 2h10v10H3z"/><path d="M7 13h10M7 16h6" stroke-width="1.4"/>',
+    part: '<path d="M4 11c0-4 4-6.5 8.5-6.5S21 7 21 11s-4 6.5-8.5 6.5S4 15 4 11z" stroke-dasharray="2.2 2.2"/><rect x="15" y="11" width="8" height="8" fill="currentColor" stroke="none"/>',
+    most: '<path d="M4 11c0-4 4-6.5 8.5-6.5S21 7 21 11s-4 6.5-8.5 6.5S4 15 4 11z" stroke-dasharray="2.2 2.2"/><rect x="12" y="8.5" width="8.5" height="8.5" fill="currentColor" stroke="none"/>',
+    full: '<path d="M4 11c0-4 4-6.5 8.5-6.5S21 7 21 11s-4 6.5-8.5 6.5S4 15 4 11z" stroke-dasharray="2.2 2.2"/><rect x="8.5" y="7" width="8" height="8" fill="currentColor" stroke="none"/>',
+    onew: '<rect x="4" y="4" width="16" height="16" rx="2" stroke-dasharray="2.6 2.6"/>',
+    oadd: '<rect x="4" y="4" width="16" height="16" rx="2" stroke-dasharray="2.6 2.6"/><path d="M12 8.5v7M8.5 12h7" stroke-width="2.2"/>',
+    osub: '<rect x="4" y="4" width="16" height="16" rx="2" stroke-dasharray="2.6 2.6"/><path d="M8.5 12h7" stroke-width="2.2"/>',
+    nud: '<path d="M3 15c3-6 6 2 9-3s5-6 9-2"/><circle cx="12" cy="12" r="5.5" stroke-dasharray="2 2"/>',
+    nsm: '<path d="M2 15l3-5 3 5 3-5" stroke-width="1.4" opacity=".55"/><path d="M12 12C15 5 18 19 22 11" stroke-width="2.2"/>',
+    nwd: '<path d="M3 12C8 11 12 6 21 5V19C12 18 8 13 3 12Z"/>',
+    thick: '<path d="M3 14H21" stroke-width="5"/><path d="M12 2.5v6M9 5.5h6" stroke-width="1.6"/>',
+    thin: '<path d="M3 14H21" stroke-width="1.6"/><path d="M9 5.5h6" stroke-width="1.6"/>',
+    reach: '<path d="M3 12h18M6 9l-3 3 3 3M18 9l3 3-3 3"/><circle cx="12" cy="12" r="2.2" fill="currentColor"/>',
+    stren: '<path d="M4 19h16"/><path d="M6 19v-4M10 19v-7M14 19V9M18 19V5" stroke-width="2.6"/>',
+    wall: '<circle cx="12" cy="12" r="8" stroke-dasharray="2.4 2.4"/><path d="M6 10h12M6 14h12"/>',
+    wfirst: '<circle cx="12" cy="12" r="8" stroke-dasharray="2.4 2.4"/><path d="M6 10h12" stroke-width="2.6"/><path d="M6 14.5h12" stroke-width="1.2" opacity=".5"/>',
+    wsel: '<rect x="3.5" y="5" width="17" height="14" stroke-dasharray="2.4 2.4"/><path d="M6 14c3-6 5 2 8-2s3-2 4-2" stroke-width="2.2"/>',
+    fshape: '<path d="M5 16C3 9 9 4 14 5s7 6 4 11-11 5-13 0z" fill="currentColor" fill-opacity=".3"/>',
+    ftap: '<path d="M4 12l8-8 7 7-8 8z"/><path d="M4 12h14M20 15c1.5 2 1.5 4 0 4s-1.5-2 0-4z"/>',
+    patadd: '<rect x="3" y="8" width="12" height="12" rx="1.5"/><circle cx="7" cy="12" r="1.3" fill="currentColor" stroke="none"/><circle cx="11" cy="12" r="1.3" fill="currentColor" stroke="none"/><circle cx="7" cy="16" r="1.3" fill="currentColor" stroke="none"/><circle cx="11" cy="16" r="1.3" fill="currentColor" stroke="none"/><path d="M19 3v7M15.5 6.5h7"/>',
+    patsz: '<rect x="3" y="3" width="18" height="18" rx="2"/><circle cx="8.5" cy="8.5" r="1.2" fill="currentColor" stroke="none"/><circle cx="15" cy="15" r="3.2" fill="currentColor" stroke="none"/>',
+    patsp: '<rect x="3" y="3" width="18" height="18" rx="2"/><circle cx="7.5" cy="12" r="1.6" fill="currentColor" stroke="none"/><circle cx="16.5" cy="12" r="1.6" fill="currentColor" stroke="none"/><path d="M10.5 12h3" stroke-width="1.2"/>',
+    ruler: '<rect x="2.5" y="8" width="19" height="8" rx="1"/><path d="M6.5 8v3.5M10 8v2.5M13.5 8v3.5M17 8v2.5"/>',
+    sq45: '<path d="M4 20V5l15 15z"/><path d="M7.5 16.5v-4l4 4z" stroke-width="1.3"/>',
+    sq30: '<path d="M6 20V3l11 17z"/><path d="M8.5 17.5V12l3.5 5.5z" stroke-width="1.3"/>',
+    prot: '<path d="M3 17a9 9 0 0 1 18 0z"/><path d="M12 17V8M12 17L6 10.5M12 17l6-6.5" stroke-width="1.3"/>',
+    p1: '<path d="M3 9h18" stroke-width="1.3"/><path d="M12 9L4 20M12 9l8 11M12 9v11"/><circle cx="12" cy="9" r="2" fill="currentColor" stroke="none"/>',
+    p2: '<path d="M2 8h20" stroke-width="1.3"/><path d="M3 8l9 12L21 8M3 8l9 6 9-6"/><circle cx="3" cy="8" r="1.8" fill="currentColor" stroke="none"/><circle cx="21" cy="8" r="1.8" fill="currentColor" stroke="none"/>',
+    p3: '<path d="M4 6l8 4 8-4M4 6l8 15 8-15M12 10v11"/><circle cx="4" cy="6" r="1.7" fill="currentColor" stroke="none"/><circle cx="20" cy="6" r="1.7" fill="currentColor" stroke="none"/><circle cx="12" cy="21" r="1.7" fill="currentColor" stroke="none"/>',
+    iso: '<path d="M12 3l8 4.6v9L12 21l-8-4.4v-9zM4 7.6l8 4.6 8-4.6M12 12.2V21"/>',
+    ortho: '<path d="M4 9h16M4 15h16M9 4v16M15 4v16"/>',
+    gsnap: '<path d="M4 20L18 4" stroke-dasharray="2 2.4"/><path d="M8 21C11 17 14 13 21 7" stroke-width="2.2"/>',
+    clear: '<path d="M5 5l14 14M19 5L5 19"/>',
+    abmid: '<rect x="3" y="3" width="13" height="18" rx="1"/><rect x="9" y="8" width="11" height="8" fill="currentColor" fill-opacity=".35"/><circle cx="14.5" cy="12" r="1.5" fill="currentColor" stroke="none"/>',
+    abfull: '<rect x="3" y="3" width="18" height="18" rx="1"/><rect x="7" y="8" width="10" height="8" fill="currentColor" fill-opacity=".35"/>',
+    sticky: '<path d="M4 4h16v11l-5 5H4z"/><path d="M20 15h-5v5"/>',
+    card: '<rect x="3" y="5.5" width="18" height="13" rx="2"/><path d="M6.5 10h11M6.5 13.5h7"/>',
+    sheet: '<path d="M6 3h12v18H6z"/><path d="M9 8h6M9 11.5h6M9 15h4"/>',
+    kraft: '<rect x="3.5" y="4" width="17" height="16" rx="1"/><path d="M3.5 8h17M3.5 12h17M3.5 16h17" stroke-width="1" stroke-dasharray="1.5 1.5"/>',
+    pplain: '<path d="M4 6h16M4 12h16M4 18h10"/>',
+    ar1: '<path d="M3 12h17M14 6l6 6-6 6"/>',
+    ar2: '<path d="M4 12h16M15 7l5 5-5 5M9 7l-5 5 5 5"/>',
+    ar0: '<path d="M3 12h18"/>',
+    lcv: '<path d="M4 18C14 18 10 6 20 6"/><circle cx="4" cy="18" r="2" fill="currentColor" stroke="none"/><circle cx="20" cy="6" r="2" fill="currentColor" stroke="none"/>',
+    lst: '<path d="M4 18L20 6"/><circle cx="4" cy="18" r="2" fill="currentColor" stroke="none"/><circle cx="20" cy="6" r="2" fill="currentColor" stroke="none"/>',
+    edit: '<path d="M15.5 4.5l4 4L8 20H4v-4z"/>',
+    gang: '<path d="M4 19h15M4 19L16 6"/><path d="M11 19a7 7 0 0 0-2-5" stroke-width="1.4"/>',
+    swap: '<path d="M4 8h15l-3-3M20 16H5l3 3"/>',
+    gmid: '<rect x="3" y="7" width="18" height="10" rx="1.5"/><path d="M12 4v16" stroke-width="2.2"/>',
+    gfade: '<rect x="3" y="7" width="18" height="10" rx="1.5"/><path d="M5 7.5v9M8 7.5v9" stroke-width="3" stroke-linecap="butt"/><path d="M12.5 7.5v9" stroke-dasharray="1.5 1.5"/>',
+    dl: '<path d="M2 14H10M15 14h7" stroke-width="3" stroke-linecap="butt"/><path d="M2 8h8" stroke-width="1.3"/>',
+    dg: '<path d="M2 14H8M16 14h6" stroke-width="3" stroke-linecap="butt"/><path d="M9 8h6" stroke-width="1.3"/>',
+    wp0: '<path d="M3 4v16" stroke-width="3"/><path d="M6 9l15 2v2L6 15z" opacity=".45"/>',
+    wp1: '<path d="M12 4v16" stroke-width="3"/><path d="M3 11.5l6-2.5v6l-6-2.5zM21 11.5L15 9v6l6-2.5z" opacity=".45"/>',
+    wp2: '<path d="M21 4v16" stroke-width="3"/><path d="M18 9L3 11v2l15 2z" opacity=".45"/>',
+    tsz: '<path d="M3 19L8.5 6 14 19M5 15h7"/><path d="M19 8v11M16.5 10.5L19 8l2.5 2.5M16.5 16.5L19 19l2.5-2.5" stroke-width="1.5"/>',
+    wrk: '<path d="M9 18V5l10-2v13"/><circle cx="6.5" cy="18" r="2.5"/><circle cx="16.5" cy="16" r="2.5"/>',
+    ewh: '<circle cx="12" cy="12" r="8"/>'
+  };
+  // A shelf: [name, columns at first, [[group, 'key key…']…], what to say when nothing on it applies]. shKey() gives a control's key; `x:*` = every one of that kind.
+  var SHNODES = 'va:type=c va:type=s va:type=y va:straight va:curved va:del';
+  var SHELF = {
+    hand: [['Hand', 1, []]], select: [['Move', 1, []]],
+    pen: [['Pen', 1, [['', 'brush:pen brush:pencil brush:marker brush:brush brush:highlighter'], ['', '@pen ~pen.s']]],
+      ['Line', 2, [['', '~pen.o ~pen.st ~pen.stab ~pen.avg'], ['', 'snap big'], ['My tips & lines', 'cs:* editdef:* newdef:tip newdef:line ~tipsp tipspp tipspt']]],
+      ['Pressure', 4, [['With pressure', '~pen.th ~pen.po ~pen.dk'], ['Curve', 'pc:soft pc:normal pc:firm pc:custom graph']]],
+      ['Speed, tilt, finger', 3, [['Speed and ends', '~pen.spd ~pen.tap ~pen.mnz'], ['Tilt', '~pen.tw ~pen.to act:pencheck'], ['Finger', 'finger:auto finger:draw finger:scroll']]]],
+    vector: [['Vector', 1, [['', 'vector.m=curve vector.m=node vector.m=rect vector.m=ell vector.m=poly vector.m=star'], ['', '@v.c @v.fc ~sw']]],
+      ['Kind and shape', 3, [['Curve: kind', 'vector.k=line vector.k=catmull vector.k=bezier vector.k=bspline vector.k=nurbs vector.k=tspline'], ['New curves', 'vector.how=points vector.how=trace'],
+        ['Shape', 'vk:ek=whole vk:ek=pie vk:ek=chord vk:ek=arc #a0 #a1'], ['Points', '#n ~n ~ir'], ['Corners', 'vk:ck=r vk:ck=s vk:ck=c vk:rcm=one vk:rcm=each #rc ~rc #rc0 #rc1 #rc2 #rc3'], ['', 'vk:unshape=1']], 'Tap a shape or a curve: its settings show here.'],
+      ['Nodes', 3, [['Nodes picked', SHNODES], ['This path', 'va:all va:break va:join va:close va:separate va:topen'],
+        ['Line up', 'va:nalign=l va:nalign=cx va:nalign=r va:nalign=t va:nalign=cy va:nalign=b va:nalign=dx va:nalign=dy'], ['', '~cw']], 'Choose Nodes and tap a curve or path: what you can do with its nodes shows here.'],
+      ['Stroke and fill', 4, [['Look', 'vk:look=exact vk:look=brush'], ['Stroke', 'vk:st=1 vk:st=0'], ['Stroke paint', 'vk:sgk=s vk:sgk=l vk:sgk=r @v.sg0 @v.sgm @v.sg1 ~sga vk:sgx=1 vk:sgmt=1 vk:sge=1'], ['', '~o #sw'],
+        ['Ends', 'vk:cp=r vk:cp=b vk:cp=s'], ['Corners', 'vk:j=r vk:j=m vk:j=b'], ['Dashes', 'vk:da=none vk:da=dash vk:da=dot vk:da=dashdot ~dl ~dg'],
+        ['Width along', 'vk:pp=none vk:pp=taper vk:pp=start vk:pp=end vk:pp=swell vk:pp=pinch ~p0 ~p1 ~p2'], ['Fill', 'vk:fgk=none vk:fgk=s vk:fgk=l vk:fgk=r @v.fg0 @v.fgm @v.fg1 ~fga vk:fgx=1 vk:fgmt=1 vk:fge=1 ~fo']]],
+      ['Place, snap, SVG', 3, [['Size and place', '#x #y vk:xl=1 #w #h #a'], ['Snapping', 'vsnap:on vsnap:n vsnap:e vsnap:c vsnap:g vsnap:gd'], ['SVG', 'svgin svgout']]]],
+    curve: [['Curve', 1, [['', 'curve.k=line curve.k=catmull curve.k=bezier curve.k=bspline curve.k=nurbs curve.k=tspline'], ['', 'curve.how=points curve.how=trace']]],
+      ['This curve', 3, [['', 'cact:del cact:break cact:join cact:close cact:topen ~cw']], 'Tap a curve: what you can do with it shows here.']],
+    type: [['Text', 1, [['', 'tf:font tf:size'], ['', 'tf:bold tf:italic tf:underline tf:color tf:highlight'], ['', 'tf:bullet tf:task']]],
+      ['Headings, layout', 4, [['Style and table', 'tf:para tf:h1 tf:h2 tf:h3 tf:quote tf:code tf:table'], ['Align', 'tf:left tf:center tf:right tf:justify']]],
+      ['Lists and spacing', 4, [['Lists', 'tf:ordered tf:outdent tf:indent'], ['Line spacing', 'tls:*'], ['Between paragraphs', 'tps:*']]],
+      ['Letters and insert', 4, [['Letters', 'tf:strike tf:sup tf:sub tf:clear'], ['Letter spacing', 'ttk:*'], ['Insert', 'tf:link tf:image tf:collect']]]],
+    text: [['Text art', 1, [['', 'tfont:*'], ['', '@text ~text.fs ~text.o']]]],
+    paper: [['Paper', 1, [['', 'pnew:*'], ['', 'pcol:*']]], ['This one', 3, [['Turn it into', 'pset:*']], 'Tap a paper: here you can turn it into another kind.']],
+    link: [['Connect', 1, [['', 'lnke:> lnke:<> lnke:'], ['', 'lnkk:curve lnkk:line']]], ['Paper', 4, [['Add', 'pnew:*'], ['This one', 'pset:*'], ['Sticky', 'pcol:*']]]],
+    erase: [['Erase', 1, [['', 'erase.m=stroke erase.m=slice'], ['', '~erase.s']]]],
+    lasso: [['Select', 1, [['', 'lasso.how=loop lasso.how=tap lasso.how=both'], ['', 'lasso.op=new lasso.op=add lasso.op=sub'], ['', 'vsnap:on']]],
+      ['What it picks', 3, [['From', 'lasso.sc=all lasso.sc=layer lasso.sc=group'], ['Picks what is', 'lasso.m=part lasso.m=most lasso.m=full'], ['Snaps to', 'vsnap:n vsnap:e vsnap:c vsnap:g vsnap:gd']]]],
+    nudge: [['Nudge / Smooth', 1, [['', 'nudge.m=nudge nudge.m=smooth nudge.m=width'], ['', '~nudge.r ~nudge.k']]],
+      ['Width, works on', 4, [['Width', 'nudge.w=thick nudge.w=thin nudge.w=taper nudge.w=start nudge.w=end nudge.w=swell nudge.w=pinch nudge.w=even'], ['Works on', 'nudge.sc=all nudge.sc=first nudge.sc=sel']]]],
+    fill: [['Fill', 1, [['', 'fill.m=lasso fill.m=tap'], ['', '@fill ~fill.o ~fill.sm']]], ['Pattern', 3, [['', 'pt:* editdef:* newdef:pat ~fill.ps ~fill.pd']]]],
+    guide: [['Guides', 1, [['', 'guide:ruler guide:sq45 guide:sq30 guide:prot'], ['', 'gsnap gclear']]], ['Perspective and grids', 3, [['', 'guide:p1 guide:p2 guide:p3 guide:iso guide:ortho']]]],
+    artboard: [['Artboard', 1, [['', 'abm:mid abm:full']]], ['On this page', 3, [['', 'abgo:*']], 'No artboards on this page yet.']],
+    voice: [['Voice', 1, [['', 'vq:card vq:tap vq:audio'], ['', '@eng vq:set']]]],
+    transcribe: [['Transcribe', 1, [['', 'tq:clip=*'], ['', 'tq:into=new tq:into=card'], ['', '@teng']]], ['Engine', 2, [['Write it with', 'tq:eng=gemini tq:eng=groq tq:eng=sarvam tq:eng=chrome']]]]
+  };
+  var SHICON = { 'brush:highlighter': 'hi', '~pen.o': 'opac', '~pen.st': 'smooth', '~pen.stab': 'stab', '~pen.avg': 'avg', 'snap': 'hold', 'cs:': 'plain', 'newdef:tip': 'tipadd', 'newdef:line': 'lineadd', 'editdef:*': 'edit', '~tipsp': 'patsp', 'tipspp': 'po', 'tipspt': 'to',
+    'pc:soft': 'pcs', 'pc:normal': 'pcn', 'pc:firm': 'pcf', 'pc:custom': 'pcc', 'act:pencheck': 'chk', 'finger:auto': 'fa', 'finger:draw': 'fd', 'finger:scroll': 'fm', '~pen.s': 'wid', '~sw': 'wid', '~cw': 'pull',
+    '.k=line': 'kl', '.k=catmull': 'kc', '.k=bezier': 'kb', '.k=bspline': 'ks', '.k=nurbs': 'kn', '.k=tspline': 'kt', '.how=points': 'pts', '.how=trace': 'trace',
+    'vk:ek=whole': 'ewh', 'vk:ek=pie': 'pie', 'vk:ek=chord': 'chord', 'vk:ek=arc': 'arc', '~n': 'sides', '~ir': 'inner', 'vk:ck=r': 'cr', 'vk:ck=s': 'cs', 'vk:ck=c': 'cc', 'vk:rcm=one': 'same', 'vk:rcm=each': 'each', '~rc': 'crn', 'vk:unshape=1': 'path',
+    'va:type=c': 'sharp', 'va:type=s': 'smo', 'va:type=y': 'sym', 'va:straight': 'strt', 'va:curved': 'crv', 'va:del': 'del', 'va:all': 'all', 'va:break': 'brk', 'va:join': 'join', 'va:close': 'close', 'va:separate': 'sep', 'va:topen': 'topen',
+    'cact:del': 'del', 'cact:break': 'brk', 'cact:join': 'join', 'cact:close': 'close', 'cact:topen': 'topen',
+    'va:nalign=l': 'al', 'va:nalign=cx': 'ac', 'va:nalign=r': 'ar', 'va:nalign=t': 'at', 'va:nalign=cy': 'am', 'va:nalign=b': 'ab', 'va:nalign=dx': 'dx', 'va:nalign=dy': 'dy',
+    'vk:look=exact': 'exact', 'vk:look=brush': 'pbr', 'vk:st=1': 'son', 'vk:st=0': 'soff', 'vk:sgk=s': 'solid', 'vk:sgk=l': 'lin', 'vk:sgk=r': 'rad', 'vk:fgk=none': 'fnone', 'vk:fgk=s': 'solid', 'vk:fgk=l': 'lin', 'vk:fgk=r': 'rad',
+    '~sga': 'gang', '~fga': 'gang', 'vk:sgx=1': 'swap', 'vk:fgx=1': 'swap', 'vk:sgmt=1': 'gmid', 'vk:fgmt=1': 'gmid', 'vk:sge=1': 'gfade', 'vk:fge=1': 'gfade', '~o': 'opac', '~fo': 'opac', 'vk:cp=r': 'er', 'vk:cp=b': 'ef', 'vk:cp=s': 'es', 'vk:j=r': 'jr', 'vk:j=m': 'jm', 'vk:j=b': 'jb',
+    'vk:da=none': 'd0', 'vk:da=dash': 'd1', 'vk:da=dot': 'd2', 'vk:da=dashdot': 'd3', '~dl': 'dl', '~dg': 'dg', 'vk:pp=none': 'w0', 'vk:pp=taper': 'w1', 'vk:pp=start': 'w2', 'vk:pp=end': 'w3', 'vk:pp=swell': 'w4', 'vk:pp=pinch': 'w5', '~p0': 'wp0', '~p1': 'wp1', '~p2': 'wp2',
+    'vk:xl=1': 'ratio', 'vsnap:on': 'snap', 'vsnap:n': 'sn', 'vsnap:e': 'se', 'vsnap:c': 'sc', 'vsnap:g': 'sg', 'vsnap:gd': 'sgd',
+    'tf:bold': 'bold', 'tf:italic': 'ital', 'tf:underline': 'und', 'tf:color': 'tcol', 'tf:highlight': 'thl', 'tf:bullet': 'bul', 'tf:task': 'task', 'tf:para': 'body', 'tf:left': 'tl', 'tf:center': 'tc', 'tf:right': 'tr', 'tf:justify': 'tj', 'tf:ordered': 'num', 'tf:outdent': 'outd', 'tf:indent': 'ind', 'tf:clear': 'clr', 'tf:image': 'img', 'tf:collect': 'coll',
+    'tls:1.2': 'ln1', 'tls:1.55': 'ln2', 'tls:1.9': 'ln3', 'tls:2.3': 'ln4', 'tps:0': 'ps1', 'tps:0.35': 'ps2', 'tps:0.8': 'ps3', 'tps:1.4': 'ps4', 'ttk:-0.02': 'ls1', 'ttk:0': 'ls2', 'ttk:0.05': 'ls3', 'ttk:0.12': 'ls4',
+    '~text.fs': 'tsz', '~text.o': 'opac', 'pset:': 'pplain', 'lnke:>': 'ar1', 'lnke:<>': 'ar2', 'lnke:': 'ar0', 'lnkk:curve': 'lcv', 'lnkk:line': 'lst', 'erase.m=stroke': 'ewipe', 'erase.m=slice': 'slice', '~erase.s': 'ersz',
+    'lasso.how=loop': 'lloop', 'lasso.how=tap': 'ltap', 'lasso.how=both': 'lboth', 'lasso.sc=all': 'scall', 'lasso.sc=layer': 'sclay', 'lasso.sc=group': 'scgrp', 'lasso.m=part': 'part', 'lasso.m=most': 'most', 'lasso.m=full': 'full', 'lasso.op=new': 'onew', 'lasso.op=add': 'oadd', 'lasso.op=sub': 'osub',
+    'nudge.m=nudge': 'nud', 'nudge.m=smooth': 'nsm', 'nudge.m=width': 'nwd', 'nudge.w=thick': 'thick', 'nudge.w=thin': 'thin', 'nudge.w=taper': 'w1', 'nudge.w=start': 'w2', 'nudge.w=end': 'w3', 'nudge.w=swell': 'w4', 'nudge.w=pinch': 'w5', 'nudge.w=even': 'w0', '~nudge.r': 'reach', '~nudge.k': 'stren', 'nudge.sc=all': 'wall', 'nudge.sc=first': 'wfirst', 'nudge.sc=sel': 'wsel',
+    'fill.m=lasso': 'fshape', 'fill.m=tap': 'ftap', '~fill.o': 'opac', '~fill.sm': 'smooth', 'pt:': 'plain', 'newdef:pat': 'patadd', '~fill.ps': 'patsz', '~fill.pd': 'patsp', 'gclear': 'clear', 'abm:mid': 'abmid', 'abm:full': 'abfull',
+    'vq:card': 'vcard', 'vq:tap': 'vspot', 'vq:audio': 'vaud', 'vq:set': 'gear', 'tq:into=new': 'tnew', 'tq:into=card': 'ttap', 'tq:eng=chrome': 'ep' };
+  var SHGROUPNAME = { 'Ends': 1, 'Corners': 1, 'Dashes': 1, 'Width along': 1, 'Stroke paint': 1, 'Fill': 1, 'Stroke': 1, 'Line spacing': 1, 'Between paragraphs': 1, 'Letter spacing': 1, 'Look': 1, 'Turn it into': 1, 'This one': 1, 'Add': 1 }; // groups whose buttons need the group in their name ("Ends: Round")
+  var SH = { t: '', map: null, open: 0, pv: 0, els: [], help: '', done: null, arr: null, drag: null, none: false };
+  function shOn() { return palMode() === 'shelves'; }
+  function shTool() { return S.cardAct || PREF.tool; }
+  function shIcon(k) { return '<svg viewBox="0 0 24 24" aria-hidden="true">' + SHI[k] + '</svg>'; }
+  function shKey(el) { // what a control of a card is: the same control has the same key each time the card is made
+    var d = el.dataset, i = el.tagName === 'LABEL' ? el.querySelector('input') : null, k;
+    if (el.classList.contains('pcg')) return 'graph';
+    if (i) { d = i.dataset; return d.k ? '~' + d.k + '.' + d.f : d.vk ? (i.type === 'number' ? '#' : '~') + d.vk : d.cw != null ? '~cw' : d.tipsp != null ? '~tipsp' : ''; }
+    if (d.set) return d.set + '=' + d.v; if (d.m) return d.k + '.m=' + d.m; if (d.vact) return 'va:' + d.vact + (d.v ? '=' + d.v : ''); if (d.vk) return 'vk:' + d.vk + '=' + d.vv;
+    if (d.vq) return 'vq:' + d.vq; if (d.tq) return 'tq:' + d.tq + '=' + (d.v || d.id); if (d.act) return 'act:' + d.act;
+    for (k in { brush: 1, cs: 1, newdef: 1, editdef: 1, finger: 1, pc: 1, vsnap: 1, cact: 1, tf: 1, tls: 1, ttk: 1, tps: 1, guide: 1, pt: 1, tfont: 1, pnew: 1, pset: 1, pcol: 1, lnke: 1, lnkk: 1, abm: 1, abgo: 1 }) if (d[k] != null) return k + ':' + d[k];
+    for (k in { big: 1, snap: 1, gsnap: 1, gclear: 1, svgin: 1, svgout: 1, tipspp: 1, tipspt: 1 }) if (d[k] != null) return k;
+    return '';
+  }
+  function shSpec(t) { // the shelves as they are at first, with each key's group
+    if (SHELF[t] && SHELF[t].spec) return SHELF[t].spec;
+    var g = {}, sh = (SHELF[t] || [[t, 1, []]]).map(function (s, i) { var ks = []; s[2].forEach(function (q, j) { q[1].split(' ').forEach(function (k) { ks.push(k); g[k] = { id: i + '.' + j, n: q[0] }; }); }); return { n: s[0], w: s[1], k: ks, hint: s[3] || '' }; });
+    var sp = { sh: sh, g: g }; if (SHELF[t]) SHELF[t].spec = sp; return sp;
+  }
+  function shWild(k) { var m = /^([a-z]+:(?:clip=)?)/.exec(k); return m ? m[1] + '*' : ''; }
+  function shPref() { var p = PREF.shelf || (PREF.shelf = {}); p.order = p.order || {}; p.dev = p.dev || {}; return p; }
+  function shOrder(t) { // the user's own arrangement, or the first one. Controls added by a later version come in on their own shelf
+    var o = shPref().order[t], sp = shSpec(t); if (!Array.isArray(o) || !o.length) return sp.sh;
+    var have = {}; o.forEach(function (s) { s.k.forEach(function (k) { have[k] = 1; }); });
+    return o.map(function (s, i) {
+      var b = sp.sh.filter(function (x) { return x.n === s.n; })[0], k = s.k.slice();
+      sp.sh.forEach(function (x, j) { var to = o.findIndex(function (y) { return y.n === x.n; }); if (to < 0) to = o.length - 1; if (to === i) x.k.forEach(function (q) { if (!have[q]) k.push(q); }); });
+      return { n: s.n, w: b ? b.w : 3, k: k, hint: b ? b.hint : 'Empty: in Arrange, drag buttons here.' };
+    });
+  }
+  function shDev(t, make) { var d = shPref().dev, a = d[mvKey()]; if (!a) { if (!make) return {}; a = d[mvKey()] = {}; } if (!a[t]) { if (!make) return {}; a[t] = {}; } return a[t]; }
+  function shGet(t, f, i) { var o = shDev(t)[f]; return o ? o[i] : undefined; }
+  function shSet(t, f, i, v) { var o = shDev(t, true); o = o[f] || (o[f] = {}); if (v == null) delete o[i]; else o[i] = v; savePref(); }
+  function shDock(t, i) { var a = shGet(t, 'at', i); return a || (i ? shDev('*').dock : null) || { d: i ? 'beside' : 'rail' }; } // a side chosen once is used by every tool with no place of its own
+  // The card's controls are lifted out of it (they keep their values and what they do) and the shelves are put in their place.
+  function shTake(t) {
+    var card = $('penOpts'), map = {}, seq = [], hints = [], cols = {}, done = null;
+    if (SH.t !== t) { SH.t = t; SH.open = 0; SH.pv = 0; if (SH.arr) SH.arr = null; }
+    [].forEach.call(card.querySelectorAll('button, label, svg.pcg, .where, p.err'), function (e) {
+      if (e.closest('.ohead')) return;
+      if (e.classList.contains('where') || e.classList.contains('err')) { if (e.textContent.trim().length > 30) hints.push(e.innerHTML); return; }
+      if (e.parentNode.closest('label, button')) return;
+      var d = e.dataset, c = d.sw || d.anyc || (e.classList.contains('swatch') && d.vk), vk = !!d.vk || d.anyv != null;
+      if (c) { var ck = (vk ? '@v.' : '@') + c, cv = d.anyc ? d.cur : d.vk ? d.vv : d.c; if (!cols[ck]) { cols[ck] = ''; seq.push(ck); } if (d.anyc ? !cols[ck] : e.getAttribute('aria-pressed') === 'true') cols[ck] = cv; return; }
+      if (d.eyek) return; // the Colours card has the eyedropper
+      var k = shKey(e); if (!k) k = '?' + seq.length;
+      if (k === 'va:done' || k === 'cact:done') { done = [k === 'va:done' ? 'qv' : 'qc', e.textContent]; return; }
+      if (k === 'vq:info') return; // in the ••• menu
+      if (!map[k]) { map[k] = e; seq.push(k); }
+    });
+    seq.forEach(function (k) {
+      if (k.charAt(0) !== '@') return;
+      var b = document.createElement('button'), n = { '@pen': 'Colour', '@text': 'Colour', '@fill': 'Colour', '@v.c': 'Stroke colour', '@v.fc': 'Fill colour' }[k] || { '0': 'From', m: 'Middle', '1': 'To' }[k.slice(-1)] || 'Colour'; b.type = 'button';
+      b.dataset.shcol = k; b.dataset.cur = cols[k] || ''; b.setAttribute('aria-label', n); b.title = 'Opens the Colours card'; map[k] = b;
+    });
+    if (t === 'voice' || t === 'transcribe') { // the engine in use and what it has used today, always in view
+      var en = t === 'voice' ? vOpt().eng : tEng(), u = vUse()[en] || {}, nk = t === 'voice' ? vNoKey(en) : VENG[en].key && !vKeys()[en], eb = document.createElement('button'); eb.type = 'button'; eb.dataset[t === 'voice' ? 'vq' : 'sharr'] = t === 'voice' ? 'set' : '2'; eb.className = 'shtx two' + (nk ? ' bad' : '');
+      eb.innerHTML = '<b>' + esc(VENG[en].name.split(' ')[0]) + '</b><small>' + (nk ? 'no key' : esc(vHm(u.day === vDay() ? u.dayS : 0))) + '</small>'; eb.setAttribute('aria-label', vUseLine(en)); map[t === 'voice' ? '@eng' : '@teng'] = eb; seq.push(t === 'voice' ? '@eng' : '@teng');
+    }
+    var ed = t === 'vector' && S.vecSt && S.vecSt.editing ? ['qv', S.vecSt.build ? 'Finish' : 'Done'] : (t === 'vector' || t === 'curve') && S.curveSt && S.curveSt.editing ? [t === 'vector' ? 'qv' : 'qc', S.curveSt.building ? 'Finish' : 'Done'] : done;
+    var head = card.querySelector('.ohead b'); SH.title = head ? head.textContent : shSpec(t).sh[0].n;
+    SH.sig = ''; SH.map = map; SH.seq = seq; SH.done = ed; SH.help = hints.join('<br>'); SH.none = !seq.length; SH.ready = {};
+    card.innerHTML = ''; card.className = card.className.replace(/\b(pal|pfold|mv-on|mv-rs|mv-box|mv-free)\b/g, '').trim() + (card.classList.contains('shv') ? '' : ' shv'); card.removeAttribute('style'); card.dataset.pal = 'shelves';
+    SH.els = []; shRender();
+  }
+  function shItems(t) { // per shelf: the controls there now, in order
+    var ord = shOrder(t), placed = {}, out = ord.map(function () { return []; }), sp = shSpec(t);
+    ord.forEach(function (s) { s.k.forEach(function (k) { placed[k] = 1; }); });
+    ord.forEach(function (s, i) { s.k.forEach(function (k) {
+      if (k.slice(-1) === '*') { var w = k.slice(0, -1); SH.seq.forEach(function (q) { if (q.indexOf(w) === 0 && !placed[q]) { out[i].push({ k: q, g: sp.g[k] || { id: '?', n: '' } }); placed[q] = 1; } }); }
+      else if (SH.map[k]) out[i].push({ k: k, g: sp.g[k] || sp.g[shWild(k)] || { id: '?', n: '' } });
+    }); });
+    SH.seq.forEach(function (q) { if (!placed[q]) { out[out.length - 1].push({ k: q, g: { id: 'x', n: 'More' } }); placed[q] = 1; } }); // nothing is ever left out
+    return out;
+  }
+  function shNm(el, g) { // its name, with its group's where the button alone would not say ("Ends: Round")
+    var n = (el.getAttribute('aria-label') || '').trim() || el.textContent.trim().replace(/^[+−○◉]\s*/, '') || el.title;
+    return g && SHGROUPNAME[g.n] && n.indexOf(g.n) < 0 ? g.n + ': ' + n : n;
+  }
+  function shVal(i) { return i.dataset.cw != null ? '×' + Math.round(Math.pow(10, +i.value / 50) * 100) / 100 : String(Math.round(+i.value * 10) / 10); }
+  function shSync(l) { // a slider's number and how full it is
+    var i = l.querySelector('input'), b = l.querySelector('b'); if (!i || !b) return;
+    b.textContent = shVal(i); l.style.setProperty('--q', ((+i.value - +i.min) / Math.max(0.0001, +i.max - +i.min)).toFixed(3));
+    var u = l.querySelector('u'); if (u) { var s = Math.max(3, Math.min(20, +i.value * 1.1)); u.style.width = u.style.height = s + 'px'; }
+  }
+  function shCell(it) { // a control as it looks on a shelf (made once for each card)
+    var el = SH.map[it.k], k = it.k; if (SH.ready[k]) return el; SH.ready[k] = 1;
+    var ic = SHICON[k] || SHICON[k.replace(/^\w+(?=\.(k|how)=)/, '')] || SHICON[shWild(k)] || (function () { var m = /^(?:brush|vector\.m|guide|pnew|pset|tf|~pen)[:=.](\w+)$/.exec(k); return m && SHI[m[1]] ? m[1] : SHI[k] ? k : ''; })();
+    if (k === 'graph') { var gw = document.createElement('div'); gw.className = 'shgr'; gw.appendChild(el); SH.map[k] = gw; return gw; }
+    if (el.tagName === 'LABEL') {
+      var inp = el.querySelector('input'), nm = (it.k === '~sw' || it.k === '~n' || it.k === '~rc') ? { '~sw': 'Width', '~n': 'Points', '~rc': 'Corner size' }[it.k] : el.textContent.trim();
+      el.className = inp.type === 'number' ? 'shn' : 'shs'; el.textContent = ''; el.removeAttribute('style'); el.dataset.nm = nm;
+      if (inp.type === 'number') { el.innerHTML = '<small>' + esc(nm) + '</small>'; el.appendChild(inp); inp.removeAttribute('style'); inp.setAttribute('aria-label', nm); return el; }
+      el.innerHTML = (/\.s$|^~sw$/.test(k) && k !== '~erase.s' ? '<u></u>' : shIcon(ic || 'opac')) + '<span>' + esc(nm) + '</span><b></b>'; el.appendChild(inp); inp.setAttribute('aria-label', nm); shSync(el); return el;
+    }
+    if (k.charAt(0) === '@') { if (k !== '@eng' && k !== '@teng') { el.className = 'shc'; var c = el.dataset.cur; el.innerHTML = '<i class="shd' + (/^@v\.(c|sg)/.test(k) ? ' ring' : '') + (c ? '' : ' none') + '" style="--c:' + (c === 'ink' ? 'var(--ink)' : esc(c || 'transparent')) + '"></i>'; } return el; }
+    var n = shNm(el, it.g), dim = el.classList.contains('dim') || el.getAttribute('aria-disabled') === 'true';
+    if (k.indexOf('pcol:') === 0) { el.className = 'shc'; el.removeAttribute('style'); el.innerHTML = '<i class="shd" style="--c:' + esc(el.dataset.pcol) + '"></i>'; el.setAttribute('aria-label', 'Sticky colour'); return el; }
+    el.setAttribute('aria-label', n); el.removeAttribute('style');
+    if (k.indexOf('tfont:') === 0) { el.className = 'shc shp'; el.innerHTML = '<span style="font-family:' + esc(el.dataset.tfont) + '">Aa</span>'; }
+    else if (k === 'tf:font') { el.className = 'shtx'; el.innerHTML = '<b>' + el.innerHTML.replace('▾', '').trim() + '</b>'; }
+    else if (k === 'tf:size') { el.className = 'shtx big'; el.innerHTML = '<b>' + el.textContent.replace('▾', '').trim() + '</b>'; }
+    else if (ic && SHI[ic]) { el.className = 'shc'; el.innerHTML = shIcon(ic); }
+    else if (el.querySelector('svg, canvas, img')) el.className = 'shc shp'; // a tip, line or pattern of one's own: its picture
+    else { el.className = k.indexOf('tq:eng') === 0 ? 'shtx' : 'shw'; if (k.indexOf('tq:eng') === 0) el.innerHTML = '<b>' + esc(n.split(' ')[0]) + '</b>'; }
+    if (dim) el.classList.add('dim');
+    return el;
+  }
+  function shCols(t, i, s, items) { // how many columns: as resized, else as made; a pressure graph needs three
+    var n = shGet(t, 'w', i) || (i && shDock(t, i).d === 'below' ? Math.max(6, s.w) : s.w), g = items.some(function (x) { return x.k === 'graph'; });
+    return Math.max(g ? 3 : 1, Math.min(8, n));
+  }
+  function shFill(bd, items, n) { // the controls in their groups, n columns wide
+    bd.textContent = ''; var last = null, gw = null, half = n >= 6 ? n / 2 : n;
+    items.forEach(function (it, j) {
+      var el = shCell(it), wide = n > 1 && (el.className === 'shs' || el.className === 'shgr' || el.className === 'shw');
+      if (!last || last !== it.g.id) {
+        last = it.g.id; var run = 0, w = 1; for (var q = j; q < items.length && items[q].g.id === last; q++) { run++; var c = shCell(items[q]).className; if (c === 'shs' || c === 'shgr' || c === 'shw') w = n; }
+        var g = document.createElement('div'); g.className = 'shg'; g.style.width = Math.max(w, Math.min(n, run)) * 44 + 'px';
+        if (n === 1 ? j > 0 : false) bd.insertAdjacentHTML('beforeend', '<hr>');
+        if (n > 1 && it.g.n) { var lb = document.createElement('em'); lb.textContent = it.g.n; g.appendChild(lb); } else if (n > 1 && j) g.classList.add('gap');
+        gw = document.createElement('div'); g.appendChild(gw); bd.appendChild(g);
+      }
+      el.style.width = wide ? (el.className === 'shs' ? half : el.className === 'shw' ? Math.min(3, n) : Math.min(n, 5)) * 44 + 'px' : '';
+      gw.appendChild(el);
+    });
+  }
+  function shShown(t) { // the shelves to show beside the primary: the pinned ones, and the one open (or looked at) now
+    var ord = shOrder(t), o = []; for (var i = 1; i < ord.length; i++) if (shGet(t, 'pin', i) || i === (SH.pv || SH.open)) o.push(i); return o;
+  }
+  var SHPIN = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9 3h6l-1 7 4 4H6l4-4ZM12 14v7"/></svg>', SHCH = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9 5l7 7-7 7"/></svg>';
+  function shRender() {
+    var card = $('penOpts'), t = SH.t, ord = shOrder(t), it = shItems(t), show = [0].concat(shShown(t)), keep = SH.scr || {}; SH.scr = null; if (!SH.map) return;
+    SH.items = it;
+    SH.els.forEach(function (e, i) { if (e) { { var b0 = e.querySelector('.shbd'); keep[i] = b0.scrollTop || b0.scrollLeft; } if (show.indexOf(i) < 0) { e.remove(); SH.els[i] = null; } } });
+    show.forEach(function (i) {
+      var s = ord[i], e = SH.els[i], fresh = !e;
+      if (fresh) {
+        e = SH.els[i] = document.createElement('div'); e.className = 'shelf'; e.dataset.sh = i; e.setAttribute('role', 'group');
+        e.innerHTML = (i ? '<div class="shhd"><span></span><button type="button" data-shpin aria-label="Pin: keep this shelf open">' + SHPIN + '</button></div>' : '') + '<div class="shbd"></div>' + (i ? '' : '<div class="shft"></div>') + '<i class="shrs" aria-hidden="true"></i>';
+        card.appendChild(e);
+      }
+      e.setAttribute('aria-label', i ? s.n : SH.title); e.classList.toggle('pv', i > 0 && i === SH.pv && i !== SH.open && !shGet(t, 'pin', i));
+      if (i) { e.querySelector('.shhd span').textContent = s.n; e.querySelector('[data-shpin]').setAttribute('aria-pressed', String(!!shGet(t, 'pin', i))); }
+      else {
+        var f = (SH.done ? '<button type="button" class="shdn" data-' + SH.done[0] + '="done">' + SH.done[1] + '</button>' : '') + '<div class="shar">';
+        for (var j = 1; j < ord.length; j++) f += '<button type="button" data-sharr="' + (j + 1) + '" class="' + (it[j].length ? '' : 'none') + '" aria-pressed="' + (show.indexOf(j) > 0) + '" aria-label="Shelf ' + (j + 1) + ': ' + esc(ord[j].n) + '"><span>' + (j + 1) + '</span>' + SHCH + '</button>';
+        if (SH.arr && ord.length < 5) f += '<button type="button" data-shadd aria-label="Add a shelf"><span>+</span></button>';
+        f += SH.arr ? '<button type="button" class="shdn" data-sharrok>Done</button>' : '<button type="button" class="shdots" data-shmenu aria-label="Help, arrange and more">•••</button>';
+        e.querySelector('.shft').innerHTML = f + '</div>';
+      }
+    });
+    card.classList.toggle('edit', !!SH.arr);
+    if (SH.arr) { var nt = document.createElement('div'); nt.className = 'shnote'; nt.textContent = 'Drag a button to another place. To another shelf: drag it over an arrow.'; var on0 = card.querySelector('.shnote'); if (!on0) card.appendChild(nt); } else { var on1 = card.querySelector('.shnote'); if (on1) on1.remove(); }
+    shPlace(keep);
+  }
+  function shRow() { return !!S.typing && SH.t === 'type' && palPhone(); } // (B) on a phone, while typing: the primary lies just above the keys
+  function shKb() { var vv = window.visualViewport; return vv ? Math.max(0, Math.round(innerHeight - vv.height - vv.offsetTop)) : 0; }
+  function shRoom() { // the part of the screen shelves may use, and the rail they start from
+    var T = $('tools'), W = innerWidth, H = innerHeight, kb = shKb(), hi = 8, lo = kb ? H - kb - 8 : H - 12;
+    var rail = mvShown(T.querySelector('.tl-wscol') || T.querySelector('.tool-row') || T) || (function () { var a = tlAnchor(); return a && a.width ? a : { left: 8, right: 8, top: 120, bottom: 160, width: 0 }; })();
+    var onR = (rail.left + rail.right) / 2 > W / 2, wide = rail.right - rail.left > W * 0.45;
+    [$('topChrome') && $('topChrome').querySelector('.bar'), $('tabBar'), T.querySelector('.tl-wstop')].forEach(function (e) { var r = e && mvShown(e); if (r && r.top < H / 3 && r.height < H / 3 && (onR || r.left < W / 2)) hi = Math.max(hi, r.bottom + 6); });
+    if (!kb && !shRow()) ['menuFab', 'viewCtl'].forEach(function (id) { var r = mvShown($(id)); if (r && palPhone() && r.top > H * 0.6) lo = Math.min(lo, r.top - 4); });
+    if (lo - hi < 190) hi = Math.max(8, lo - 190); // a phone on its side: over the workspace row rather than a few buttons high
+    return { W: W, H: H, hi: Math.round(hi), lo: Math.round(lo), rail: rail, onR: onR, wide: wide, kb: kb };
+  }
+  // Where each shelf goes. Its place is the user's (beside, below, the other side, or where it was dropped); the app only
+  // moves one when the keyboard or the edge of the screen would hide it, and it is back as soon as there is room again.
+  function shPlace(keep) {
+    var t = SH.t, card = $('penOpts'); if (!shOn() || !SH.map || !card.classList.contains('shv') || !$('tools').classList.contains('opts')) return;
+    var R = shRoom(), row = shRow(), ord = shOrder(t), p = SH.els[0], W = R.W, full = R.lo - R.hi; if (!p) return;
+    function size(e, i, n, max) { // fill to n columns, at most max high; more scrolls inside
+      var bd = e.querySelector('.shbd'), sig = n + (row && !i ? 'r' : ''), hh = shGet(t, 'h', i);
+      if (e._sig !== sig || e._it !== SH.items[i]) { e._sig = sig; e._it = SH.items[i]; if (SH.items[i].length) shFill(bd, SH.items[i], n); else bd.innerHTML = i || !SH.help ? '<p class="shno">' + esc(i ? ord[i].hint || 'Nothing here just now.' : '') + '</p>' : '<p class="shno">' + SH.help + '</p>'; var kp = keep && keep[i]; if (kp) { bd.scrollTop = kp; bd.scrollLeft = kp; } }
+      e.style.width = row && !i ? '' : n * 44 + 10 + 'px'; e.classList.toggle('sh1', n === 1 && !(row && !i)); e.classList.toggle('shr', R.onR); e.dataset.n = n;
+      bd.style.maxHeight = ''; if (row && !i) return;
+      var ex = e.offsetHeight - bd.offsetHeight, lim = Math.max(60, Math.min(max, hh ? Math.max(120, hh) : max) - ex); bd.style.maxHeight = lim + 'px'; e.classList.toggle('shsc', bd.scrollHeight > lim + 1);
+    }
+    function put(e, x, y) { e.style.left = Math.round(x) + 'px'; e.style.top = Math.round(y) + 'px'; }
+    p.classList.toggle('shrow', row);
+    var it0 = SH.items[0], n0 = SH.none ? Math.min(5, Math.floor((W - 90) / 44)) : shCols(t, 0, ord[0], it0), used = [];
+    var full0 = !R.wide || shDock(t, 0).x != null ? full : R.rail.top > R.H / 2 ? R.rail.top - 8 - R.hi : R.lo - R.rail.bottom - 8; if (full0 < 200) full0 = full;
+    size(p, 0, n0, full0);
+    if (!row && !SH.none && shGet(t, 'w', 0) == null) for (var more = n0; more < 4; ) { var pb = p.querySelector('.shbd'); if (pb.scrollHeight * 0.6 <= pb.clientHeight) break; size(p, 0, ++more, full0); } // hardly any of it would show (a phone on its side): wider, so that it does
+    if (row) put(p, 6, R.lo + 2 - p.offsetHeight);
+    else {
+      var d0 = shDock(t, 0), pw = p.offsetWidth, ph = p.offsetHeight, px, py;
+      if (d0.x != null) { px = 6 + d0.x * Math.max(0, W - 12 - pw); py = Math.max(R.hi, Math.min(R.lo - ph, 8 + d0.y * Math.max(0, R.H - 16 - ph))); }
+      else if (R.wide) { px = Math.max(6, Math.min(W - 6 - pw, (R.rail.left + R.rail.right - pw) / 2)); py = R.rail.top > R.H / 2 ? Math.max(R.hi, R.rail.top - 8 - ph) : R.rail.bottom + 8; py = Math.max(8, Math.min(R.lo - ph, py)); }
+      else { px = R.onR ? R.rail.left - 6 - pw : R.rail.right + 6; px = Math.max(6, Math.min(W - 6 - pw, px)); py = Math.max(R.hi, Math.min(R.rail.top, R.lo - ph - (ord.some(function (s, i) { return i && shDock(t, i).d === 'below'; }) && R.lo - R.hi - ph >= 156 ? 194 : 0))); } // a shelf kept below: its room is kept too, so nothing jumps when it opens
+      put(p, px, py);
+    }
+    var pr = { l: p.offsetLeft, t: p.offsetTop, r: p.offsetLeft + p.offsetWidth, b: p.offsetTop + p.offsetHeight }; if (getComputedStyle(p).position === 'fixed') { pr = { l: parseFloat(p.style.left), t: parseFloat(p.style.top) }; pr.r = pr.l + p.offsetWidth; pr.b = pr.t + p.offsetHeight; }
+    var side = row ? (R.onR ? R.rail.left - 6 : Math.max(6, R.rail.right + 6)) : R.onR ? pr.l - 6 : pr.r + 6, under = pr.b + 6, oth = R.hi, top = row ? R.hi : pr.t;
+    shShown(t).forEach(function (i) {
+      var e = SH.els[i], d = shDock(t, i), n = shCols(t, i, ord[i], SH.items[i]), min = SH.items[i].some(function (x) { return x.k === 'graph'; }) ? 3 : 1, bottom = row ? pr.t - 6 : R.lo, w, ok = false;
+      n = Math.min(n, Math.floor((W - 22) / 44));
+      var room = R.onR ? side - 6 : W - 6 - side, cols = function (q) { return Math.floor((q - 10) / 44); };
+      if (d.x != null && !row) { size(e, i, n, full); w = e.offsetWidth; put(e, 6 + d.x * Math.max(0, W - 12 - w), Math.max(R.hi, Math.min(R.lo - e.offsetHeight, 8 + d.y * Math.max(0, R.H - 16 - e.offsetHeight)))); ok = true; }
+      else if (d.d === 'below' && !row) {
+        var bn = Math.min(n, cols(R.onR ? pr.r - 6 : W - 6 - pr.l)); size(e, i, bn, full); // below the primary, if enough of it shows there
+        if (R.lo - under >= Math.min(e.offsetHeight, 148)) { size(e, i, bn, R.lo - under); w = e.offsetWidth; put(e, R.onR ? pr.r - w : pr.l, under); under += e.offsetHeight + 6; ok = true; }
+        else if (shGet(t, 'w', i) == null) n = ord[i].w;
+      } else if (d.d === 'other' && !row) { size(e, i, n, R.lo - oth); w = e.offsetWidth; var ox = R.onR ? 6 : W - 6 - w; if (R.onR ? ox + w < pr.l : ox > pr.r) { put(e, ox, oth); oth += e.offsetHeight + 6; ok = true; } }
+      if (ok) return;
+      var c = Math.min(n, cols(room)); if (c < Math.min(n, min === 3 ? 3 : n > 2 ? 2 : 1)) { c = Math.min(n, cols(W - 12 - (row ? 0 : pr.r - pr.l + 6))); side = null; } // no room beside: over the one there
+      size(e, i, Math.max(min, c), row ? bottom - R.hi : full); w = e.offsetWidth;
+      var x = side == null ? (R.onR ? 6 : W - 6 - w) : R.onR ? side - w : side, h = e.offsetHeight; x = Math.max(6, Math.min(W - 6 - w, x));
+      put(e, x, row ? Math.max(R.hi, bottom - h) : Math.max(R.hi, Math.min(top, bottom - h))); side = R.onR ? x - 6 : x + w + 6;
+    });
+  }
+  function shOpen(i) { SH.pv = 0; if (window.QNUsage) QNUsage.layout('shelf:' + SH.t, { n: i + 1 }); SH.open = i; shRender(); }
+  function shCloseLoose() { // a line is started: the shelf that isn't pinned goes (only taken off the screen; nothing is made again)
+    var i = SH.open; SH.open = 0; SH.pv = 0; shPop(null); if (!i || shGet(SH.t, 'pin', i)) return;
+    var e = SH.els[i]; if (e) { e.remove(); SH.els[i] = null; } var a = $('penOpts').querySelector('[data-sharr="' + (i + 1) + '"]'); if (a) a.setAttribute('aria-pressed', 'false');
+  }
+  function shDraws(e) { // does this touch on the page start a line (or a shape, a rub…) with the tool in hand?
+    var t = PREF.tool; if (!{ pen: 1, fill: 1, erase: 1, nudge: 1, curve: 1, artboard: 1, link: 1, text: 1, vector: 1 }[t] || (t === 'vector' && INKOPT.vector.m === 'node')) return false;
+    return e.pointerType !== 'touch' || PREF.finger === 'draw' || (!PREF.penSeen && PREF.finger !== 'scroll');
+  }
+  function shFmt(ed) { // the caret moved: Type's buttons show what is on there (nothing is made again)
+    if (SH.t !== 'type' || !SH.map || !shOn()) return; SH.sig = '';
+    for (var k in SH.map) if (k.indexOf('tf:') === 0) { var f = k.slice(3), b = SH.map[k]; b.classList.remove('dim'); b.removeAttribute('aria-disabled'); if (FMT_STATE[f]) b.setAttribute('aria-pressed', String(!!FMT_STATE[f](ed))); }
+    var a = ed.getAttributes('textStyle'), z = SH.map['tf:size'], fo = SH.map['tf:font'];
+    if (z && z.className === 'shtx big') z.innerHTML = '<b>' + (parseInt(a.fontSize, 10) || 17) + '</b>';
+    if (fo && fo.className === 'shtx') { var ff = a.fontFamily || '', fn = (allFonts().filter(function (x) { return x[0] === ff; })[0] || ['', 'Sans'])[1].replace(' (standard)', ''); fo.innerHTML = '<b><span style="font-family:' + esc(ff || 'var(--font)') + '">' + esc(fn) + '</span></b>'; }
+  }
+  // A slider on a narrow shelf is a button with its number: drag it (up is more), or tap it for a full slider beside it.
+  function shPop(l) {
+    var o = $('tools').querySelector('.shpop'); if (o) o.remove(); if (!l) return;
+    var src = l.querySelector('input'), p = document.createElement('div'), r = l.getBoundingClientRect(), W = innerWidth, w = Math.min(230, W - 16); p.className = 'shpop'; p._for = l;
+    p.innerHTML = '<span>' + esc(l.dataset.nm) + '</span><b></b><input type="range" min="' + src.min + '" max="' + src.max + '" step="' + (src.step || 1) + '" aria-label="' + esc(l.dataset.nm) + '">';
+    var i = p.querySelector('input'); i.value = src.value; p.querySelector('b').textContent = shVal(src); $('tools').appendChild(p);
+    p.style.width = w + 'px'; p.style.left = Math.round(Math.max(8, Math.min(W - w - 8, r.left > W / 2 ? r.left - w - 10 : r.right + 10))) + 'px'; p.style.top = Math.round(Math.max(8, Math.min(innerHeight - shKb() - p.offsetHeight - 8, r.top + r.height / 2 - p.offsetHeight / 2))) + 'px';
+    function go(e, kind) { e.stopPropagation(); var to = p._for.querySelector('input'); to.value = i.value; shFire(to, kind); p.querySelector('b').textContent = shVal(to); }
+    i.addEventListener('input', function (e) { go(e, 'input'); }); i.addEventListener('change', function (e) { go(e, 'change'); });
+  }
+  function shFire(i, kind) { i.dispatchEvent(new Event(kind, { bubbles: true })); }
+  (function () {
+    var card = $('penOpts'), hold = 0, held = false, sl = null, hov = 0, quiet = false;
+    card.addEventListener('input', function (e) { SH.sig = ''; var l = e.target.closest('.shs'); if (l) shSync(l); });
+    card.addEventListener('change', function (e) { if (e.target.dataset.k) savePref(); });
+    card.addEventListener('click', function (e) {
+      if (!card.classList.contains('shv')) return;
+      if (quiet) { quiet = false; e.stopPropagation(); e.preventDefault(); return; }
+      if (e.target.closest('.sh1 .shs')) e.preventDefault(); // (a label would pass the tap to its hidden slider)
+      var b = e.target.closest('button'); if (!b) return; var t = SH.t;
+      if (b.dataset.sharr) { e.stopPropagation(); var i = +b.dataset.sharr - 1; if (SH.els[i] && !SH.pv) { if (shGet(t, 'pin', i)) shSet(t, 'pin', i, null); shOpen(0); } else shOpen(i); return; }
+      if (b.hasAttribute('data-shpin')) { e.stopPropagation(); var j = +b.closest('.shelf').dataset.sh, on = !shGet(t, 'pin', j); shSet(t, 'pin', j, on ? 1 : null); SH.open = on ? (SH.open === j ? 0 : SH.open) : j; return shRender(); }
+      if (b.hasAttribute('data-shmenu')) { e.stopPropagation(); return shMenu(b); }
+      if (b.hasAttribute('data-shadd')) { e.stopPropagation(); return shAdd(); }
+      if (b.hasAttribute('data-sharrok')) { e.stopPropagation(); return shArrange(false); }
+      if (SH.arr && b.closest('.shbd')) { e.stopPropagation(); e.preventDefault(); return; }
+      if (b.dataset.shcol) { e.stopPropagation(); return colourPop(b, shTarget(b.dataset.shcol, b)); }
+    });
+    // Hold an arrow (or hover over it with a pen or mouse): that shelf shows for as long as you hold.
+    function look(i) { if (SH.pv === i || SH.els[i]) return; SH.pv = i; shRender(); }
+    function unlook() { if (!SH.pv) return; SH.pv = 0; shRender(); }
+    card.addEventListener('pointerdown', function (e) {
+      quiet = false; clearTimeout(hov); if (!card.classList.contains('shv')) return;
+      if (S.canvas && S.canvas.active() && e.target.closest('.shelf') && !e.target.closest('input[type=number]')) e.preventDefault(); // the keyboard stays while a shelf is used
+      var a = e.target.closest('[data-sharr]'), l = !SH.arr && e.target.closest('.sh1 .shs, .shrow .shs');
+      if (a && !SH.arr) { held = false; clearTimeout(hold); var i = +a.dataset.sharr - 1; hold = setTimeout(function () { held = true; look(i); }, 320); var pid = e.pointerId;
+        var end = function (ev) { if (ev.pointerId !== pid) return; document.removeEventListener('pointerup', end, true); document.removeEventListener('pointercancel', end, true); clearTimeout(hold); if (held) { held = false; quiet = ev.type === 'pointerup' && !!(ev.target.closest && ev.target.closest('.shelf')); unlook(); } else if (SH.pv) SH.pv = 0; };
+        document.addEventListener('pointerup', end, true); document.addEventListener('pointercancel', end, true); return; }
+      if (!l) return;
+      var inp = l.querySelector('input'); sl = { l: l, i: inp, id: e.pointerId, x: e.clientX, y: e.clientY, v: +inp.value, on: false, sc: !!l.closest('.shsc') }; try { l.setPointerCapture(e.pointerId); } catch (x) {}
+    });
+    card.addEventListener('pointermove', function (e) {
+      if (!sl || e.pointerId !== sl.id) return;
+      var dx = e.clientX - sl.x, dy = sl.y - e.clientY; if (!sl.on) { if (Math.hypot(dx, dy) < 7) return; sl.on = true; shPop(null); sl.ax = Math.abs(dx) > Math.abs(dy); sl.l.classList.add('drag'); }
+      var i = sl.i, sp = +i.max - +i.min, v = sl.v + (sl.ax ? dx : dy) / 170 * sp, st = +i.step || 1; v = Math.max(+i.min, Math.min(+i.max, Math.round(v / st) * st)); if (+i.value !== v) { i.value = v; shFire(i, 'input'); }
+    });
+    function slEnd(e) { if (!sl || e.pointerId !== sl.id) return; var s = sl; sl = null; s.l.classList.remove('drag'); if (s.on) { quiet = e.type === 'pointerup'; setTimeout(function () { quiet = false; }, 60); shFire(s.i, 'change'); } else if (e.type === 'pointerup') { var o = $('tools').querySelector('.shpop'); shPop(o && o._for === s.l ? null : s.l); } }
+    card.addEventListener('pointerup', slEnd); card.addEventListener('pointercancel', slEnd);
+    card.addEventListener('pointerover', function (e) { if (e.pointerType === 'touch' || e.buttons || SH.arr) return; var a = e.target.closest('[data-sharr]'); if (!a) return; clearTimeout(hov); hov = setTimeout(function () { look(+a.dataset.sharr - 1); }, 300); });
+    card.addEventListener('pointerout', function (e) { if (e.pointerType === 'touch') return; var a = e.target.closest('[data-sharr]'); if (!a || (e.relatedTarget && a.contains(e.relatedTarget))) return; clearTimeout(hov); if (!e.buttons) unlook(); });
+    document.addEventListener('pointerdown', function (e) { var o = $('tools').querySelector('.shpop'); if (o && !o.contains(e.target) && !o._for.contains(e.target)) o.remove(); }, true);
+    if (window.visualViewport) { var vt = 0, vf = function () { cancelAnimationFrame(vt); vt = requestAnimationFrame(function () { if (shOn() && $('tools').classList.contains('opts')) shPlace(); }); }; visualViewport.addEventListener('resize', vf); addEventListener('resize', function () { setTimeout(vf, 200); }); }
+    // ---- Moving a shelf by its name (the primary by its •••), resizing it by its corner, arranging its buttons ----
+    card.addEventListener('pointerdown', function (e) {
+      if (!card.classList.contains('shv') || SH.drag) return;
+      var sh = e.target.closest('.shelf'); if (!sh) return; var i = +sh.dataset.sh, rs = e.target.closest('.shrs'), hd = !rs && !SH.arr && !e.target.closest('[data-shpin]') && (e.target.closest('.shhd') || e.target.closest('[data-shmenu]')), cell = SH.arr && !rs && e.target.closest('.shbd [class^=sh]:not(.shg)');
+      if (cell && !cell.matches('.shc, .shs, .shn, .shtx, .shw, .shgr')) cell = cell.closest('.shc, .shs, .shn, .shtx, .shw, .shgr');
+      if (!rs && !hd && !cell) return; if (shRow() && !cell) return;
+      var r = sh.getBoundingClientRect(), D = SH.drag = { k: rs ? 'size' : cell ? 'cell' : 'move', sh: sh, i: i, id: e.pointerId, x: e.clientX, y: e.clientY, r: r, on: false, cell: cell, n: Math.round((r.width - 10) / 44) };
+      if (rs || cell) e.preventDefault(); if (cell) e.stopPropagation();
+      document.addEventListener('pointermove', mv, true); document.addEventListener('pointerup', up, true); document.addEventListener('pointercancel', up, true);
+    }, true);
+    function zones(D) { // where a shelf fits: beside the primary, below it, along the other side
+      var R = shRoom(), p = SH.els[0].getBoundingClientRect(), z = [], w = D.r.width, h = D.r.height, bx = R.onR ? p.left - 6 - w : p.right + 6, ow = Math.min(w, 98);
+      z.push(['beside', bx, p.top, w, Math.min(h, R.lo - p.top)]);
+      if (R.lo - R.hi - p.height >= 156) { var bw = Math.min(274, R.onR ? p.right - 6 : R.W - 6 - p.left), by = Math.min(p.bottom + 6, R.lo - 188); z.push(['below', R.onR ? p.right - bw : p.left, by, bw, R.lo - by]); }
+      z.push(['other', R.onR ? 6 : R.W - 6 - ow, R.hi, ow, Math.min(h, (R.lo - R.hi) * 0.6)]);
+      return z.filter(function (q) { return q[1] >= 0 && q[1] + q[3] <= R.W + 1; });
+    }
+    function mv(e) {
+      var D = SH.drag; if (!D || e.pointerId !== D.id) return; var dx = e.clientX - D.x, dy = e.clientY - D.y, t = SH.t;
+      if (!D.on) { if (Math.hypot(dx, dy) < (D.k === 'size' ? 3 : 8)) return; D.on = true; clearTimeout(hold); document.documentElement.classList.add('sh-drag'); shPop(null); try { D.sh.setPointerCapture(D.id); } catch (x) {}
+        if (D.k === 'move' && D.i) { D.z = zones(D).map(function (q) { var b = document.createElement('div'); b.className = 'shzone'; b.textContent = { beside: 'Beside', below: 'Below', other: 'Other side' }[q[0]]; b.style.cssText = 'left:' + q[1] + 'px;top:' + q[2] + 'px;width:' + q[3] + 'px;height:' + q[4] + 'px'; $('tools').insertBefore(b, card); return { k: q[0], b: b, r: q }; }); }
+        if (D.k === 'move') D.sh.classList.add('lift');
+        if (D.k === 'cell') { D.g = D.cell.cloneNode(true); D.g.className += ' ghost'; D.g.style.width = D.cell.offsetWidth + 'px'; $('tools').appendChild(D.g); D.cell.classList.add('from'); } }
+      e.preventDefault(); e.stopPropagation();
+      if (D.k === 'size') {
+        var n = Math.max(1, Math.min(Math.floor((innerWidth - 22) / 44), Math.round(D.n + (D.sh.classList.contains('shr') ? -dx : dx) / 44))), h = Math.round(D.r.height + dy);
+        if (n !== D.ln) { D.ln = n; shDev(t, true).w = Object.assign({}, shDev(t).w, (function () { var o = {}; o[D.i] = n; return o; })()); }
+        var hs = Object.assign({}, shDev(t).h); hs[D.i] = Math.max(120, h); shDev(t, true).h = hs; shPlace();
+      } else if (D.k === 'move') {
+        D.sh.style.left = Math.round(Math.max(2, Math.min(innerWidth - D.r.width - 2, D.r.left + dx))) + 'px'; D.sh.style.top = Math.round(Math.max(2, Math.min(innerHeight - 40, D.r.top + dy))) + 'px';
+        if (D.z) { D.hot = null; D.z.forEach(function (z) { var q = z.r, on = !D.hot && e.clientX >= q[1] - 8 && e.clientX <= q[1] + q[3] + 8 && e.clientY >= q[2] - 8 && e.clientY <= q[2] + q[4] + 8; z.b.classList.toggle('on', on); if (on) D.hot = z.k; }); }
+      } else {
+        D.g.style.left = e.clientX - D.cell.offsetWidth / 2 + 'px'; D.g.style.top = e.clientY - 30 + 'px';
+        var el = document.elementFromPoint(e.clientX, e.clientY), ar = el && el.closest && el.closest('[data-sharr]'), bd = el && el.closest && el.closest('.shelf'), c = el && el.closest && el.closest('.shbd .shc, .shbd .shs, .shbd .shn, .shbd .shtx, .shbd .shw, .shbd .shgr');
+        clearTimeout(D.ot); if (ar) { var ai = +ar.dataset.sharr - 1; if (!SH.els[ai]) D.ot = setTimeout(function () { var cell0 = D.cell; SH.open = ai; shRender(); cell0.classList.add('from'); }, 380); }
+        [].forEach.call(card.querySelectorAll('.into'), function (x) { x.classList.remove('into', 'aft'); });
+        D.to = null; if (c && c !== D.cell) { var cr = c.getBoundingClientRect(), aft = c.classList.contains('shs') || +c.closest('.shelf').dataset.sh === 0 && SH.els[0].classList.contains('sh1') ? e.clientY > cr.top + cr.height / 2 : e.clientX > cr.left + cr.width / 2; c.classList.add('into'); if (aft) c.classList.add('aft'); D.to = { i: +c.closest('.shelf').dataset.sh, c: c, aft: aft }; }
+        else if (bd && !c && !ar) D.to = { i: +bd.dataset.sh, c: null };
+      }
+    }
+    function up(e) {
+      var D = SH.drag; if (!D || e.pointerId !== D.id) return; SH.drag = null; var t = SH.t;
+      document.removeEventListener('pointermove', mv, true); document.removeEventListener('pointerup', up, true); document.removeEventListener('pointercancel', up, true); document.documentElement.classList.remove('sh-drag');
+      if (!D.on) return; quiet = e.type === 'pointerup'; setTimeout(function () { quiet = false; }, 60); e.stopPropagation();
+      if (D.k === 'size') { var bd = D.sh.querySelector('.shbd'); if (D.sh.offsetHeight >= D.sh.offsetHeight - bd.offsetHeight + bd.scrollHeight - 2) shSet(t, 'h', D.i, null); else savePref(); if (window.QNUsage) QNUsage.layout('shelf-size:' + t, { n: D.i + 1 }); shPlace(); }
+      else if (D.k === 'move') {
+        (D.z || []).forEach(function (z) { z.b.remove(); }); D.sh.classList.remove('lift');
+        if (e.type === 'pointerup') { var r = D.sh.getBoundingClientRect(), H = innerHeight, W = innerWidth, at = D.hot ? { d: D.hot } : { x: Math.max(0, Math.min(1, (r.left - 6) / Math.max(1, W - 12 - r.width))), y: Math.max(0, Math.min(1, (r.top - 8) / Math.max(1, H - 16 - r.height))) };
+          var rl = shRoom().rail; if (!D.i && Math.abs(r.left - rl.right - 6) < 24 && Math.abs(r.top - rl.top) < 60) at = null; // the primary put back beside the rail
+          if (D.hot) { shDev('*', true).dock = { d: D.hot }; if (D.hot === 'below' || (shGet(t, 'w', D.i) && D.hot !== shDock(t, D.i).d)) shSet(t, 'w', D.i, null); }
+          shSet(t, 'at', D.i, at); if (window.QNUsage) QNUsage.layout('shelf-move:' + t, { to: D.hot || 'free' }); }
+        shPlace();
+      } else { clearTimeout(D.ot); if (D.g) D.g.remove(); D.cell.classList.remove('from'); [].forEach.call(card.querySelectorAll('.into'), function (x) { x.classList.remove('into', 'aft'); }); if (D.to && e.type === 'pointerup') shMove(D.cell, D.to); }
+    }
+    // Arranging: a control goes before or after another one, on the same shelf or another
+    function keyOf(el) { for (var k in SH.map) if (SH.map[k] === el) return k; return ''; }
+    function shMove(cell, to) {
+      var t = SH.t, k = keyOf(cell); if (!k) return; var ord = shOrder(t).map(function (s) { return { n: s.n, k: s.k.slice() }; });
+      ord.forEach(function (s) { var a = s.k.indexOf(k); if (a >= 0) s.k.splice(a, 1); });
+      var L = ord[to.i].k, at = L.length; if (to.c) { var q = keyOf(to.c); at = L.indexOf(q); if (at < 0) { // it came in as one of its kind (x:*): these get places of their own
+          var w = shWild(q), a2 = L.indexOf(w); if (a2 >= 0) { var ex = SH.items[to.i].map(function (x) { return x.k; }).filter(function (x) { return x !== k && shWild(x) === w && L.indexOf(x) < 0; }); L.splice.apply(L, [a2, 0].concat(ex)); } at = L.indexOf(q); } if (at < 0) at = L.length; else if (to.aft) at++; }
+      L.splice(at, 0, k); shPref().order[t] = ord; savePref(); if (window.QNUsage) QNUsage.layout('shelf-arrange:' + t, {}); shRender();
+    }
+  })();
+  function shAdd() { var t = SH.t, ord = shOrder(t).map(function (s) { return { n: s.n, k: s.k.slice() }; }); if (ord.length > 4) return; var n = 'My shelf', q = 1; while (ord.some(function (s) { return s.n === n; })) n = 'My shelf ' + (++q); ord.push({ n: n, k: [] }); shPref().order[t] = ord; savePref(); SH.open = ord.length - 1; shRender(); }
+  function shArrange(on) {
+    var t = SH.t; SH.arr = on ? t : null; shPop(null);
+    if (!on) { // a shelf with nothing on it goes; what was kept for the ones after it moves up with them
+      var o = shPref().order[t]; if (o) for (var i = o.length - 1; i > 0; i--) if (!o[i].k.length) { o.splice(i, 1); [].concat(Object.keys(shPref().dev).map(function (d) { return shPref().dev[d][t]; })).forEach(function (a) { if (a) ['w', 'h', 'pin', 'at'].forEach(function (f) { if (!a[f]) return; var b = {}; Object.keys(a[f]).forEach(function (x) { if (+x < i) b[x] = a[f][x]; else if (+x > i) b[x - 1] = a[f][x]; }); a[f] = b; }); }); }
+      savePref(); SH.open = 0; SH.els.forEach(function (e) { if (e) e.remove(); }); SH.els = [];
+    }
+    shRender();
+  }
+  function shReset() { var t = SH.t, p = shPref(); delete p.order[t]; Object.keys(p.dev).forEach(function (d) { delete p.dev[d][t]; delete p.dev[d]['*']; }); savePref(); SH.open = 0; SH.arr = null; SH.els.forEach(function (e) { if (e) e.remove(); }); SH.els = []; shRender(); }
+  function shMenu(b) {
+    popAt(b, '<div class="shmenu"><b>' + esc(SH.title) + '</b>' + (SH.help ? '<p>' + SH.help + '</p>' : '') + '<p>' + (SH.none ? '' : 'Hold a button to see its name. ') + (shOrder(SH.t).length > 1 ? 'Hold an arrow to look at its shelf. ' : '') + 'Move a shelf by its name (this one by its •••); pull its corner to resize it.</p></div>' +
+      (SH.t === 'voice' ? '<button type="button" data-v="info">How voice notes work</button>' : '') + (SH.none ? '' : '<button type="button" data-v="arr">Arrange buttons</button>') + '<button type="button" data-v="reset">Reset these shelves</button><button type="button" data-v="side">Tools to the other side</button><button type="button" data-v="close">Close the shelves</button>', function (x) {
+      var v = x.dataset.v; $('pop').classList.add('hidden');
+      if (v === 'arr') shArrange(true); else if (v === 'reset') shReset(); else if (v === 'side') shSide(); else if (v === 'close') showOpts(false); else if (v === 'info') voiceSub('info');
+    });
+  }
+  function shSide() { // the rail (and its shelves with it) to the other edge of the screen
+    if ((PREF.tl || 'rail') === 'ws') { var it = mvItems().filter(function (x) { return x.k === 'wscol'; })[0]; if (it) { var r = it.m.getBoundingClientRect(), k = mvShare(it.m, r.left, r.top); mvSave(it, { x: (r.left + r.right) / 2 > innerWidth / 2 ? 0 : 1, y: k.y }); mvApply(); } }
+    else setSide(!$('tools').classList.contains('left'));
+    placeOpts();
+  }
+  // What a colour button changes, for the Colours card: where its colour comes from, and where a chosen one goes.
+  function shTarget(k, b) {
+    function dot(c) { var d = $('penOpts').querySelector('[data-shcol="' + k + '"] .shd'); if (d) { d.classList.toggle('none', !c); d.style.setProperty('--c', c === 'ink' ? 'var(--ink)' : c); } }
+    if (k.indexOf('@v.') === 0) { var vk = k.slice(3), cur = b.dataset.cur || ''; return { k: k, get: function () { return cur; }, set: function (c, done) { cur = c; dot(c); if (S.canvas) S.canvas.ink().vecSet(vk, c, 'card', done ? 'change' : 'input'); } }; }
+    var o = k.slice(1); return { k: k, get: function () { return INKOPT[o].c; }, set: function (c, done) { INKOPT[o].c = c; dot(c); if (done) { applyInk(); savePref(); setTool(PREF.tool); } else inkSoon(); } };
+  }
+  function shSig(t, html) { // what the shelves would show (the headings and help texts aside)
+    var v = S.vecSt || {}, c = S.curveSt || {}; return t + '|' + !!v.editing + !!v.build + !!c.editing + !!c.building + '|' + html.replace(/<div class="olabel">[^<]*<\/div>|<span class="where"[^>]*>.*?<\/span>/g, '');
+  }
+  function shScroll() { SH.scr = {}; SH.els.forEach(function (e, i) { if (e && e.isConnected) { var b = e.querySelector('.shbd'); if (b.scrollTop || b.scrollLeft) SH.scr[i] = b.scrollTop || b.scrollLeft; } }); } // where each shelf was scrolled to, before the card is made again
   // ---------- Tool layouts (3.31): Rail, Wheel, Pucks, Pen first ----------
   // The same tools and settings cards, laid out four ways (Settings › Look › Tool layout), and each fitted to the
   // screen: phone upright / sideways, tablet upright / sideways, computer. Everything lives inside #tools, so the
@@ -2854,7 +3529,7 @@
   function colourPopKey() { return INKOPT[PREF.tool] && 'c' in INKOPT[PREF.tool] ? PREF.tool : 'pen'; }
   function myPalette() { var P = palState(); return P.mine.filter(function (m) { return m.id === P.sel; })[0] || null; }
   function fillColourPop(p) {
-    var P = palState(), cur = INKOPT[colourPopKey()].c, mp = myPalette(), built = PALETTES.filter(function (x) { return x[0] === P.sel; })[0];
+    var P = palState(), cur = cpCur(), mp = myPalette(), built = PALETTES.filter(function (x) { return x[0] === P.sel; })[0];
     if (!mp && !built) { P.sel = 'basic'; built = PALETTES[0]; }
     var edit = !!(S.palEdit && mp), list = mp ? mp.c : built[2];
     function sw(c, attr, cls) { return '<button type="button" class="tl-sw2' + (cls || '') + '" ' + attr + '="' + c + '" aria-pressed="' + (c === cur) + '" aria-label="' + (edit ? 'Remove colour ' : 'Colour ') + c + '" style="background:' + (c === 'ink' ? 'var(--ink)' : c) + '"></button>'; }
@@ -2893,7 +3568,7 @@
     return '#' + [f(5), f(3), f(1)].map(function (x) { return ('0' + Math.round(x * 255).toString(16)).slice(-2); }).join('');
   }
   function cpHsv() { // the colour being chosen (kept while dragging, so the hue doesn't jump on greys)
-    var hx = cpHex(INKOPT[colourPopKey()].c);
+    var hx = cpHex(cpCur());
     if (!S.cp || S.cp.hx !== hx) S.cp = { hx: hx, hsv: hex2hsv(hx) };
     return S.cp.hsv;
   }
@@ -2928,10 +3603,11 @@
   function cpSq(W) { var ri = W / 2 - 18, s0 = Math.floor(ri * Math.SQRT2) - 6; return [Math.round(W / 2 - s0 / 2), Math.round(W / 2 - s0 / 2), s0, s0]; }
   function cpSet(p, hsv, done) { // a colour chosen in a picker: the tool follows at once (one frame at a time); kept when the finger lifts
     var k = colourPopKey(), hx = hsv2hex(hsv[0], hsv[1], hsv[2]);
-    S.cp = { hx: hx, hsv: hsv }; INKOPT[k].c = hx;
+    S.cp = { hx: hx, hsv: hsv }; if (!S.cpT) INKOPT[k].c = hx;
     var now = p.querySelector('.tl-cpnow'); if (now) now.style.background = hx;
     var hi = p.querySelector('[data-cphex]'); if (hi && document.activeElement !== hi) hi.value = hx;
     cpDraw(p);
+    if (S.cpT) { if (done) { S.cpT.set(hx, true); noteColour(hx); savePref(); fillColourPop(p); } else if (!S.cpRaf) S.cpRaf = requestAnimationFrame(function () { S.cpRaf = 0; if (S.cpT && S.cp) S.cpT.set(S.cp.hx, false); }); return; }
     if (!S.cpRaf) S.cpRaf = requestAnimationFrame(function () { S.cpRaf = 0; applyInk(); if (typeof tlRefresh === 'function') tlRefresh(); });
     if (done) { colourPicked(hx); noteColour(hx); savePref(); var keep = p.querySelector('[data-cp]').dataset.cp; fillColourPop(p); if (keep === 'sliders') { /* rebuilt with the new gradients */ } }
   }
@@ -2966,12 +3642,12 @@
     });
     p.addEventListener('change', function (e) {
       if (e.target.closest('[data-cps]')) { cpSet(p, cpHsv(), true); return; }
-      if (e.target.hasAttribute('data-cphex')) { var t = e.target.value.trim().toLowerCase(); if (!/^#/.test(t)) t = '#' + t; if (/^#[0-9a-f]{3}$/.test(t)) t = '#' + t[1] + t[1] + t[2] + t[2] + t[3] + t[3]; if (hexOk(t)) { S.cp = null; cpSet(p, hex2hsv(t), true); } else e.target.value = cpHex(INKOPT[colourPopKey()].c); }
+      if (e.target.hasAttribute('data-cphex')) { var t = e.target.value.trim().toLowerCase(); if (!/^#/.test(t)) t = '#' + t; if (/^#[0-9a-f]{3}$/.test(t)) t = '#' + t[1] + t[1] + t[2] + t[2] + t[3] + t[3]; if (hexOk(t)) { S.cp = null; cpSet(p, hex2hsv(t), true); } else e.target.value = cpHex(cpCur()); }
     });
   }
   function paletteSheet(mp) {
     var P = palState();
-    function refresh() { var pp = $('tools').querySelector('.tl-colpop'); if (pp) fillColourPop(pp); }
+    function refresh() { var pp = document.querySelector('.tl-colpop'); if (pp) fillColourPop(pp); }
     openSheet('<form><h2>' + (mp ? 'Rename palette' : 'New palette') + '</h2><p>A palette is a row of colours you choose. It stays on this device.</p>' +
       '<input type="text" name="pn" value="' + esc(mp ? mp.name : '') + '" maxlength="30" autocapitalize="sentences" placeholder="Palette name" required autofocus><div class="err"></div>' +
       '<div class="row"><button class="primary" type="submit">' + (mp ? 'Save' : 'Create') + '</button>' + (mp ? '<button type="button" data-act="pdel">Delete palette</button>' : '') + '<button type="button" data-act="close">Cancel</button></div></form>',
@@ -2983,10 +3659,13 @@
         savePref(); closeSheet(); refresh();
       });
   }
-  function colourPop(anchor) {
-    var old = $('tools').querySelector('.tl-colpop'); if (old) { old.remove(); return; }
-    oneCard('col'); S.palEdit = false;
-    var p = tlAdd('', 'tl-colpop'); S.cp = null; fillColourPop(p); cpWire(p);
+  // (3.79) T: what the colour is for, when it isn't the tool in hand's own: { k, get(), set(colour, done) } (a shelf's colour
+  // button, a path's stroke or fill, the page, the words picked). Without T it works as before.
+  function cpCur() { return S.cpT ? S.cpT.get() : INKOPT[colourPopKey()].c; }
+  function colourPop(anchor, T) {
+    var old = document.querySelector('.tl-colpop'), kk = T ? T.k : ''; if (old) { old.remove(); if (old._k === kk) return; }
+    if (T) { $('pop').classList.add('hidden'); if (!$('layersPanel').classList.contains('hidden')) { $('layersPanel').classList.add('hidden'); layersBtn(); } } else oneCard('col'); S.palEdit = false;
+    var p = tlAdd('', 'tl-colpop'); S.cp = null; S.cpT = T || null; p._k = kk; if (T) p.classList.add('for'); fillColourPop(p); cpWire(p);
     p.addEventListener('change', function (e) {
       if (!e.target.hasAttribute('data-palsel')) return;
       var v = e.target.value, P = palState(), mp = myPalette();
@@ -2994,19 +3673,27 @@
       P.sel = v; S.palEdit = false; savePref(); fillColourPop(p);
     });
     p.addEventListener('click', function (e) {
-      var b = e.target.closest('button'); if (!b || b.hasAttribute('data-qc') || b.hasAttribute('data-wc')) return; // those two go on to the tools' own handler
+      var b = e.target.closest('button'); if (b && b.hasAttribute('data-qc') && S.cpT) { e.stopPropagation(); S.cpT.set(b.dataset.qc, true); noteColour(b.dataset.qc); savePref(); p.remove(); return; } // (3.79)
+      if (!b || b.hasAttribute('data-qc') || b.hasAttribute('data-wc')) return; // those two go on to the tools' own handler
       e.stopPropagation();
       var mp = myPalette();
       if (b.dataset.cpv) { palState().view = b.dataset.cpv; savePref(); fillColourPop(p); return; }
-      if (b.hasAttribute('data-eye')) { eyedrop(function (c) { setQuickColour(c); var a = $('tools').querySelector('[data-colpop]'); if (a && !$('tools').querySelector('.tl-colpop')) colourPop(a); }); return; }
-      if (b.hasAttribute('data-padd') && mp) { var cc = String(INKOPT[colourPopKey()].c).toLowerCase(); if (hexOk(cc) && mp.c.indexOf(cc) < 0 && mp.c.length < 40) { mp.c.push(cc); savePref(); } fillColourPop(p); return; }
+      if (b.hasAttribute('data-eye')) { eyedrop(function (c) { if (S.cpT) { S.cpT.set(c, true); noteColour(c); savePref(); fillColourPop(p); return; } setQuickColour(c); var a = $('tools').querySelector('[data-colpop]'); if (a && !document.querySelector('.tl-colpop')) colourPop(a); }); return; }
+      if (b.hasAttribute('data-padd') && mp) { var cc = String(cpCur()).toLowerCase(); if (hexOk(cc) && mp.c.indexOf(cc) < 0 && mp.c.length < 40) { mp.c.push(cc); savePref(); } fillColourPop(p); return; }
       if (b.hasAttribute('data-pedit')) { S.palEdit = !S.palEdit; fillColourPop(p); return; }
       if (b.hasAttribute('data-pdel') && mp) { mp.c = mp.c.filter(function (x) { return x !== b.dataset.pdel; }); if (!mp.c.length) S.palEdit = false; savePref(); fillColourPop(p); }
     });
     var a = anchor.getBoundingClientRect(), W = innerWidth, pw = Math.min(216, W - 16); // (3.57, #222) smaller
     p.style.width = pw + 'px';
     p.style.left = Math.round(a.left + a.width / 2 > W / 2 ? Math.max(8, a.left - pw - 10) : Math.min(W - pw - 8, a.right + 10)) + 'px';
-    p.style.top = Math.round(Math.max(60, Math.min(innerHeight - p.offsetHeight - 12, a.top - 40))) + 'px';
+    var kb = shKb(), vis = innerHeight - kb - 12; // (3.79) above the keyboard, and never taller than what shows
+    p.style.maxHeight = Math.max(160, vis - 8) + 'px'; p.style.overflowY = 'auto';
+    p.style.top = Math.round(Math.max(Math.min(60, vis - p.offsetHeight), Math.min(vis - p.offsetHeight, a.top - 40), 8)) + 'px';
+    if (anchor.closest('.sheet-back, .sheet, #sheet')) { document.body.appendChild(p); p.style.zIndex = 70; } // over the sheet it was opened from
+    if (T) setTimeout(function () { // a tap anywhere else puts it away
+      document.addEventListener('pointerdown', function out(e) { if (!p.isConnected) return document.removeEventListener('pointerdown', out, true); if (p.contains(e.target) || anchor.contains(e.target) || e.target.closest('.sheet form')) return; document.removeEventListener('pointerdown', out, true); p.remove(); }, true);
+    }, 0);
+    if (kb || S.typing) p.addEventListener('pointerdown', function (e) { if (e.target.closest('button')) e.preventDefault(); }); // words being coloured: the keyboard stays
   }
 
   // --- Pen first: a small palette of the last tools, and the tools come to your finger ---
@@ -3027,7 +3714,8 @@
   // kinds, colours, modes, guides, patterns, own tips. Everything else stays in the card (the middle button).
   function optButtons() {
     var sel = 'button[data-brush],button[data-sw],button[data-m],button[data-set],button[data-guide],button[data-pt],button[data-cs],button[data-pc]';
-    return [].slice.call($('penOpts').querySelectorAll(sel)).slice(0, 16).map(function (b) {
+    var raw = $('penOpts'); if (shOn() && S.rawCard) { raw = document.createElement('div'); raw.innerHTML = S.rawCard; } // (3.79) the card before its controls went on shelves
+    return [].slice.call(raw.querySelectorAll(sel)).slice(0, 16).map(function (b) {
       var c = b.cloneNode(true), sw = b.classList.contains('swatch');
       c.removeAttribute('id'); c.className = 'tl-op' + (sw ? ' sw' : '');
       if (!sw) { var t = (b.textContent || '').trim(); c.textContent = t.length > 9 ? t.slice(0, 8) + '…' : t; c.title = t; c.setAttribute('aria-label', t); }
@@ -3145,8 +3833,9 @@
     var b = e.target.closest && e.target.closest('button'); if (!b) return;
     var w = b.closest('.tl-wheel');
     if (w && w.classList.contains('mini')) { e.stopPropagation(); e.preventDefault(); w.classList.remove('mini'); return; }
-    if (b.dataset.qc) { e.stopPropagation(); setQuickColour(b.dataset.qc); var p = $('tools').querySelector('.tl-colpop'); if (p) p.remove(); return; }
-    if (b.hasAttribute('data-wc')) { e.stopPropagation(); var p2 = $('tools').querySelector('.tl-colpop'); if (p2) p2.remove(); closeRadial(); showOpts(!$('tools').classList.contains('opts')); return; }
+    if (b.dataset.qc && S.cpT && b.closest('.tl-colpop')) return; // (3.79) a colour for something else: the card itself sees to it
+    if (b.dataset.qc) { e.stopPropagation(); setQuickColour(b.dataset.qc); var p = document.querySelector('.tl-colpop'); if (p) p.remove(); return; }
+    if (b.hasAttribute('data-wc')) { e.stopPropagation(); var p2 = document.querySelector('.tl-colpop'); if (p2) p2.remove(); closeRadial(); showOpts(!$('tools').classList.contains('opts')); return; }
     if (b.hasAttribute('data-colpop')) { e.stopPropagation(); showOpts(false); colourPop(b); return; }
     if (b.hasAttribute('data-radial')) { e.stopPropagation(); if (TL.radial) { closeRadial(); return; } var r = b.getBoundingClientRect(); if (TL.dev === 'phone-l') openRadial(r.left + r.width / 2, r.top - 160, null, r); else openRadial(r.left - 170, r.top + r.height / 2, null, r); return; }
     if (b.closest('.tl-radial') && b.classList.contains('tl-op')) setTimeout(closeRadial, 0);
@@ -3171,6 +3860,7 @@
   applyLayout();
   document.addEventListener('pointerdown', function (e) {
     if (!$('tools').classList.contains('opts') || e.target.closest('#tools')) return;
+    if (shOn() && !S.cardAct) { if ((SH.open || SH.pv) && e.target.closest('#canvasHost') && !e.target.closest('.inkbar, .linkbar, .selbar, button') && shDraws(e)) requestAnimationFrame(shCloseLoose); return; } // (3.79) a line is started: the shelf that isn't pinned closes
     if (palMode() && !S.cardAct && $('penOpts').classList.contains('pal')) { // (3.75, #282) the palette stays while you draw; a Bar's pop-up closes
       if (S.palPop && palMode() === 'bar' && !e.target.closest('.selbar, .inkbar, .pop, #toast')) { S.palPop = false; palShow(); }
       return;
@@ -3192,7 +3882,7 @@
     if (b.dataset.tool) {
       if (b.dataset.tool === PREF.tool) return showOpts(!!S.cardAct || !$('tools').classList.contains('opts'));
       PREF.picked = b.dataset.tool; S.palPop = false; setTool(b.dataset.tool);
-      if (palMode()) { var pc = $('penOpts'); if (pc.querySelector('button:not([data-act]), input, select')) showOpts(true); else showOpts(false); return; } // (3.75, #282) one tap: sub-tools and settings
+      if (palMode()) { var pc = $('penOpts'); if (shOn() ? (SH.map ? !SH.none : /<(button|input)(?![^>]*data-act=)/.test(S.rawCard || '')) : pc.querySelector('button:not([data-act]), input, select')) showOpts(true); else showOpts(false); return; } // (3.75, #282) one tap: sub-tools and settings
       showOpts(false);
       if (!PREF.optsHint && $('penOpts').innerHTML) { PREF.optsHint = true; savePref(); toast('Tap the tool again for its settings.', null, null, 3000); }
       return;
@@ -3226,6 +3916,7 @@
     if (b.dataset.cact) { if (S.canvas) S.canvas.ink().curveAct(b.dataset.cact); return; }
     if (b.dataset.vk) { if (S.canvas) S.canvas.ink().vecSet(b.dataset.vk, b.dataset.vv, 'card', 'change'); return; } // (3.66) Stroke and fill, shape settings, Size and place
     if (b.dataset.vact) { if (S.canvas) S.canvas.ink().vectorAct(b.dataset.vact, b.dataset.v); return; } // (3.64) a dimmed one says what it needs
+    if (b.dataset.anyc != null) return colourPop(b, shTarget((b.dataset.anyv != null ? '@v.' : '@') + b.dataset.anyc, b)); // (3.79) any colour: the Colours card
     if (b.dataset.eyek) { var ek = b.dataset.eyek; eyedrop(function (c) { INKOPT[ek].c = c; noteColour(c); applyInk(); savePref(); setTool(PREF.tool); }); return; }
     if (b.dataset.sw) { INKOPT[b.dataset.sw].c = b.dataset.c; noteColour(b.dataset.c); applyInk(); savePref(); return setTool(PREF.tool); }
     if (b.dataset.pnew) { S.paperK = b.dataset.pnew; S.canvas.addPaper(b.dataset.pnew, b.dataset.pnew === 'sticky' ? (PREF.stickyC || STICKY_C[0]) : null); setTool(PREF.tool === 'paper' ? 'paper' : 'type'); showOpts(false); return; } // (3.77, #262) the card closes: the new paper is in view, ready to type on
@@ -3252,11 +3943,10 @@
   $('tools').addEventListener('input', function (e) {
     var t = e.target;
     if (t.dataset.vk) { if (S.canvas && t.type !== 'number') S.canvas.ink().vecSet(t.dataset.vk, t.value, 'card', 'input'); return; } // (3.66)
-    if (t.dataset.cc) { INKOPT[t.dataset.cc].c = t.value; applyInk(); savePref(); return; }
     if (t.dataset.k) { INKOPT[t.dataset.k][t.dataset.f] = +t.value / +t.dataset.scale; inkSoon(true); }
     if (t.dataset.cw != null && S.canvas) S.canvas.ink().curveWeight(Math.pow(10, +t.value / 50));
   });
-  $('tools').addEventListener('change', function (e) { if (e.target.dataset.vk) { if (S.canvas) S.canvas.ink().vecSet(e.target.dataset.vk, e.target.value, 'card', 'change'); return; } if (e.target.dataset.cc) { noteColour(e.target.value); savePref(); setTool(PREF.tool); } if (e.target.dataset.cw != null && S.canvas) S.canvas.ink().curveWeight(Math.pow(10, +e.target.value / 50), true); });
+  $('tools').addEventListener('change', function (e) { if (e.target.dataset.vk) { if (S.canvas) S.canvas.ink().vecSet(e.target.dataset.vk, e.target.value, 'card', 'change'); return; } if (e.target.dataset.cw != null && S.canvas) S.canvas.ink().curveWeight(Math.pow(10, +e.target.value / 50), true); });
 
   // ---------- Movable bars and cards (3.51, #137/#177) ----------
   // Every tool bar and card has a grip (the short line on its top, or on its left for a bar lying across) to move it,
@@ -3277,7 +3967,7 @@
     add('wslay', T.querySelector('.tl-wslayers')); add('wstop', T.querySelector('.tl-wstop'));
     add('pal', T.querySelector('.tl-pal'), null, 'flow');
     add('puckl', T.querySelector('.tl-pucks-l')); add('puckr', T.querySelector('.tl-pucks-r'));
-    add('card', $('penOpts'), null, 'box'); add('quick', $('toolQuick')); add('size', $('penQuick')); add('layers', $('layersPanel'), null, 'box'); add('history', $('histPanel'), null, 'box');
+    if (!shOn()) add('card', $('penOpts'), null, 'box'); add('quick', $('toolQuick')); add('size', $('penQuick')); add('layers', $('layersPanel'), null, 'box'); add('history', $('histPanel'), null, 'box');
     return out;
   }
   function mvShown(e) { var r = e.getBoundingClientRect(); return r.width && r.height && getComputedStyle(e).display !== 'none' ? r : null; }
@@ -3406,7 +4096,7 @@
         m.style.setProperty('--mvx', Math.round(nx) + 'px');
         m.style.setProperty('--mvy', Math.round(ny) + 'px');
         if (m === $('tools') && (PREF.tl || 'rail') === 'rail') m.classList.toggle('left', nx + b.width / 2 < W / 2);
-        if (!mvFree($('penOpts')) && $('tools').classList.contains('opts') && (PREF.tl || 'rail') !== 'rail') placeOpts();
+        if (!mvFree($('penOpts')) && $('tools').classList.contains('opts') && (shOn() || (PREF.tl || 'rail') !== 'rail')) placeOpts();
       } else if (it.z === 'flow') {
         var want = Math.abs(dx) > Math.abs(dy) ? (st.w + dx) / st.p[0] : st.n / Math.max(1, Math.round((st.h + dy - 40) / st.p[1]));
         st.cols = mvCols(it, want); mvSize(it, { c: st.cols }); g.classList.remove('mv-row');
@@ -3434,6 +4124,7 @@
     var tl = PREF.tl || 'rail'; if (window.QNUsage) QNUsage.layout('reset');
     if (PREF.mv) Object.keys(PREF.mv).forEach(function (k) { if (k.split('.')[0] === tl) delete PREF.mv[k]; });
     if (tl === 'wheel') delete PREF.wheelAt;
+    if (PREF.shelf && PREF.shelf.dev) Object.keys(PREF.shelf.dev).forEach(function (k) { if (k.split('.')[0] === tl) delete PREF.shelf.dev[k]; }); // (3.79) where the shelves were put and how wide (what is on them stays)
     savePref();
     mvItems().forEach(function (it) { it.m.classList.remove('mv-free'); it.g.classList.remove('mv-flow', 'mv-box'); });
     applyLayout();
@@ -3621,7 +4312,7 @@
     var Q = window.QNBg, B = Q.parse(S.cur && S.cur.page);
     var surf = Q.surfaceColour(B) || getComputedStyle(document.documentElement).getPropertyValue('--paper').trim();
     var sw = function (attr, list, cur, first) { return (first || '') + list.map(function (c) { return '<button type="button" class="swatch' + (cur === c ? ' on' : '') + '" ' + attr + '="' + c + '" style="background:' + c + '" aria-label="Colour ' + c + '"></button>'; }).join('') +
-      '<label class="swatch custom" aria-label="Any colour"><input type="color" ' + attr + '-any value="' + (/^#[0-9a-f]{6}$/i.test(cur || '') ? cur : '#888888') + '"></label>'; };
+      '<button type="button" class="swatch custom" data-bgany="' + attr + '" data-cur="' + (cur || '') + '" aria-label="Any colour (opens Colours)"></button>'; }; // (3.79) the Colours card, not the browser's box
     var html;
     if (kind === 'g') {
       html = '<h2>Grid</h2><div class="bgpick">' + '<button type="button" class="bgt' + (!B.g ? ' on' : '') + '" data-bgg=""><span class="bgsw" style="background:' + surf + '"></span><small>None</small></button>' +
@@ -3641,6 +4332,7 @@
       var b = e.target.closest('button'); if (!b) return;
       if (b.dataset.act === 'close') return closeSheet();
       var d = b.dataset;
+      if (d.bgany) { var line = d.bgany === 'data-bgc', cv = d.cur; colourPop(b, { k: d.bgany, get: function () { return cv || '#888888'; }, set: function (c) { if (c === 'ink') c = cpHex('ink'); cv = c; b.style.background = c; setBg(function (B) { if (line) B.gc = c; else { B.tc = c; if (!B.t) B.t = 'plain'; } }); } }); return; } // (3.79)
       if (d.bgg != null) setBg(function (B) { if (d.bgg) { B.g = d.bgg; delete B.gv; } else delete B.g; });
       else if (d.bgc != null) setBg(function (B) { if (d.bgc) B.gc = d.bgc; else delete B.gc; });
       else if (d.bgt != null) setBg(function (B) { if (d.bgt) { B.t = d.bgt; delete B.tv; } else { delete B.t; delete B.tc; } if (d.bgt === 'plain' && !B.tc) B.tc = '#f6f3ea'; });
@@ -3653,8 +4345,6 @@
       if (t.hasAttribute('data-bgs')) setBg(function (B) { B.gs = v; });
       if (t.hasAttribute('data-bgo')) setBg(function (B) { B.go = v; });
       if (t.hasAttribute('data-bgts')) setBg(function (B) { B.ts = v; });
-      if (t.hasAttribute('data-bgc-any')) setBg(function (B) { B.gc = t.value; });
-      if (t.hasAttribute('data-bgtc-any')) setBg(function (B) { B.tc = t.value; if (!B.t) B.t = 'plain'; });
     };
   }
   $('layersPanel').addEventListener('click', function (e) {
@@ -3888,7 +4578,7 @@
     function hide() { clearTimeout(dwellT); clearTimeout(hideT); hideT = 0; on = null; pend = null; tip.classList.add('hidden'); }
     function ownLabelShown() { var o = document.querySelectorAll('.inktip:not(.hidden)'); for (var i = 0; i < o.length; i++) if (o[i] !== tip) return true; return false; }
     function show(b) {
-      var t = nameOf(b); if (!t[0]) return hide();
+      var t = nameOf(b); if (!t[0] || b.dataset.sharr) return hide(); // (3.79) an arrow shows the shelf itself
       if (b.dataset.tip && ownLabelShown()) return; // the selection icons have a label of their own
       on = b; pend = null;
       nm.textContent = t[0].length > 90 ? t[0].slice(0, 87) + '…' : t[0]; ds.textContent = t[1].length > 150 ? t[1].slice(0, 147) + '…' : t[1];
@@ -3933,6 +4623,17 @@
       pb.addEventListener('click', function (e) { if (pbOn) { pbOn = false; e.stopImmediatePropagation(); e.preventDefault(); } }, true);
       pb.addEventListener('contextmenu', function (e) { e.preventDefault(); });
     }
+    // (3.79) The shelves have icons only: hold a button and its name shows; lifting then does nothing.
+    var shT = 0, shB = null, shAt = null, sc = $('penOpts');
+    sc.addEventListener('pointerdown', function (e) {
+      shB = null; clearTimeout(shT); if (!sc.classList.contains('shv') || sc.classList.contains('edit') || e.pointerType === 'mouse') return;
+      var b = e.target.closest('.shbd button, .shbd label'); if (!b) return; shAt = [e.clientX, e.clientY];
+      shT = setTimeout(function () { var t = b.dataset.nm ? [b.dataset.nm, 'Drag to change it, or tap for a slider'] : nameOf(b); if (!t[0]) return; shB = b; nm.textContent = t[0]; ds.textContent = t[1].length > 150 ? t[1].slice(0, 147) + '…' : t[1]; tip.classList.remove('hidden'); put(b); if (window.QNUsage) QNUsage.layout('names:hold'); }, 450);
+    });
+    sc.addEventListener('pointermove', function (e) { if (shAt && Math.hypot(e.clientX - shAt[0], e.clientY - shAt[1]) > 9) clearTimeout(shT); });
+    ['pointerup', 'pointercancel'].forEach(function (k) { sc.addEventListener(k, function () { clearTimeout(shT); shAt = null; if (shB) { clearTimeout(tapT); tapT = setTimeout(function () { tip.classList.add('hidden'); }, 900); setTimeout(function () { shB = null; }, 60); } }); });
+    sc.addEventListener('click', function (e) { if (shB) { shB = null; e.stopImmediatePropagation(); e.preventDefault(); } }, true);
+    sc.addEventListener('contextmenu', function (e) { if (sc.classList.contains('shv')) e.preventDefault(); });
     function recheck() { // gone only when the pointer has really left, for a moment
       if (pend && !near(pend)) { pend = null; clearTimeout(dwellT); }
       if (on && !near(on)) { if (!hideT) hideT = setTimeout(function () { hideT = 0; if (on && !near(on)) hide(); }, GRACE); }
@@ -3963,12 +4664,20 @@
   })();
 
   // ---------- Formatting bar ----------
+  // (3.79) While the Text tool's shelves show, they hold all of the bar: the bar stays away (on a phone the primary lies above the keys instead).
+  function fmtShelf() {
+    var off = !!S.typing && shOn() && PREF.tool === 'type' && !S.cardAct && $('tools').classList.contains('opts');
+    if ($('fmtBar').classList.contains('shoff') !== off) { $('fmtBar').classList.toggle('shoff', off); placeFmt(); }
+    document.documentElement.classList.toggle('sh-row', off && palPhone());
+  }
   function showFmt(on) {
+    var was = S.typing; S.typing = on; fmtShelf();
     $('fmtBar').classList.toggle('hidden', !on);
     $('menuFab').classList.toggle('lift', on); $('noteMenu').classList.toggle('lift', on); $('penQuick').classList.toggle('lift', on); $('toolQuick').classList.toggle('lift', on);
     $('viewCtl').classList.toggle('lift', on); $('viewMenu').classList.toggle('lift', on);
     if (!on) $('pop').classList.add('hidden');
     placeFmt();
+    if (!!was !== !!on && shOn() && SH.map && SH.t === 'type' && $('tools').classList.contains('opts')) { if (on) setTool('type'); else { SH.open = 0; shRender(); } } // the shelves show what is on in the box now
   }
   function placeFmt() { // keep the bar just above the on-screen keyboard
     var vv = window.visualViewport;
@@ -4009,6 +4718,7 @@
   };
   function updateFmt(ed) {
     if (!ed) return;
+    shFmt(ed); // (3.79)
     Array.prototype.forEach.call($('fmtBar').querySelectorAll('[data-f]'), function (b) {
       var f = FMT_STATE[b.dataset.f];
       if (f) b.setAttribute('aria-pressed', f(ed) ? 'true' : 'false');
@@ -4074,6 +4784,7 @@
   function txPlace(m, x) {
     var r = x.r.width || x.r.height ? x.r : x.pm.getBoundingClientRect(), w = m.offsetWidth, h = m.offsetHeight, vv = window.visualViewport, H = vv ? vv.height + vv.offsetTop : innerHeight;
     var left = Math.max(6, Math.min(innerWidth - w - 6, r.left + r.width / 2 - w / 2)), top = r.top - h - 12;
+    [$('fmtBar'), $('penOpts').querySelector('.shrow')].forEach(function (e) { var b = e && mvShown(e); if (b) H = Math.min(H, b.top); }); // (3.79) never over the buttons above the keys
     if (top < 60) top = Math.min(H - h - 6, r.bottom + 30); // below, past the handles
     m.style.left = left + 'px'; m.style.top = top + 'px';
   }
@@ -4155,19 +4866,17 @@
         });
         return;
       case 'color':
-        popAt(b, ['#c0392b', '#d9822b', '#2f855a', '#2b6cb0', '#7e57c2', '#8a8a8a'].map(function (x) { return '<button class="swatch" data-v="' + x + '" style="background:' + x + '" aria-label="Text colour"></button>'; }).join('') +
-          '<button class="swatch none" data-v="" aria-label="Default colour" title="Default colour"></button>', function (p) {
-          if (p.dataset.v) chain().setColor(p.dataset.v).run(); else chain().unsetColor().run();
-          $('pop').classList.add('hidden');
-        });
+        // (3.79) the Colours card: any colour for the words; its first swatch (ink) is the text's own colour again
+        var wc = ed.getAttributes('textStyle').color || 'ink', wf = ed.state.selection.from, wt = ed.state.selection.to; // (typing a colour code takes the caret away: the words picked are picked again)
+        colourPop(b, { k: 'words', get: function () { return wc; }, set: function (x, done) { if (!done) return; wc = x; var cw = quiet ? chain() : ed.chain().focus().setTextSelection({ from: wf, to: wt }); if (x && x !== 'ink') cw.setColor(x).run(); else cw.unsetColor().run(); } });
         return;
       case 'font':
         // With nothing selected, the font goes on the whole text box.
         var FONTS = allFonts();
         popAt(b, FONTS.map(function (f) { return '<button data-v="' + esc(f[0]) + '" style="font-family:' + esc(f[2]) + ';font-size:16px">' + f[1] + '</button>'; }).join(''), function (p) {
-          var chain = chain();
-          if (ed.state.selection.empty) chain = chain.selectAll();
-          if (p.dataset.v) chain.setFontFamily(p.dataset.v).run(); else chain.unsetFontFamily().run();
+          var ch = chain();
+          if (ed.state.selection.empty) ch = ch.selectAll();
+          if (p.dataset.v) ch.setFontFamily(p.dataset.v).run(); else ch.unsetFontFamily().run();
           $('pop').classList.add('hidden');
         });
         return;
@@ -4179,14 +4888,14 @@
           '<button data-v="up" aria-label="Bigger">+</button><button data-v="set" class="primary">Set</button></span>', function (p) {
           var v = p.dataset.v, inp = $('fsIn');
           if (v === 'up' || v === 'dn') { inp.value = Math.max(6, Math.min(400, (+inp.value || 16) + (v === 'up' ? 2 : -2))); v = 'set'; }
-          var chain = chain();
+          var ch = chain();
           if (v === 'set') {
-            if (ed.state.selection.empty) chain = chain.selectAll();
-            chain.setFontSize(Math.max(6, Math.min(400, +inp.value || 16)) + 'px').run();
+            if (ed.state.selection.empty) ch = ch.selectAll();
+            ch.setFontSize(Math.max(6, Math.min(400, +inp.value || 16)) + 'px').run();
             if (p.dataset.v === 'set') $('pop').classList.add('hidden');
             return;
           }
-          if (v) chain.setFontSize(v).run(); else chain.unsetFontSize().run();
+          if (v) ch.setFontSize(v).run(); else ch.unsetFontSize().run();
           $('pop').classList.add('hidden');
         });
         $('pop').onpointerdown = null;
@@ -4997,6 +5706,7 @@
     if (S.cardAct === 'transcribe') return showOpts(false);
     if (!S.canvas) return;
     actCard('transcribe', ['Transcribe', transcribeCardHtml()]);
+    if (shOn() && !S.canvas.ink().clips().length) toast('No sound clip on this page yet. Add one with Add › Files from the device (in Board), then come back.', null, null, 5000); // (3.79) the card said it
   }
   function transcribeCardHtml() {
     var G = function (x) { return '<div class="grp">' + x + '</div>'; }, clips = S.canvas ? S.canvas.ink().clips() : [], e = tEng(), into = (PREF.voice || {}).tinto || 'new';
@@ -6002,9 +6712,9 @@
        ['ws', 'Workspaces', 'Write, Draw, Board, Talk or All: a row of buttons at the top, the workspace\'s tools on the left edge; one tap switches; Layers alone on the right; tap a tool again for its sub-tools in a small panel that scrolls']]
         .map(function (o) { return opt('tl', o[0], o[1], (PREF.tl || 'rail') === o[0], o[2]); }).join('') + '</div>' +
       '<p style="margin-top:10px !important">Palette (one tap on a tool opens its sub-tools and settings; try each)</p><div class="pick" style="margin:0">' +
-      [['beside', 'A · Beside the tools', 'settings in tabs under the sub-tools; ▾ folds it to the sub-tools'], ['sheet', 'B · Sheet at the bottom', 'on a phone, along the bottom within thumb reach; on a tablet as A'],
+      [['shelves', 'Shelves', 'narrow shelves beside the tools: the most used on the first, arrows for the rest; pin, move, resize and arrange them'], ['beside', 'A · Beside the tools', 'settings in tabs under the sub-tools; ▾ folds it to the sub-tools'], ['sheet', 'B · Sheet at the bottom', 'on a phone, along the bottom within thumb reach; on a tablet as A'],
        ['bar', 'C · Slim bar', 'the sub-tools in a bar; each group of settings pops up from its button'], ['off', 'As before', 'a small quick panel; tap the tool again for its card']]
-        .map(function (o) { return opt('pal', o[0], o[1], (PREF.palLay || 'beside') === o[0], o[2]); }).join('') + '</div>' +
+        .map(function (o) { return opt('pal', o[0], o[1], (PREF.palLay || 'shelves') === o[0], o[2]); }).join('') + '</div>' +
       '<p style="margin-top:10px !important">Full screen on this device (hides the phone\u2019s own top bar with the clock and battery too; a swipe in from the edge shows it for a moment)</p><div class="pick" style="margin:0">' +
         opt('fs', 'on', 'On', fsOn(), 'entered at your first tap after opening') + opt('fs', 'off', 'Off', !fsOn(), '') + '</div>' + // (3.76, item 9)
       '<p style="margin-top:10px !important">Android\u2019s own text menu (trial: Serendipity\u2019s own menu shows when you pick words; tell us whether Android\u2019s still shows beside it)</p><div class="pick" style="margin:0">' +
@@ -6176,6 +6886,8 @@
   var A = 'var(--accent)', Y = '#f2c94c', INKC = 'var(--ink)', MUT = 'var(--muted)', SOFT = 'var(--accent-soft)', SURF = 'var(--surface)', RULE = 'var(--rule)';
   function art(inner) { return '<svg viewBox="0 0 240 140" class="wn-art" aria-hidden="true">' + inner + '</svg>'; }
   var SLIDES = [
+    { t: 'Shelves: your tools beside the page, not over it', d: 'A tool now opens one narrow shelf with what you use most; the arrows at its foot open the rest, one at a time. Hold an arrow to look, pin a shelf to keep it. When you start a line, a shelf that isn\u2019t pinned closes. Hold a button for its name; drag a slider button up or down, or tap it. Drag a shelf by its name to put it below or on the other side, pull its corner to resize it, and \u2022\u2022\u2022 \u203a Arrange moves the buttons about. While you type on a phone, the Text shelf lies just above the keys. The bar of picked things stays where it is while you move them. Every colour button opens the Colours card. The old palettes are in Settings \u203a Look \u203a Palette.',
+      a: art('<rect x="26" y="18" width="24" height="104" rx="12" fill="' + INKC + '"/><rect x="56" y="18" width="28" height="104" rx="9" fill="' + SURF + '" stroke="' + INKC + '" stroke-width="2"/><rect x="60" y="23" width="20" height="18" rx="5" fill="' + SOFT + '"/><circle cx="70" cy="52" r="6" fill="' + A + '"/><circle cx="70" cy="71" r="3.500" fill="' + INKC + '"/><path d="M61 83h18" stroke="' + RULE + '" stroke-width="2"/><path d="M67 91l5 4-5 4M67 105l5 4-5 4" fill="none" stroke="' + A + '" stroke-width="2.500" stroke-linecap="round" stroke-linejoin="round"/><rect x="90" y="18" width="50" height="60" rx="9" fill="' + SURF + '" stroke="' + INKC + '" stroke-width="2" stroke-dasharray="5 4"/><path d="M98 36h34M98 50h34M98 64h20" stroke="' + MUT + '" stroke-width="3" stroke-linecap="round"/><path d="M112 112C134 78 154 124 172 92S204 70 216 46" fill="none" stroke="' + A + '" stroke-width="5" stroke-linecap="round"/>') },
     { t: 'Quicker back to your notes', d: 'Going back from a note, opening a folder and starting the app are much quicker when you have thousands of notes. The list shows at once and the little page pictures fill in a moment later, those on the screen first. Nothing looks or works differently otherwise.',
       a: art('<rect x="34" y="22" width="78" height="96" rx="10" fill="' + SURF + '" stroke="' + RULE + '" stroke-width="2"/><rect x="128" y="22" width="78" height="60" rx="10" fill="' + SURF + '" stroke="' + RULE + '" stroke-width="2"/><rect x="128" y="92" width="78" height="26" rx="10" fill="' + SOFT + '"/><path d="M44 96 C56 60 70 70 78 84 S96 100 102 58" fill="none" stroke="' + INKC + '" stroke-width="4" stroke-linecap="round"/><path d="M44 38h40M138 38h50M138 52h36" stroke="' + MUT + '" stroke-width="4" stroke-linecap="round"/><path d="M186 70l-18 0M174 62l-8 8 8 8" fill="none" stroke="' + A + '" stroke-width="4" stroke-linecap="round" stroke-linejoin="round"/>') },
     { t: 'Nudge grabs and pulls, pinch stays under your fingers', d: 'Nudge now holds what is under its circle when you touch down and it follows your pen all the way, in a round bend; another part of the same line close by stays put. Pinch and twist keep the page exactly under your fingers. In Vector \u203a Nodes a small bar stands beside the picked nodes. Paper: double tap empty space to add one, drag its name to move it. The tool rail turns into two columns when its tools don\u2019t fit, buttons are bigger on touch screens, and Settings has \u2715 and the names of its parts at the top. Hold a button on the bar of picked things to see its name.',
