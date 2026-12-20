@@ -399,6 +399,7 @@ try { (function () { var p = JSON.parse(localStorage.getItem('qn-pen') || '{}'),
   .card .ink-thumb { display: block; max-width: 100%; height: auto; margin-top: 6px; }
   .card .mini-page { display: block; width: 100%; height: auto; max-height: 320px; touch-action: pan-y; margin-top: 4px; border-radius: 8px; background: var(--paper); }
   .card .mini-page.off { content-visibility: auto; } /* (3.78, #285) pictures off the screen are not laid out or painted (their height comes from aspect-ratio) */
+  .card[data-bgk] .mini-page { background: transparent; } /* (3.78.1) a note with its own paper: its drawing lies on that paper, not on a box in the look's colour */
   .mini-page .mp-box { font: 16px/1.5 var(--font); color: var(--ink); overflow: hidden; height: 100%; }
   .mini-page .mp-box p, .mini-page .mp-box ul, .mini-page .mp-box ol, .mini-page .mp-box h1, .mini-page .mp-box h2, .mini-page .mp-box h3 { margin: 0 0 6px; }
   .card .foot { display: flex; flex-wrap: wrap; gap: 4px; margin-top: 8px; align-items: center; }
