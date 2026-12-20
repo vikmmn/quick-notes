@@ -216,6 +216,7 @@
       toNewNote: hooks.toNewNote ? function (d, move) { return hooks.toNewNote(d, move); } : null,
       copyLink: hooks.copyLink ? function (b) { return hooks.copyLink(b); } : null,
       pickColour: hooks.pickColour ? function (btn, T) { hooks.pickColour(btn, T); } : null, // (3.79) the Colours card for a path's stroke or fill
+      shelves: hooks.shelves || null, // (3.80) the selection bar as shelves
       newPattern: hooks.newPattern ? function () { hooks.newPattern(); } : null,
       imageUrl: function (src) { return hooks.imageUrl ? hooks.imageUrl(src) : null; },
       grid: function () { // (3.68) the page's grid, for snapping: one tile's size in page units (null: no grid shown)
@@ -1272,7 +1273,7 @@
     }
     on(host, 'pointerdown', function (ev) {
       if (ev.pointerType === 'pen') penAt = Date.now(); // (3.44.1) a hand resting by the pen is not a tap
-      if (ev.pointerType !== 'touch' || ev.target.closest('.qn-nav, .inkbar, .selbar, .qn-side, .qn-scrollbtn, .qn-modebtn')) return;
+      if (ev.pointerType !== 'touch' || ev.target.closest('.qn-nav, .inkbar, .pkbar, .selbar, .qn-side, .qn-scrollbtn, .qn-modebtn')) return;
       touches[ev.pointerId] = { x0: ev.clientX, y0: ev.clientY, x: ev.clientX, y: ev.clientY, t0: Date.now() };
       if (tcount() >= 2) {
         if (!gest) startGesture(); else { gest.max = Math.max(gest.max, tcount()); gest.last = Date.now(); if (!gest.moved) startPair(); }

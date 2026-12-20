@@ -311,7 +311,16 @@ It asks Google only for the files it makes (`drive.file`), never the rest of Dri
   shelves). Kept on the device in `PREF.shelf` (`order` per tool; `dev` per layout and screen kind); nothing goes into a note.
   In app.js: `SHELF` (what sits where at first), `shKey` (a control's key), `shTake` (lifts the controls out of the card that
   setTool makes, so what they do is unchanged), `shPlace` (where each shelf goes). A control not in `SHELF` lands on the last shelf.
-- (3.79) The **selection bar** (and the bar beside picked nodes) stays where it is while things or the page are moved, faint while
+- (3.80) The **selection bar** is on shelves as well (while Palette is Shelves; with an older palette it is the bar of before): a slim
+  row by the picked thing (Colour, Duplicate, Delete, Collective…) with arrows for Colour and line, Place and size, Shapes and
+  paths, Keep and send. What the smaller bars held (Arrange, Align, Flip, Lock…) lies on these shelves directly; only Crop and
+  choosing a mask's shape keep a line of their own. The open shelf goes to the side away from the thing and never under a tool
+  bar. Picking something else closes the shelf that isn't pinned. The row can be dragged by its ••• and then stays there; the
+  ••• menu also puts the shelves **beside the tools**, in the place of Select's own shelf (its first button brings that back),
+  and has Arrange and Reset. One arrangement for everything that can be picked. On the device only, in `PREF.shelf` (tool name
+  `pick`; `pick` = beside the tools, per layout and screen kind). In ink.js `barParts` gives every button at once and what they do
+  stays there; in app.js the same shelf functions work on a second set (`PK`, through `shIn`), placed by `pkFit` and `pkRest`.
+- (3.79) The selection bar (and the bar beside picked nodes) stays where it is while things or the page are moved, faint while
   dragging; afterwards it moves only if it would cover what is picked, a tool bar or the screen's edge, to the nearest free place.
 - (3.79) Every "any colour" button (Pen, Fill, Text art, Vector and Select's stroke and fill, gradients, words in a text box, the
   page's grid and texture) opens the app's own Colours card: `colourPop(anchor, target)`.

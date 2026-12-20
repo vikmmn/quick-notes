@@ -1205,6 +1205,7 @@
     toNewNote: toNewNote,
     copyLink: function (b) { copyNoteLink(S.cur, b); },
     pickColour: function (btn, T) { colourPop(btn, T); }, // (3.79)
+    shelves: { on: function () { return shOn(); }, fill: function (bar, parts, st) { pkFill(bar, parts, st); }, off: function (keep) { pkOff(keep); }, rail: function () { return pkRail(); }, fit: function (bar, w) { return pkFit(w); }, at: function () { return shIn(PK, function () { return shGet('pick', 'at', 0); }); }, rest: function (bar, T, lane) { pkRest(T, lane); } }, // (3.80)
     newPattern: function () { editStyle('pat', null); }, // (3.37) Select › a picked fill › + New
     change: function (kind) { if (kind === 'typing') return; if (S.cur) touchNote(S.cur); if (kind === 'ink' || kind === 'restore') renderLayers(true); }, // (3.44.6, #175) quick: pictures refresh once the pen rests
     notice: function (t) { toast(t, null, null, 3500); },
@@ -2858,6 +2859,17 @@
     fill: [['Fill', 1, [['', 'fill.m=lasso fill.m=tap'], ['', '@fill ~fill.o ~fill.sm']]], ['Pattern', 3, [['', 'pt:* editdef:* newdef:pat ~fill.ps ~fill.pd']]]],
     guide: [['Guides', 1, [['', 'guide:ruler guide:sq45 guide:sq30 guide:prot'], ['', 'gsnap gclear']]], ['Perspective and grids', 3, [['', 'guide:p1 guide:p2 guide:p3 guide:iso guide:ortho']]]],
     artboard: [['Artboard', 1, [['', 'abm:mid abm:full']]], ['On this page', 3, [['', 'abgo:*']], 'No artboards on this page yet.']],
+    pick: [['Picked', 5, [['', 'pkways @p.c act:dup act:del act:group act:ungroup act:editpath act:editcurve act:editpart act:pall act:pout act:pdel']]],
+      ['Colour and line', 6, [['', '~p.op ~p.lw ~p.cop'], ['Pattern', 'spt:* act:newpat ~p.ps ~p.pr ~p.pd'], ['Look', 'vk:look=exact vk:look=brush'], ['Stroke', 'vk:st=1 vk:st=0 @v.c'], ['Stroke paint', 'vk:sgk=s vk:sgk=l vk:sgk=r @v.sg0 @v.sgm @v.sg1 ~sga vk:sgx=1 vk:sgmt=1 vk:sge=1'], ['', '~sw #sw ~o'],
+        ['Fill', 'vk:fgk=none vk:fgk=s vk:fgk=l vk:fgk=r @v.fc @v.fg0 @v.fgm @v.fg1 ~fga vk:fgx=1 vk:fgmt=1 vk:fge=1 ~fo'], ['Ends', 'vk:cp=r vk:cp=b vk:cp=s'], ['Corners', 'vk:j=r vk:j=m vk:j=b'], ['Dashes', 'vk:da=none vk:da=dash vk:da=dot vk:da=dashdot ~dl ~dg'],
+        ['Width along', 'vk:pp=none vk:pp=taper vk:pp=start vk:pp=end vk:pp=swell vk:pp=pinch ~p0 ~p1 ~p2']], 'Pick a line, a fill or a picture: its colour and line settings show here.'],
+      ['Place and size', 8, [['Order', 'arr:front arr:fwd arr:bwd arr:back'], ['Flip, turn', 'act:fliph act:flipv act:rot-90 act:rot90'], ['Align and spread', 'arr:l arr:cx arr:r arr:t arr:cy arr:b arr:dx arr:dy'], ['Align to', 'act:alto-sel act:alto-ab'], ['', 'act:warp act:zoom act:straight act:crop'], ['Exact', '#x #y #w #h vk:xl=1 #a']]],
+      ['Shapes and paths', 8, [['Combine shapes', 'act:bas-path act:bas-live bop:union bop:subtract bop:intersect bop:exclude'], ['This shape', 'act:bakeshape act:bakefill act:pedit act:release'], ['Its parts', 'pp:* act:pfwd act:pbwd'],
+        ['Mask', 'act:mask mkp:* act:mk-show act:mk-shape act:mk-rel act:mk-out act:mk-all'],
+        ['Shape', 'vk:ek=whole vk:ek=pie vk:ek=chord vk:ek=arc #a0 #a1 #n ~n ~ir'], ['Corners', 'vk:ck=r vk:ck=s vk:ck=c vk:rcm=one vk:rcm=each #rc ~rc #rc0 #rc1 #rc2 #rc3 vk:unshape=1'],
+        ['Lines and paths', 'act:tocurve act:topen act:topath act:separate'], ['Offset, outline', '#p.off ~p.offr act:offj-r act:offj-m act:offj-b act:offmake act:outlinestroke'],
+        ['Text on a path', 'act:tp-make ~p.tpo ~p.tplf act:tp-sd act:tp-sh act:tp-rel'], ['Text and pictures', 'act:outline act:totext act:tobox act:toart act:imgout']], 'Nothing here for what is picked.'],
+      ['Keep and send', 6, [['Cards', 'act:copytext act:cmb-keep act:cmb-move'], ['Lock', 'lk:*'], ['Move to layer', 'tol:*'], ['Send', 'act:nn-copy act:nn-move act:copylink act:svgout act:replace'], ['Link shows as', 'wm:*']]]],
     voice: [['Voice', 1, [['', 'vq:card vq:tap vq:audio'], ['', '@eng vq:set']]]],
     transcribe: [['Transcribe', 1, [['', 'tq:clip=*'], ['', 'tq:into=new tq:into=card'], ['', '@teng']]], ['Engine', 2, [['Write it with', 'tq:eng=gemini tq:eng=groq tq:eng=sarvam tq:eng=chrome']]]]
   };
@@ -2878,19 +2890,23 @@
     'lasso.how=loop': 'lloop', 'lasso.how=tap': 'ltap', 'lasso.how=both': 'lboth', 'lasso.sc=all': 'scall', 'lasso.sc=layer': 'sclay', 'lasso.sc=group': 'scgrp', 'lasso.m=part': 'part', 'lasso.m=most': 'most', 'lasso.m=full': 'full', 'lasso.op=new': 'onew', 'lasso.op=add': 'oadd', 'lasso.op=sub': 'osub',
     'nudge.m=nudge': 'nud', 'nudge.m=smooth': 'nsm', 'nudge.m=width': 'nwd', 'nudge.w=thick': 'thick', 'nudge.w=thin': 'thin', 'nudge.w=taper': 'w1', 'nudge.w=start': 'w2', 'nudge.w=end': 'w3', 'nudge.w=swell': 'w4', 'nudge.w=pinch': 'w5', 'nudge.w=even': 'w0', '~nudge.r': 'reach', '~nudge.k': 'stren', 'nudge.sc=all': 'wall', 'nudge.sc=first': 'wfirst', 'nudge.sc=sel': 'wsel',
     'fill.m=lasso': 'fshape', 'fill.m=tap': 'ftap', '~fill.o': 'opac', '~fill.sm': 'smooth', 'pt:': 'plain', 'newdef:pat': 'patadd', '~fill.ps': 'patsz', '~fill.pd': 'patsp', 'gclear': 'clear', 'abm:mid': 'abmid', 'abm:full': 'abfull',
-    'vq:card': 'vcard', 'vq:tap': 'vspot', 'vq:audio': 'vaud', 'vq:set': 'gear', 'tq:into=new': 'tnew', 'tq:into=card': 'ttap', 'tq:eng=chrome': 'ep' };
+    'vq:card': 'vcard', 'vq:tap': 'vspot', 'vq:audio': 'vaud', 'vq:set': 'gear', 'tq:into=new': 'tnew', 'tq:into=card': 'ttap', 'tq:eng=chrome': 'ep',
+    'pkways': 'lloop', '~p.op': 'opac', '~p.cop': 'opac', '~p.lw': 'wid', '~p.ps': 'patsz', '~p.pr': 'gang', '~p.pd': 'patsp', 'act:newpat': 'patadd', 'spt:': 'plain', 'act:offj-r': 'jr', 'act:offj-m': 'jm', 'act:offj-b': 'jb', '~p.offr': 'reach' };
+  var SHWORD = { 'lk:e': 'No erasing', 'lk:s': 'No selecting', 'act:tp-make': 'Put on the path', 'act:offmake': 'Make offset', 'act:outlinestroke': 'Outline stroke', 'act:cmb-keep': 'New card beside', 'act:cmb-move': 'Into one card', 'act:nn-copy': 'Copy to new note', 'act:nn-move': 'Move to new note', 'act:alto-sel': 'Each other', 'act:alto-ab': 'The artboard', 'act:pall': 'Whole shape', 'wm:web': 'In a window', 'wm:thumb': 'Picture', 'wm:link': 'Link card' }; // (3.80) shorter words for a shelf; the whole ones show on holding
   var SHGROUPNAME = { 'Ends': 1, 'Corners': 1, 'Dashes': 1, 'Width along': 1, 'Stroke paint': 1, 'Fill': 1, 'Stroke': 1, 'Line spacing': 1, 'Between paragraphs': 1, 'Letter spacing': 1, 'Look': 1, 'Turn it into': 1, 'This one': 1, 'Add': 1 }; // groups whose buttons need the group in their name ("Ends: Round")
-  var SH = { t: '', map: null, open: 0, pv: 0, els: [], help: '', done: null, arr: null, drag: null, none: false };
+  var SH = { card: $('penOpts'), t: '', map: null, open: 0, pv: 0, els: [], help: '', done: null, arr: null, drag: null, none: false };
+  var PK = { card: null, t: 'pick', map: null, open: 0, pv: 0, els: [], help: '', done: null, arr: null, drag: null, none: false, key: '', ways: false }, SHT = SH; // (3.80) the shelves of what is picked: the functions below work on SH, and shIn() puts PK in its place while they do
+  function shIn(x, f) { var was = SH; SH = x; try { return f(); } finally { SH = was; } }
   function shOn() { return palMode() === 'shelves'; }
   function shTool() { return S.cardAct || PREF.tool; }
   function shIcon(k) { return '<svg viewBox="0 0 24 24" aria-hidden="true">' + SHI[k] + '</svg>'; }
   function shKey(el) { // what a control of a card is: the same control has the same key each time the card is made
     var d = el.dataset, i = el.tagName === 'LABEL' ? el.querySelector('input') : null, k;
     if (el.classList.contains('pcg')) return 'graph';
-    if (i) { d = i.dataset; return d.k ? '~' + d.k + '.' + d.f : d.vk ? (i.type === 'number' ? '#' : '~') + d.vk : d.cw != null ? '~cw' : d.tipsp != null ? '~tipsp' : ''; }
+    if (i) { d = i.dataset; for (k in { op: 1, lw: 1, ps: 1, pr: 1, pd: 1, cop: 1, tpo: 1, tplf: 1, off: 1, offr: 1 }) if (d[k] != null) return (i.type === 'number' ? '#' : '~') + 'p.' + k; return d.k ? '~' + d.k + '.' + d.f : d.vk ? (i.type === 'number' ? '#' : '~') + d.vk : d.cw != null ? '~cw' : d.tipsp != null ? '~tipsp' : ''; }
     if (d.set) return d.set + '=' + d.v; if (d.m) return d.k + '.m=' + d.m; if (d.vact) return 'va:' + d.vact + (d.v ? '=' + d.v : ''); if (d.vk) return 'vk:' + d.vk + '=' + d.vv;
     if (d.vq) return 'vq:' + d.vq; if (d.tq) return 'tq:' + d.tq + '=' + (d.v || d.id); if (d.act) return 'act:' + d.act;
-    for (k in { brush: 1, cs: 1, newdef: 1, editdef: 1, finger: 1, pc: 1, vsnap: 1, cact: 1, tf: 1, tls: 1, ttk: 1, tps: 1, guide: 1, pt: 1, tfont: 1, pnew: 1, pset: 1, pcol: 1, lnke: 1, lnkk: 1, abm: 1, abgo: 1 }) if (d[k] != null) return k + ':' + d[k];
+    for (k in { brush: 1, cs: 1, newdef: 1, editdef: 1, finger: 1, pc: 1, vsnap: 1, cact: 1, tf: 1, tls: 1, ttk: 1, tps: 1, guide: 1, pt: 1, tfont: 1, pnew: 1, pset: 1, pcol: 1, lnke: 1, lnkk: 1, abm: 1, abgo: 1, arr: 1, bop: 1, spt: 1, lk: 1, tol: 1, wm: 1, mkp: 1, pp: 1 }) if (d[k] != null) return k + ':' + d[k];
     for (k in { big: 1, snap: 1, gsnap: 1, gclear: 1, svgin: 1, svgout: 1, tipspp: 1, tipspt: 1 }) if (d[k] != null) return k;
     return '';
   }
@@ -2915,16 +2931,15 @@
   function shSet(t, f, i, v) { var o = shDev(t, true); o = o[f] || (o[f] = {}); if (v == null) delete o[i]; else o[i] = v; savePref(); }
   function shDock(t, i) { var a = shGet(t, 'at', i); return a || (i ? shDev('*').dock : null) || { d: i ? 'beside' : 'rail' }; } // a side chosen once is used by every tool with no place of its own
   // The card's controls are lifted out of it (they keep their values and what they do) and the shelves are put in their place.
-  function shTake(t) {
-    var card = $('penOpts'), map = {}, seq = [], hints = [], cols = {}, done = null;
-    if (SH.t !== t) { SH.t = t; SH.open = 0; SH.pv = 0; if (SH.arr) SH.arr = null; }
+  function shGather(card) {
+    var map = {}, seq = [], hints = [], cols = {}, done = null;
     [].forEach.call(card.querySelectorAll('button, label, svg.pcg, .where, p.err'), function (e) {
       if (e.closest('.ohead')) return;
       if (e.classList.contains('where') || e.classList.contains('err')) { if (e.textContent.trim().length > 30) hints.push(e.innerHTML); return; }
       if (e.parentNode.closest('label, button')) return;
-      var d = e.dataset, c = d.sw || d.anyc || (e.classList.contains('swatch') && d.vk), vk = !!d.vk || d.anyv != null;
-      if (c) { var ck = (vk ? '@v.' : '@') + c, cv = d.anyc ? d.cur : d.vk ? d.vv : d.c; if (!cols[ck]) { cols[ck] = ''; seq.push(ck); } if (d.anyc ? !cols[ck] : e.getAttribute('aria-pressed') === 'true') cols[ck] = cv; return; }
-      if (d.eyek) return; // the Colours card has the eyedropper
+      var d = e.dataset, c = d.sw || d.anyc || (e.classList.contains('sw') && d.c && 'p') || (e.classList.contains('swatch') && d.vk), vk = !!d.vk || d.anyv != null;
+      if (c) { if (c === 'p') { if (!map['@p.c']) { map['@p.c'] = 1; seq.push('@p.c'); } return; } var ck = (vk ? '@v.' : '@') + c, cv = d.anyc ? d.cur : d.vk ? d.vv : d.c; if (!cols[ck]) { cols[ck] = ''; seq.push(ck); } if (d.anyc ? !cols[ck] : e.getAttribute('aria-pressed') === 'true') cols[ck] = cv; return; }
+      if (d.eyek || d.act === 'back') return; // the Colours card has the eyedropper; nothing to go back from on a shelf
       var k = shKey(e); if (!k) k = '?' + seq.length;
       if (k === 'va:done' || k === 'cact:done') { done = [k === 'va:done' ? 'qv' : 'qc', e.textContent]; return; }
       if (k === 'vq:info') return; // in the ••• menu
@@ -2932,9 +2947,14 @@
     });
     seq.forEach(function (k) {
       if (k.charAt(0) !== '@') return;
-      var b = document.createElement('button'), n = { '@pen': 'Colour', '@text': 'Colour', '@fill': 'Colour', '@v.c': 'Stroke colour', '@v.fc': 'Fill colour' }[k] || { '0': 'From', m: 'Middle', '1': 'To' }[k.slice(-1)] || 'Colour'; b.type = 'button';
+      var b = document.createElement('button'), n = { '@pen': 'Colour', '@text': 'Colour', '@fill': 'Colour', '@p.c': 'Colour', '@v.c': 'Stroke colour', '@v.fc': 'Fill colour' }[k] || { '0': 'From', m: 'Middle', '1': 'To' }[k.slice(-1)] || 'Colour'; b.type = 'button';
       b.dataset.shcol = k; b.dataset.cur = cols[k] || ''; b.setAttribute('aria-label', n); b.title = 'Opens the Colours card'; map[k] = b;
     });
+    return { map: map, seq: seq, hints: hints, done: done };
+  }
+  function shTake(t) {
+    var card = $('penOpts'); if (SH.t !== t) { SH.t = t; SH.open = 0; SH.pv = 0; if (SH.arr) SH.arr = null; }
+    var ga = shGather(card), map = ga.map, seq = ga.seq, hints = ga.hints, done = ga.done;
     if (t === 'voice' || t === 'transcribe') { // the engine in use and what it has used today, always in view
       var en = t === 'voice' ? vOpt().eng : tEng(), u = vUse()[en] || {}, nk = t === 'voice' ? vNoKey(en) : VENG[en].key && !vKeys()[en], eb = document.createElement('button'); eb.type = 'button'; eb.dataset[t === 'voice' ? 'vq' : 'sharr'] = t === 'voice' ? 'set' : '2'; eb.className = 'shtx two' + (nk ? ' bad' : '');
       eb.innerHTML = '<b>' + esc(VENG[en].name.split(' ')[0]) + '</b><small>' + (nk ? 'no key' : esc(vHm(u.day === vDay() ? u.dayS : 0))) + '</small>'; eb.setAttribute('aria-label', vUseLine(en)); map[t === 'voice' ? '@eng' : '@teng'] = eb; seq.push(t === 'voice' ? '@eng' : '@teng');
@@ -2943,7 +2963,7 @@
     var head = card.querySelector('.ohead b'); SH.title = head ? head.textContent : shSpec(t).sh[0].n;
     SH.sig = ''; SH.map = map; SH.seq = seq; SH.done = ed; SH.help = hints.join('<br>'); SH.none = !seq.length; SH.ready = {};
     card.innerHTML = ''; card.className = card.className.replace(/\b(pal|pfold|mv-on|mv-rs|mv-box|mv-free)\b/g, '').trim() + (card.classList.contains('shv') ? '' : ' shv'); card.removeAttribute('style'); card.dataset.pal = 'shelves';
-    SH.els = []; shRender();
+    SH.els = []; shRender(); shPopKeep();
   }
   function shItems(t) { // per shelf: the controls there now, in order
     var ord = shOrder(t), placed = {}, out = ord.map(function () { return []; }), sp = shSpec(t);
@@ -2959,7 +2979,7 @@
     var n = (el.getAttribute('aria-label') || '').trim() || el.textContent.trim().replace(/^[+−○◉]\s*/, '') || el.title;
     return g && SHGROUPNAME[g.n] && n.indexOf(g.n) < 0 ? g.n + ': ' + n : n;
   }
-  function shVal(i) { return i.dataset.cw != null ? '×' + Math.round(Math.pow(10, +i.value / 50) * 100) / 100 : String(Math.round(+i.value * 10) / 10); }
+  function shVal(i) { return i.dataset.lw != null ? '×' + Math.round(+i.value) / 100 : i.dataset.cw != null ? '×' + Math.round(Math.pow(10, +i.value / 50) * 100) / 100 : String(Math.round(+i.value * 10) / 10); }
   function shSync(l) { // a slider's number and how full it is
     var i = l.querySelector('input'), b = l.querySelector('b'); if (!i || !b) return;
     b.textContent = shVal(i); l.style.setProperty('--q', ((+i.value - +i.min) / Math.max(0.0001, +i.max - +i.min)).toFixed(3));
@@ -2983,27 +3003,31 @@
     else if (k === 'tf:font') { el.className = 'shtx'; el.innerHTML = '<b>' + el.innerHTML.replace('▾', '').trim() + '</b>'; }
     else if (k === 'tf:size') { el.className = 'shtx big'; el.innerHTML = '<b>' + el.textContent.replace('▾', '').trim() + '</b>'; }
     else if (ic && SHI[ic]) { el.className = 'shc'; el.innerHTML = shIcon(ic); }
+    else if (SH.t === 'pick' && !/^(spt|mkp|pp):./.test(k) && el.querySelector('svg')) { var sv = el.querySelector('svg').outerHTML; el.className = 'shc'; el.innerHTML = sv; }
     else if (el.querySelector('svg, canvas, img')) el.className = 'shc shp'; // a tip, line or pattern of one's own: its picture
-    else { el.className = k.indexOf('tq:eng') === 0 ? 'shtx' : 'shw'; if (k.indexOf('tq:eng') === 0) el.innerHTML = '<b>' + esc(n.split(' ')[0]) + '</b>'; }
+    else { el.className = k.indexOf('tq:eng') === 0 ? 'shtx' : 'shw'; if (k.indexOf('tq:eng') === 0) el.innerHTML = '<b>' + esc(n.split(' ')[0]) + '</b>'; if (SHWORD[k]) { el.setAttribute('aria-label', n); el.textContent = SHWORD[k]; } }
     if (dim) el.classList.add('dim');
     return el;
   }
   function shCols(t, i, s, items) { // how many columns: as resized, else as made; a pressure graph needs three
+    if (SH === PK && SH.byRail && !i) return Math.min(8, shGet(t, 'wr', 0) || 1); // (beside the tools it has a width of its own)
     var n = shGet(t, 'w', i) || (i && shDock(t, i).d === 'below' ? Math.max(6, s.w) : s.w), g = items.some(function (x) { return x.k === 'graph'; });
     return Math.max(g ? 3 : 1, Math.min(8, n));
   }
-  function shFill(bd, items, n) { // the controls in their groups, n columns wide
-    bd.textContent = ''; var last = null, gw = null, half = n >= 6 ? n / 2 : n;
+  function shFill(bd, items, n, flat) { // the controls in their groups, n columns wide (flat: one run of buttons, the row by a picked thing)
+    bd.textContent = ''; if (flat) { var fg = document.createElement('div'), fi = document.createElement('div'); fg.className = 'shg'; fg.style.width = n * 44 + 'px'; fg.appendChild(fi); items.forEach(function (it) { var el = shCell(it); el.style.width = ''; fi.appendChild(el); }); bd.appendChild(fg); return; }
+    var wc = function (el) { return SH.t === 'pick' ? Math.max(1, Math.min(n, Math.ceil((el.textContent.trim().length * 6.9 + 17) / 44))) : Math.min(3, n); };
+    var last = null, gw = null, half = n >= 6 ? n / 2 : n;
     items.forEach(function (it, j) {
       var el = shCell(it), wide = n > 1 && (el.className === 'shs' || el.className === 'shgr' || el.className === 'shw');
       if (!last || last !== it.g.id) {
-        last = it.g.id; var run = 0, w = 1; for (var q = j; q < items.length && items[q].g.id === last; q++) { run++; var c = shCell(items[q]).className; if (c === 'shs' || c === 'shgr' || c === 'shw') w = n; }
-        var g = document.createElement('div'); g.className = 'shg'; g.style.width = Math.max(w, Math.min(n, run)) * 44 + 'px';
+        last = it.g.id; var run = 0, w = 1; for (var q = j; q < items.length && items[q].g.id === last; q++) { var ce = shCell(items[q]), c = ce.className; if (SH.t === 'pick') run += c === 'shw' ? wc(ce) : c === 'shs' ? Math.ceil(half) : c === 'shn' ? 1.37 : 1; else { run++; if (c === 'shs' || c === 'shgr' || c === 'shw') w = n; } }
+        var g = document.createElement('div'); g.className = 'shg'; g.style.width = Math.max(w, Math.min(n, Math.ceil(run))) * 44 + 'px';
         if (n === 1 ? j > 0 : false) bd.insertAdjacentHTML('beforeend', '<hr>');
         if (n > 1 && it.g.n) { var lb = document.createElement('em'); lb.textContent = it.g.n; g.appendChild(lb); } else if (n > 1 && j) g.classList.add('gap');
         gw = document.createElement('div'); g.appendChild(gw); bd.appendChild(g);
       }
-      el.style.width = wide ? (el.className === 'shs' ? half : el.className === 'shw' ? Math.min(3, n) : Math.min(n, 5)) * 44 + 'px' : '';
+      el.style.width = wide ? (el.className === 'shs' ? half : el.className === 'shw' ? wc(el) : Math.min(n, 5)) * 44 + 'px' : '';
       gw.appendChild(el);
     });
   }
@@ -3012,7 +3036,7 @@
   }
   var SHPIN = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9 3h6l-1 7 4 4H6l4-4ZM12 14v7"/></svg>', SHCH = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9 5l7 7-7 7"/></svg>';
   function shRender() {
-    var card = $('penOpts'), t = SH.t, ord = shOrder(t), it = shItems(t), show = [0].concat(shShown(t)), keep = SH.scr || {}; SH.scr = null; if (!SH.map) return;
+    var card = SH.card, t = SH.t, ord = shOrder(t), it = shItems(t), show = [0].concat(shShown(t)), keep = SH.scr || {}; SH.scr = null; if (!SH.map) return;
     SH.items = it;
     SH.els.forEach(function (e, i) { if (e) { { var b0 = e.querySelector('.shbd'); keep[i] = b0.scrollTop || b0.scrollLeft; } if (show.indexOf(i) < 0) { e.remove(); SH.els[i] = null; } } });
     show.forEach(function (i) {
@@ -3023,9 +3047,10 @@
         card.appendChild(e);
       }
       e.setAttribute('aria-label', i ? s.n : SH.title); e.classList.toggle('pv', i > 0 && i === SH.pv && i !== SH.open && !shGet(t, 'pin', i));
+      if (t === 'pick') e.classList.add('pks');
       if (i) { e.querySelector('.shhd span').textContent = s.n; e.querySelector('[data-shpin]').setAttribute('aria-pressed', String(!!shGet(t, 'pin', i))); }
       else {
-        var f = (SH.done ? '<button type="button" class="shdn" data-' + SH.done[0] + '="done">' + SH.done[1] + '</button>' : '') + '<div class="shar">';
+        var f = (SH.done ? '<button type="button" class="shdn" data-' + SH.done[0] + '="' + (SH.done[2] || 'done') + '">' + SH.done[1] + '</button>' : '') + '<div class="shar">';
         for (var j = 1; j < ord.length; j++) f += '<button type="button" data-sharr="' + (j + 1) + '" class="' + (it[j].length ? '' : 'none') + '" aria-pressed="' + (show.indexOf(j) > 0) + '" aria-label="Shelf ' + (j + 1) + ': ' + esc(ord[j].n) + '"><span>' + (j + 1) + '</span>' + SHCH + '</button>';
         if (SH.arr && ord.length < 5) f += '<button type="button" data-shadd aria-label="Add a shelf"><span>+</span></button>';
         f += SH.arr ? '<button type="button" class="shdn" data-sharrok>Done</button>' : '<button type="button" class="shdots" data-shmenu aria-label="Help, arrange and more">•••</button>';
@@ -3040,31 +3065,35 @@
   function shKb() { var vv = window.visualViewport; return vv ? Math.max(0, Math.round(innerHeight - vv.height - vv.offsetTop)) : 0; }
   function shRoom() { // the part of the screen shelves may use, and the rail they start from
     var T = $('tools'), W = innerWidth, H = innerHeight, kb = shKb(), hi = 8, lo = kb ? H - kb - 8 : H - 12;
-    var rail = mvShown(T.querySelector('.tl-wscol') || T.querySelector('.tool-row') || T) || (function () { var a = tlAnchor(); return a && a.width ? a : { left: 8, right: 8, top: 120, bottom: 160, width: 0 }; })();
+    var rail = (SH === PK && pkWays()) || mvShown(T.querySelector('.tl-wscol') || T.querySelector('.tool-row') || T) || (function () { var a = tlAnchor(); return a && a.width ? a : { left: 8, right: 8, top: 120, bottom: 160, width: 0 }; })();
     var onR = (rail.left + rail.right) / 2 > W / 2, wide = rail.right - rail.left > W * 0.45;
     [$('topChrome') && $('topChrome').querySelector('.bar'), $('tabBar'), T.querySelector('.tl-wstop')].forEach(function (e) { var r = e && mvShown(e); if (r && r.top < H / 3 && r.height < H / 3 && (onR || r.left < W / 2)) hi = Math.max(hi, r.bottom + 6); });
     if (!kb && !shRow()) ['menuFab', 'viewCtl'].forEach(function (id) { var r = mvShown($(id)); if (r && palPhone() && r.top > H * 0.6) lo = Math.min(lo, r.top - 4); });
     if (lo - hi < 190) hi = Math.max(8, lo - 190); // a phone on its side: over the workspace row rather than a few buttons high
+    if (SH === PK && !onR) { var lp = mvShown(T.querySelector('.tl-wslayers')); if (lp && lp.left > W / 2) W = Math.round(lp.left) + 2; } // (3.80) the Layers pill lies over these
     return { W: W, H: H, hi: Math.round(hi), lo: Math.round(lo), rail: rail, onR: onR, wide: wide, kb: kb };
+  }
+  function shSize(e, i, n, max, keep, onR) { // fill to n columns, at most max high; more scrolls inside
+    var t = SH.t, ord = shOrder(t), row = shRow(), bd = e.querySelector('.shbd'), sig = n + (row && !i ? 'r' : ''), hh = shGet(t, 'h', i);
+    if (e._sig !== sig || e._it !== SH.items[i]) { e._sig = sig; e._it = SH.items[i]; if (SH.items[i].length) shFill(bd, SH.items[i], n); else bd.innerHTML = i || !SH.help ? '<p class="shno">' + esc(i ? ord[i].hint || 'Nothing here just now.' : '') + '</p>' : '<p class="shno">' + SH.help + '</p>'; var kp = keep && keep[i]; if (kp) { bd.scrollTop = kp; bd.scrollLeft = kp; } }
+    e.style.width = row && !i ? '' : n * 44 + 10 + 'px'; e.classList.toggle('sh1', n === 1 && !(row && !i)); e.classList.toggle('shr', onR); e.dataset.n = n;
+    bd.style.maxHeight = ''; if (row && !i) return;
+    var ex = e.offsetHeight - bd.offsetHeight, lim = Math.max(60, Math.min(max, hh ? Math.max(120, hh) : max) - ex); bd.style.maxHeight = lim + 'px'; e.classList.toggle('shsc', bd.scrollHeight > lim + 1);
   }
   // Where each shelf goes. Its place is the user's (beside, below, the other side, or where it was dropped); the app only
   // moves one when the keyboard or the edge of the screen would hide it, and it is back as soon as there is room again.
   function shPlace(keep) {
-    var t = SH.t, card = $('penOpts'); if (!shOn() || !SH.map || !card.classList.contains('shv') || !$('tools').classList.contains('opts')) return;
+    if (SH === PK && !SH.byRail) { if (keep) SH.keep = keep; return SH.api.place(); } // (3.80) by the picked thing: the drawing engine says where that is
+    var t = SH.t, card = SH.card; if (!shOn() || !SH.map || !card.classList.contains('shv') || (SH === SHT && !$('tools').classList.contains('opts'))) return;
     var R = shRoom(), row = shRow(), ord = shOrder(t), p = SH.els[0], W = R.W, full = R.lo - R.hi; if (!p) return;
-    function size(e, i, n, max) { // fill to n columns, at most max high; more scrolls inside
-      var bd = e.querySelector('.shbd'), sig = n + (row && !i ? 'r' : ''), hh = shGet(t, 'h', i);
-      if (e._sig !== sig || e._it !== SH.items[i]) { e._sig = sig; e._it = SH.items[i]; if (SH.items[i].length) shFill(bd, SH.items[i], n); else bd.innerHTML = i || !SH.help ? '<p class="shno">' + esc(i ? ord[i].hint || 'Nothing here just now.' : '') + '</p>' : '<p class="shno">' + SH.help + '</p>'; var kp = keep && keep[i]; if (kp) { bd.scrollTop = kp; bd.scrollLeft = kp; } }
-      e.style.width = row && !i ? '' : n * 44 + 10 + 'px'; e.classList.toggle('sh1', n === 1 && !(row && !i)); e.classList.toggle('shr', R.onR); e.dataset.n = n;
-      bd.style.maxHeight = ''; if (row && !i) return;
-      var ex = e.offsetHeight - bd.offsetHeight, lim = Math.max(60, Math.min(max, hh ? Math.max(120, hh) : max) - ex); bd.style.maxHeight = lim + 'px'; e.classList.toggle('shsc', bd.scrollHeight > lim + 1);
-    }
+    function size(e, i, n, max) { shSize(e, i, n, max, keep, R.onR); }
+    if (SH === PK) { pkTall(p); document.documentElement.classList.toggle('pk-rail', !PK.ways && !!pkTool()); }
     function put(e, x, y) { e.style.left = Math.round(x) + 'px'; e.style.top = Math.round(y) + 'px'; }
     p.classList.toggle('shrow', row);
     var it0 = SH.items[0], n0 = SH.none ? Math.min(5, Math.floor((W - 90) / 44)) : shCols(t, 0, ord[0], it0), used = [];
     var full0 = !R.wide || shDock(t, 0).x != null ? full : R.rail.top > R.H / 2 ? R.rail.top - 8 - R.hi : R.lo - R.rail.bottom - 8; if (full0 < 200) full0 = full;
     size(p, 0, n0, full0);
-    if (!row && !SH.none && shGet(t, 'w', 0) == null) for (var more = n0; more < 4; ) { var pb = p.querySelector('.shbd'); if (pb.scrollHeight * 0.6 <= pb.clientHeight) break; size(p, 0, ++more, full0); } // hardly any of it would show (a phone on its side): wider, so that it does
+    if (!row && !SH.none && shGet(t, SH === PK ? 'wr' : 'w', 0) == null) for (var more = n0; more < 4; ) { var pb = p.querySelector('.shbd'); if (pb.scrollHeight * 0.6 <= pb.clientHeight) break; size(p, 0, ++more, full0); } // hardly any of it would show (a phone on its side): wider, so that it does
     if (row) put(p, 6, R.lo + 2 - p.offsetHeight);
     else {
       var d0 = shDock(t, 0), pw = p.offsetWidth, ph = p.offsetHeight, px, py;
@@ -3091,11 +3120,12 @@
       var x = side == null ? (R.onR ? 6 : W - 6 - w) : R.onR ? side - w : side, h = e.offsetHeight; x = Math.max(6, Math.min(W - 6 - w, x));
       put(e, x, row ? Math.max(R.hi, bottom - h) : Math.max(R.hi, Math.min(top, bottom - h))); side = R.onR ? x - 6 : x + w + 6;
     });
+    if (SH === SHT) pkSoon();
   }
-  function shOpen(i) { SH.pv = 0; if (window.QNUsage) QNUsage.layout('shelf:' + SH.t, { n: i + 1 }); SH.open = i; shRender(); }
+  function shOpen(i) { SH.pv = 0; if (window.QNUsage) QNUsage.layout('shelf:' + SH.t, { n: i + 1 }); SH.open = i; if (SH === PK) SH.api.refill(); else shRender(); }
   function shCloseLoose() { // a line is started: the shelf that isn't pinned goes (only taken off the screen; nothing is made again)
     var i = SH.open; SH.open = 0; SH.pv = 0; shPop(null); if (!i || shGet(SH.t, 'pin', i)) return;
-    var e = SH.els[i]; if (e) { e.remove(); SH.els[i] = null; } var a = $('penOpts').querySelector('[data-sharr="' + (i + 1) + '"]'); if (a) a.setAttribute('aria-pressed', 'false');
+    var e = SH.els[i]; if (e) { e.remove(); SH.els[i] = null; } var a = SH.card.querySelector('[data-sharr="' + (i + 1) + '"]'); if (a) a.setAttribute('aria-pressed', 'false');
   }
   function shDraws(e) { // does this touch on the page start a line (or a shape, a rub…) with the tool in hand?
     var t = PREF.tool; if (!{ pen: 1, fill: 1, erase: 1, nudge: 1, curve: 1, artboard: 1, link: 1, text: 1, vector: 1 }[t] || (t === 'vector' && INKOPT.vector.m === 'node')) return false;
@@ -3110,23 +3140,28 @@
   }
   // A slider on a narrow shelf is a button with its number: drag it (up is more), or tap it for a full slider beside it.
   function shPop(l) {
-    var o = $('tools').querySelector('.shpop'); if (o) o.remove(); if (!l) return;
-    var src = l.querySelector('input'), p = document.createElement('div'), r = l.getBoundingClientRect(), W = innerWidth, w = Math.min(230, W - 16); p.className = 'shpop'; p._for = l;
+    var o = document.querySelector('.shpop'); if (o) o.remove(); if (!l) return;
+    var src = l.querySelector('input'), p = document.createElement('div'), r = l.getBoundingClientRect(), W = innerWidth, w = Math.min(230, W - 16); p.className = 'shpop'; p._for = l; p._x = SH; for (var pk in SH.map) if (SH.map[pk] === l) p._k = pk;
     p.innerHTML = '<span>' + esc(l.dataset.nm) + '</span><b></b><input type="range" min="' + src.min + '" max="' + src.max + '" step="' + (src.step || 1) + '" aria-label="' + esc(l.dataset.nm) + '">';
-    var i = p.querySelector('input'); i.value = src.value; p.querySelector('b').textContent = shVal(src); $('tools').appendChild(p);
+    var i = p.querySelector('input'); i.value = src.value; p.querySelector('b').textContent = shVal(src); (SH === PK ? document.body : $('tools')).appendChild(p);
     p.style.width = w + 'px'; p.style.left = Math.round(Math.max(8, Math.min(W - w - 8, r.left > W / 2 ? r.left - w - 10 : r.right + 10))) + 'px'; p.style.top = Math.round(Math.max(8, Math.min(innerHeight - shKb() - p.offsetHeight - 8, r.top + r.height / 2 - p.offsetHeight / 2))) + 'px';
     function go(e, kind) { e.stopPropagation(); var to = p._for.querySelector('input'); to.value = i.value; shFire(to, kind); p.querySelector('b').textContent = shVal(to); }
     i.addEventListener('input', function (e) { go(e, 'input'); }); i.addEventListener('change', function (e) { go(e, 'change'); });
   }
+  function shPopKeep() { var o = document.querySelector('.shpop'); if (o && o._x === SH) { var l = SH.map[o._k]; if (l && l.isConnected) o._for = l; else o.remove(); } } // the shelves were made again while a slider's pop-up is open: it goes on with the new button
   function shFire(i, kind) { i.dispatchEvent(new Event(kind, { bubbles: true })); }
-  (function () {
-    var card = $('penOpts'), hold = 0, held = false, sl = null, hov = 0, quiet = false;
-    card.addEventListener('input', function (e) { SH.sig = ''; var l = e.target.closest('.shs'); if (l) shSync(l); });
-    card.addEventListener('change', function (e) { if (e.target.dataset.k) savePref(); });
-    card.addEventListener('click', function (e) {
+  shWire($('penOpts'), SHT);
+  document.addEventListener('pointerdown', function (e) { var o = document.querySelector('.shpop'); if (o && !o.contains(e.target) && !o._for.contains(e.target)) o.remove(); }, true);
+  if (window.visualViewport) { var shVt = 0, shVf = function () { cancelAnimationFrame(shVt); shVt = requestAnimationFrame(function () { if (shOn() && $('tools').classList.contains('opts')) shPlace(); else pkSoon(); }); }; visualViewport.addEventListener('resize', shVf); addEventListener('resize', function () { setTimeout(shVf, 200); }); }
+  function shWire(card, X) { // what fingers and pens do on a set of shelves (X: which one)
+    var hold = 0, held = false, sl = null, hov = 0, quiet = false;
+    function on(k, f, cap) { card.addEventListener(k, function (e) { return shIn(X, function () { return f(e); }); }, !!cap); }
+    on('input', function (e) { SH.sig = ''; var l = e.target.closest('.shs'); if (l) shSync(l); });
+    on('change', function (e) { if (e.target.dataset.k) savePref(); });
+    on('click', function (e) {
       if (!card.classList.contains('shv')) return;
       if (quiet) { quiet = false; e.stopPropagation(); e.preventDefault(); return; }
-      if (e.target.closest('.sh1 .shs')) e.preventDefault(); // (a label would pass the tap to its hidden slider)
+      if (e.target.closest('.sh1 .shs, .shh .shs')) e.preventDefault(); // (a label would pass the tap to its hidden slider)
       var b = e.target.closest('button'); if (!b) return; var t = SH.t;
       if (b.dataset.sharr) { e.stopPropagation(); var i = +b.dataset.sharr - 1; if (SH.els[i] && !SH.pv) { if (shGet(t, 'pin', i)) shSet(t, 'pin', i, null); shOpen(0); } else shOpen(i); return; }
       if (b.hasAttribute('data-shpin')) { e.stopPropagation(); var j = +b.closest('.shelf').dataset.sh, on = !shGet(t, 'pin', j); shSet(t, 'pin', j, on ? 1 : null); SH.open = on ? (SH.open === j ? 0 : SH.open) : j; return shRender(); }
@@ -3134,39 +3169,40 @@
       if (b.hasAttribute('data-shadd')) { e.stopPropagation(); return shAdd(); }
       if (b.hasAttribute('data-sharrok')) { e.stopPropagation(); return shArrange(false); }
       if (SH.arr && b.closest('.shbd')) { e.stopPropagation(); e.preventDefault(); return; }
-      if (b.dataset.shcol) { e.stopPropagation(); return colourPop(b, shTarget(b.dataset.shcol, b)); }
-    });
+      if (b.dataset.shcol) { e.stopPropagation(); return colourPop(b, X === PK ? pkTarget(b.dataset.shcol, b) : shTarget(b.dataset.shcol, b)); }
+      if (X === PK && b.closest('.shbd')) PK.acted = performance.now();
+      if (b.hasAttribute('data-pkways')) { e.stopPropagation(); PK.ways = !PK.ways; return PK.api.refill(); }
+    }, X === PK); // (the picked things' buttons have their own handler on the same element: this one comes first)
     // Hold an arrow (or hover over it with a pen or mouse): that shelf shows for as long as you hold.
-    function look(i) { if (SH.pv === i || SH.els[i]) return; SH.pv = i; shRender(); }
-    function unlook() { if (!SH.pv) return; SH.pv = 0; shRender(); }
-    card.addEventListener('pointerdown', function (e) {
+    function look(i) { shIn(X, function () { look0(i); }); }
+    function look0(i) { if (SH.pv === i || SH.els[i]) return; SH.pv = i; shRender(); }
+    function unlook() { shIn(X, function () { if (!SH.pv) return; SH.pv = 0; shRender(); }); }
+    on('pointerdown', function (e) {
       quiet = false; clearTimeout(hov); if (!card.classList.contains('shv')) return;
       if (S.canvas && S.canvas.active() && e.target.closest('.shelf') && !e.target.closest('input[type=number]')) e.preventDefault(); // the keyboard stays while a shelf is used
-      var a = e.target.closest('[data-sharr]'), l = !SH.arr && e.target.closest('.sh1 .shs, .shrow .shs');
+      var a = e.target.closest('[data-sharr]'), l = !SH.arr && e.target.closest('.sh1 .shs, .shrow .shs, .shh .shs');
       if (a && !SH.arr) { held = false; clearTimeout(hold); var i = +a.dataset.sharr - 1; hold = setTimeout(function () { held = true; look(i); }, 320); var pid = e.pointerId;
-        var end = function (ev) { if (ev.pointerId !== pid) return; document.removeEventListener('pointerup', end, true); document.removeEventListener('pointercancel', end, true); clearTimeout(hold); if (held) { held = false; quiet = ev.type === 'pointerup' && !!(ev.target.closest && ev.target.closest('.shelf')); unlook(); } else if (SH.pv) SH.pv = 0; };
+        var end = function (ev) { if (ev.pointerId !== pid) return; document.removeEventListener('pointerup', end, true); document.removeEventListener('pointercancel', end, true); clearTimeout(hold); if (held) { held = false; quiet = ev.type === 'pointerup' && !!(ev.target.closest && ev.target.closest('.shelf')); unlook(); } else if (X.pv) X.pv = 0; };
         document.addEventListener('pointerup', end, true); document.addEventListener('pointercancel', end, true); return; }
       if (!l) return;
       var inp = l.querySelector('input'); sl = { l: l, i: inp, id: e.pointerId, x: e.clientX, y: e.clientY, v: +inp.value, on: false, sc: !!l.closest('.shsc') }; try { l.setPointerCapture(e.pointerId); } catch (x) {}
     });
-    card.addEventListener('pointermove', function (e) {
+    on('pointermove', function (e) {
       if (!sl || e.pointerId !== sl.id) return;
       var dx = e.clientX - sl.x, dy = sl.y - e.clientY; if (!sl.on) { if (Math.hypot(dx, dy) < 7) return; sl.on = true; shPop(null); sl.ax = Math.abs(dx) > Math.abs(dy); sl.l.classList.add('drag'); }
       var i = sl.i, sp = +i.max - +i.min, v = sl.v + (sl.ax ? dx : dy) / 170 * sp, st = +i.step || 1; v = Math.max(+i.min, Math.min(+i.max, Math.round(v / st) * st)); if (+i.value !== v) { i.value = v; shFire(i, 'input'); }
     });
-    function slEnd(e) { if (!sl || e.pointerId !== sl.id) return; var s = sl; sl = null; s.l.classList.remove('drag'); if (s.on) { quiet = e.type === 'pointerup'; setTimeout(function () { quiet = false; }, 60); shFire(s.i, 'change'); } else if (e.type === 'pointerup') { var o = $('tools').querySelector('.shpop'); shPop(o && o._for === s.l ? null : s.l); } }
-    card.addEventListener('pointerup', slEnd); card.addEventListener('pointercancel', slEnd);
-    card.addEventListener('pointerover', function (e) { if (e.pointerType === 'touch' || e.buttons || SH.arr) return; var a = e.target.closest('[data-sharr]'); if (!a) return; clearTimeout(hov); hov = setTimeout(function () { look(+a.dataset.sharr - 1); }, 300); });
-    card.addEventListener('pointerout', function (e) { if (e.pointerType === 'touch') return; var a = e.target.closest('[data-sharr]'); if (!a || (e.relatedTarget && a.contains(e.relatedTarget))) return; clearTimeout(hov); if (!e.buttons) unlook(); });
-    document.addEventListener('pointerdown', function (e) { var o = $('tools').querySelector('.shpop'); if (o && !o.contains(e.target) && !o._for.contains(e.target)) o.remove(); }, true);
-    if (window.visualViewport) { var vt = 0, vf = function () { cancelAnimationFrame(vt); vt = requestAnimationFrame(function () { if (shOn() && $('tools').classList.contains('opts')) shPlace(); }); }; visualViewport.addEventListener('resize', vf); addEventListener('resize', function () { setTimeout(vf, 200); }); }
+    function slEnd(e) { if (!sl || e.pointerId !== sl.id) return; var s = sl; sl = null; s.l.classList.remove('drag'); if (s.on) { quiet = e.type === 'pointerup'; setTimeout(function () { quiet = false; }, 60); shFire(s.i, 'change'); } else if (e.type === 'pointerup') { var o = document.querySelector('.shpop'); shPop(o && o._for === s.l ? null : s.l); } }
+    on('pointerup', slEnd); on('pointercancel', slEnd);
+    on('pointerover', function (e) { if (e.pointerType === 'touch' || e.buttons || SH.arr) return; var a = e.target.closest('[data-sharr]'); if (!a) return; clearTimeout(hov); hov = setTimeout(function () { look(+a.dataset.sharr - 1); }, 300); });
+    on('pointerout', function (e) { if (e.pointerType === 'touch') return; var a = e.target.closest('[data-sharr]'); if (!a || (e.relatedTarget && a.contains(e.relatedTarget))) return; clearTimeout(hov); if (!e.buttons) unlook(); });
     // ---- Moving a shelf by its name (the primary by its •••), resizing it by its corner, arranging its buttons ----
-    card.addEventListener('pointerdown', function (e) {
+    on('pointerdown', function (e) {
       if (!card.classList.contains('shv') || SH.drag) return;
       var sh = e.target.closest('.shelf'); if (!sh) return; var i = +sh.dataset.sh, rs = e.target.closest('.shrs'), hd = !rs && !SH.arr && !e.target.closest('[data-shpin]') && (e.target.closest('.shhd') || e.target.closest('[data-shmenu]')), cell = SH.arr && !rs && e.target.closest('.shbd [class^=sh]:not(.shg)');
       if (cell && !cell.matches('.shc, .shs, .shn, .shtx, .shw, .shgr')) cell = cell.closest('.shc, .shs, .shn, .shtx, .shw, .shgr');
       if (!rs && !hd && !cell) return; if (shRow() && !cell) return;
-      var r = sh.getBoundingClientRect(), D = SH.drag = { k: rs ? 'size' : cell ? 'cell' : 'move', sh: sh, i: i, id: e.pointerId, x: e.clientX, y: e.clientY, r: r, on: false, cell: cell, n: Math.round((r.width - 10) / 44) };
+      var r = sh.getBoundingClientRect(), D = SH.drag = { k: rs ? 'size' : cell ? 'cell' : 'move', sh: sh, i: i, id: e.pointerId, x: e.clientX, y: e.clientY, r: r, on: false, cell: cell, n: X === PK && !i ? +sh.dataset.n : Math.round((r.width - 10) / 44) };
       if (rs || cell) e.preventDefault(); if (cell) e.stopPropagation();
       document.addEventListener('pointermove', mv, true); document.addEventListener('pointerup', up, true); document.addEventListener('pointercancel', up, true);
     }, true);
@@ -3177,16 +3213,18 @@
       z.push(['other', R.onR ? 6 : R.W - 6 - ow, R.hi, ow, Math.min(h, (R.lo - R.hi) * 0.6)]);
       return z.filter(function (q) { return q[1] >= 0 && q[1] + q[3] <= R.W + 1; });
     }
-    function mv(e) {
+    function mv(e) { shIn(X, function () { mv0(e); }); }
+    function up(e) { shIn(X, function () { up0(e); }); }
+    function mv0(e) {
       var D = SH.drag; if (!D || e.pointerId !== D.id) return; var dx = e.clientX - D.x, dy = e.clientY - D.y, t = SH.t;
       if (!D.on) { if (Math.hypot(dx, dy) < (D.k === 'size' ? 3 : 8)) return; D.on = true; clearTimeout(hold); document.documentElement.classList.add('sh-drag'); shPop(null); try { D.sh.setPointerCapture(D.id); } catch (x) {}
-        if (D.k === 'move' && D.i) { D.z = zones(D).map(function (q) { var b = document.createElement('div'); b.className = 'shzone'; b.textContent = { beside: 'Beside', below: 'Below', other: 'Other side' }[q[0]]; b.style.cssText = 'left:' + q[1] + 'px;top:' + q[2] + 'px;width:' + q[3] + 'px;height:' + q[4] + 'px'; $('tools').insertBefore(b, card); return { k: q[0], b: b, r: q }; }); }
+        if (D.k === 'move' && D.i && !(X === PK && !PK.byRail)) { D.z = zones(D).map(function (q) { var b = document.createElement('div'); b.className = 'shzone'; b.textContent = { beside: 'Beside', below: 'Below', other: 'Other side' }[q[0]]; b.style.cssText = 'left:' + q[1] + 'px;top:' + q[2] + 'px;width:' + q[3] + 'px;height:' + q[4] + 'px'; $('tools').appendChild(b); return { k: q[0], b: b, r: q }; }); }
         if (D.k === 'move') D.sh.classList.add('lift');
-        if (D.k === 'cell') { D.g = D.cell.cloneNode(true); D.g.className += ' shgh'; D.g.style.width = D.cell.offsetWidth + 'px'; $('tools').appendChild(D.g); D.cell.classList.add('from'); } }
+        if (D.k === 'cell') { D.g = D.cell.cloneNode(true); D.g.className += ' shgh'; D.g.style.width = D.cell.offsetWidth + 'px'; (X === PK ? document.body : $('tools')).appendChild(D.g); D.cell.classList.add('from'); } }
       e.preventDefault(); e.stopPropagation();
       if (D.k === 'size') {
         var n = Math.max(1, Math.min(Math.floor((innerWidth - 22) / 44), Math.round(D.n + (D.sh.classList.contains('shr') ? -dx : dx) / 44))), h = Math.round(D.r.height + dy);
-        if (n !== D.ln) { D.ln = n; shDev(t, true).w = Object.assign({}, shDev(t).w, (function () { var o = {}; o[D.i] = n; return o; })()); }
+        if (n !== D.ln) { D.ln = n; var wk = X === PK && PK.byRail && !D.i ? 'wr' : 'w'; shDev(t, true)[wk] = Object.assign({}, shDev(t)[wk], (function () { var o = {}; o[D.i] = n; return o; })()); }
         var hs = Object.assign({}, shDev(t).h); hs[D.i] = Math.max(120, h); shDev(t, true).h = hs; shPlace();
       } else if (D.k === 'move') {
         D.sh.style.left = Math.round(Math.max(2, Math.min(innerWidth - D.r.width - 2, D.r.left + dx))) + 'px'; D.sh.style.top = Math.round(Math.max(2, Math.min(innerHeight - 40, D.r.top + dy))) + 'px';
@@ -3194,13 +3232,13 @@
       } else {
         D.g.style.left = e.clientX - D.cell.offsetWidth / 2 + 'px'; D.g.style.top = e.clientY - 30 + 'px';
         var el = document.elementFromPoint(e.clientX, e.clientY), ar = el && el.closest && el.closest('[data-sharr]'), bd = el && el.closest && el.closest('.shelf'), c = el && el.closest && el.closest('.shbd .shc, .shbd .shs, .shbd .shn, .shbd .shtx, .shbd .shw, .shbd .shgr');
-        clearTimeout(D.ot); if (ar) { var ai = +ar.dataset.sharr - 1; if (!SH.els[ai]) D.ot = setTimeout(function () { var cell0 = D.cell; SH.open = ai; shRender(); cell0.classList.add('from'); }, 380); }
+        clearTimeout(D.ot); if (ar) { var ai = +ar.dataset.sharr - 1; if (!SH.els[ai]) D.ot = setTimeout(function () { shIn(X, function () { var cell0 = D.cell; SH.open = ai; shRender(); cell0.classList.add('from'); }); }, 380); }
         [].forEach.call(card.querySelectorAll('.into'), function (x) { x.classList.remove('into', 'aft'); });
         D.to = null; if (c && c !== D.cell) { var cr = c.getBoundingClientRect(), aft = c.classList.contains('shs') || +c.closest('.shelf').dataset.sh === 0 && SH.els[0].classList.contains('sh1') ? e.clientY > cr.top + cr.height / 2 : e.clientX > cr.left + cr.width / 2; c.classList.add('into'); if (aft) c.classList.add('aft'); D.to = { i: +c.closest('.shelf').dataset.sh, c: c, aft: aft }; }
         else if (bd && !c && !ar) D.to = { i: +bd.dataset.sh, c: null };
       }
     }
-    function up(e) {
+    function up0(e) {
       var D = SH.drag; if (!D || e.pointerId !== D.id) return; SH.drag = null; var t = SH.t;
       document.removeEventListener('pointermove', mv, true); document.removeEventListener('pointerup', up, true); document.removeEventListener('pointercancel', up, true); document.documentElement.classList.remove('sh-drag');
       if (!D.on) return; quiet = e.type === 'pointerup'; setTimeout(function () { quiet = false; }, 60); e.stopPropagation();
@@ -3208,7 +3246,8 @@
       else if (D.k === 'move') {
         (D.z || []).forEach(function (z) { z.b.remove(); }); D.sh.classList.remove('lift');
         if (e.type === 'pointerup') { var r = D.sh.getBoundingClientRect(), H = innerHeight, W = innerWidth, at = D.hot ? { d: D.hot } : { x: Math.max(0, Math.min(1, (r.left - 6) / Math.max(1, W - 12 - r.width))), y: Math.max(0, Math.min(1, (r.top - 8) / Math.max(1, H - 16 - r.height))) };
-          var rl = shRoom().rail; if (!D.i && Math.abs(r.left - rl.right - 6) < 24 && Math.abs(r.top - rl.top) < 60) at = null; // the primary put back beside the rail
+          var rl = shRoom().rail; if (X === PK && !PK.byRail) { if (D.i && PK.home[D.i] && Math.hypot(r.left - PK.home[D.i][0], r.top - PK.home[D.i][1]) < 30) at = null; }
+          else if (!D.i && Math.abs(r.left - rl.right - 6) < 24 && Math.abs(r.top - rl.top) < 60) at = null; // the primary put back beside the rail
           if (D.hot) { shDev('*', true).dock = { d: D.hot }; if (D.hot === 'below' || (shGet(t, 'w', D.i) && D.hot !== shDock(t, D.i).d)) shSet(t, 'w', D.i, null); }
           shSet(t, 'at', D.i, at); if (window.QNUsage) QNUsage.layout('shelf-move:' + t, { to: D.hot || 'free' }); }
         shPlace();
@@ -3223,7 +3262,7 @@
           var w = shWild(q), a2 = L.indexOf(w); if (a2 >= 0) { var ex = SH.items[to.i].map(function (x) { return x.k; }).filter(function (x) { return x !== k && shWild(x) === w && L.indexOf(x) < 0; }); L.splice.apply(L, [a2, 0].concat(ex)); } at = L.indexOf(q); } if (at < 0) at = L.length; else if (to.aft) at++; }
       L.splice(at, 0, k); shPref().order[t] = ord; savePref(); if (window.QNUsage) QNUsage.layout('shelf-arrange:' + t, {}); shRender();
     }
-  })();
+  }
   function shAdd() { var t = SH.t, ord = shOrder(t).map(function (s) { return { n: s.n, k: s.k.slice() }; }); if (ord.length > 4) return; var n = 'My shelf', q = 1; while (ord.some(function (s) { return s.n === n; })) n = 'My shelf ' + (++q); ord.push({ n: n, k: [] }); shPref().order[t] = ord; savePref(); SH.open = ord.length - 1; shRender(); }
   function shArrange(on) {
     var t = SH.t; SH.arr = on ? t : null; shPop(null);
@@ -3235,6 +3274,7 @@
   }
   function shReset() { var t = SH.t, p = shPref(); delete p.order[t]; Object.keys(p.dev).forEach(function (d) { delete p.dev[d][t]; delete p.dev[d]['*']; }); savePref(); SH.open = 0; SH.arr = null; SH.els.forEach(function (e) { if (e) e.remove(); }); SH.els = []; shRender(); }
   function shMenu(b) {
+    if (SH === PK) return pkMenu(b);
     popAt(b, '<div class="shmenu"><b>' + esc(SH.title) + '</b>' + (SH.help ? '<p>' + SH.help + '</p>' : '') + '<p>' + (SH.none ? '' : 'Hold a button to see its name. ') + (shOrder(SH.t).length > 1 ? 'Hold an arrow to look at its shelf. ' : '') + 'Move a shelf by its name (this one by its •••); pull its corner to resize it.</p></div>' +
       (SH.t === 'voice' ? '<button type="button" data-v="info">How voice notes work</button>' : '') + (SH.none ? '' : '<button type="button" data-v="arr">Arrange buttons</button>') + '<button type="button" data-v="reset">Reset these shelves</button><button type="button" data-v="side">Tools to the other side</button><button type="button" data-v="close">Close the shelves</button>', function (x) {
       var v = x.dataset.v; $('pop').classList.add('hidden');
@@ -3256,6 +3296,101 @@
     var v = S.vecSt || {}, c = S.curveSt || {}; return t + '|' + !!v.editing + !!v.build + !!c.editing + !!c.building + '|' + html.replace(/<div class="olabel">[^<]*<\/div>|<span class="where"[^>]*>.*?<\/span>/g, '');
   }
   function shScroll() { SH.scr = {}; SH.els.forEach(function (e, i) { if (e && e.isConnected) { var b = e.querySelector('.shbd'); if (b.scrollTop || b.scrollLeft) SH.scr[i] = b.scrollTop || b.scrollLeft; } }); } // where each shelf was scrolled to, before the card is made again
+  // ---------- The shelves of what is picked (3.80) ----------
+  // The selection bar's buttons (made in ink.js, which also does what they say) on shelves of the same kind: a slim row by
+  // the picked thing, or a column beside the tools (its ••• menu). One arrangement for everything that can be picked
+  // (PREF.shelf.order.pick); what doesn't apply to what is picked just isn't there.
+  function pkSide() { var p = shPref().pick; return p && p[mvKey()] === 'rail' ? 'rail' : ''; }
+  function pkTool() { return PREF.tool === 'lasso' && !S.cardAct && $('tools').classList.contains('opts') ? SHT.els[0] : null; } // Select's own primary shelf, if it shows
+  function pkWays() { var e = $('tools').classList.contains('opts') && SHT.els[0]; if (!e || !e.isConnected || (!PK.ways && e === pkTool())) return null; var r = e.getBoundingClientRect(); return r.width ? r : null; }
+  function pkFill(bar, parts, st) {
+    shIn(PK, function () {
+      if (SH.card !== bar) { SH.card = bar; SH.els = []; SH.arr = null; SH.key = ''; if (!bar._sh) { bar._sh = 1; shWire(bar, PK); } }
+      var now = performance.now();
+      if (SH.key !== st.key) { SH.key = st.key; if (!SH.arr && !(SH.acted && now - SH.acted < 500)) SH.open = 0; SH.pv = 0; } // something else is picked: the shelf that isn't pinned closes, but not when one of its buttons made the new thing (Combine shapes, Mask)
+      if (SH.back) { SH.open = SH.back; SH.back = 0; }
+      var d = document.createElement('div'); d.innerHTML = parts.join('');
+      shScroll(); var g = shGather(d); SH.api = st.api; SH.map = g.map; SH.seq = g.seq; SH.help = ''; SH.none = false; SH.ready = {}; SH.title = 'Picked'; SH.done = st.warp ? ['act', 'Done', 'warp'] : null;
+      if (g.map['@p.c']) g.map['@p.c'].dataset.cur = st.colour || 'ink';
+      SH.byRail = pkSide() === 'rail';
+      if (SH.byRail && pkTool()) { var w = document.createElement('button'); w.type = 'button'; w.setAttribute('data-pkways', ''); w.setAttribute('aria-label', PK.ways ? 'Hide the ways to select' : 'Ways to select'); w.setAttribute('aria-pressed', String(!!PK.ways)); SH.map.pkways = w; SH.seq.unshift('pkways'); }
+      bar.innerHTML = ''; SH.els = []; shRender(); shPopKeep();
+    });
+  }
+  function pkOff(keep) { PK.back = keep ? PK.open : 0; /* Crop and choosing a mask's shape have a line of their own: the shelf that was open comes back after it */ document.documentElement.classList.remove('pk-rail'); PK.key = ''; PK.ways = false; PK.open = PK.pv = 0; PK.arr = null; PK.map = null; var o = document.querySelector('.shpop'); if (o && o._x === PK) o.remove(); }
+  function pkSoon() { if (!PK.map || PK.soon) return; PK.soon = requestAnimationFrame(function () { PK.soon = 0; if (PK.map && PK.card.isConnected && !PK.card.classList.contains('hidden') && !PK.drag) PK.api.place(); }); } // the tool's shelves changed: the picked ones keep clear of them
+  function pkTall(p) { p.classList.remove('shh'); p.querySelector('.shft').style.width = ''; }
+  function pkRail() { // beside the tools: placed as a tool's shelves are, where Select's own shelf was
+    if (!PK.byRail) { document.documentElement.classList.remove('pk-rail'); return false; }
+    shIn(PK, function () { var k = SH.keep; SH.keep = null; shPlace(k); }); return true;
+  }
+  // The row by the picked thing: as few rows as fit between the tools and the edge, its arrows at the end.
+  function pkFit(lw) {
+    return shIn(PK, function () {
+      var e = SH.els[0], it = SH.items[0], k = Math.max(1, it.length), ar = e.querySelectorAll('.shar > button:not(.shdn)').length, own = shGet('pick', 'w', 0), n = 1, r, fc;
+      function wide(c) { r = Math.ceil(k / c); fc = Math.ceil(ar / r); return c * 44 + fc * 34 + 19; }
+      if (own) n = Math.min(own, k); else for (var q = 1; q <= k; q++) { n = Math.ceil(k / q); if (wide(n) <= lw) break; }
+      while (n > 1 && wide(n) > lw) n--;
+      var flat = n > 2 || k <= 2 || (n === 2 && !own), sig = (flat ? 'f' : 'c') + n, bd = e.querySelector('.shbd'); wide(n);
+      if (e._sig !== sig || e._it !== it) { e._sig = sig; e._it = it; shFill(bd, it, n, flat); }
+      e.classList.toggle('shh', flat); e.classList.toggle('sh1', n === 1 && !flat); e.classList.remove('shr'); e.dataset.n = n; bd.style.maxHeight = ''; e.style.width = flat ? '' : n * 44 + 10 + 'px'; bd.style.width = flat ? n * 44 + 'px' : '';
+      e.querySelector('.shft').style.width = flat ? fc * 34 + 9 + 'px' : ''; return e;
+    });
+  }
+  // The other shelves: on the side of the row away from the picked thing, else where they hide least of it and of the tools.
+  function pkRest(T, lane) {
+    shIn(PK, function () {
+      var t = 'pick', ord = shOrder(t), p = SH.els[0].getBoundingClientRect(), R = shRoom(), W = R.W, keep = SH.keep, up = p.top + p.height / 2 < (T.t + T.b) / 2, dir = up ? 'u' : 'd', hi = 8, lo = R.lo; SH.keep = null; SH.home = {};
+      if (p.top < R.hi + 60) hi = 8;
+      var obs = []; [].forEach.call(document.querySelectorAll('#topChrome .bar, #tabBar, #tools .tl-wstop, #tools:not(.hidden) .tool-row, #tools .tl-wscol, #tools .tl-wslayers, #tools.opts #penOpts .shelf, #menuFab, #viewCtl'), function (e) { var r = mvShown(e); if (r && r.width) obs.push(r); });
+      function cover(x, y, w, h, r, g) { g = g || 0; return Math.max(0, Math.min(x + w, r.right + g) - Math.max(x, r.left - g)) * Math.max(0, Math.min(y + h, r.bottom + g) - Math.max(y, r.top - g)); }
+      var thing = { left: T.l, right: T.r, top: T.t - 4, bottom: T.b + 10 }, fx = function (x, w) { return Math.max(lane[0], Math.min(lane[1] - w, x)); };
+      var mine = []; shShown(t).forEach(function (i) {
+        var e = SH.els[i], at = shGet(t, 'at', i), n0 = Math.max(1, Math.min(shCols(t, i, ord[i], SH.items[i]), Math.floor((lane[1] - lane[0] - 10) / 44))), best = null, bs = Infinity, w, h0, typing = e.contains(document.activeElement) && +e.dataset.n; if (typing) n0 = typing; // (a number is being typed: its box must not be put in again)
+        e.style.zIndex = i === (SH.pv || SH.open) ? 8 : '';
+        if (at && at.x != null) { shSize(e, i, n0, lo - hi, keep, false); e.style.left = Math.round(6 + at.x * Math.max(0, W - 12 - e.offsetWidth)) + 'px'; e.style.top = Math.round(Math.max(8, Math.min(lo - e.offsetHeight, 8 + at.y * Math.max(0, R.H - 16 - e.offsetHeight)))) + 'px'; mine.push(e.getBoundingClientRect()); return; }
+        for (var n = n0; n >= (typing ? n0 : Math.min(n0, 3)); n--) { // a narrower one is tried only where the full one would lie under a tool bar
+          shSize(e, i, n, lo - hi, keep, false); w = e.offsetWidth; h0 = e.offsetHeight; var clear = false;
+          var C = [], col = function (x, top, bottom, down, c, d) { var m = bottom - top; if (m < Math.min(h0, 120)) return; var h = Math.min(h0, m); C.push([x, down ? top : bottom - h, h, c, d]); };
+          [fx(p.left, w), fx(p.right - w, w)].forEach(function (x, q) { [hi, R.hi].forEach(function (top) { col(x, top, p.top - 6, false, (up ? 0 : 500) + q * 40, 'u'); }); col(x, p.bottom + 6, lo, true, (up ? 500 : 0) + q * 40, 'd'); });
+          if (p.right + 6 + w <= W - 6) { col(p.right + 6, Math.min(p.top, lo - Math.min(h0, lo - hi)), lo, true, 200, 'r'); col(p.right + 6, hi, p.bottom, false, 260, 'r'); }
+          if (p.left - 6 - w >= 6) { col(p.left - 6 - w, Math.min(p.top, lo - Math.min(h0, lo - hi)), lo, true, 300, 'l'); col(p.left - 6 - w, hi, p.bottom, false, 340, 'l'); }
+          col(fx(T.l, w), T.b + 16, lo, true, 700, 'd'); col(fx(T.l, w), hi, T.t - 40, false, 700, 'u');
+          C.forEach(function (c) {
+            var s = c[3] + (n0 - n) * 1500 + (h0 - c[2]) * w * 0.35 + cover(c[0], c[1], w, c[2], thing) * 1.5 + cover(c[0], c[1], w, c[2], p, 4) * 9, under = 0;
+            mine.forEach(function (r) { s += cover(c[0], c[1], w, c[2], r) * 2; }); obs.forEach(function (r) { under += cover(c[0], c[1], w, c[2], r, 2); }); s += under * 30; // the bars lie over it: a button under one can't be tapped
+            if (s < bs) { bs = s; best = c.concat(n); clear = !under; }
+          });
+          if (clear) break;
+        }
+        if (!best) best = [fx(p.left, w), Math.max(hi, Math.min(lo - h0, up ? p.top - 6 - h0 : p.bottom + 6)), h0, 0, dir, n + 1];
+        shSize(e, i, best[5], best[2], keep, false);
+        e.style.left = Math.round(best[0]) + 'px'; e.style.top = Math.round(best[1]) + 'px'; SH.home[i] = [Math.round(best[0]), Math.round(best[1])]; mine.push(e.getBoundingClientRect()); if (i === SH.open) dir = best[4];
+      });
+      SH.els[0].dataset.dir = dir;
+    });
+  }
+  function pkTarget(k, b) { // what a colour button of the picked things changes, for the Colours card
+    var cur = b.dataset.cur || '', vk = k.indexOf('@v.') === 0 ? k.slice(3) : '';
+    return { k: 'pick:' + k, get: function () { return cur; }, set: function (c, done) {
+      cur = c; var d = PK.card && PK.card.querySelector('[data-shcol="' + k + '"] .shd'); if (d) { d.classList.remove('none'); d.style.setProperty('--c', c === 'ink' ? 'var(--ink)' : c); }
+      if (!PK.map) return; if (vk) PK.api.vec(vk, c, done ? 'change' : 'input'); else PK.api.paint(c, done);
+    } };
+  }
+  function pkMenu(b) {
+    var rail = pkSide() === 'rail';
+    popAt(b, '<div class="shmenu"><b>What is picked</b><p>Hold a button to see its name. Hold an arrow to look at its shelf. Move a shelf by its name (this one by its •••); pull its corner to resize it.</p></div>' +
+      '<button type="button" data-v="place">' + (rail ? 'Keep it by the picked thing' : 'Keep it beside the tools') + '</button>' + (!rail && shIn(PK, function () { return shGet('pick', 'at', 0); }) ? '<button type="button" data-v="free">Let it follow the picked thing again</button>' : '') +
+      '<button type="button" data-v="arr">Arrange buttons</button><button type="button" data-v="reset">Reset these shelves</button>', function (x) {
+      var v = x.dataset.v; $('pop').classList.add('hidden'); if (!PK.map) return;
+      shIn(PK, function () {
+        if (v === 'arr') shArrange(true);
+        else if (v === 'free') { shSet('pick', 'at', 0, null); PK.api.fresh(); }
+        else if (v === 'reset') { var p = shPref(); delete p.order.pick; Object.keys(p.dev).forEach(function (d) { delete p.dev[d].pick; }); savePref(); SH.open = 0; SH.arr = null; PK.api.refill(); PK.api.fresh(); }
+        else if (v === 'place') { var q = shPref(); q.pick = q.pick || {}; if (rail) delete q.pick[mvKey()]; else q.pick[mvKey()] = 'rail'; shSet('pick', 'at', 0, null); PK.ways = false; PK.api.refill(); PK.api.fresh(); if (window.QNUsage) QNUsage.layout('shelf-pick', { to: rail ? 'thing' : 'rail' }); }
+      });
+    });
+  }
   // ---------- Tool layouts (3.31): Rail, Wheel, Pucks, Pen first ----------
   // The same tools and settings cards, laid out four ways (Settings › Look › Tool layout), and each fitted to the
   // screen: phone upright / sideways, tablet upright / sideways, computer. Everything lives inside #tools, so the
@@ -3790,7 +3925,7 @@
     if (PREF.ringHold !== true) return; // (3.40, #116) holding a finger on the page no longer brings the tools; the button does
     if (e.pointerType !== 'touch' || PREF.tool === 'lasso' || PREF.tool === 'type' || PREF.tool === 'paper' || e.target.closest('.box, .ProseMirror')) return;
     // (3.40, #111) Only on the page itself: a finger resting on a slider, button or bar is not a hold.
-    if (!e.target.closest('#canvasHost') || e.target.closest('button, input, label, select, textarea, a, .inkbar, .linkbar, .qn-side, .qn-nav, .qn-scrollbtn, .qn-modebtn, .tool-opts, #penOpts')) return;
+    if (!e.target.closest('#canvasHost') || e.target.closest('button, input, label, select, textarea, a, .inkbar, .pkbar, .linkbar, .qn-side, .qn-nav, .qn-scrollbtn, .qn-modebtn, .tool-opts, #penOpts')) return;
     if (TL.hold) { clearTimeout(TL.hold.t); TL.hold = null; return; } // a second finger: a gesture, not a hold
     var h = TL.hold = { x: e.clientX, y: e.clientY, id: e.pointerId, target: e.target };
     h.t = setTimeout(function () {
@@ -3865,9 +4000,9 @@
   applyLayout();
   document.addEventListener('pointerdown', function (e) {
     if (!$('tools').classList.contains('opts') || e.target.closest('#tools')) return;
-    if (shOn() && !S.cardAct) { if ((SH.open || SH.pv) && e.target.closest('#canvasHost') && !e.target.closest('.inkbar, .linkbar, .selbar, button') && shDraws(e)) requestAnimationFrame(shCloseLoose); return; } // (3.79) a line is started: the shelf that isn't pinned closes
+    if (shOn() && !S.cardAct) { if ((SH.open || SH.pv) && e.target.closest('#canvasHost') && !e.target.closest('.inkbar, .pkbar, .linkbar, .selbar, button') && shDraws(e)) requestAnimationFrame(shCloseLoose); return; } // (3.79) a line is started: the shelf that isn't pinned closes
     if (palMode() && !S.cardAct && $('penOpts').classList.contains('pal')) { // (3.75, #282) the palette stays while you draw; a Bar's pop-up closes
-      if (S.palPop && palMode() === 'bar' && !e.target.closest('.selbar, .inkbar, .pop, #toast')) { S.palPop = false; palShow(); }
+      if (S.palPop && palMode() === 'bar' && !e.target.closest('.selbar, .inkbar, .pkbar, .pop, #toast')) { S.palPop = false; palShow(); }
       return;
     }
     showOpts(false);
@@ -4572,7 +4707,7 @@
     tip.style.cssText = 'position:fixed;z-index:210;left:0;top:0;';
     var nm = document.createElement('b'), ds = document.createElement('span'); tip.appendChild(nm); tip.appendChild(ds); document.body.appendChild(tip);
     var SEL = 'button, [role="button"], input[type="range"], .swatch, [data-tip]';
-    var SCOPE = '#pickBar, #tools, #penOpts, #penQuick, #toolQuick, #layersPanel, #histPanel, #noteMenu, #fmtBar, #topChrome, #topBar, #tabBar, #viewCtl, #menuFab, .tl-wspop, .tl-wheel, .tl-puck, .tl-radial, .inkbar, .selbar, .linkbar, .qn-bugview, #editorView header';
+    var SCOPE = '#pickBar, #tools, #penOpts, #penQuick, #toolQuick, #layersPanel, #histPanel, #noteMenu, #fmtBar, #topChrome, #topBar, #tabBar, #viewCtl, #menuFab, .tl-wspop, .tl-wheel, .tl-puck, .tl-radial, .inkbar, .pkbar, .selbar, .linkbar, .qn-bugview, #editorView header';
     var on = null, pend = null, dwellT = 0, hideT = 0, px = -1, py = -1, DWELL = 260, GRACE = 320, WOB = 16;
     function nameOf(b) {
       var al = (b.getAttribute('aria-label') || '').trim(), ti = (b.getAttribute('title') || '').trim(), dt = (b.getAttribute('data-tip') || '').trim();
@@ -6892,6 +7027,8 @@
   var A = 'var(--accent)', Y = '#f2c94c', INKC = 'var(--ink)', MUT = 'var(--muted)', SOFT = 'var(--accent-soft)', SURF = 'var(--surface)', RULE = 'var(--rule)';
   function art(inner) { return '<svg viewBox="0 0 240 140" class="wn-art" aria-hidden="true">' + inner + '</svg>'; }
   var SLIDES = [
+    { t: 'What you pick has shelves too', d: 'The bar of a picked thing is now one slim row: Colour, Duplicate, Delete, Collective. Its arrows open the rest, sorted: Colour and line, Place and size, Shapes and paths, Keep and send. Most buttons are one tap now, with no smaller bar to open and close. The open shelf goes to the side away from the thing, so you see what changes. Hold a button for its name, hold an arrow to look, pin a shelf to keep it, pull a corner to resize. \u2022\u2022\u2022 has Arrange and Reset, and can keep the shelves beside the tools instead.',
+      a: art('<rect x="30" y="70" width="180" height="26" rx="10" fill="' + SURF + '" stroke="' + INKC + '" stroke-width="2"/><circle cx="46" cy="83" r="6" fill="' + A + '"/><rect x="60" y="77" width="11" height="11" rx="3" fill="none" stroke="' + INKC + '" stroke-width="2"/><path d="M82 78h10M84 78l1 11h6l1-11" fill="none" stroke="' + INKC + '" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/><path d="M108 74v18" stroke="' + RULE + '" stroke-width="2"/><rect x="138" y="73" width="20" height="20" rx="6" fill="' + SOFT + '"/><path d="M121 86l5-5 5 5M143 86l5-5 5 5M165 86l5-5 5 5M187 86l5-5 5 5" fill="none" stroke="' + A + '" stroke-width="2.500" stroke-linecap="round" stroke-linejoin="round"/><rect x="96" y="14" width="114" height="50" rx="10" fill="' + SURF + '" stroke="' + INKC + '" stroke-width="2"/><path d="M106 28h30M146 28h30M106 40h18M134 40h18M162 40h18M106 52h60" stroke="' + MUT + '" stroke-width="3" stroke-linecap="round"/><path d="M70 106c14-10 34-8 40 6s-8 20-22 18-32-12-18-24Z" fill="' + Y + '"/><rect x="58" y="101" width="60" height="33" rx="3" fill="none" stroke="' + A + '" stroke-width="2" stroke-dasharray="4 3"/>') },
     { t: 'Shelves: your tools beside the page, not over it', d: 'A tool now opens one narrow shelf with what you use most; the arrows at its foot open the rest, one at a time. Hold an arrow to look, pin a shelf to keep it. When you start a line, a shelf that isn\u2019t pinned closes. Hold a button for its name; drag a slider button up or down, or tap it. Drag a shelf by its name to put it below or on the other side, pull its corner to resize it, and \u2022\u2022\u2022 \u203a Arrange moves the buttons about. While you type on a phone, the Text shelf lies just above the keys. The bar of picked things stays where it is while you move them. Every colour button opens the Colours card. The old palettes are in Settings \u203a Look \u203a Palette.',
       a: art('<rect x="26" y="18" width="24" height="104" rx="12" fill="' + INKC + '"/><rect x="56" y="18" width="28" height="104" rx="9" fill="' + SURF + '" stroke="' + INKC + '" stroke-width="2"/><rect x="60" y="23" width="20" height="18" rx="5" fill="' + SOFT + '"/><circle cx="70" cy="52" r="6" fill="' + A + '"/><circle cx="70" cy="71" r="3.500" fill="' + INKC + '"/><path d="M61 83h18" stroke="' + RULE + '" stroke-width="2"/><path d="M67 91l5 4-5 4M67 105l5 4-5 4" fill="none" stroke="' + A + '" stroke-width="2.500" stroke-linecap="round" stroke-linejoin="round"/><rect x="90" y="18" width="50" height="60" rx="9" fill="' + SURF + '" stroke="' + INKC + '" stroke-width="2" stroke-dasharray="5 4"/><path d="M98 36h34M98 50h34M98 64h20" stroke="' + MUT + '" stroke-width="3" stroke-linecap="round"/><path d="M112 112C134 78 154 124 172 92S204 70 216 46" fill="none" stroke="' + A + '" stroke-width="5" stroke-linecap="round"/>') },
     { t: 'Quicker back to your notes', d: 'Going back from a note, opening a folder and starting the app are much quicker when you have thousands of notes. The list shows at once and the little page pictures fill in a moment later, those on the screen first. Nothing looks or works differently otherwise.',
