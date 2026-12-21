@@ -594,7 +594,10 @@
   function closeNodes(N) { // an open path's two ends joined
     var out = copyNodes(N), f = out[0], l = out[out.length - 1];
     if (out.length > 2 && near(f.a, l.a, 0.6)) { f.i = [l.i[0] + f.a[0] - l.a[0], l.i[1] + f.a[1] - l.a[1]]; f.t = 'c'; out.pop(); }
-    else { l.o = l.a.slice(); f.i = f.t === 'c' ? f.a.slice() : [2 * f.a[0] - f.o[0], 2 * f.a[1] - f.o[1]]; if (hyp(f.a, f.o) < 0.05) f.i = f.a.slice(); }
+    else { // (3.83.3, A10) the last node keeps the handle pulled out of it (it was dropped: a ring always got a corner); a smooth end with none gets its in handle mirrored
+      if (hyp(l.a, l.o) < 0.05) l.o = l.t !== 'c' && hyp(l.a, l.i) >= 0.05 ? [2 * l.a[0] - l.i[0], 2 * l.a[1] - l.i[1]] : l.a.slice();
+      f.i = f.t === 'c' ? f.a.slice() : [2 * f.a[0] - f.o[0], 2 * f.a[1] - f.o[1]]; if (hyp(f.a, f.o) < 0.05) f.i = f.a.slice();
+    }
     return out.length < 2 ? null : out;
   }
   function straighten(N, cl, ks) { // segments touching the picked nodes become straight
@@ -702,9 +705,185 @@
     if (Math.abs(den) < 1e-12) return t;
     return Math.max(0, Math.min(1, t - num / den));
   }
+  // ---- (3.83.3, A12) A boolean's result laid back on the curves it came from ----
+  // Join, Cut out, Overlap and Exclude cut polygons of the outlines' sample points. Fitting a new curve to the result bent it
+  // (two mirror halves came out uneven). Here each stretch of a result ring that runs along a source curve becomes that
+  // curve's own piece again, split exactly (de Casteljau); where two curves cross, the corner sits on their true crossing
+  // (Newton). Stretches from pen lines and fills are fitted as before. srcs: [{ c: closed or open Bézier form, cl, S: sampleT }].
+  function bzSplit(b, t) {
+    var p01 = lerp(b[0], b[1], t), p12 = lerp(b[1], b[2], t), p23 = lerp(b[2], b[3], t), a = lerp(p01, p12, t), c = lerp(p12, p23, t), m = lerp(a, c, t);
+    return [[b[0], p01, a, m], [m, c, p23, b[3]]];
+  }
+  function bzPart(b, t0, t1) {
+    var r = t1 >= 1 - 1e-12 ? b : bzSplit(b, t1)[0];
+    if (t0 > 1e-12) r = bzSplit(r, t0 / t1)[1];
+    return r.map(P2);
+  }
+  function bzDer(b, t) { var u = 1 - t, f = function (k) { return 3 * (u * u * (b[1][k] - b[0][k]) + 2 * u * t * (b[2][k] - b[1][k]) + t * t * (b[3][k] - b[2][k])); }; return [f(0), f(1)]; }
+  function fitOpen(R, tol) { // an open run of points → Bézier pieces (corners kept, as fitRing does)
+    var P = [], i; R.forEach(function (q) { if (!P.length || hyp(P[P.length - 1], q) > 1e-6) P.push(P2(q)); });
+    if (P.length < 2) return [];
+    var cuts = [0];
+    for (i = 1; i < P.length - 1; i++) { var u = unit(P[i - 1], P[i]), v = unit(P[i], P[i + 1]); if (u && v && u[0] * v[0] + u[1] * v[1] < Math.cos(35 * Math.PI / 180)) cuts.push(i); }
+    cuts.push(P.length - 1);
+    var out = [];
+    for (var k = 0; k + 1 < cuts.length; k++) {
+      var run = P.slice(cuts[k], cuts[k + 1] + 1), A = run[0], B = run[run.length - 1], flat = true;
+      for (i = 1; i < run.length - 1 && flat; i++) if (segPt(run[i], A, B) > tol) flat = false;
+      if (flat) out.push([A, A, B, B]); else fitCubic(run, unit(run[0], run[1]) || [1, 0], unit(run[run.length - 1], run[run.length - 2]) || [-1, 0], tol, out);
+    }
+    return out;
+  }
+  function rebuilder(srcs) {
+    var G = {}, key = function (q) { return Math.round(q[0] * 1000) + ',' + Math.round(q[1] * 1000); };
+    srcs.forEach(function (sr, o) {
+      var c = sr.c, S = sr.S;
+      sr.ns = Math.floor((c.length - 1) / 3);
+      sr.cl = !!sr.cl && sr.ns > 0 && S.length > 2 && near(S[0].q, S[S.length - 1].q, 1e-6);
+      sr.U = S.map(function (q) { return q.seg + q.t; }); sr.m = sr.cl ? S.length - 1 : S.length;
+      var x0 = Infinity, y0 = Infinity, x1 = -Infinity, y1 = -Infinity;
+      for (var j = 0; j < S.length; j++) {
+        var q = S[j].q; if (q[0] < x0) x0 = q[0]; if (q[0] > x1) x1 = q[0]; if (q[1] < y0) y0 = q[1]; if (q[1] > y1) y1 = q[1];
+        if (j < sr.m) { var k = key(q); (G[k] || (G[k] = [])).push({ o: o, j: j }); }
+      }
+      sr.bb = [x0 - 0.01, y0 - 0.01, x1 + 0.01, y1 + 0.01];
+    });
+    var ok = srcs.every(function (sr) { return sr.ns > 0 && sr.S.length > 1; });
+    function bzOf(sr, s) { var c = sr.c, i = 3 * s; return [c[i], c[i + 1], c[i + 2], c[i + 3]]; }
+    function at(sr, u) { // { b: the piece, t } for u (whole number: the piece, fraction: where on it)
+      if (sr.cl) u = ((u % sr.ns) + sr.ns) % sr.ns; else u = Math.max(0, Math.min(sr.ns, u));
+      var s = Math.min(sr.ns - 1, Math.floor(u)); return { b: bzOf(sr, s), t: u - s };
+    }
+    function ptAt(sr, u) { var a = at(sr, u); return bez(a.b[0], a.b[1], a.b[2], a.b[3], a.t); }
+    function uAt(sr, jf) { var j0 = Math.floor(jf), f = jf - j0; if (j0 >= sr.S.length - 1) { j0 = sr.S.length - 2; f = 1; } return sr.U[j0] + (sr.U[j0 + 1] - sr.U[j0]) * f; }
+    function tagsOf(q) {
+      var hit = (G[key(q)] || []).filter(function (g) { return hyp(srcs[g.o].S[g.j].q, q) < 1e-6; }), seen = {};
+      hit.forEach(function (g) { seen[g.o] = 1; });
+      srcs.forEach(function (sr, o) { // a crossing: on a chord between two samples (of a source it isn't a sample of)
+        if (seen[o]) return;
+        var b = sr.bb; if (q[0] < b[0] || q[0] > b[2] || q[1] < b[1] || q[1] > b[3]) return;
+        for (var j = 0; j + 1 < sr.S.length; j++) {
+          var A = sr.S[j].q, B = sr.S[j + 1].q, dx = B[0] - A[0], dy = B[1] - A[1], L = dx * dx + dy * dy; if (L < 1e-14) continue;
+          var f = ((q[0] - A[0]) * dx + (q[1] - A[1]) * dy) / L; if (f < -1e-9 || f > 1 + 1e-9) continue;
+          if (Math.abs((q[0] - A[0]) * dy - (q[1] - A[1]) * dx) / Math.sqrt(L) < 1e-5) hit.push({ o: o, j: j + Math.max(0, Math.min(1, f)) });
+        }
+      });
+      return hit;
+    }
+    function along(sr, ja, jb, pa, pb) { // the way the source runs straight from ja to jb under the edge pa → pb: { dir, span } or null
+      var best = null;
+      [1, -1].forEach(function (dir) {
+        var span = dir > 0 ? jb - ja : ja - jb;
+        if (sr.cl) span = ((span % sr.m) + sr.m) % sr.m;
+        if (!(span > 1e-9) || (best && span >= best.span)) return;
+        for (var j = dir > 0 ? Math.floor(ja) + 1 : Math.ceil(ja) - 1, n = 0; ; j += dir, n++) {
+          if ((dir > 0 ? j - ja : ja - j) >= span - 1e-9) break;
+          var jj = sr.cl ? ((j % sr.m) + sr.m) % sr.m : j;
+          if (jj < 0 || jj >= sr.S.length || n > 200000 || segPt(sr.S[jj].q, pa, pb) > 0.02) return;
+        }
+        best = { dir: dir, span: span };
+      });
+      return best;
+    }
+    function cross(s1, u1, s2, u2) { // where two curves really cross, near u1 and u2
+      var a1 = u1, a2 = u2;
+      for (var it = 0; it < 12; it++) {
+        var p = ptAt(s1, u1), q = ptAt(s2, u2), fx = p[0] - q[0], fy = p[1] - q[1];
+        if (Math.abs(fx) + Math.abs(fy) < 1e-9) break;
+        var A = at(s1, u1), B = at(s2, u2), a = bzDer(A.b, A.t), b = bzDer(B.b, B.t), det = b[0] * a[1] - a[0] * b[1];
+        if (Math.abs(det) < 1e-12) return null;
+        var d1 = (fx * b[1] - b[0] * fy) / det, d2 = (a[1] * fx - a[0] * fy) / det;
+        u1 += Math.max(-0.25, Math.min(0.25, d1)); u2 += Math.max(-0.25, Math.min(0.25, d2));
+      }
+      if (hyp(ptAt(s1, u1), ptAt(s2, u2)) > 1e-4 || Math.abs(u1 - a1) > 0.3 || Math.abs(u2 - a2) > 0.3) return null;
+      return [u1, u2];
+    }
+    function runPieces(sr, ua, ub, dir) {
+      var out = [], lo = Math.min(ua, ub), hi = Math.max(ua, ub), x = lo;
+      while (x < hi - 1e-12) {
+        var k = Math.floor(x + 1e-12), nx = Math.min(hi, k + 1), s = sr.cl ? ((k % sr.ns) + sr.ns) % sr.ns : Math.max(0, Math.min(sr.ns - 1, k));
+        var t0 = Math.max(0, x - k), t1 = Math.min(1, nx - k);
+        if (t1 - t0 > 1e-9) out.push(bzPart(bzOf(sr, s), t0, t1));
+        x = nx;
+      }
+      if (dir < 0) out = out.reverse().map(function (b) { return [b[3], b[2], b[1], b[0]]; });
+      return out;
+    }
+    return function (ring, tol) {
+      if (!ok) return null;
+      var V = []; (ring || []).forEach(function (q) { if (!V.length || hyp(V[V.length - 1], q) > 1e-9) V.push([+q[0], +q[1]]); });
+      if (V.length > 1 && hyp(V[0], V[V.length - 1]) < 1e-9) V.pop();
+      var n = V.length; if (n < 3) return null;
+      var T = V.map(tagsOf), E = [], any = false;
+      for (var i = 0; i < n; i++) { // each edge: a run along a source, a straight line, or raw (a pen line or a fill)
+        var a = T[i], b = T[(i + 1) % n], pa = V[i], pb = V[(i + 1) % n], best = null;
+        a.forEach(function (ta) { b.forEach(function (tb) {
+          if (ta.o !== tb.o) return; var sr = srcs[ta.o], w = along(sr, ta.j, tb.j, pa, pb);
+          if (w && (!best || w.span < best.span)) best = { o: ta.o, dir: w.dir, span: w.span, ua: uAt(sr, ta.j), ub: uAt(sr, tb.j) };
+        }); });
+        if (best) {
+          var sr0 = srcs[best.o];
+          if (sr0.cl && best.dir > 0 && best.ub <= best.ua) best.ub += sr0.ns;
+          if (sr0.cl && best.dir < 0 && best.ub >= best.ua) best.ub -= sr0.ns;
+          best.k = 'run'; any = true; E.push(best);
+        } else E.push({ k: a.length && b.length ? 'line' : 'raw', pts: [] });
+        E[E.length - 1].v0 = i;
+      }
+      if (!any) return null;
+      var same = function (x, y) { // y carries x on: the same source, way and place
+        if (x.k === 'raw' && y.k === 'raw') return true;
+        if (x.k !== 'run' || y.k !== 'run' || x.o !== y.o || x.dir !== y.dir) return false;
+        var sr = srcs[x.o], d = x.ub - y.ua; if (sr.cl) d = ((d % sr.ns) + sr.ns + sr.ns / 2) % sr.ns - sr.ns / 2;
+        return Math.abs(d) < 1e-9;
+      };
+      var M = [];
+      E.forEach(function (e) {
+        var p = M[M.length - 1];
+        if (p && same(p, e)) { if (e.k === 'run') p.ub += e.ub - e.ua; else p.pts.push(V[e.v0]); return; }
+        M.push(e);
+      });
+      if (M.length > 1 && same(M[M.length - 1], M[0])) { // the last one runs on into the first
+        var L = M.pop(), F = M[0];
+        if (F.k === 'run') { F.ub = L.ub + (F.ub - F.ua); F.ua = L.ua; } else F.pts = L.pts.concat([V[F.v0]], F.pts);
+        F.v0 = L.v0;
+      }
+      if (M.length === 1 && M[0].k === 'run') { // one source all the way round: its own pieces from its first node
+        var R0 = M[0], sp = R0.ub - R0.ua, s0 = Math.round(R0.ua);
+        if (Math.abs(Math.abs(sp) - srcs[R0.o].ns) < 1e-6) { R0.ua = s0; R0.ub = s0 + sp; }
+      }
+      var m = M.length, J = [];
+      for (i = 0; i < m; i++) { // the corner where element i starts
+        var P = M[(i - 1 + m) % m], C = M[i], vq = V[C.v0];
+        if (P.k === 'run' && C.k === 'run' && P.o !== C.o) { var r = cross(srcs[P.o], P.ub, srcs[C.o], C.ua); if (r) { P.ub = r[0]; C.ua = r[1]; } }
+        J[i] = C.k === 'run' ? ptAt(srcs[C.o], C.ua) : P.k === 'run' ? ptAt(srcs[P.o], P.ub) : vq;
+      }
+      var pcs = [];
+      for (i = 0; i < m; i++) {
+        var e = M[i], A0 = J[i], B0 = J[(i + 1) % m], got;
+        if (e.k === 'run') got = runPieces(srcs[e.o], e.ua, e.ub, e.dir);
+        else if (e.k === 'line') got = [[A0, A0, B0, B0]];
+        else got = fitOpen([A0].concat(e.pts, [B0]), tol || 0.4);
+        if (!got.length) continue;
+        var f0 = got[0], g0 = [A0[0] - f0[0][0], A0[1] - f0[0][1]]; f0[0] = A0.slice(); f0[1] = [f0[1][0] + g0[0], f0[1][1] + g0[1]];
+        var fl = got[got.length - 1], gl = [B0[0] - fl[3][0], B0[1] - fl[3][1]]; fl[3] = B0.slice(); fl[2] = [fl[2][0] + gl[0], fl[2][1] + gl[1]];
+        pcs = pcs.concat(got);
+      }
+      pcs = pcs.filter(function (b) { return hyp(b[0], b[1]) + hyp(b[1], b[2]) + hyp(b[2], b[3]) > 1e-3; });
+      for (i = 0; i < pcs.length; i++) { var pv = pcs[(i - 1 + pcs.length) % pcs.length], cu = pcs[i], dd = [pv[3][0] - cu[0][0], pv[3][1] - cu[0][1]]; cu[0] = pv[3].slice(); cu[1] = [cu[1][0] + dd[0], cu[1][1] + dd[1]]; }
+      if (pcs.length < 2) return null;
+      var N = pcs.map(function (b, k) { var pv2 = pcs[(k - 1 + pcs.length) % pcs.length]; return { a: P2(b[0]), o: P2(b[1]), i: P2(pv2[2]), t: 'c' }; });
+      N.forEach(function (nd) { nd.t = inferType(nd); });
+      // the safety net: the same area as the cut polygon, or the fitting of before is used
+      var area = function (Q) { var s = 0; for (var z = 0; z < Q.length; z++) { var u = Q[z], w = Q[(z + 1) % Q.length]; s += u[0] * w[1] - w[0] * u[1]; } return s / 2; };
+      var Q = []; pcs.forEach(function (b) { for (var z = 0; z < 16; z++) Q.push(bez(b[0], b[1], b[2], b[3], z / 16)); });
+      var A1 = Math.abs(area(V)), A2 = Math.abs(area(Q)), per = 0; V.forEach(function (q, z) { per += hyp(q, V[(z + 1) % n]); });
+      if (!isFinite(A2) || Math.abs(A1 - A2) > Math.max(0.5, 0.01 * A1, 0.2 * per)) return null;
+      return N;
+    };
+  }
   var path = { nodesOf: nodesOf, cv: pathCv, toPath: toPath, inferType: inferType, setType: setType, keepType: keepType, closestSeg: closestSeg,
     splitSeg: splitSeg, bend: bend, moveNodes: moveNodes, moveHandle: moveHandle, reverse: revNodes, copy: copyNodes, del: delNodes,
-    breakAt: breakNode, join: joinPaths, close: closeNodes, straighten: straighten, curve: curveSegs, isStraight: isStraight, segCount: segCount, fitRing: fitRing };
+    breakAt: breakNode, join: joinPaths, close: closeNodes, straighten: straighten, curve: curveSegs, isStraight: isStraight, segCount: segCount, fitRing: fitRing, rebuilder: rebuilder };
   window.QNCurves = { KINDS: KINDS, path: path, sample: sample, sampleT: sampleT, apply: apply, fit: fit, convert: convert, nearest: nearest, movePt: movePt,
     insertAt: insertAt, removePt: removePt, addPt: addPt, breakAt: breakAt, join: join, close: close, closestOn: closestOn, isAnchor: isAnchor, spline: spline, clone: clone };
 })();

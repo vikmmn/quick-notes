@@ -144,8 +144,9 @@ It asks Google only for the files it makes (`drive.file`), never the rest of Dri
   as before) with Join, Cut out (the bottom one minus the others), Overlap, Exclude. Each picked thing counts by its outline: a
   fill's own area, a vector path or curve's area (an open one closed back to its start, as for masks), a pen line's path closed
   back to its start, a live shape's result; pictures and Text art only combine as a live shape. The result is one vector path
-  (polygon booleans on the sampled outlines, then fitted back to as few Bézier pieces as stay within 0.4 units, corners kept
-  sharp) in the bottom one's place, layer, mask and look (a fill gives a filled path with no stroke). Its holes, and pieces apart
+  (polygon booleans on the sampled outlines; since 3.83.3 each stretch that runs along a vector path, shape or Bézier,
+  Line or Catmull-Rom curve is that curve's own piece again, split exactly, with corners on the true crossings, and only
+  stretches from pen lines, fills and the other curve kinds are fitted to Bézier pieces within 0.4 units) in the bottom one's place, layer, mask and look (a fill gives a filled path with no stroke). Its holes, and pieces apart
   from it, are its other outlines (a compound path, filled even-odd): a tap in a hole picks nothing, moving, turning or scaling
   it takes them along, Nodes edits the main outline (the card says how many more there are), **Separate** (selection bar and
   Vector card) makes each outline a path of its own; Break and the slicer do the same for them. A live shape picked alone has
