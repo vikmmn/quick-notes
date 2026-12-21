@@ -1241,8 +1241,9 @@
       if ({ pen: 1, curve: 1, vector: 1, erase: 1, nudge: 1, fill: 1, guide: 1, artboard: 1 }[PREF.tool]) { var ae = document.activeElement; if (ae && ae.blur && ae.closest && ae.closest('.ProseMirror')) ae.blur(); return; }
       showFmt(true);
     },
-    blur: function () { setTimeout(function () { if (!S.canvas || !S.canvas.active() || !document.activeElement.closest || !document.activeElement.closest('.ProseMirror')) showFmt(false); }, 120); },
+    blur: function () { setTimeout(function left() { var ae = document.activeElement; if (ae && ae.closest && ae.closest('#pop')) { ae.addEventListener('focusout', function () { setTimeout(left, 120); }, { once: true }); return; } /* (3.83.2, A6) typing a size in its card: the card stays; once it is left, look again */ if (!S.canvas || !S.canvas.active() || !ae || !ae.closest || !ae.closest('.ProseMirror')) showFmt(false); }, 120); },
     selection: function (ed) { updateFmt(ed); },
+    boxPicked: function () { if (PREF.tool === 'type' && $('tools').classList.contains('opts') && !S.typing) setTool('type'); }, // (3.83.2, A4) the Text card shows the box just picked
     penSeen: function () {
       PREF.penSeen = true; savePref(); updatePenQuick();
       if (S.penToast || PREF.finger) return; S.penToast = true;
@@ -5273,11 +5274,13 @@
           if (v === 'up' || v === 'dn') { inp.value = Math.max(6, Math.min(400, (+inp.value || curFs) + (v === 'up' ? 2 : -2))); v = 'set'; }
           var ch = chain();
           if (v === 'set') {
-            if (ed.state.selection.empty) ch = ch.selectAll();
+            if (ed.isEmpty) ch = ed.chain().focus(); // (3.83.2, A5) an empty box: the size waits for the first letters
+            else if (ed.state.selection.empty) ch = ch.selectAll();
             ch.setFontSize(Math.max(6, Math.min(400, +inp.value || curFs)) + 'px').run();
             if (p.dataset.v === 'set') $('pop').classList.add('hidden');
             return;
           }
+          if (ed.isEmpty) ch = ed.chain().focus(); // (3.83.2, A5)
           if (v) ch.setFontSize(v).run(); else ch.unsetFontSize().run();
           $('pop').classList.add('hidden');
         });
