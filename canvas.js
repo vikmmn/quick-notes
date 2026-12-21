@@ -404,7 +404,7 @@
           else textTimer = setTimeout(function () { textStep(b.id); }, 700);
           requestAnimationFrame(layout);
         },
-        onFocus: function () { active = { box: b, ed: ed }; lastBoxId = b.id; e.classList.add('focused'); hooks.focus(ed); },
+        onFocus: function () { active = { box: b, ed: ed }; lastBoxId = b.id; focusAt = Date.now(); e.classList.add('focused'); hooks.focus(ed); },
         onBlur: function () {
           e.classList.remove('focused');
           flushText(b.id);
@@ -416,7 +416,13 @@
             if (awayNow() || (away && away.id === b.id)) { away = away || { id: b.id, from: sl.from, to: sl.to }; return; }
             if (active && active.ed === ed && !e.contains(document.activeElement)) { hooks.blur(ed); }
             // A text box that was added and left empty goes away again.
-            if (!isFirst && !b.st && boxes.indexOf(b) > -1 && !b.md.trim() && !e.contains(document.activeElement)) removeBox(b.id); // (paper stays, written on or not)
+            // (3.83.2, A5) Not while a card's number box has the focus (its Size, say): once that is left, look again.
+            (function gone() {
+              if (isFirst || b.st || boxes.indexOf(b) < 0 || b.md.trim() || e.contains(document.activeElement)) return; // (paper stays, written on or not)
+              var ui = document.activeElement && document.activeElement.closest && document.activeElement.closest('#pop, #tools, .shv');
+              if (ui) { ui.addEventListener('focusout', function () { setTimeout(gone, 200); }, { once: true }); return; }
+              removeBox(b.id);
+            })();
           }, 200);
         },
         onSelectionUpdate: function () { hooks.selection(ed); keepCaret(); },
@@ -756,7 +762,8 @@
       var named = selected.kind === 'box' && boxes.some(function (b) { return b.id === selected.id && b.st; });
       selBar.style.left = (r.x + M - 6) + 'px'; selBar.style.top = Math.max(0, r.y + M - (named ? 36 + 36 / view.z : 44)) + 'px';
     }
-    function select(sel) { selected = sel; drawSelection(); }
+    function select(sel) { var was = selected && selected.kind === 'box' ? selected.id : null; selected = sel; if (sel && sel.kind === 'box') { pickAt = Date.now(); if (active && active.box.id !== sel.id && editors[active.box.id] && editors[active.box.id].el.contains(document.activeElement)) try { active.ed.commands.blur(); } catch (x) {} } /* (3.83.2, A4) picking another box ends typing in this one */ drawSelection(); if (sel && sel.kind === 'box' && sel.id !== was && hooks.boxPicked) setTimeout(hooks.boxPicked, 0); }
+    var pickAt = 0, focusAt = 0; // (3.83.2, A4) which came last: picking a text box or typing in one
 
     // ---- Connectors (3.35): lines between text boxes and paper that follow them when they move ----
     // With the Connect tool, drag from one thing to another; drag out to empty space for a new note there, already
@@ -1761,9 +1768,9 @@
 
     // ---- What the app can ask of the canvas ----
     self.setTool = function (t) {
-      tool = t;
+      var was = tool; tool = t;
       stage.dataset.tool = t;
-      if (t !== 'select') select(null);
+      if (t !== 'select' && !(t === 'type' && was === 'type')) select(null); // (3.83.2) the Text card redrawn keeps the box picked
       if (!(INK[t] || t === 'text')) { eng.finishText(); eng.clearSelection(); if (eng.curveStop) eng.curveStop(); if (eng.vectorStop) eng.vectorStop(); }
       eng.setTool(t); // (#281) the engine is told about every tool: left on Curve or Vector it went on drawing their end dots
       var ae = document.activeElement;
@@ -1818,7 +1825,9 @@
     // (3.28, #80) The Text card works on the box being typed in, or else the one typed in last.
     var lastBoxId = null;
     function lastBox() { var id = active ? active.box.id : lastBoxId; var b = boxes.filter(function (x) { return x.id === id; })[0]; return b && editors[b.id] ? b : null; }
-    self.textTarget = function () { var b = lastBox(); return b ? { ed: editors[b.id].ed, typing: editors[b.id].el.contains(document.activeElement), ls: b.ls || null, ps: b.ps == null ? null : b.ps, tk: b.tk == null ? null : b.tk } : null; };
+    // (3.83.2, A4) A box picked after the last typing comes first: one tap on another box, and Size or Bold go there.
+    function pickedBox() { if (!selected || selected.kind !== 'box' || pickAt < focusAt) return null; var b = boxes.filter(function (x) { return x.id === selected.id; })[0]; return b && editors[b.id] ? b : null; }
+    self.textTarget = function () { var b = pickedBox() || lastBox(); return b ? { ed: editors[b.id].ed, typing: editors[b.id].el.contains(document.activeElement), ls: b.ls || null, ps: b.ps == null ? null : b.ps, tk: b.tk == null ? null : b.tk } : null; };
     // (3.35) Paper: change the box in use (st '' = plain text again), or add a new piece in the middle of the screen.
     self.paper = function (st, sc) {
       var b = (selected && selected.kind === 'box' && boxes.filter(function (x) { return x.id === selected.id; })[0]) || lastBox(); if (!b) return false;
@@ -1841,7 +1850,7 @@
     };
     self.paperOf = function () { var b = (selected && selected.kind === 'box' && boxes.filter(function (x) { return x.id === selected.id; })[0]) || lastBox(); return b ? { st: b.st || '', sc: b.sc || '' } : null; };
     self.boxSpacing = function (k, v) {
-      var b = lastBox(); if (!b) return false;
+      var b = pickedBox() || lastBox(); if (!b) return false;
       if (v == null || v === '') delete b[k]; else b[k] = +v;
       layout(); changed('layout'); record(); return true;
     };
