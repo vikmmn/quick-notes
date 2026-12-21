@@ -1277,13 +1277,18 @@
     return P.xor.apply(P, rs.map(function (r) { return [[r]]; }));
   }
   var BOOL_FN = { union: 'union', subtract: 'difference', intersect: 'intersection', exclude: 'xor' };
-  function outlineGeo(it) {
+  function outlineGeo(it, reg) { // reg (3.83.3, A12): a list that is told which curves were sampled, for laying the result back on them
     if (!it || !PCL()) return null;
     if (it.t === 'f') return it.d && it.d.length ? evenOdd(it.d) : null;
-    if (it.t === 'b') { var gs = (it.k || []).map(outlineGeo); if (gs.length < 2 || gs.some(function (g) { return !g; })) return null; return boolGeo(it.op, gs); }
+    if (it.t === 'b') { var gs = (it.k || []).map(function (p) { return outlineGeo(p, reg); }); if (gs.length < 2 || gs.some(function (g) { return !g; })) return null; return boolGeo(it.op, gs); }
     if (it.t !== 's' || !it.p || it.p.length < 3) return null;
-    var outer = it.cv && CV() ? CV().sample(it.cv) : it.p, rings = [outer];
-    (spOf(it) || []).forEach(function (h) { rings.push(h.p); });
+    var cv = it.cv, outer;
+    if (reg && cv && CV() && CV().path.rebuilder && (cv.pa || cv.k === 'bezier' || cv.k === 'line' || cv.k === 'catmull')) { // exact as a Bézier form
+      var B = cv.pa || cv.k === 'bezier' ? cv : CV().path.toPath(cv), S = CV().sampleT(B);
+      outer = S.map(function (q) { return q.q; }); reg.push({ c: B.c, cl: !!B.cl, S: S });
+    } else outer = cv && CV() ? CV().sample(cv) : it.p;
+    var rings = [outer];
+    (spOf(it) || []).forEach(function (h) { rings.push(h.p); if (reg && CV().path.rebuilder) reg.push({ c: h.c, cl: true, S: CV().sampleT({ k: 'bezier', c: h.c, cl: 1 }) }); });
     return evenOdd(rings);
   }
   function boolGeo(op, gs) { var P = PCL(); return P[BOOL_FN[op] || 'union'].apply(P, gs); }
@@ -1296,13 +1301,13 @@
   function polyArea(r) { var a = 0; for (var i = 0; i < r.length; i++) { var u = r[i], w = r[(i + 1) % r.length]; a += u[0] * w[1] - w[0] * u[1]; } return a / 2; }
   // A result (multipolygon) → { cv, holes }: the biggest outline is the path's own; every other outline (its holes, and
   // pieces apart from it, with their holes) is one of its other outlines. Slivers (under half a square unit) are dropped.
-  function geoCurves(geo, tol) {
+  function geoCurves(geo, tol, rb) { // rb (3.83.3, A12): lays each ring back on the curves it came from; where it can't, fitted as before
     var rings = [];
     (geo || []).forEach(function (poly) { poly.forEach(function (r, k) { var a = Math.abs(polyArea(r)); if (a > 0.5) rings.push({ r: r, a: a, outer: k === 0 ? 1 : 0 }); }); });
     if (!rings.length || !CV()) return null;
     rings.sort(function (x, y) { return (y.outer - x.outer) || (y.a - x.a); });
     var Pt = CV().path, made = [];
-    rings.forEach(function (g) { var N = Pt.fitRing(g.r, tol || 0.4); if (N && N.length >= 2) made.push(Pt.cv(N, true)); });
+    rings.forEach(function (g) { var N = null; if (rb) try { N = rb(g.r, tol || 0.4); } catch (e) { N = null; } if (!N) N = Pt.fitRing(g.r, tol || 0.4); if (N && N.length >= 2) made.push(Pt.cv(N, true)); });
     if (!made.length) return null;
     return { cv: made[0], holes: made.slice(1).map(function (cv) { return cv.c; }), parts: made };
   }
@@ -1523,6 +1528,7 @@
       others.forEach(function (p, i) { defs += '<mask id="' + id + '-' + i + '"' + HUGE + '>' + shape(p) + '</mask>'; body = '<g mask="url(#' + id + '-' + i + ')">' + body + '</g>'; });
     } else { // union, or exclude (where an odd number of parts overlap): one shape, in the bottom part's colour
       var lead = k.filter(function (p) { return p.t !== 'i' && p.t !== 'b'; })[0];
+      if (lead && vsOf(lead)) return boolVecSvg(it, k, lead); // (3.83.3, A13)
       if (!lead && it.op === 'union') return '<g data-i="' + it.id + '">' + k.map(function (p) { return bare(itemSvg1(p)); }).join('') + '</g>';
       var bb = unionBox(k), col = it.c && it.c !== 'ink' ? it.c : lead ? lead.c : it.c;
       var xo = it.op === 'exclude';
@@ -1535,6 +1541,44 @@
     }
     var o = (it.o == null ? 1 : it.o) * (it.co || 1);
     return '<g data-i="' + it.id + '"' + (o !== 1 ? ' opacity="' + o + '"' : '') + '>' + defs + body + '</g>';
+  }
+  // (3.83.3, A13) Join or Exclude (Keep parts) whose bottom part is a vector path or shape: its fill over the joined area and
+  // its outline round it, as Join › As a path gives (it was painted in the outline's colour, black by default, with no outline).
+  // The outline is each vector part's own edge in the bottom part's stroke look; for Join, where it runs inside another part it
+  // is hidden. Pen lines, fills and pictures in it count for the area only.
+  function boolVecSvg(it, k, lead) {
+    var id = 'bm-' + it.id, xo = it.op === 'exclude', bb = unionBox(k), vs = lead.vs, defs = '', body = '';
+    var areaOf = function (p) { // where p counts: a vector path's own area (a closed one, or one with a fill), else what it shows
+      if (vsOf(p) && (p.vs.fc || p.cv.cl)) return '<path d="' + vecD(p) + '" fill="#fff"' + (p.sp ? ' fill-rule="evenodd"' : '') + '/>';
+      return '<g style="filter:brightness(0) invert(1)">' + bare(itemSvg1(p, true)) + '</g>';
+    };
+    if (vs.fc) {
+      defs += '<mask id="' + id + '"' + HUGE + '>' + (xo ? '<g style="isolation:isolate">' : '') +
+        k.map(function (p) { var s = areaOf(p); return xo ? '<g style="mix-blend-mode:difference">' + s + '</g>' : s; }).join('') + (xo ? '</g>' : '') + '</mask>';
+      var fo = vs.fo == null ? 1 : +vs.fo, fpaint = colorOf(vs.fc);
+      if (grOk(vs.fg)) { defs += grSvg('bvf-' + it.id, lead, vs.fg); fpaint = 'url(#bvf-' + it.id + ')'; }
+      body += '<rect x="' + bb.x.toFixed(1) + '" y="' + bb.y.toFixed(1) + '" width="' + bb.w.toFixed(1) + '" height="' + bb.h.toFixed(1) + '" fill="' + fpaint + '"' + (fo !== 1 ? ' fill-opacity="' + fo + '"' : '') + ' mask="url(#' + id + ')"/>';
+    }
+    if (!vs.n) {
+      var sv = {}; Object.keys(vs).forEach(function (q) { if (q !== 'fc' && q !== 'fo' && q !== 'fg') sv[q] = vs[q]; });
+      k.forEach(function (p, i) {
+        if (!vsOf(p)) return;
+        var c = {}; Object.keys(p).forEach(function (q) { c[q] = p[q]; });
+        c.c = lead.c; c.s = lead.s; c.b = lead.b; c.o = lead.o; c.co = 1; c.vs = sv;
+        var line = bare(vecSvg(c)), others = xo ? [] : k.filter(function (q, j) { return j !== i; });
+        if (others.length) {
+          var mid = id + '-s' + i;
+          defs += '<mask id="' + mid + '"' + HUGE + '><rect x="-100000" y="-100000" width="200000" height="200000" fill="#fff"/>' +
+            others.map(function (q) { // hidden inside the other parts, but not within half a line of their edge: the corners where outlines cross stay whole
+              return areaOf(q).replace('fill="#fff"', 'fill="#000"').replace('invert(1)', 'invert(0)') + (vsOf(q) && (q.vs.fc || q.cv.cl) ? '<path d="' + vecD(q) + '" fill="none" stroke="#fff" stroke-width="' + widthOf(c).toFixed(2) + '"/>' : '');
+            }).join('') + '</mask>';
+          line = '<g mask="url(#' + mid + ')">' + line + '</g>';
+        }
+        body += line;
+      });
+    }
+    var o = (it.o == null ? 1 : it.o) * (it.co || 1);
+    return '<g data-i="' + it.id + '"' + (o !== 1 ? ' opacity="' + o + '"' : '') + '>' + (defs ? '<defs>' + defs + '</defs>' : '') + body + '</g>';
   }
   function layerSvg(l, below, prefix, plain) {
     var st = 'opacity:' + l.op + ';' + (l.blend && l.blend !== 'normal' ? 'mix-blend-mode:' + l.blend + ';' : '') + 'isolation:isolate';
@@ -3872,7 +3916,7 @@
       }
       if (mode === 'curve') { // Bézier: placed as the 3.64 Pen did
         if (cedit) { cStop(); curveInfo(); }
-        var sd2 = {}; p = snapPt(sd2, p); // (3.68) a node placed lands on what it snaps to (the first node too: closes)
+        var sd2 = {}, raw = [p[0], p[1]]; p = snapPt(sd2, p); // (3.68) a node placed lands on what it snaps to (the first node too: closes)
         if (vedit && vedit.build && e) {
           var N = vBuildN(), last = N.length - 1;
           if (N.length >= 2 && Math.hypot(p[0] - N[0].a[0], p[1] - N[0].a[1]) < R) { drag = { vec: 'close' }; return true; } // the first node: a closed path
@@ -3880,7 +3924,7 @@
           N[last].o = vedit.out ? vedit.out.slice() : N[last].a.slice(); if (N[last].t === 'c' && vedit.out) N[last].t = 's';
           N.push({ a: [p[0], p[1]], i: [p[0], p[1]], o: [p[0], p[1]], t: 'c' });
           vedit.out = null; vedit.fromStart = false; vWrite(N, false);
-          drag = { vec: 'pnode', k: N.length - 1, start: p, far: false }; vInfo(); drawUi(); return true;
+          drag = { vec: 'pnode', k: N.length - 1, start: p, raw: raw, far: false }; vInfo(); drawUi(); return true;
         }
         var end = vEndAt(p, R);
         if (end) { // go on drawing from an open end
@@ -3894,7 +3938,7 @@
         if (!editable(L)) { o.notice(L.vis ? 'This layer is locked.' : 'This layer is hidden.'); return false; }
         var it = vLookNew(newCurve({ k: 'bezier', c: [[p[0], p[1]]], pa: 1, nt: 'c' })); L.items.push(it); addEl(L, it);
         vStart(it); vedit.build = true;
-        drag = { vec: 'pnode', k: 0, start: p, far: false }; vInfo(); drawUi(); return true;
+        drag = { vec: 'pnode', k: 0, start: p, raw: raw, far: false }; vInfo(); drawUi(); return true;
       }
       // Nodes
       if (cedit && cnDown(p, R)) return true; // (3.67) a spline's control points
@@ -3958,7 +4002,8 @@
         drawUi(); return;
       }
       if (!d.start) return; // finish, close, none: a tap
-      if (!d.far && Math.hypot(p[0] - d.start[0], p[1] - d.start[1]) > 4 / Z()) { d.far = true; if (d.holdT) clearTimeout(d.holdT); }
+      var d0 = d.raw || d.start; // (3.83.3, A11) a node placed by snapping: how far the pen moved from where it came down, not from the spot it snapped to (a tap 5 px off made a smooth node)
+      if (!d.far && Math.hypot(p[0] - d0[0], p[1] - d0[1]) > 4 / Z()) { d.far = true; if (d.holdT) clearTimeout(d.holdT); }
       if (!d.far || d.held) return;
       if (d.vec === 'cp') { // (3.67) the picked control points move together
         var ec = cAct(); if (!ec) return;
@@ -3973,6 +4018,7 @@
       var N = Pt.copy(s.n);
       if (d.vec === 'pnode') { // placing: the drag pulls out the node's handles (smooth)
         var nd = vedit.fromStart ? null : N[d.k]; if (!nd) return;
+        if (d.raw) p = [nd.a[0] + p[0] - d.raw[0], nd.a[1] + p[1] - d.raw[1]]; // (3.83.3, A11) the handle goes the way the pen went (from a snapped node it came out tilted)
         vedit.out = [p[0], p[1]]; nd.i = [2 * nd.a[0] - p[0], 2 * nd.a[1] - p[1]]; nd.t = 's';
         if (d.k === 0 && N.length === 1) { vNodes.delete(vAct().it.cv); var t1 = own(vAct().it); t1.cv.nt = 's'; drawUi(); return; }
         vWrite(N, false); drawUi(); return;
@@ -5211,11 +5257,12 @@
       if (one) { var l1 = layerOf(one); if (!l1) return; parts = one.k.map(function (p) { return { it: p, l: l1, li: 0, ii: l1.items.indexOf(one) }; }); }
       else layers.forEach(function (l, li) { l.items.forEach(function (it, ii) { if (sel.items.indexOf(it) > -1) parts.push({ it: it, l: l, li: li, ii: ii }); }); });
       if (parts.length < 2) { o.notice('Pick two or more lines, vector paths or fills.'); return; }
-      var geos = parts.map(function (p) { try { return outlineGeo(p.it); } catch (e) { return null; } });
+      var reg = [], geos = parts.map(function (p) { try { return outlineGeo(p.it, reg); } catch (e) { return null; } });
       if (geos.some(function (g) { return !g; })) { o.notice('Pictures and Text art have no outline to cut: tap Keep parts to combine them as a live shape.'); return; }
       if (sel.boxes.length && !one) o.notice('Text boxes stay as they are.');
       var res; try { res = boolGeo(op, geos); } catch (e) { o.notice('These outlines could not be combined.'); return; }
-      var gc = geoCurves(res, 0.4);
+      var rb = null; try { rb = reg.length && CV().path.rebuilder ? CV().path.rebuilder(reg) : null; } catch (e) { rb = null; }
+      var gc = geoCurves(res, 0.4, rb);
       if (!gc) { o.notice(op === 'intersect' ? 'They don\'t overlap: nothing would be left.' : 'Nothing would be left.'); return; }
       var base = parts[0].it, look = boolLook(base);
       var it = { id: uid('s'), t: 's', b: look.b, c: look.c, s: look.s, o: look.o, f: 1, th: 0, st: 0, cv: gc.cv, p: [], vs: look.vs };
