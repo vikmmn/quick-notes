@@ -1029,6 +1029,7 @@ try { (function () { var p = JSON.parse(localStorage.getItem('qn-pen') || '{}'),
   .inkbar .vrow .swatch { width: 26px; height: 26px; }
   .inkbar.vtall { max-height: min(60vh, 440px); overflow-y: auto; overscroll-behavior: contain; }
   .inkbar .op, .oslider { display: inline-flex; align-items: center; gap: 6px; font-size: 13px; color: var(--muted); white-space: nowrap; flex: none; padding: 0 6px; }
+  input[type=range] { accent-color: var(--accent); } /* (3.83.1) every slider takes the accent: Grid, Texture and Layers were the browser's blue */
   .oslider input[type=range], .inkbar input[type=range] { width: 92px; accent-color: var(--accent); }
   .oslider select { font: 14px var(--font); color: var(--ink); background: var(--field); border: 0; border-radius: 8px; padding: 6px; }
   .olabel { font-size: 11px; font-weight: 600; letter-spacing: .06em; text-transform: uppercase; color: var(--muted); margin: 10px 2px 4px; }
@@ -1402,7 +1403,7 @@ try { (function () { var p = JSON.parse(localStorage.getItem('qn-pen') || '{}'),
   <div class="tools hidden" id="tools" data-keeps-text>
     <div class="tool-row">
     <button class="tool" type="button" data-tool="hand" aria-pressed="true" title="Hand: move around. Double tap a thing to pick it; triple tap to type" aria-label="Hand: move around"><svg class="i"><use href="#i-hand"/></svg><span class="tl">Hand</span></button>
-    <button class="tool" type="button" data-tool="type" aria-pressed="false" title="Text: tap to type" aria-label="Text: tap to type"><svg class="i"><use href="#i-type"/></svg><span class="tl">Text</span></button>
+    <button class="tool" type="button" data-tool="type" aria-pressed="false" title="Text: double tap to type" aria-label="Text: double tap to type"><svg class="i"><use href="#i-type"/></svg><span class="tl">Text</span></button>
     <button class="tool" type="button" data-tool="text" aria-pressed="false" title="Text art" aria-label="Text art"><svg class="i"><use href="#i-textart"/></svg><span class="tl">Text art</span></button>
     <button class="tool" type="button" data-tool="paper" aria-pressed="false" title="Paper: sticky notes, cards, sheets and cardboard" aria-label="Paper"><svg class="i"><use href="#i-paper"/></svg><span class="tl">Paper</span></button>
     <button class="tool" type="button" data-tool="link" aria-pressed="false" title="Connect: drag from one note to another (or out to empty space for a new one)" aria-label="Connect"><svg class="i"><use href="#i-connect"/></svg><span class="tl">Connect</span></button>
