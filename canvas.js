@@ -276,6 +276,7 @@
       if (ink.length > 1) b.l = ink[0].id; else delete b.l;
       return ink[0];
     }
+    function boxLocked(b) { var L = b && layerOfBox(b); if (!L || !L.lock) return false; if (hooks.notice) hooks.notice('This text is on a locked layer: unlock the layer to type in it.'); return true; } // (3.83.1)
     function applyBoxLayers() {
       boxes.forEach(function (b) {
         var e = editors[b.id], L = layerOfBox(b); if (!e || !L) return;
@@ -672,6 +673,7 @@
       if (Math.abs(tr) > 0.01) b.r = Math.round(tr * 1000) / 1000;
       boxes.push(b);
       var e = mountBox(b);
+      if (!(o && o.st) && eng && eng.zBox) eng.zBox(b.id);
       layout();
       setTimeout(function () { e.ed.commands.focus('end'); }, 30);
       return b;
@@ -897,6 +899,7 @@
       // the page, and before 3.18 nothing could be drawn over any of it.
       if (head && head.contains(ev.target)) {
         var drawsHere = INK[tool] ? !ev.target.closest('button, .chip, a') : (tool === 'type' || tool === 'hand') && ev.pointerType === 'pen' && !ev.target.closest('input, button, .chip, a');
+        if (drawsHere && (tool === 'vector' || tool === 'curve') && ev.target.closest('input') && !(eng.building && eng.building())) drawsHere = false; // (3.83.1) a tap puts a node: on the title (with no path being placed) it goes to the title's cursor instead
         if (!drawsHere) return;
       }
       if (ev.pointerType === 'pen' && !penSeen) { penSeen = true; hooks.penSeen(); }
@@ -919,7 +922,7 @@
       if (onLk && (tool === 'link' || tool === 'type' || tool === 'hand' || tool === 'select')) { ev.preventDefault(); pickLink(onLk.dataset.lid); return; }
       if (tool === 'link') {
         var ae = !onBox && !onGrip && !onResize && eng.abEdge ? eng.abEdge(p) : null; // (3.63, #238) from an artboard's outline
-        if (onBox && !onGrip && !onResize) linkStart(ev, onBox.dataset.id); else if (ae) linkStart(ev, ae.tb || ae.id); else if (!onGrip && !onResize) startPan(ev);
+        if (onBox && !onGrip && !onResize) linkStart(ev, onBox.dataset.id); else if (ae) linkStart(ev, ae.tb || ae.id); else if (!onGrip && !onResize) { startPan(ev); if (hooks.notice && !self._linkHinted) { self._linkHinted = true; hooks.notice('Connect links cards and text: start from a card, a text box or an artboard. Here the page just moves.'); } }
         if (!onGrip && !onResize) return;
       }
       // Moving or resizing a text box by its handles (any tool).
@@ -998,7 +1001,7 @@
         if (tool !== 'type' && hooks.autoTool) { hooks.autoTool('type'); tool = 'type'; }
         // Just below the first text, a double tap carries on at its end (like Keep); elsewhere it starts new text.
         var f0 = editors[boxes[0].id], b0 = boxes[0];
-        if (f0 && p[1] > b0.y + f0.el.offsetHeight - 10 && p[1] < b0.y + f0.el.offsetHeight + 90 && p[0] > b0.x - 20 && p[0] < b0.x + f0.el.offsetWidth) { f0.ed.commands.focus('end'); return; }
+        if (f0 && p[1] > b0.y + f0.el.offsetHeight - 10 && p[1] < b0.y + f0.el.offsetHeight + 90 && p[0] > b0.x - 20 && p[0] < b0.x + f0.el.offsetWidth) { if (boxLocked(b0)) return; f0.ed.commands.focus('end'); return; } // (3.83.1) on a locked layer it takes no text: it now says so
         addBox(p[0] - 4, p[1] - 14); changed('layout');
         return;
       }
@@ -1048,6 +1051,7 @@
       tool = 'type';
       var e = h.box && editors[h.box];
       if (e) {
+        if (boxLocked(boxes.filter(function (x) { return x.id === h.box; })[0])) return;
         var pos = null; try { pos = e.ed.view.posAtCoords({ left: h.cx, top: h.cy }); } catch (x) {}
         e.ed.commands.focus(pos ? pos.pos : 'end');
         return;

@@ -1027,6 +1027,16 @@
   }
   $('q').addEventListener('input', function () { S.q = this.value; renderList(); renderRecent(); });
   $('q').addEventListener('focus', renderRecent);
+  // (3.83.1) A tap in a number box picks the whole number, so what is typed replaces it (before, digits went in among the old ones: 91046 for 104).
+  (function () {
+    var fresh = null;
+    function isNum(t) { return t && t.tagName === 'INPUT' && t.type === 'number'; }
+    function pick(t) { try { t.select(); } catch (e) {} }
+    document.addEventListener('pointerdown', function (e) { fresh = isNum(e.target) && document.activeElement !== e.target ? e.target : null; }, true);
+    document.addEventListener('focusin', function (e) { if (isNum(e.target)) { pick(e.target); setTimeout(function () { if (document.activeElement === e.target && fresh === e.target) pick(e.target); }, 30); } });
+    document.addEventListener('mouseup', function (e) { if (fresh && e.target === fresh) { e.preventDefault(); pick(fresh); fresh = null; } }, true);
+    document.addEventListener('touchend', function (e) { if (fresh && e.target === fresh) { pick(fresh); setTimeout(function () { pick(fresh); fresh = null; }, 30); } }, true);
+  })();
   $('q').addEventListener('blur', function () { setTimeout(function () { $('recent').classList.add('hidden'); }, 200); if (S.q.trim()) window.QNSearch.remember(S.q); });
   $('q').addEventListener('keydown', function (e) { if (e.key === 'Enter') { window.QNSearch.remember(S.q); this.blur(); } });
   $('recent').addEventListener('pointerdown', function (e) { e.preventDefault(); });
@@ -1993,7 +2003,7 @@
     function tc(f, label, name, pressed) { return '<button type="button" class="ochip' + (dim ? ' dim' : '') + '" data-tf="' + f + '" aria-label="' + name + '" title="' + name + '" aria-pressed="' + !!pressed + '"' + (dim ? ' aria-disabled="true"' : '') + '>' + label + '</button>'; }
     function ch(attr, v, label, pressed) { return '<button type="button" class="ochip' + (dim ? ' dim' : '') + '" ' + attr + '="' + v + '" aria-pressed="' + !!pressed + '"' + (dim ? ' aria-disabled="true"' : '') + '>' + label + '</button>'; }
     var ts = ed ? ed.getAttributes('textStyle') : {}, ff = ts.fontFamily || '', fn = (allFonts().filter(function (x) { return x[0] === ff; })[0] || ['', 'Sans'])[1].replace(' (standard)', '');
-    var fs = parseInt(ts.fontSize, 10) || 17, ls = (tt && tt.ls) || 1.55, ps = !tt || tt.ps == null ? 0.35 : tt.ps, tk = (tt && tt.tk) || 0;
+    var fs = ed ? fontSizeOf(ed, ts) : 17, ls = (tt && tt.ls) || 1.55, ps = !tt || tt.ps == null ? 0.35 : tt.ps, tk = (tt && tt.tk) || 0;
     var h3 = act({ n: 'heading', a: { level: 3 } }), cb = act('codeBlock'), just = act({ n: { textAlign: 'justify' } });
     var para = !on('h1') && !on('h2') && !h3 && !on('quote') && !cb;
     return (dim ? G(HINT('Double tap a text box (or empty space for new text): these tools then change it.')) : '') +
@@ -2295,7 +2305,7 @@
           (cs2.w != null ? G('<label class="oslider">Pull of this point<input type="range" data-cw min="-100" max="100" value="' + Math.round(Math.log(cs2.w) / Math.LN10 * 50) + '"></label>' + HINT('×' + (Math.round(cs2.w * 100) / 100))) : '') : '') +
         (editing ? G(HINT('<b>' + (vs && vs.shape ? 'This ' + shapeName[vs.shape].toLowerCase() : vs ? 'This path' : 'This ' + esc(kName)) + '</b>')) : G(HINT('<b>New ' + (shapeName[vm] ? shapeName[vm].toLowerCase() + 's' : 'curves and paths') + '</b> · colour, width and opacity are the Pen\'s'))) +
         VP('shape', editing ? 'Its settings' : 'Settings') + VP('style', 'Stroke and fill') + (editing ? VP('xf', 'Size and place') : '') + SNAPG() +
-        G(HINT(shapeName[vm] ? 'Drag to draw a ' + shapeName[vm].toLowerCase() + ' (a tap: a standard size). Tap one to change it here; tap empty space to let go. Moving its nodes with Nodes makes it an ordinary path.' :
+        G(HINT(shapeName[vm] ? 'Drag to draw ' + (/^[aeiou]/i.test(shapeName[vm]) ? 'an ' : 'a ') + shapeName[vm].toLowerCase() + ' (a tap: a standard size). Tap one to change it here; tap empty space to let go. Moving its nodes with Nodes makes it an ordinary path.' :
           vm === 'curve' ? (how === 'trace' ? 'Draw over a sketch: it becomes a ' + esc(kName) + ' you can edit with Nodes.' : kNow === 'bezier' ? 'Tap for a sharp node, drag for a smooth one (the drag pulls out its handles). Tap the first node to close the path, the last one (or Finish) to stop. Tap an open end of a path or curve to go on drawing from it.' :
             'Tap to place points; tap the last one again to finish, the first one to close. Drag a point to move it.') :
           'Tap a curve or path to see its nodes (Bézier) or points (other kinds). Tap one to pick it, hold to add or take one out, drag on empty space to box several; drag them to move. Tap the curve to add one; on a path, drag it to bend it. Tap empty space to let go.')) +
@@ -3062,7 +3072,7 @@
       ['Shapes and paths', 8, [['Combine shapes', 'act:bas-path act:bas-live bop:union bop:subtract bop:intersect bop:exclude'], ['This shape', 'act:bakeshape act:bakefill act:pedit act:release'], ['Its parts', 'pp:* act:pfwd act:pbwd'],
         ['Mask', 'act:mask mkp:* act:mk-show act:mk-shape act:mk-rel act:mk-out act:mk-all'],
         ['Shape', 'vk:ek=whole vk:ek=pie vk:ek=chord vk:ek=arc #a0 #a1 #n ~n ~ir'], ['Corners', 'vk:ck=r vk:ck=s vk:ck=c vk:rcm=one vk:rcm=each #rc ~rc #rc0 #rc1 #rc2 #rc3 vk:unshape=1'],
-        ['Lines and paths', 'act:tocurve act:topen act:topath act:separate'], ['Offset, outline', '#p.off ~p.offr act:offj-r act:offj-m act:offj-b act:offmake act:outlinestroke'],
+        ['Paths', 'act:tocurve act:topen act:topath act:separate'], ['Offset, outline', '#p.off ~p.offr act:offj-r act:offj-m act:offj-b act:offmake act:outlinestroke'],
         ['Text on a path', 'act:tp-make ~p.tpo ~p.tplf act:tp-sd act:tp-sh act:tp-rel'], ['Text and pictures', 'act:outline act:totext act:tobox act:toart act:imgout']], 'Nothing here for what is picked.'],
       ['Keep and send', 6, [['Cards', 'act:copytext act:cmb-keep act:cmb-move'], ['Lock', 'lk:*'], ['Move to layer', 'tol:*'], ['Send', 'act:nn-copy act:nn-move act:copylink act:svgout act:replace'], ['Link shows as', 'wm:*']]]],
     voice: [['Voice', 1, [['', 'vq:card vq:tap vq:audio'], ['', '@eng vq:set']]]],
@@ -3232,7 +3242,13 @@
     var ord = shOrder(t), o = []; for (var i = 1; i < ord.length; i++) if (shGet(t, 'pin', i) || i === (SH.pv || SH.open)) o.push(i); return o;
   }
   var SHPIN = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9 3h6l-1 7 4 4H6l4-4ZM12 14v7"/></svg>', SHCH = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9 5l7 7-7 7"/></svg>';
-  function shRender() {
+  function shRender() { // (3.83.1) a blur caused by taking out a focused box could call this again half way ("node to be removed is no longer a child"): the second call waits
+    var S0 = SH; if (S0.rend) { S0.again = true; return; }
+    S0.rend = true;
+    try { shRender0(); } catch (e) { if (!(e && e.name === 'NotFoundError')) throw e; }
+    finally { S0.rend = false; if (S0.again) { S0.again = false; shIn(S0, shRender); } }
+  }
+  function shRender0() {
     var card = SH.card, t = SH.t, ord = shOrder(t), it = shItems(t), show = [0].concat(shShown(t)), keep = SH.scr || {}; SH.scr = null; if (!SH.map) return;
     SH.items = it;
     SH.els.forEach(function (e, i) { if (e) { { var b0 = e.querySelector('.shbd'); keep[i] = b0.scrollTop || b0.scrollLeft; } if (show.indexOf(i) < 0) { e.remove(); SH.els[i] = null; } } });
@@ -3328,11 +3344,16 @@
     var t = PREF.tool; if (!{ pen: 1, fill: 1, erase: 1, nudge: 1, curve: 1, artboard: 1, link: 1, text: 1, vector: 1 }[t] || (t === 'vector' && INKOPT.vector.m === 'node')) return false;
     return e.pointerType !== 'touch' || PREF.finger === 'draw' || (!PREF.penSeen && PREF.finger !== 'scroll');
   }
+  function fontSizeOf(ed, a) { // the size shown for the text: its own, else what the box really uses (17 unless the box says otherwise)
+    var v = parseInt(a && a.fontSize, 10); if (v) return v;
+    try { v = Math.round(parseFloat(getComputedStyle(ed.view.dom).fontSize)); } catch (e) {}
+    return v || 17;
+  }
   function shFmt(ed) { // the caret moved: Type's buttons show what is on there (nothing is made again)
     if (SH.t !== 'type' || !SH.map || !shOn()) return; SH.sig = '';
     for (var k in SH.map) if (k.indexOf('tf:') === 0) { var f = k.slice(3), b = SH.map[k]; b.classList.remove('dim'); b.removeAttribute('aria-disabled'); if (FMT_STATE[f]) b.setAttribute('aria-pressed', String(!!FMT_STATE[f](ed))); }
     var a = ed.getAttributes('textStyle'), z = SH.map['tf:size'], fo = SH.map['tf:font'];
-    if (z && z.className === 'shtx big') z.innerHTML = '<b>' + (parseInt(a.fontSize, 10) || 17) + '</b>';
+    if (z && z.className === 'shtx big') z.innerHTML = '<b>' + fontSizeOf(ed, a) + '</b>';
     if (fo && fo.className === 'shtx') { var ff = a.fontFamily || '', fn = (allFonts().filter(function (x) { return x[0] === ff; })[0] || ['', 'Sans'])[1].replace(' (standard)', ''); fo.innerHTML = '<b><span style="font-family:' + esc(ff || 'var(--font)') + '">' + esc(fn) + '</span></b>'; }
   }
   // A slider on a narrow shelf is a button with its number: drag it (up is more), or tap it for a full slider beside it.
@@ -4662,7 +4683,7 @@
     var Q = window.QNBg, surf = Q.surfaceColour(B) || getComputedStyle(document.documentElement).getPropertyValue('--paper').trim();
     if (kind === 't') return '<span class="bgsw" style="background:' + surf + (B.t !== 'plain' ? ' url(' + Q.textureUrl(B.t, B.tc) + ') 0 0/96px' : '') + '"></span>';
     var C = Q.css(JSON.stringify({ g: B.g, gs: 0.6, go: B.go, gc: B.gc, t: B.t, tc: B.tc }), false);
-    return '<span class="bgsw" style="background-color:' + (C.color || surf) + ';background-image:' + C.image + ';background-size:' + C.size + '"></span>';
+    return '<span class="bgsw" style="background-color:' + (C.color || surf) + ';background-image:' + C.image.replace(/"/g, "&quot;") + ';background-size:' + C.size + '"></span>';
   }
   function setBg(change) { // change the note's background and show it
     var n = S.cur; if (!n || !S.canvas) return;
@@ -4678,7 +4699,7 @@
     var html;
     if (kind === 'g') {
       html = '<h2>Grid</h2><div class="bgpick">' + '<button type="button" class="bgt' + (!B.g ? ' on' : '') + '" data-bgg=""><span class="bgsw" style="background:' + surf + '"></span><small>None</small></button>' +
-        Q.GRIDS.map(function (g) { var C = Q.css(JSON.stringify({ g: g[0], gs: 0.6, go: B.go, gc: B.gc, t: B.t, tc: B.tc }), Q.isDark(surf)); return '<button type="button" class="bgt' + (B.g === g[0] ? ' on' : '') + '" data-bgg="' + g[0] + '"><span class="bgsw" style="background-color:' + (C.color || surf) + ';background-image:' + C.image + ';background-size:' + C.size + '"></span><small>' + g[1] + '</small></button>'; }).join('') + '</div>' +
+        Q.GRIDS.map(function (g) { var C = Q.css(JSON.stringify({ g: g[0], gs: 0.6, go: B.go, gc: B.gc, t: B.t, tc: B.tc }), Q.isDark(surf)); return '<button type="button" class="bgt' + (B.g === g[0] ? ' on' : '') + '" data-bgg="' + g[0] + '"><span class="bgsw" style="background-color:' + (C.color || surf) + ';background-image:' + C.image.replace(/"/g, "&quot;") + ';background-size:' + C.size + '"></span><small>' + g[1] + '</small></button>'; }).join('') + '</div>' +
         '<div class="osec">Line colour</div><div class="swatches">' + sw('data-bgc', ['#000000', '#5f6368', '#c0392b', '#d9822b', '#2b6cb0', '#2f855a', '#7e57c2', '#e91e63', '#00796b', '#ffffff'], B.gc, '<button type="button" class="ochip' + (!B.gc ? ' on' : '') + '" data-bgc="">Auto</button>') + '</div>' +
         '<label class="op">Size <input type="range" min="25" max="400" value="' + Math.round((B.gs || 1) * 100) + '" data-bgs></label>' +
         '<label class="op">Strength <input type="range" min="4" max="60" value="' + Math.round((B.go == null ? 0.18 : B.go) * 100) + '" data-bgo></label>';
@@ -5244,16 +5265,16 @@
         return;
       case 'size':
         // Any size too (3.18): type a number and Set. With nothing selected, the size goes on the whole text box.
-        var curFs = parseInt(ed.getAttributes('textStyle').fontSize, 10) || 16;
+        var curFs = fontSizeOf(ed, ed.getAttributes('textStyle'));
         popAt(b, '<button data-v="14px" style="font-size:13px">Small</button><button data-v="">Normal</button><button data-v="21px" style="font-size:18px">Large</button><button data-v="28px" style="font-size:22px">Huge</button>' +
           '<span style="display:inline-flex;align-items:center;gap:6px;width:100%"><button data-v="dn" aria-label="Smaller">−</button><input type="number" id="fsIn" min="6" max="400" value="' + curFs + '" style="width:64px" aria-label="Text size">' +
           '<button data-v="up" aria-label="Bigger">+</button><button data-v="set" class="primary">Set</button></span>', function (p) {
           var v = p.dataset.v, inp = $('fsIn');
-          if (v === 'up' || v === 'dn') { inp.value = Math.max(6, Math.min(400, (+inp.value || 16) + (v === 'up' ? 2 : -2))); v = 'set'; }
+          if (v === 'up' || v === 'dn') { inp.value = Math.max(6, Math.min(400, (+inp.value || curFs) + (v === 'up' ? 2 : -2))); v = 'set'; }
           var ch = chain();
           if (v === 'set') {
             if (ed.state.selection.empty) ch = ch.selectAll();
-            ch.setFontSize(Math.max(6, Math.min(400, +inp.value || 16)) + 'px').run();
+            ch.setFontSize(Math.max(6, Math.min(400, +inp.value || curFs)) + 'px').run();
             if (p.dataset.v === 'set') $('pop').classList.add('hidden');
             return;
           }

@@ -1163,7 +1163,11 @@
   }
   function grGeo(it, g) { // linear: [x1, y1, x2, y2] across the box at the angle; radial: [cx, cy, r]
     var b = grBox(it), cx = b.x + b.w / 2, cy = b.y + b.h / 2;
-    if (g.k === 'r') return [cx, cy, Math.max(0.5, Math.hypot(b.w, b.h) / 2)];
+    if (g.k === 'r') { // (3.83.1) the last colour is reached at the farthest point of the shape itself: in a circle that is its rim (not the corner of its box, which left the rim at 70%); in a rectangle still the corner
+      var far = 0, fa = function (q) { var d = Math.hypot(q[0] - cx, q[1] - cy); if (d > far) far = d; };
+      (it.p || []).forEach(fa); (spOf(it) || []).forEach(function (h) { h.p.forEach(fa); }); if (!far && it.cv && it.cv.c) it.cv.c.forEach(fa);
+      return [cx, cy, Math.max(0.5, far || Math.hypot(b.w, b.h) / 2)];
+    }
     var a = (+g.a || 0) * Math.PI / 180, ux = Math.cos(a), uy = Math.sin(a), L = Math.max(0.5, (Math.abs(ux) * b.w + Math.abs(uy) * b.h) / 2);
     return [cx - ux * L, cy - uy * L, cx + ux * L, cy + uy * L];
   }
@@ -2634,7 +2638,7 @@
       list.forEach(function (it) {
         var e = elOf(it); if (!e) return;
         var tg = e.tagName.toLowerCase();
-        if (tg === 'g' || tg === 'text' || tg === 'image' || tg === 'rect' || relooked.has(it)) { e.insertAdjacentHTML('afterend', itemSvg(it)); e.remove(); } // a fading stroke (its mask moves too) or text
+        if (tg === 'g' || tg === 'text' || tg === 'image' || tg === 'rect' || relooked.has(it) || (tg === 'path' && vsOf(it))) { e.insertAdjacentHTML('afterend', itemSvg(it)); e.remove(); } // a fading stroke (its mask moves too) or text; (3.83.1) a curve that was one node (drawn as a dot) and now has an exact look with a fill
         else { e.setAttribute('d', itemD(it)); if (e.hasAttribute('data-abt')) { e.removeAttribute('transform'); e.removeAttribute('data-abt'); } } // (3.52) the shift from an artboard move is in the new outline
       });
       if (clipAny) updateClips(); // (3.65) a mask's shape moved or reshaped
@@ -3852,7 +3856,7 @@
     function vBuildN() { var s = vN(); return vedit.fromStart ? PT().reverse(PT().copy(s.n)) : PT().copy(s.n); } // placing goes on at the end of this
     function vectorDown(p, ev) {
       if (!CV()) return false;
-      var R = (ev && ev.pointerType === 'mouse' ? 12 : 18) / Z(), e = vAct(), s = e && nodesFor(e.it), Pt = PT();
+      var R = (ev && (ev.pointerType === 'mouse' || ev.pointerType === 'pen') ? 12 : 18) / Z(), e = vAct(), s = e && nodesFor(e.it), Pt = PT(); // (3.83.1) the pen is exact: 12 px like the mouse, a finger 18
       var mode = vMode();
       if (mode !== 'curve' && vedit && vedit.build) vFinish();
       if (mode !== 'curve' && cedit && cedit.building) cFinishBuild();
@@ -3872,7 +3876,7 @@
         if (vedit && vedit.build && e) {
           var N = vBuildN(), last = N.length - 1;
           if (N.length >= 2 && Math.hypot(p[0] - N[0].a[0], p[1] - N[0].a[1]) < R) { drag = { vec: 'close' }; return true; } // the first node: a closed path
-          if (Math.hypot(p[0] - N[last].a[0], p[1] - N[last].a[1]) < R) { drag = { vec: 'finish' }; return true; } // the last one again: done
+          if (Math.hypot(p[0] - N[last].a[0], p[1] - N[last].a[1]) < R) { if (o.notice && !self._lastHinted) { self._lastHinted = true; o.notice('A tap on the last point finishes the curve. To place a point right beside it, zoom in first.'); } drag = { vec: 'finish' }; return true; } // the last one again: done
           N[last].o = vedit.out ? vedit.out.slice() : N[last].a.slice(); if (N[last].t === 'c' && vedit.out) N[last].t = 's';
           N.push({ a: [p[0], p[1]], i: [p[0], p[1]], o: [p[0], p[1]], t: 'c' });
           vedit.out = null; vedit.fromStart = false; vWrite(N, false);
@@ -3880,6 +3884,7 @@
         }
         var end = vEndAt(p, R);
         if (end) { // go on drawing from an open end
+          if (o.notice && !self._endHinted) { self._endHinted = true; o.notice('You tapped the open end of another line: you carry that line on. To start a new one here, zoom in or tap a little further away.'); }
           if (vedit && vedit.build) vFinish();
           vStart(end.it); vedit.build = true; vedit.fromStart = end.e === 0;
           drag = { vec: 'none' }; vInfo(); drawUi(); return true;
@@ -4035,6 +4040,7 @@
         if (SHAPE_M[v] && cedit) cStop();
         if ((v === 'curve' || v === 'pen') && cedit && !cedit.building) cStop(); // (3.67) Curve makes new ones: what Nodes was editing is let go
         if ((v === 'curve' || v === 'pen') && vedit && !vedit.build) vedit = null;
+        if (SHAPE_M[v] && vedit && !vedit.build) { var es1 = vAct(); if (!es1 || !es1.it.sh || es1.it.sh.k !== v) vedit = null; } // (3.83.1) another kind of shape: the one just drawn is let go, so a new colour is for the next one and not for it
         curveInfo(); vInfo(); drawUi(); return;
       }
       if (a === 'how') { if (cedit && cedit.building) cFinishBuild(); if (vedit && vedit.build) vFinish(); curveInfo(); vInfo(); drawUi(); return; }
@@ -4331,7 +4337,8 @@
       else return null;
       return n;
     }
-    var xfLock = false;
+    var xfUser = null; // (3.83.1) Ratio: until it is tapped, on for pictures and groups, off for the rest
+    function xfOn() { if (xfUser !== null) return xfUser; return !!(sel && sel.items.length && (sel.items.some(function (i) { return i.t === 'i'; }) || (sel.items.length > 1 && sel.items[0].g && sel.items.every(function (i) { return i.g === sel.items[0].g; })))); }
     function vXf(where, k, v) { // exact place, size and angle
       var items, boxes, keep = sel, tmp = false, kd = drag;
       if (where === 'sel') { if (!sel) return; items = sel.items; boxes = sel.boxes; } else { var e = vAct(); if (!e) return; items = [e.it]; boxes = []; }
@@ -4339,7 +4346,7 @@
       if (one) { // a live shape: its own frame (turned with it)
         var n = JSON.parse(JSON.stringify(one));
         if (k === 'x' || k === 'y') n[k] = v;
-        else if (k === 'w' || k === 'h') { if (!(v > 0)) return; var o2 = k === 'w' ? 'h' : 'w'; if (xfLock) n[o2] = n[o2] * v / n[k]; n[k] = v; }
+        else if (k === 'w' || k === 'h') { if (!(v > 0)) return; var o2 = k === 'w' ? 'h' : 'w'; if (xfOn()) n[o2] = n[o2] * v / n[k]; n[k] = v; }
         else if (k === 'a') { var m0 = shMap(one), c0 = m0([one.w / 2, one.h / 2]); n.r = v * Math.PI / 180; var c1 = shMap(n)([n.w / 2, n.h / 2]); n.x += c0[0] - c1[0]; n.y += c0[1] - c1[1]; }
         shPut(items[0], n); flushPatch(); commit(); if (sel) refreshBox(); vXfShow(where); return;
       }
@@ -4350,7 +4357,7 @@
       try {
         if (k === 'x' || k === 'y') { startTransform('move', [0, 0]); applyTransform(k === 'x' ? [v - g.x, 0] : [0, v - g.y]); }
         else if (k === 'a') { if (!v) return; var cx = g.x + g.w / 2, cy = g.y + g.h / 2, ra = v * Math.PI / 180; startTransform('rotate', [cx + 100, cy]); drag.c = [cx, cy]; applyTransform([cx + 100 * Math.cos(ra), cy + 100 * Math.sin(ra)]); }
-        else if (xfLock) { var sc = k === 'w' ? v / g.w : v / g.h; startTransform('scale', [g.x + g.w, g.y + g.h]); drag.tl = [g.x, g.y]; applyTransform([g.x + g.w * sc, g.y + g.h * sc]); }
+        else if (xfOn()) { var sc = k === 'w' ? v / g.w : v / g.h; startTransform('scale', [g.x + g.w, g.y + g.h]); drag.tl = [g.x, g.y]; applyTransform([g.x + g.w * sc, g.y + g.h * sc]); }
         else if (k === 'w') { startTransform('sx1', [g.x + g.w, g.y]); drag.b = { x: g.x, y: g.y, w: g.w, h: g.h }; applyTransform([g.x + v, g.y]); }
         else { startTransform('sy1', [g.x, g.y + g.h]); drag.b = { x: g.x, y: g.y, w: g.w, h: g.h }; applyTransform([g.x, g.y + v]); }
         refreshBox(); flushPatch(); commit();
@@ -4361,7 +4368,7 @@
     // A change from the card or the selection bar: k the setting, v its value; phase 'input' (a slider moving: shown, not yet an undo step) or 'change'.
     self.vecSet = function (k, v, where, phase) {
       var live = phase === 'input';
-      if (k === 'xl') { xfLock = !xfLock; if (where === 'sel' && sel) renderBar(sel.bm); else vInfo(); return true; }
+      if (k === 'xl') { xfUser = !xfOn(); if (where === 'sel' && sel) renderBar(sel.bm); else vInfo(); return true; }
       if (k === 'x' || k === 'y' || k === 'w' || k === 'h' || k === 'a') { if (live) return true; vXf(where, k, +v); return true; }
       var list = vTargets(where);
       if (list === null) { // the settings for new ones
@@ -4383,6 +4390,8 @@
       });
       if (!any.length) return false;
       patch(any);
+      var lk = any.filter(function (t) { return t.sh && t.vs; }).pop(); // (3.83.1) the next new shape starts with the look of the one just changed, not with the old black line and yellow
+      if (lk && !live && o.vectorTpl) { var nt3 = JSON.parse(JSON.stringify(vTpl())); nt3.vs = JSON.parse(JSON.stringify(lk.vs)); o.vectorTpl(nt3, (k === 'c' || k === 'sw' || k === 'o') ? { c: lk.c, s: lk.s, o: lk.o } : null, true); }
       if (!live) { flushPatch(); commit(); if (sel) refreshBox(); if (where === 'sel' && sel) renderBar(sel.bm); else vInfo(); }
       drawUi(); return true;
     };
@@ -4453,7 +4462,7 @@
       var one = items.length === 1 && !boxes.length ? shOf(items[0]) : null, g = one ? { x: one.x, y: one.y, w: one.w, h: one.h } : geoBox(items, boxes);
       if (!g) return '';
       return row(N('X', 'x', g.x, 1) + N('Y', 'y', g.y, 1)) + row(N('W', 'w', g.w, 1, 0.1) + N('H', 'h', g.h, 1, 0.1) +
-          '<button type="button" class="ochip" data-vk="xl" data-vv="1" aria-pressed="' + xfLock + '" title="Keep the width and height in proportion (lines get thicker or thinner with it)">⛓ Ratio</button>') +
+          '<button type="button" class="ochip" data-vk="xl" data-vv="1" aria-pressed="' + xfOn() + '" title="Keep the width and height in proportion (lines get thicker or thinner with it)">⛓ Ratio</button>') +
         row(N(one ? 'Angle °' : 'Turn by °', 'a', one ? Math.round(((one.r || 0) * 180 / Math.PI) * 100) / 100 : 0, 1) +
           (one ? '' : '<span class="olab2">X and Y: its top left · W and H: the outline, without line widths</span>'));
     };
@@ -6158,6 +6167,7 @@
     }
     self.up = function (p) {
       var d = drag; drag = null;
+      if (bar.classList.contains('still')) bar.classList.remove('still'); // (3.83.1) the row was faded for the touch; a hold that added or took out a thing returned below without waking it
       if (!d) return;
       if ((d.abPend || d.abMove || d.abSize || d.abNew) && abUp(d)) return;
       if (d.curve) { curveUp(d, p); return; }
@@ -6170,6 +6180,7 @@
       if (d.held) return; // tap and hold: already added or taken away
       if (d.crop) { if (d.far) { refreshBox(); commit(); } drawUi(); return; }
       if (d.kind && !d.far && (opt.lasso.how === 'tap' || opt.lasso.how === 'both') && d.kind === 'move') { if (d.held) return; tapPick(d.start); return; } // a quick tap: just that
+      if (d.kind === 'move' && !d.far && (opt.lasso.op || 'new') !== 'new') { var th = pickAt(d.start); if (th) combineSel({ items: sel ? sel.items.slice() : [], boxes: sel ? sel.boxes.slice() : [] }, th.it ? [th.it] : [], th.box ? [th.box] : []); return; } // (3.83.1) Adds / Takes away: a tap inside the dashed box adds (or takes away) the thing there, as outside it
       if (d.kind) { if (!d.far) return; refreshBox(); flushPatch(); if (sel) { abPaperSync(); abPlace(sel.items, sel.boxes); } commit(); return; } // (3.63) dragged in or out of an artboard
       if (d.pick) { if (!d.far) tapPick(d.pick); return; }
       if (d.stroke) {
@@ -6318,6 +6329,7 @@
     }
 
     // ---- What the canvas and the app can ask ----
+    self.zBox = function (id) { var pl = makePlan(); if (BX && BX.setZ && pl.boxZ[id] != null) BX.setZ(id, pl.boxZ[id]); }; // (3.83.1) a new text box gets its place in front of the drawing at once (it had none until the page was drawn again)
     self.render = render;
     self.viewChanged = function () { if (sel || !nodeBar.classList.contains('hidden')) barHold(); picView(); drawUi(); if (lockHost.firstChild) drawLocks(); };
     self.redraw = function () { layers.forEach(function (l) { l.items.forEach(invalidate); }); lastSig = null; render(); }; // a tip, line style or pattern changed
@@ -6528,6 +6540,7 @@
       L.items.push(it); render(); commit(); setSel([it], []); return it.id;
     };
     self.editingText = function () { return !!editing; };
+    self.building = function () { return !!((vedit && vedit.build) || (cedit && cedit.building)); }; // (3.83.1) a path is being placed: its next node may go anywhere, even over the title
     // Fonts arrive a moment after the page: measure and draw text again with them.
     // (3.27.1) Taken off again when the note closes: left on, every note ever opened stayed in memory.
     function onFonts() {
