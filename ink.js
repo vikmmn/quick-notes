@@ -3392,7 +3392,7 @@
     self.artboards = function () { return abList().map(function (a) { var r = abR(a); return { id: a.id, n: abNm(a), x: r.x, y: r.y, w: r.w, h: r.h, paper: a.st || '', named: !!a.n }; }); };
     self.abSelect = function (id) { abSel = abGet(id) ? id : null; drawUi(); };
     self.abRename = function (id, n) { n = String(n || '').replace(/\s+/g, ' ').trim().slice(0, 60); if (!n || !abGet(id)) return; abPut(abList().map(function (a) { return a.id === id ? abWith(a, { n: n }) : a; })); drawUi(); commit(); };
-    self.abDelete = function (id, all) {
+    self.abDelete = function (id, all, quiet) {
       if (!abGet(id)) return;
       var A = abGet(id), lift = {};
       if (all) {
@@ -3407,7 +3407,7 @@
       abLift(lift); abSel = null;
       setSel(null); render(); commit();
       var nm = A.tb ? PAPER_NM[A.st] || 'Paper' : 'Artboard';
-      o.notice(all ? nm + ' deleted with everything on it (Undo brings it back).' : nm + ' deleted; what was on it stays.');
+      if (!quiet) o.notice(all ? nm + ' deleted with everything on it (Undo brings it back).' : nm + ' deleted; what was on it stays.');
     };
     // For exporting: the ids of the drawing items and text boxes that show (at least partly) inside a box on the page.
     // (3.63, #238) After each change on the page: paper and its entries kept in step, and new things (drawn, typed, pasted,
@@ -3451,6 +3451,51 @@
     self.abDragTo = function (d, p) { if (d) abMoveTo(d, p); };
     self.abDragEnd = function (d) { var r = d ? abMoveEnd(d) : false; drawUi(); return r; };
     self.abDragCancel = function (d) { if (d) abMoveCancel(d); drawUi(); };
+    // ---- (3.84) Lineage: what canvas.js asks of the artboards and drawings. None of these saves a step; linDone does, once.
+    self.linAbs = function () { var mp = abMap(); return abList().map(function (a) { var r = abR(a); return { id: a.id, n: a.n || '', nm: abNm(a), p: a.p && mp[a.p] ? a.p : null, tb: a.tb || null, st: a.st || '', r: { x: r.x, y: r.y, w: r.w, h: r.h } }; }); };
+    self.linItems = function () { // every visible drawing item: the artboard it is in; card: a picture, video, sound or link standing on its own
+      var mp = abMap(), out = [];
+      layers.forEach(function (l) { if (l.vis === false) return; l.items.forEach(function (it) { out.push({ it: it, id: it.id, ab: it.ab && mp[it.ab] ? it.ab : null, card: it.t === 'i' && !it.g && !it.mi && !it.mh, lock: !!(l.lock || it.lk), r: itemBox(it) }); }); });
+      return out;
+    };
+    self.linWith = function (id) { return abMembers(id); };
+    self.linGroup = function (g) { var out = []; layers.forEach(function (l) { l.items.forEach(function (it) { if (it.g === g) out.push(it); }); }); return out; };
+    self.linBounds = function (items) { return unionBox(items); };
+    self.linShift = function (items, abs, dx, dy) {
+      var mv = new Set(items), ids = {};
+      if (mv.size) layers.forEach(function (l) { for (var i = 0; i < l.items.length; i++) if (mv.has(l.items[i])) { var c = abShifted(l.items[i], dx, dy); l.items[i] = c; staleItems.add(c); } });
+      (abs || []).forEach(function (x) { ids[x] = 1; });
+      if (abs && abs.length) abPut(abList().map(function (a) { return ids[a.id] ? abWith(a, { x: r1(a.x + dx), y: r1(a.y + dy) }) : a; }));
+    };
+    self.linTag = function (items, ab) { var ch = new Map(); items.forEach(function (it) { ch.set(it, ab || null); }); abRetag(ch); };
+    self.linSet = function (id, ch) { abPut(abList().map(function (a) { return a.id === id ? abWith(a, ch) : a; })); };
+    self.linNew = function (r, p, n) { var id = uid('a'); abPut(abList().concat([abWith({ id: id, n: n || abName(), x: r1(r.x), y: r1(r.y), w: r1(r.w), h: r1(r.h), v: 2 }, p ? { p: p } : {})])); return id; };
+    self.linPaper = function (b, p) { // a text box that is paper now: its entry, in the artboard told (not where it lies)
+      var id = 'p' + b.id; while (abGet(id)) id = uid('p');
+      abSeenB.add(b.id);
+      abPut(abList().concat([abWith({ id: id, x: r1(b.x), y: r1(b.y), w: r1(b.w), h: r1(b.h), tb: b.id, st: b.st, mh: Math.round(b.h), v: 2 }, { sc: b.sc || null, p: p || null })])); return id;
+    };
+    self.linSeen = function (bid) { abSeenB.add(bid); };
+    self.linLift = function (id) { var a = abGet(id), m = {}; if (!a) return; m[id] = a.p || null; abLift(m); };
+    self.linDel = function (items) { var out = new Set(items); layers.forEach(function (l) { if (l.items.some(function (it) { return out.has(it); })) l.items = l.items.filter(function (it) { return !out.has(it); }); }); };
+    self.linDone = function () { setSel(null); abSel = null; render(); drawUi(); commit(); };
+    // What is picked becomes a card of its own: an artboard round exactly those things, inside the artboard they were in.
+    function makeCard() {
+      var its = sel.items.slice(), bids = sel.boxes.slice(), tbs = abTbs(), lv = {}, b = unionBox(its), P = 14;
+      bids.forEach(function (id) { var r = BX.rect(id); if (!r) return; b = b ? { x: Math.min(b.x, r.x), y: Math.min(b.y, r.y), x1: Math.max(b.x + b.w, r.x + r.w), y1: Math.max(b.y + b.h, r.y + r.h) } : { x: r.x, y: r.y, x1: r.x + r.w, y1: r.y + r.h }; b.w = b.x1 - b.x; b.h = b.y1 - b.y; });
+      if (!b) return null;
+      var bl = {}; if (BX && BX.list) BX.list().forEach(function (q) { bl[q.id] = q; });
+      its.forEach(function (it) { lv[it.ab && abGet(it.ab) ? it.ab : ''] = 1; });
+      bids.forEach(function (id) { var a = tbs[id], c = a ? a.p : bl[id] && bl[id].ab; lv[c && abGet(c) ? c : ''] = 1; });
+      var ks = Object.keys(lv), id = self.linNew({ x: b.x - P, y: b.y - P, w: b.w + 2 * P, h: b.h + 2 * P }, null), p = ks.length === 1 ? ks[0] || null : abParent(abGet(id));
+      if (p) self.linSet(id, { p: p });
+      self.linTag(its, id);
+      bids.forEach(function (bid) { if (tbs[bid]) self.linSet(tbs[bid].id, { p: id }); else BX.setAb(bid, id); });
+      setSel(null); abSel = id; render(); drawUi(); commit();
+      o.notice('Made a card: \u201c' + abNm(abGet(id)) + '\u201d.');
+      return id;
+    }
+    self.linMake = function () { return sel ? makeCard() : null; };
     self.abOfBox = function (bid) { var a = abTbs()[bid]; return a ? a.id : null; };
     self.abEdge = function (p) { var a = abEdgeAt(p); return a ? { id: a.id, tb: a.tb || null } : null; };
     self.abRect = function (id) { var a = abGet(id); return a ? abR(a) : null; };
@@ -4530,7 +4575,7 @@
       });
       return b;
     }
-    function setSel(items, bids, raw) {
+    function setSel(items, bids, raw) { if (o.linPicked) setTimeout(function () { o.linPicked(!!(sel && (sel.items.length || sel.boxes.length))); }, 0); // (3.84)
       items = (items || []).filter(function (it) { return !lockedS(it); }); bids = BX ? (bids || []) : [];
       if (!items.length && !bids.length) { sel = null; bar.classList.add('hidden'); hideTip(); if (o.shelves) o.shelves.off(); drawUi(); return; }
       // A collective (items grouped across layers, text boxes too) comes along as one.
@@ -4758,6 +4803,7 @@
           (grouped ? B('ungroup', 'Break collective (back to separate things)', '<path d="M2 8V2h6M16 2h6v6M22 16v6h-6M8 22H2v-6"/><circle cx="8.5" cy="8.5" r="3"/><rect x="13" y="13" width="6" height="6" rx="1"/>') +
               B('cop', 'Collective opacity', '<circle cx="12" cy="12" r="9"/><path d="M12 3a9 9 0 0 1 0 18z" fill="currentColor"/>')
             : count > 1 ? B('group', 'Make collective (move, turn and fade these together, whatever layer each is on)', '<rect x="2" y="2" width="20" height="20" rx="3" stroke-dasharray="3 3"/><circle cx="8.5" cy="8.5" r="3"/><rect x="13" y="13" width="6" height="6" rx="1"/>') : '') +
+          (sel.items.length || count > 1 || !BX.isPaper(sel.boxes[0]) ? B('mkcard', 'Make a card (an artboard round what is picked; Lineage shows it as a card)', '<path d="M7 3v18M17 3v18M3 7h18M3 17h18"/><path d="M12 9.5v5M9.500 12h5"/>') : '') + // (3.84)
           (inkSel ? B('color', sel.items.every(function (it) { return it.t === 'i'; }) ? 'Opacity' : 'Colour, opacity, line width', '<path d="M12 3s6 6.5 6 11a6 6 0 0 1-12 0c0-4.5 6-11 6-11z"/>') : '') +
           (sel.items.some(isVec) ? B('vstyle', 'Stroke and fill (width, ends, corners, dashes, width along the path, fill)', '<rect x="4" y="4" width="16" height="16" rx="3" fill="currentColor" fill-opacity=".25" stroke-width="3"/>') : '') + // (3.66)
           (sel.items.length === 1 && !sel.boxes.length && shOf(sel.items[0]) ? B('vshape', SHAPE_N[shOf(sel.items[0]).k] + ' settings (corners, sides, points, arc)', '<path d="M12 3l2.6 5.6 6 .7-4.5 4.1 1.2 6L12 16.4 6.7 19.4l1.2-6L3.4 9.3l6-.7z"/>') : '') +
@@ -5156,6 +5202,7 @@
         var boxCopies = sel.boxes.length ? BX.dup(sel.boxes, 20, 20) : [];
         done(); setSel(copies, boxCopies); return;
       }
+      if (act === 'mkcard') { makeCard(); return; } // (3.84)
       if (act === 'group') { var g = uid('g'); sel.items.slice().forEach(function (it) { var t = own(it); t.g = g; delete t.co; }); if (sel.boxes.length) BX.setGroup(sel.boxes, g, 1); render(); commit(); renderBar(); return; }
       if (act === 'ungroup') { sel.items.slice().forEach(function (it) { var t = own(it); delete t.g; delete t.co; }); if (sel.boxes.length) BX.setGroup(sel.boxes, null); render(); commit(); renderBar(); return; }
     });
@@ -6446,7 +6493,7 @@
         c.setTransform(T); c.globalAlpha = a; c.drawImage(t, b.x - 2 / k, b.y - 2 / k, w / k, h / k);
       }
       function item(c, it, al, lb) {
-        if (it.mh && CLIPSH[it.id]) return;
+        if (it.mh && CLIPSH[it.id] || st.only && !st.only.has(it)) return; // (3.84) only: the picture on a Lineage card
         var b = itemBox(it); if (!b || b.x > x1 || b.y > y1 || b.x + b.w < R.x || b.y + b.h < R.y) return;
         c.save(); c.setTransform(m[0], m[1], m[2], m[3], m[4], m[5]);
         try { if (it.mi || it.ab) clipTo(c, it); if (lb) c.globalCompositeOperation = lb; one(c, it, al); } catch (e) {}

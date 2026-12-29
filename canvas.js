@@ -199,6 +199,7 @@
       center: function () { var w = toWorld(host.clientWidth / 2, host.clientHeight / 2); return [w[0] - M, w[1] - M, -(view.r || 0)]; }, // the middle of the screen, and the page's turn
       uiHost: host, toScreen: function (x, y) { return toScreen(x + M, y + M); }, zoom: function () { return view.z; },
       zoomTo: function (b) { fitRect(b, true); },
+      linPicked: function (on) { if (lnMk && lnMk.classList.contains('hidden') === on) { lnMk.classList.toggle('hidden', !on); lnPillAt(); } }, // (3.84) on the page from Lineage, something picked: Make a card, by name, beside the way back
       layers: ink, svg: svg, stage: stage, margin: M, boxes: boxApi(),
       toPage: function (cx, cy) { var r = hostRect(), w = toWorld(cx - r.left, cy - r.top); return [w[0] - M, w[1] - M]; }, // (3.52, #145) a point on screen, on the page
       fingerScrolls: function () { return !fingerDraws(); },
@@ -351,9 +352,10 @@
       var W = Math.max(hostWH()[0], c.r + 2 * M + 160);
       var H = Math.max(hostWH()[1], c.b + 2 * M + 200);
       stage.style.width = W + 'px'; stage.style.height = H + 'px';
+      if (lnk && lnk.getAttribute('width') !== String(W)) { lnk.setAttribute('width', W); lnk.setAttribute('height', H); } // (3.84) drawn above before the page had its size: on opening the connectors were 0 px wide, so none showed
       placeHead();
       if (svg.getAttribute('width') !== String(W)) svg.setAttribute('width', W); if (svg.getAttribute('height') !== String(H)) svg.setAttribute('height', H); eng.size(W, H); // (3.48.0, #175) only when changed
-      drawSelection(); mapChanged();
+      drawSelection(); mapChanged(); lnSoon();
     }
 
     // ---- Text boxes ----
@@ -1566,7 +1568,7 @@
       [].forEach.call(r.children, function (b, i) { b.textContent = list[i].n; }); r.classList.toggle('hidden', !list.length);
     }
     function mapStop() { panV = null; cancelAnimationFrame(anim); }
-    function mapGo(x, y) { mapStop(); animateView(view.z, view.r, [x, y]); if (MP.full) mapFull(false, true); }
+    function mapGo(x, y) { if (LN) { mapStop(); lnAt(x - M, y - M); if (MP.full) mapFull(false, true); return; } mapStop(); animateView(view.z, view.r, [x, y]); if (MP.full) mapFull(false, true); }
     function mapPlace() { // the small map: where it was put, or the bottom right corner clear of the bars and buttons
       if (!MP) return;
       var W = innerWidth, H = innerHeight, sv = hooks.mapBox && hooks.mapBox() || {}, el0 = MP.el, vc = document.getElementById('viewCtl'), vr = vc && vc.getBoundingClientRect(), base = vr && vr.height ? vr.top - 8 : H - 80;
@@ -1578,7 +1580,7 @@
       var w = Math.max(176, Math.min(W - 16, sv.w || (W < 700 ? Math.min(206, Math.round(W * 0.44)) : 270))), h = Math.max(120, Math.min(H - 170 - MHEAD, sv.h || (W < 700 ? 206 : 190))), fullH = h + MHEAD, x, y;
       if (sv.x != null) { x = 8 + Math.max(0, Math.min(1, sv.x)) * Math.max(0, W - 16 - w); y = 8 + Math.max(0, Math.min(1, sv.y)) * Math.max(0, H - 16 - fullH); }
       else {
-        var obs = [].map.call(document.querySelectorAll('#tools .tool-row, .tl-wscol, .tl-wslayers, .tl-wstop, .tl-pal, .tl-pucks-l, .tl-pucks-r, .tl-wheel, .tl-corner, #menuFab, .qn-modebtn, .qn-scrollbtn'), function (e) { return e.getBoundingClientRect(); }).filter(function (r) { return r.width && r.height; });
+        var obs = [].map.call(document.querySelectorAll('#tools .tool-row, .tl-wscol, .tl-wslayers, .tl-wstop, .tl-pal, .tl-pucks-l, .tl-pucks-r, .tl-wheel, .tl-corner, #menuFab, .qn-modebtn, .qn-scrollbtn, .qn-linpill'), function (e) { return e.getBoundingClientRect(); }).filter(function (r) { return r.width && r.height; });
         var clear = function (a, b) { return !obs.some(function (r) { return a < r.right + 4 && a + w > r.left - 4 && b < r.bottom + 4 && b + fullH > r.top - 4; }); };
         var found = [h, Math.min(h, 160), 120].some(function (hh) { // less high when a low screen has no room for it
           h = hh; fullH = h + MHEAD; y = Math.max(8, base - fullH);
@@ -1705,7 +1707,7 @@
     var scrollBtn = el('button', 'qn-scrollbtn hidden', host);
     scrollBtn.type = 'button';
     scrollBtn.addEventListener('pointerdown', function (ev) { ev.stopPropagation(); });
-    scrollBtn.addEventListener('click', function () { toggleMode(); });
+    scrollBtn.addEventListener('click', function () { lnMenu(); }); // (3.84) Free, Scroll or Lineage
     var modeBtn = el('button', 'qn-modebtn hidden', host);
     // (3.39, #100) One button, bottom right, always there: it opens and closes the map.
     modeBtn.type = 'button'; modeBtn.title = 'Map of the page';
@@ -1716,11 +1718,10 @@
     function drawBtnsSoon() { requestAnimationFrame(drawBtns); }
     function drawBtns() { // the Scroll / Free button says which one this note is in
       modeBtn.classList.remove('hidden'); scrollBtn.classList.remove('hidden');
-      var sm = scrollMode(); if (scrollBtn.dataset.sm === String(sm)) return;
-      scrollBtn.dataset.sm = String(sm); scrollBtn.setAttribute('aria-pressed', sm ? 'true' : 'false');
-      scrollBtn.title = sm ? 'Scroll mode: one finger moves the page straight up and down or straight across. Tap for the free canvas.' : 'Free canvas: one finger moves the page any way. Tap for Scroll mode.';
-      scrollBtn.innerHTML = '<svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round">' +
-        (sm ? '<path d="M12 3v18M3 12h18M9 6l3-3 3 3M9 18l3 3 3-3M6 9l-3 3 3 3M18 9l3 3-3 3"/>' : '<path d="M5 19L19 5M5 5l14 14M12 3v18M3 12h18"/>') + '</svg><span>' + (sm ? 'Scroll' : 'Free') + '</span>';
+      var sm = LN ? 'lin' : scrollMode() ? 'scroll' : 'free'; if (scrollBtn.dataset.sm === sm) return;
+      scrollBtn.dataset.sm = sm; scrollBtn.setAttribute('aria-pressed', sm === 'free' ? 'false' : 'true'); scrollBtn.setAttribute('aria-haspopup', 'menu');
+      scrollBtn.title = 'How the page moves: ' + { lin: 'Lineage, the note as cards under cards', scroll: 'Scroll, one finger moves it straight up and down or straight across', free: 'Free, any way you like' }[sm] + '. Tap to change.';
+      scrollBtn.innerHTML = lnSvg(LNI[sm], 18) + '<span>' + { lin: 'Lineage', scroll: 'Scroll', free: 'Free' }[sm] + '</span>';
     }
     function setNav(on) {
       navOpen = !!on; if (navOpen) mapOpen(); else mapClose();
@@ -1732,6 +1733,665 @@
       applyView(); drawBtns();
       if (hooks.notice) hooks.notice(scrollMode() ? 'Scroll mode: one finger moves the page straight up and down or straight across. Pinch to zoom.' : 'Free canvas: move, zoom and turn as you like.');
     }
+    // ---- Lineage (3.84): a third way of seeing a note, beside Free and Scroll ----
+    // The card in hand in the middle, its parent to the left (a strip on top on a phone), its siblings above and below, what is
+    // under it to the right. The tree is read from the page each time, nothing is saved for it: things in an artboard or on
+    // paper are under it (Inside), and a connector A to B puts B under A (Linked). Two cards of the same artboard joined by a
+    // connector: the second shows under the first only. Every edit here is an edit of the page: cards move on it, change
+    // artboard or connector, and Undo works across both. Order = reading order of the places on the page (inside cards first,
+    // then linked ones), so putting a card before another moves them on the page.
+    // LN: { el, body, path: card ids from the top of the note to the card in hand, E: the text being typed in, M: the tree }.
+    var LN = null, lnBack = null, lnRaf = 0, lnMenuEl = null, lnPill = null, lnMk = null, LN_TOP = '~', LN_DRAW = '~draw';
+    var LN_KIND = [['sticky', 'Sticky'], ['card', 'Card'], ['sheet', 'Sheet'], ['kraft', 'Cardboard'], ['ab', 'Artboard'], ['text', 'Text'], ['voice', 'Voice']];
+    function lnP(v) { if (v && hooks.linPref) hooks.linPref(v); return Object.assign({ look: 'cards', ask: 'ask', how: 'in', kind: 'sticky', z: 1 }, hooks.linPref ? hooks.linPref() : null); }
+    function lnSay(t) { if (hooks.notice) hooks.notice(t); }
+    function lnEsc(s) { return String(s == null ? '' : s).replace(/[&<>"]/g, function (c) { return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]; }); }
+    function lnSvg(d, w) { return '<svg viewBox="0 0 24 24" width="' + (w || 20) + '" height="' + (w || 20) + '" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">' + d + '</svg>'; }
+    var LNI = {
+      free: '<path d="M5 19L19 5M5 5l14 14M12 3v18M3 12h18"/>', scroll: '<path d="M12 3v18M3 12h18M9 6l3-3 3 3M9 18l3 3 3-3M6 9l-3 3 3 3M18 9l3 3-3 3"/>',
+      lin: '<rect x="2.500" y="8.500" width="6" height="7" rx="1.500"/><rect x="14.500" y="3" width="7" height="5" rx="1.500"/><rect x="14.500" y="9.500" width="7" height="5" rx="1.500"/><rect x="14.500" y="16" width="7" height="5" rx="1.500"/><path d="M8.500 12h6M11.500 5.500v13M11.500 5.500h3M11.500 18.500h3"/>',
+      'in': '<rect x="3" y="3" width="18" height="18" rx="3"/><rect x="8" y="9" width="8" height="7" rx="1.500" fill="currentColor"/>', ln: '<rect x="2.500" y="3.500" width="7" height="7" rx="1.500"/><rect x="14.500" y="13.500" width="7" height="7" rx="1.500"/><path d="M9.500 7h4c3 0 4.500 1.500 4.500 4.500M15.500 9.500l2.500 2.500 2.500-2.500"/>',
+      back: '<path d="M9 7L4 12l5 5M4 12h11a5 5 0 0 1 0 10h-2"/>', up: '<path d="M15 5l-7 7 7 7"/>', pen: '<path d="M4 20l1-5L16 4l4 4L9 19z"/>'
+    };
+    var LNK = { // the pictures of the kinds
+      sticky: '<rect x="4" y="4" width="24" height="24" fill="#ffe680" stroke="#c9b24a"/>', card: '<rect x="3" y="7" width="26" height="18" fill="#fffefa" stroke="#b9b2a5"/><path d="M3 8h26" stroke="#ef9a90" stroke-width="3"/>',
+      sheet: '<rect x="7" y="3" width="18" height="26" fill="#fffdf7" stroke="#b9b2a5"/>', kraft: '<rect x="3" y="6" width="26" height="20" fill="#c9a47a" stroke="#9c7a52"/>',
+      ab: '<path d="M8 3v26M24 3v26M3 8h26M3 24h26" stroke="currentColor" stroke-width="2.200"/>', text: '<path d="M7 8h18M16 8v18" stroke="currentColor" stroke-width="2.800"/>',
+      voice: '<rect x="12" y="4" width="8" height="14" rx="4" stroke="currentColor" stroke-width="2.200" fill="none"/><path d="M8 15a8 8 0 0 0 16 0M16 23v5" stroke="currentColor" stroke-width="2.200" fill="none"/>'
+    };
+    function lnPicB(k) { // the pictures of Inside, Linked and the three ways for plain text
+      var acc = 'fill="var(--accent)"', ln = 'stroke="currentColor" stroke-width="2.500" stroke-linecap="round" stroke-linejoin="round"';
+      return '<svg viewBox="0 0 86 52" fill="none" aria-hidden="true">' + {
+        'in': '<rect x="8" y="4" width="70" height="44" rx="4" ' + ln + '/><rect x="34" y="17" width="26" height="20" rx="3" ' + acc + '/>',
+        ln: '<rect x="4" y="12" width="32" height="28" rx="4" ' + ln + '/><path d="M38 26h13M46 21l5 5-5 5" ' + ln + '/><rect x="55" y="16" width="26" height="20" rx="3" ' + acc + '/>',
+        paper: '<rect x="14" y="4" width="58" height="44" fill="#fffefa" stroke="#b9b2a5" stroke-width="1.500"/><path d="M14 5h58" stroke="#ef9a90" stroke-width="3"/><path d="M22 16h36M22 23h28" stroke="#6b655c" stroke-width="2.500"/><rect x="42" y="30" width="22" height="13" rx="2" fill="#c4432b"/>',
+        frame: '<rect x="10" y="3" width="66" height="46" ' + ln + '/><path d="M18 14h36M18 21h28" ' + ln + '/><rect x="44" y="29" width="24" height="14" rx="2" ' + acc + '/>',
+        link: '<path d="M4 20h28M4 28h22" ' + ln + '/><path d="M36 25h14M45 20l5 5-5 5" ' + ln + '/><rect x="55" y="15" width="26" height="20" rx="3" ' + acc + '/>'
+      }[k] + '</svg>';
+    }
+
+    // The tree. N: every card { id, k: 'ab' | 'paper' | 'text' | 'item' | 'draw', c: the artboard it is in, r: where it is on the page, b: its text box, it: its picture,
+    // pic: what is drawn in it }, kids[id] = [{ id, how: 'in' | 'ln' | '', lid }] in order ('~': the top of the note), ups[id]: where it shows.
+    function lnOrder(ids, R) { // top to bottom, things side by side from left to right
+      var s = ids.slice().sort(function (a, b) { return R[a].y - R[b].y || R[a].x - R[b].x || (a < b ? -1 : 1); }), out = [];
+      while (s.length) {
+        var f = R[s[0]], row = s.filter(function (id, i) { return !i || R[id].y < f.y + Math.min(f.h, R[id].h) * 0.5; });
+        s = s.filter(function (id) { return row.indexOf(id) < 0; });
+        out = out.concat(row.sort(function (a, b) { return R[a].x - R[b].x || R[a].y - R[b].y; }));
+      }
+      return out;
+    }
+    function lnModel() {
+      if (LN && LN.M) return LN.M;
+      var N = {}, tb = {}, loose = [], R = {}, by = {}, up = {}, kids = {}, ups = {};
+      var keep = LN && LN.keep, now = LN && LN.E && LN.E.b.id;
+      eng.linAbs().forEach(function (a) { N[a.id] = { id: a.id, k: a.tb ? 'paper' : 'ab', c: a.p, tb: a.tb, st: a.st, r: a.r, nm: a.nm, named: a.n, pic: [] }; if (a.tb) tb[a.tb] = a.id; });
+      boxes.forEach(function (b) {
+        if (tb[b.id]) { N[tb[b.id]].b = b; return; }
+        var e = editors[b.id], L = layerOfBox(b); if (!e || L && L.vis === false) return;
+        if (!String(b.md || '').trim() && b.id !== keep && b.id !== now) return;
+        N[b.id] = { id: b.id, k: 'text', c: b.ab && N[b.ab] ? b.ab : null, b: b, r: { x: b.x, y: b.y, w: e.el.offsetWidth, h: e.el.offsetHeight }, pic: [] };
+      });
+      eng.linItems().forEach(function (q) {
+        if (q.card) N[q.id] = { id: q.id, k: 'item', c: q.ab, it: q.it, lock: q.lock, r: q.r, pic: [q.it] };
+        else if (!q.ab) loose.push(q.it);
+        for (var x = q.ab, n = 0; x && N[x] && n++ < 60; x = N[x].c) N[x].pic.push(q.it);
+      });
+      Object.keys(N).forEach(function (id) { R[id] = N[id].r; var c = N[id].c || LN_TOP; (by[c] = by[c] || []).push(id); kids[id] = []; ups[id] = []; });
+      kids[LN_TOP] = [];
+      function holds(a, id) { for (var x = N[id].c, n = 0; x && n++ < 60; x = N[x] && N[x].c) if (x === a) return true; return false; }
+      links.forEach(function (l) {
+        var a = tb[l.a] || l.a, b = tb[l.b] || l.b; if (!N[a] || !N[b] || a === b || holds(a, b)) return;
+        if ((up[b] || []).some(function (u) { return u.id === a; })) return;
+        (up[b] = up[b] || []).push({ id: a, lid: l.id });
+      });
+      function near(id) { return (up[id] || []).filter(function (u) { return N[u.id].c === N[id].c; }); } // linked from a card of the same artboard (or both loose)
+      Object.keys(by).forEach(function (c) {
+        var list = lnOrder(by[c], R), dn = {}, seen = {}, top = [];
+        list.forEach(function (id) { near(id).forEach(function (u) { (dn[u.id] = dn[u.id] || []).push(id); }); });
+        function flood(id) { var st = [id]; while (st.length) { var x = st.pop(); if (seen[x]) continue; seen[x] = 1; (dn[x] || []).forEach(function (y) { st.push(y); }); } }
+        list.forEach(function (id) { if (!near(id).length) { top.push(id); flood(id); } });
+        list.forEach(function (id) { if (!seen[id]) { top.push(id); flood(id); } }); // a ring of connectors: it starts at its first card
+        lnOrder(top, R).forEach(function (id) { kids[c].push({ id: id, how: c === LN_TOP ? '' : 'in' }); ups[id].push({ id: c, how: c === LN_TOP ? '' : 'in' }); });
+      });
+      var lk = {}; Object.keys(up).forEach(function (id) { up[id].forEach(function (u) { (lk[u.id] = lk[u.id] || {})[id] = u.lid; ups[id].push({ id: u.id, how: 'ln', lid: u.lid }); }); });
+      Object.keys(lk).forEach(function (a) { lnOrder(Object.keys(lk[a]), R).forEach(function (id) { kids[a].push({ id: id, how: 'ln', lid: lk[a][id] }); }); });
+      if (loose.length) { N[LN_DRAW] = { id: LN_DRAW, k: 'draw', c: null, pic: loose, r: eng.linBounds(loose) }; kids[LN_DRAW] = []; ups[LN_DRAW] = [{ id: LN_TOP, how: '' }]; kids[LN_TOP].push({ id: LN_DRAW, how: '' }); }
+      var M1 = { N: N, kids: kids, ups: ups, R: R, by: by, tb: tb, loose: loose }; if (LN) LN.M = M1; return M1;
+    }
+    function lnTitle(n) {
+      if (!n) return String(note.title || '').trim() || 'This note';
+      if (n.k === 'draw') return 'Drawings';
+      if (n.k === 'ab') return n.nm;
+      if (n.k === 'item') return n.it.ttl || (n.it.mk ? { video: 'Video', audio: 'Sound', pdf: 'PDF' }[n.it.mk] || 'Link' : 'Picture');
+      var t = String(n.b && n.b.md || '').split('\n').map(function (l) { return l.replace(/^\s*(?:#{1,6}|>|[-*+] \[[ xX]\]|[-*+]|\d+\.)\s+/, '').replace(/!\[[^\]]*\]\([^)]*\)/g, 'Picture').replace(/\[([^\]]*)\]\([^)]*\)/g, '$1').replace(/[*_`~=]{2}|<[^>]*>/g, '').trim(); }).filter(Boolean)[0];
+      return t || (n.k === 'paper' ? n.nm : 'Empty text');
+    }
+    function lnCut(n, k) { var t = lnTitle(n); if (t.length <= k) return t; t = t.slice(0, k - 1); return (t.lastIndexOf(' ') > k * 0.6 ? t.slice(0, t.lastIndexOf(' ')) : t) + '\u2026'; }
+    function lnCur() { return LN.path[LN.path.length - 1] || null; }
+    function lnPar(path) { path = path || LN.path; return path.length > 1 ? path[path.length - 2] : LN_TOP; }
+    function lnRel(path) { path = path || LN.path; var id = path[path.length - 1]; return (lnModel().kids[lnPar(path)] || []).filter(function (k) { return k.id === id; })[0] || null; }
+    function lnPathTo(id) { // one way from the top to this card
+      var T = lnModel(), out = [id], x = id, n = 0;
+      while (n++ < 60) { var u = (T.ups[x] || []).filter(function (q) { return out.indexOf(q.id) < 0; }); if (!u.length || u[0].id === LN_TOP) break; x = u[0].id; out.unshift(x); }
+      return out;
+    }
+    function lnFix() { // the way to the card in hand after a change (or an Undo) on the page
+      var T = lnModel(), p = LN.path.filter(function (id) { return !!id; }), ok = [], par = LN_TOP, i;
+      for (i = 0; i < p.length; i++) { if (!(T.kids[par] || []).some(function (k) { return k.id === p[i]; })) break; ok.push(p[i]); par = p[i]; }
+      if (ok.length < p.length) {
+        var last = p[p.length - 1];
+        if (T.N[last] && T.ups[last].length) ok = lnPathTo(last);
+        else { var sib = T.kids[par] || []; if (sib.length && ok.length === p.length - 1) ok.push(sib[Math.min(LN.at || 0, sib.length - 1)].id); }
+      }
+      if (!ok.length && T.kids[LN_TOP].length) ok = [T.kids[LN_TOP][0].id];
+      LN.path = ok; if (ok.length) LN.at = T.kids[lnPar(ok)].map(function (k) { return k.id; }).indexOf(ok[ok.length - 1]);
+      view.lg = ok.length ? ok.slice() : true;
+    }
+    function lnUnder(id, top) { // is this card somewhere under that one?
+      var T = lnModel(), seen = {}, st = [top]; while (st.length) { var x = st.pop(); if (seen[x]) continue; seen[x] = 1; if (x === id && x !== top) return true; (T.kids[x] || []).forEach(function (k) { if (k.id === id) seen.hit = 1; st.push(k.id); }); if (seen.hit) return true; }
+      return false;
+    }
+
+    // ---- Lineage: what a card looks like ----
+    function lnClean(pm) { pm.removeAttribute('contenteditable'); pm.removeAttribute('tabindex'); pm.removeAttribute('role'); [].forEach.call(pm.querySelectorAll('.ProseMirror-trailingBreak, .ProseMirror-separator'), function (x) { if (x.tagName !== 'BR') x.remove(); }); return pm; }
+    function lnWords(n) { // the words as they stand on the page (a copy; the real text box moves in only while it is typed in)
+      var d = el('div', 'lin-tx ed'), e = editors[n.b.id], pm = e && e.el.querySelector('.ProseMirror');
+      if (pm) d.appendChild(lnClean(pm.cloneNode(true)));
+      if (!String(n.b.md || '').trim()) { d.classList.add('empty'); d.innerHTML = '<div class="ProseMirror"><p>Tap to write</p></div>'; }
+      return d;
+    }
+    // Pictures of what is drawn: painted by the map's painter on a canvas, a few milliseconds at a time, kept while nothing in them changes.
+    var lnPics = {}, lnQ = [], lnQT = 0;
+    function lnPic(n, w, h, region) {
+      var box = region || eng.linBounds(n.pic); if (!box || !n.pic.length && !region) return null;
+      var s = Math.min(w / Math.max(1, box.w), h / Math.max(1, box.h), region ? 3 : 1.6), pw = Math.max(2, Math.ceil(box.w * s)), ph = Math.max(2, Math.ceil(box.h * s)), key = n.id + (region ? '|r' : '') + '|' + pw + 'x' + ph;
+      var c0 = getComputedStyle(LN.el).getPropertyValue('--ink').trim(), old = lnPics[key];
+      if (old && !old.cv.isConnected && old.ink === c0 && old.n === n.pic.length && old.bx === [box.x, box.y].join() && n.pic.every(function (it, i) { return old.items[i] === it; })) return old.cv;
+      var cv = document.createElement('canvas'), d = Math.min(2, window.devicePixelRatio || 1), k = s * d, st = { only: new Set(n.pic) };
+      cv.width = Math.ceil(pw * d); cv.height = Math.ceil(ph * d); cv.style.width = pw + 'px'; cv.style.height = ph + 'px'; cv.className = 'lin-cv';
+      function job() { st.miss = 0; cv.getContext('2d').clearRect(0, 0, cv.width, cv.height); return eng.mapPaint(cv.getContext('2d'), [k, 0, 0, k, -box.x * k, -box.y * k], box, st); }
+      lnQ.push({ cv: cv, job: job, st: st, tries: 0 }); if (!lnQT) lnQT = setTimeout(lnPaint, 0);
+      if (Object.keys(lnPics).length > 160) lnPics = {};
+      lnPics[key] = { cv: cv, items: n.pic, n: n.pic.length, bx: [box.x, box.y].join(), ink: c0 };
+      return cv;
+    }
+    function lnPaint() {
+      lnQT = 0; if (!LN) { lnQ = []; return; }
+      if (LN.D) { lnQT = setTimeout(lnPaint, 120); return; } // never while a card is dragged
+      var t0 = performance.now();
+      while (lnQ.length && performance.now() - t0 < 8) {
+        var q = lnQ[0]; if (!q.step) q.step = q.job();
+        if (!q.step(8)) break;
+        lnQ.shift(); if (q.st.miss && q.tries++ < 8) { q.step = null; setTimeout(function (z) { return function () { if (LN) { lnQ.push(z); if (!lnQT) lnQT = setTimeout(lnPaint, 0); } }; }(q), 1200); } // pictures still on their way
+      }
+      if (lnQ.length) lnQT = setTimeout(lnPaint, 4);
+    }
+    function lnPage(n, w, h) { // the artboard itself as a slide: its paper and words copied small, its drawing between them
+      var R = n.r, s = Math.min(w / R.w, h / R.h, 2), T = lnModel(), d = el('div', 'lin-page'), p = el('div', 'lin-pg', d), abs = [], txt = [];
+      d.style.width = Math.floor(R.w * s) + 'px'; d.style.height = Math.floor(R.h * s) + 'px'; p.style.cssText = 'width:' + R.w + 'px;height:' + R.h + 'px;transform:scale(' + s + ')';
+      (function walk(id, dep) { (T.by[id] || []).forEach(function (x) { var q = T.N[x]; if (q.k === 'text') txt.push(q); else if (q.k !== 'item') { abs.push(q); if (dep < 12) walk(x, dep + 1); } }); })(n.id, 0);
+      function put(q) {
+        var e = editors[q.b.id]; if (!e) return; var c = e.el.cloneNode(true);
+        [].forEach.call(c.querySelectorAll('.grip, .resize, .au-play'), function (x) { x.remove(); }); var pm = c.querySelector('.ProseMirror'); if (pm) lnClean(pm);
+        c.removeAttribute('data-id'); c.classList.remove('selected', 'focused'); c.style.zIndex = ''; c.style.left = (q.r.x - R.x) + 'px'; c.style.top = (q.r.y - R.y) + 'px'; c.style.width = q.r.w + 'px'; p.appendChild(c);
+      }
+      abs.forEach(function (q) { if (q.tb) { if (q.b) put(q); return; } var f = el('div', 'lin-fr', p); f.style.cssText = 'left:' + (q.r.x - R.x) + 'px;top:' + (q.r.y - R.y) + 'px;width:' + q.r.w + 'px;height:' + q.r.h + 'px'; f.dataset.nm = q.nm; });
+      var cv = n.pic.length && lnPic(n, R.w * s, R.h * s, R); if (cv) { cv.classList.add('over'); d.appendChild(cv); }
+      if (txt.length) { var p2 = p; p = el('div', 'lin-pg', d); p.style.cssText = p2.style.cssText; txt.forEach(put); }
+      return d;
+    }
+    function lnCount(id) { return lnModel().kids[id].length; }
+    function lnCard(path, o) { // o: hand (the card in hand), dim, slide (large), w (room for its picture)
+      o = o || {};
+      var T = lnModel(), id = path[path.length - 1], n = T.N[id], rel = (T.kids[lnPar(path)] || []).filter(function (k) { return k.id === id; })[0] || { how: '' };
+      var c = el('div', 'lin-c k-' + n.k + (o.hand ? ' hand' : '') + (o.dim ? ' dim' : '') + (o.slide ? ' big' : '') + (LN.fresh === id ? ' fresh' : '')); c._p = path; c.dataset.n = id;
+      if (path.slice(0, -1).indexOf(id) >= 0) { c.classList.add('loop'); c._to = path.slice(0, path.indexOf(id) + 1); c.innerHTML = '<div class="lin-nm">' + lnEsc(lnTitle(n)) + '</div><div class="lin-ft"><span class="lin-mk">Shown above already: tap to go there</span></div>'; return c; }
+      if (n.b && n.b.st) { c.dataset.st = n.b.st; if (n.b.sc) c.style.setProperty('--qn-sc', n.b.sc); }
+      if (n.k === 'ab' || n.k === 'draw' || n.k === 'item' && (n.it.mk || n.it.ttl)) { var nm = el('div', 'lin-nm', c); nm.textContent = lnTitle(n); }
+      if (n.b) c.appendChild(lnWords(n));
+      if (o.slide && n.k === 'ab') { el('div', 'lin-pic', c).appendChild(lnPage(n, o.w, o.h)); }
+      else if (n.pic.length) { var pc = lnPic(n, o.slide ? o.w : Math.min(o.w || 260, 300), o.slide ? o.h : n.k === 'item' ? 190 : 120); if (pc) el('div', 'lin-pic', c).appendChild(pc); }
+      var ft = '', cnt = lnCount(id), also = T.ups[id].filter(function (u) { return u.id !== lnPar(path); });
+      if (rel.how) ft += '<span class="lin-mk">' + lnSvg(LNI[rel.how], 15) + (rel.how === 'in' ? 'Inside' : 'Linked') + '</span>';
+      if (LN.fresh === id) ft += '<span class="lin-mk new">New</span>';
+      if (n.b && auList(n.b).some(function (q) { return q.f; })) ft += '<button type="button" class="lin-b" data-ln="play" aria-label="Play its recording">\u25b6</button>';
+      also.forEach(function (u) { ft += '<button type="button" class="lin-b also" data-ln="also" data-to="' + lnEsc(u.id) + '">also ' + (u.id === LN_TOP ? 'at the top' : 'under ' + lnEsc(lnCut(T.N[u.id], 26))) + ' \u203a</button>'; });
+      if (n.k === 'draw') ft += '<span class="lin-mk">Loose lines on the page</span>' + (o.hand ? '<button type="button" class="lin-b cv" data-ln="canvas">' + lnSvg(LNI.pen, 16) + 'Edit on canvas</button>' : '');
+      if (cnt) ft += '<button type="button" class="lin-b cnt" data-ln="down">' + cnt + ' under it \u203a</button>';
+      if (n.k !== 'draw') ft += '<button type="button" class="lin-b more" data-ln="more" aria-label="More for this card" aria-haspopup="menu">\u2022\u2022\u2022</button>';
+      el('div', 'lin-ft', c).innerHTML = ft;
+      if (o.hand && n.k !== 'draw') {
+        var P = lnP(), k = P.ask === 'def' ? '<svg class="kd" viewBox="0 0 32 32" fill="none">' + LNK[P.kind] + '</svg>' : '';
+        c.insertAdjacentHTML('beforeend', '<button type="button" class="lin-add r' + (k ? ' w' : '') + '" data-ln="child" aria-label="Add a card under this one">+' + k + '</button><button type="button" class="lin-add t" data-ln="above" aria-label="Add a card above">+</button><button type="button" class="lin-add b" data-ln="below" aria-label="Add a card below">+</button>');
+      }
+      return c;
+    }
+    function lnStrip(small) { // the parent, as a strip on top
+      var T = lnModel(), par = LN.path.slice(0, -1), p = par[par.length - 1], n = p && T.N[p], up = par.slice(0, -1).map(function (id) { return lnTitle(T.N[id]).slice(0, 24); });
+      var s = el('button', 'lin-strip'); s.type = 'button'; s.dataset.ln = 'up'; s.disabled = !n; if (n) s._strip = par.slice();
+      s.innerHTML = (n ? lnSvg(LNI.up) : '') + '<span class="tt"><small>' + (n ? lnEsc([lnTitle(null)].concat(up).join(' \u203a ')) + ' \u203a' : 'Top of the note') + '</small><b>' + lnEsc(lnTitle(n || null)) + '</b></span><span class="n">' + ((LN.at || 0) + 1) + ' of ' + T.kids[p || LN_TOP].length + '</span>';
+      return s;
+    }
+    function lnWide() { return wrap.clientWidth >= 700; }
+    function lnSoon() { // the page changed: draw Lineage again (not while a text is typed in: it shows itself)
+      if (!LN) return;
+      if (LN.E && boxes.indexOf(LN.E.b) < 0) LN.E = null; // left empty, or undone: gone
+      LN.M = null; if (LN.E || LN.D || LN.nm) { LN.dirty = true; return; }
+      cancelAnimationFrame(lnRaf); lnRaf = requestAnimationFrame(function () { if (LN && !LN.E && !LN.D) lnRender(); });
+    }
+    function lnRender(moved) {
+      cancelAnimationFrame(lnRaf); if (!LN || LN.E) return;
+      LN.M = null; LN.dirty = false; var T = lnModel(); lnFix();
+      var P = lnP(), wide = lnWide(), slide = P.look === 'slide', cur = lnCur(), par = LN.path.slice(0, -1), pk = lnPar(), W = wrap.clientWidth, H = wrap.clientHeight - topIn(), tops = {};
+      [].forEach.call(LN.body.querySelectorAll('[data-col]'), function (c) { tops[c.dataset.col] = c.scrollTop; });
+      LN.el.dataset.look = P.look; LN.el.classList.toggle('wide', wide); LN.el.style.top = topIn() + 'px';
+      LN.el.style.setProperty('--lin-z', P.z); LN.el.style.setProperty('--qn-fs', 17 * P.z + 'px');
+      var pg = pageBg.style.display !== 'none' && stage.classList.contains('on-paper'); LN.el.style.background = pg ? pageBg.style.backgroundColor : ''; if (pg) { LN.el.style.setProperty('--ink', stage.style.getPropertyValue('--ink')); LN.el.style.setProperty('--lin-card', pageBg.style.backgroundColor); } else { LN.el.style.removeProperty('--ink'); LN.el.style.removeProperty('--lin-card'); }
+      var f = document.createDocumentFragment();
+      function col(key, cls) { var c = el('div', 'lin-col ' + (cls || ''), f); c.dataset.col = key; return c; }
+      function sibs(c, o) { (T.kids[pk] || []).forEach(function (k) { if (o.skip && k.id === cur) return; c.appendChild(lnCard(par.concat(k.id), { hand: k.id === cur, dim: o.dim && k.id !== cur, w: o.w })); }); }
+      if (!cur) { var e0 = el('div', 'lin-none', f); e0.innerHTML = '<p>Nothing on this page yet.</p><button type="button" class="primary" data-ln="first">+ Add a card</button>'; }
+      else if (wide && !slide) { // three columns: the parent's level, this level, what is under the card in hand
+        var cw = Math.min(460, (W - 32) / 3 - 26);
+        var a = col('p:' + (par.length > 1 ? par[par.length - 2] : LN_TOP), 'par');
+        if (par.length) (T.kids[lnPar(par)] || []).forEach(function (k) { a.appendChild(lnCard(par.slice(0, -1).concat(k.id), { dim: k.id !== pk, w: cw - 30 })); });
+        else a.appendChild(lnStrip());
+        sibs(col('s:' + pk), { w: cw - 30 });
+        var b = col('k:' + cur, 'kid'); T.kids[cur].forEach(function (k) { b.appendChild(lnCard(LN.path.concat(k.id), { w: cw - 30 })); });
+        if (!T.kids[cur].length) b.innerHTML = '<p class="lin-hint">Nothing under this card yet: + on its right side adds one.</p>';
+      } else if (wide) { // a slide, its siblings to the left, what is under it to the right
+        var l = col('s:' + pk, 'side'); l.appendChild(lnStrip()); sibs(l, { dim: true, skip: true, w: 200 });
+        var m = col('h:' + cur, 'mid'), mw = W - 2 * 300 - 90; m.appendChild(lnCard(LN.path, { hand: true, slide: true, w: mw, h: Math.max(180, H - 260) }));
+        var r = col('k:' + cur, 'side kid'); T.kids[cur].forEach(function (k) { r.appendChild(lnCard(LN.path.concat(k.id), { w: 200 })); });
+      } else if (!slide) { // the phone: one column, the parent on top
+        var s1 = col('s:' + pk, 'one'); s1.appendChild(lnStrip()); sibs(s1, { w: W - 70 });
+      } else {
+        var s2 = col('h:' + cur, 'one'), L = T.kids[pk], i = LN.at; s2.appendChild(lnStrip());
+        var peek = function (q, cls) { if (!q) return; var x = el('button', 'lin-peek ' + cls, s2); x.type = 'button'; x._p = par.concat(q.id); x.dataset.ln = 'go'; x.textContent = lnTitle(T.N[q.id]); };
+        peek(L[i - 1], 'pre'); s2.appendChild(lnCard(LN.path, { hand: true, slide: true, w: W - 70, h: Math.max(160, H * 0.46) })); peek(L[i + 1], 'nxt');
+        if (T.kids[cur].length) { el('div', 'lin-lab', s2).textContent = 'Under this card'; var rw = el('div', 'lin-row', s2); T.kids[cur].forEach(function (k) { rw.appendChild(lnCard(LN.path.concat(k.id), { w: 150 })); }); }
+      }
+      LN.body.textContent = ''; LN.body.appendChild(f);
+      [].forEach.call(LN.body.querySelectorAll('[data-col]'), function (c) { if (tops[c.dataset.col]) c.scrollTop = tops[c.dataset.col]; });
+      var key = LN.path.join('/'); if (moved || LN.shown !== key) {
+        LN.shown = key;
+        [].forEach.call(LN.body.querySelectorAll('.lin-c.hand, .par .lin-c:not(.dim)'), function (c) { var q = c.closest('.lin-col'), y = c.offsetTop, h = c.offsetHeight; if (!q) return; if (y - 40 < q.scrollTop || h > q.clientHeight - 130) q.scrollTop = Math.max(0, y - 90); else if (y + h > q.scrollTop + q.clientHeight - 110) q.scrollTop = Math.min(y - 90, y + h - q.clientHeight + 110); });
+      }
+      clearTimeout(viewTimer); viewTimer = setTimeout(lnSave, 400);
+    }
+    function lnSave() { try { localStorage.setItem(VKEY, JSON.stringify(view)); } catch (e) {} }
+    function lnGo(path) { if (!path || !path.length) return; lnEditEnd(); if (LN.fresh && path[path.length - 1] !== LN.fresh) LN.fresh = null; if (path.join('/') !== LN.path.join('/')) LN.keep = null; LN.path = path.slice(); LN.at = 0; lnRender(true); }
+    function lnStep(d) { var T = lnModel(), cur = lnCur(); if (!cur) return; if (d === 'up' && LN.path.length > 1) { (LN.last = LN.last || {})[lnPar()] = cur; lnGo(LN.path.slice(0, -1)); } else if (d === 'down' && T.kids[cur].length) { var w = LN.last && LN.last[cur], k = T.kids[cur].filter(function (x) { return x.id === w; })[0] || T.kids[cur][0]; if (LN.path.indexOf(k.id) < 0) lnGo(LN.path.concat(k.id)); } else if (d === 1 || d === -1) { var L = T.kids[lnPar()], q = L[LN.at + d]; if (q) lnGo(LN.path.slice(0, -1).concat(q.id)); } }
+
+    // ---- Lineage: typing. The text box itself (its editor) sits in the card while it is typed in, and goes back to the page after.
+    function lnEdit(id, ev) {
+      var n = lnModel().N[id], b = n && n.b, e = b && editors[b.id]; if (!e || boxLocked(b)) return;
+      if (LN.E && LN.E.b === b) return; lnEditEnd();
+      var c = [].filter.call(LN.body.querySelectorAll('.lin-c.hand'), function (x) { return x.dataset.n === id; })[0], tx = c && c.querySelector('.lin-tx'); if (!tx) return;
+      var ed = e.ed, mount = e.el.querySelector('.ed'); e.el.style.minHeight = e.el.offsetHeight + 'px';
+      tx.classList.remove('empty'); tx.textContent = ''; tx.appendChild(mount); c.classList.add('typing'); LN.E = { b: b, e: e, mount: mount };
+      var at = null; if (ev) try { at = ed.view.posAtCoords({ left: ev.clientX, top: ev.clientY }); } catch (x) {}
+      try { ed.view.dom.focus({ preventScroll: true }); if (at) ed.commands.setTextSelection(at.pos); else ed.commands.focus('end'); } catch (x) {}
+      setTimeout(function () { if (LN && LN.E && LN.E.e === e) try { ed.commands.scrollIntoView(); } catch (x) {} }, 350); // once the keyboard is up
+    }
+    function lnEditEnd(soon) {
+      var E = LN && LN.E; if (!E) return; LN.E = null;
+      if (E.mount.contains(document.activeElement)) document.activeElement.blur();
+      if (editors[E.b.id] === E.e) { E.e.el.insertBefore(E.mount, E.e.el.querySelector('.resize')); E.e.el.style.minHeight = ''; clearTimeout(mdTimer); clearTimeout(textTimer); flushText(E.b.id); layout(); record(); } // (nothing typed: nothing saved)
+      if (soon) lnSoon();
+    }
+
+    // ---- Lineage: changing the page. Each function below only changes; lnDone draws and saves one step for Undo.
+    function lnDone(id, path) { layout(); LN.M = null; eng.linDone(); if (path) LN.path = path; else if (id) LN.path = lnPathTo(id); LN.at = 0; lnRender(true); }
+    function lnWith(id) { // what moves with a card
+      var n = lnModel().N[id];
+      if (n.k === 'ab' || n.k === 'paper') { var w = eng.linWith(id); return { items: w.items, boxes: w.boxes, abs: w.abs }; }
+      var g = n.b ? n.b.g : n.it && n.it.g; if (!g) return { items: n.it ? [n.it] : [], boxes: n.b ? [n.b.id] : [], abs: [] };
+      return { items: eng.linGroup(g), boxes: boxes.filter(function (b) { return b.g === g; }).map(function (b) { return b.id; }), abs: [] };
+    }
+    function lnMove(id, x, y) {
+      var n = lnModel().N[id], w = lnWith(id), dx = Math.max(0, Math.round(x)) - n.r.x, dy = Math.round(y) - n.r.y; if (n.k === 'ab') { dx = Math.round(x) - n.r.x; } if (!dx && !dy) return;
+      boxes.forEach(function (b) { if (w.boxes.indexOf(b.id) >= 0) { b.x += dx; b.y += dy; } });
+      eng.linShift(w.items, w.abs, dx, dy); LN.M = null; layout();
+    }
+    function lnSetC(id, c) { // the artboard it is in (null: loose on the page)
+      var n = lnModel().N[id], w;
+      if (n.k === 'ab' || n.k === 'paper') eng.linSet(id, { p: c || null });
+      else { w = lnWith(id); boxes.forEach(function (b) { if (w.boxes.indexOf(b.id) >= 0 && !b.st) { if (c) b.ab = c; else delete b.ab; } }); eng.linTag(w.items, c); }
+      LN.M = null;
+    }
+    function lnSize(id, w, h) { var n = lnModel().N[id]; w = Math.round(w); h = Math.round(h); if (n.b && n.tb) { n.b.w = w; n.b.h = h; eng.linSet(id, { w: w, h: h, mh: h }); layout(); } else eng.linSet(id, { w: w, h: h }); LN.M = null; }
+    function lnGrow(c, r) { // an artboard gets big enough for what was put in it, and so do the ones around it
+      for (var n = 0; c && n++ < 40;) { var q = lnModel().N[c], w = Math.max(q.r.w, r.x + r.w + 20 - q.r.x), h = Math.max(q.r.h, r.y + r.h + 20 - q.r.y); if (w > q.r.w + 0.5 || h > q.r.h + 0.5) lnSize(c, w, h); q = lnModel().N[c]; r = q.r; c = q.c; }
+    }
+    function lnTaken(c, skip) { // what already lies on this level: cards, and lines drawn there
+      var T = lnModel(), out = (T.by[c || LN_TOP] || []).filter(function (x) { return x !== skip; }).map(function (x) { return T.N[x].r; });
+      eng.linItems().forEach(function (q) { if (!q.card && (q.ab || null) === (c || null)) out.push(q.r); });
+      var n = c && T.N[c]; if (n && n.b && String(n.b.md || '').trim()) { var pm = editors[n.b.id] && editors[n.b.id].el.querySelector('.ProseMirror'), last = pm && pm.lastElementChild; if (last) out.push({ x: n.r.x, y: n.r.y, w: n.r.w, h: Math.min(n.r.h, last.offsetTop + last.offsetHeight + 12) }); }
+      return out;
+    }
+    function lnHit(x, y, w, h, list, g) { for (var i = 0; i < list.length; i++) { var r = list[i]; if (x < r.x + r.w + g && x + w + g > r.x && y < r.y + r.h + g && y + h + g > r.y) return r; } return null; }
+    function lnSpotIn(c, w, h, skip) { // on an artboard: below its last card, else any free place, else it grows
+      var T = lnModel(), R = T.N[c].r, tk = lnTaken(c, skip), g = 16, x, y, L = T.kids[c].filter(function (k) { return k.how === 'in' && k.id !== skip; }), last = L.length && T.N[L[L.length - 1].id].r;
+      function ok(x, y) { return x >= R.x + 8 && y >= R.y + 8 && x + w <= R.x + R.w - 8 && y + h <= R.y + R.h - 8 && !lnHit(x, y, w, h, tk, g - 1); }
+      if (last && ok(last.x, last.y + last.h + 24)) return { x: last.x, y: last.y + last.h + 24 };
+      for (y = R.y + 24; y + h <= R.y + R.h - 8; y += 12) for (x = R.x + 24; x + w <= R.x + R.w - 8; x += 12) if (ok(x, y) && (!last || y >= last.y)) return { x: x, y: y };
+      var b = R.y; tk.forEach(function (r) { b = Math.max(b, r.y + r.h); });
+      return { x: last ? Math.max(R.x + 24, last.x) : R.x + 24, y: b + 24 };
+    }
+    function lnSpotBy(id, w, h, skip) { // beside a card: to its right, going down until it is free
+      var n = lnModel().N[id], tk = lnTaken(n.c, skip), x = n.r.x + n.r.w + 80, y = n.r.y, r, i = 0; while ((r = lnHit(x, y, w, h, tk, 16)) && i++ < 400) y = r.y + r.h + 24; return { x: x, y: y };
+    }
+    function lnEnd(id) { var n = lnModel().N[id]; return n.tb || n.id; } // what a connector holds on to
+    function lnLink(a, b) {
+      var A1 = lnEnd(a), B1 = lnEnd(b), st = hooks.linkStyle ? hooks.linkStyle() : { e: '>', k: 'curve' };
+      if (!links.some(function (l) { return l.a === A1 && l.b === B1; })) links.push({ id: 'k' + window.Notes.shortId(), a: A1, b: B1, e: st.e, k: st.k }); LN.M = null;
+    }
+    function lnUnlink(lid) { var i = links.findIndex(function (l) { return l.id === lid; }); if (i >= 0) links.splice(i, 1); LN.M = null; }
+    function lnSwapEnd(from, to) { links.forEach(function (l) { if (l.a === from) l.a = to; if (l.b === from) l.b = to; }); LN.M = null; }
+    function lnFrame(id) { // an artboard round one thing, in its place
+      var n = lnModel().N[id], r = n.r, p = n.c, t = n.k === 'text' ? lnTitle(n).slice(0, 40) : '', aid = eng.linNew({ x: r.x - 20, y: r.y - 20, w: r.w + 40, h: r.h + 40 }, p, t);
+      LN.M = null; lnSetC(id, aid); if (n.k === 'text') lnSwapEnd(id, aid); if (p) lnGrow(p, lnModel().N[aid].r); return aid;
+    }
+    function lnToPaper(id, st) { // plain text becomes paper; the words stay
+      var n = lnModel().N[id], b = n.b, e = editors[b.id], p = b.ab || null;
+      b.w = Math.round(b.w || e.el.offsetWidth); b.st = st; b.h = Math.max(st === 'text' ? 0 : 90, Math.ceil(n.r.h + 24)); delete b.r; delete b.ab; if (st === 'sticky') { var sc = lnSticky(); if (sc) b.sc = sc; }
+      layout(); if (st === 'sheet' || st === 'kraft') backPaper(e.el);
+      var pid = eng.linPaper(b, p); LN.M = null; return pid;
+    }
+    function lnSticky() { for (var i = boxes.length - 1; i >= 0; i--) if (boxes[i].st === 'sticky') return boxes[i].sc || null; return null; } // the colour last used on this page
+    function lnBorn(kind, x, y, c) { // a new card at this place, in this artboard
+      var S = lnDim(kind); x = Math.max(0, Math.round(x)); y = Math.max(0, Math.round(y));
+      if (kind === 'ab') { var aid = eng.linNew({ x: x, y: y, w: S.w, h: S.h }, c, ''); LN.M = null; return aid; }
+      var st = kind === 'text' ? '' : kind === 'voice' ? 'card' : kind, b = { id: 'b' + window.Notes.shortId(), x: x, y: y, w: S.w, md: '' };
+      if (st) { b.st = st; b.h = S.h; if (st === 'sticky') { var sc = lnSticky(); if (sc) b.sc = sc; } }
+      if (st === 'sheet' || st === 'kraft') b.z = ''; else if (eng.topAnchor) b.z = eng.topAnchor();
+      var al = eng.activeLayer ? eng.activeLayer() : null; if (al && al !== ink[0].id) b.l = al;
+      if (!st && c) b.ab = c;
+      boxes.push(b); mountBox(b); if (!st && eng.zBox) eng.zBox(b.id); applyBoxLayers(); layout();
+      LN.keep = b.id; LN.M = null; if (st) return eng.linPaper(b, c); eng.linSeen(b.id); return b.id;
+    }
+    function lnDim(kind) { return kind === 'ab' ? { w: 320, h: 240 } : kind === 'text' ? { w: 240, h: 34 } : { w: PAPER[kind === 'voice' ? 'card' : kind].w, h: PAPER[kind === 'voice' ? 'card' : kind].h }; }
+    function lnAfterNew(id, kind, path) {
+      lnP({ kind: kind }); LN.keep = lnModel().N[id] && lnModel().N[id].b ? lnModel().N[id].b.id : null; lnDone(id, path);
+      if (kind === 'voice') { var bid = lnModel().N[id].b.id; lnCanvas(id); if (hooks.linVoice) hooks.linVoice(bid); return; }
+      if (kind === 'ab') lnRename(id); else lnEdit(id);
+    }
+    function lnMake(how, kind, tid) { // a new card under this one
+      var t = lnModel().N[tid], path = LN.path.slice(); if (!t || t.k === 'draw') return;
+      if (how === 'in' && t.k === 'text') { lnAskText(tid, function (w) { if (w === 'ln') lnMake('ln', kind, tid); else { var z = w === 'paper' ? lnToPaper(tid, 'card') : lnFrame(tid); LN.path = path.map(function (x) { return x === tid ? z : x; }); lnMake('in', kind, z); } }); return; }
+      if (t.k === 'item') { var f = lnFrame(tid); path = path.map(function (x) { return x === tid ? f : x; }); LN.path = path.slice(); tid = f; }
+      var S = lnDim(kind), c = how === 'in' ? tid : lnModel().N[tid].c, s = how === 'in' ? lnSpotIn(tid, S.w, S.h) : lnSpotBy(tid, S.w, S.h), id = lnBorn(kind, s.x, s.y, c);
+      if (how === 'ln') lnLink(tid, id); if (c) lnGrow(c, lnModel().N[id].r);
+      lnP({ how: how }); lnAfterNew(id, kind, path.concat(id));
+    }
+    function lnSib(dir, kind) { // a new card above or below the one in hand, on the same level and joined the same way
+      var T = lnModel(), cur = lnCur(), rel = lnRel(), pk = lnPar(), n = T.N[cur], S = lnDim(kind), c = n.c, C = c && T.N[c].r, tk = lnTaken(c), G = lnMates(pk, rel), i = G.indexOf(cur) + (dir > 0 ? 1 : 0), r = n.r, R = {}, spot;
+      G.forEach(function (x) { R[x] = T.N[x].r; });
+      (dir > 0 ? [[r.x, r.y + r.h + 24], [r.x + r.w + 24, r.y]] : [[r.x, r.y - S.h - 24], [r.x - S.w - 24, r.y]]).some(function (q) {
+        if (q[0] < 0 || q[1] < 0 || lnHit(q[0], q[1], S.w, S.h, tk, 15) || C && (q[0] < C.x + 8 || q[1] < C.y + 8 || q[0] + S.w > C.x + C.w - 8)) return false;
+        R['+'] = { x: q[0], y: q[1], w: S.w, h: S.h }; if (lnOrder(G.concat('+'), R).indexOf('+') !== i) return false; spot = { x: q[0], y: q[1] }; return true;
+      });
+      var path = LN.path.slice(0, -1), move = !spot;
+      if (!spot) { if (c) spot = lnSpotIn(c, S.w, S.h); else { var y = 0; tk.forEach(function (q) { y = Math.max(y, q.y + q.h); }); spot = { x: r.x, y: y + 40 }; } }
+      var id = lnBorn(kind, spot.x, spot.y, c); if (rel && rel.how === 'ln') lnLink(pk, id); if (c) lnGrow(c, lnModel().N[id].r);
+      if (move) lnReorder(pk, id, i);
+      lnAfterNew(id, kind, path.concat(id));
+    }
+    function lnMates(pk, rel) { return (lnModel().kids[pk] || []).filter(function (k) { return rel && k.how === rel.how && k.id !== LN_DRAW; }).map(function (k) { return k.id; }); } // the cards a card can change places with
+    // Putting a card before or after another: the cards between change places on the page. Two neighbours keep the gap between them.
+    function lnReorder(pk, id, to) {
+      var T = lnModel(), rel = T.kids[pk].filter(function (k) { return k.id === id; })[0], G = lnMates(pk, rel), from = G.indexOf(id), want = G.slice(), R0 = {};
+      to = Math.max(0, Math.min(G.length - 1, to)); if (from < 0 || to === from) return false; want.splice(from, 1); want.splice(to, 0, id);
+      var span = G.slice(Math.min(from, to), Math.max(from, to) + 1), c = T.N[id].c;
+      if (span.some(function (x) { return T.N[x].c !== c; })) { lnSay('These cards are in different artboards, so they can\u2019t change places. Move one of them on the canvas.'); return false; }
+      function fresh() { var o = {}; G.forEach(function (x) { var r = T.N[x].r; o[x] = { x: r.x, y: r.y, w: r.w, h: r.h }; }); return o; }
+      var ways = [function (r) {
+        for (var o = G.slice(), i = from, d = to > from ? 1 : -1; i !== to; i += d) {
+          var j = Math.min(i, i + d), a = r[o[j]], b = r[o[j + 1]], ax = a.x, ay = a.y;
+          if (b.y >= a.y + a.h - 1) { a.x = b.x; a.y = b.y + b.h - a.h; b.x = ax; b.y = ay; } else if (b.x >= a.x + a.w - 1) { a.x = b.x + b.w - a.w; a.y = b.y; b.x = ax; b.y = ay; } else { a.x = b.x; a.y = b.y; b.x = ax; b.y = ay; }
+          var x = o[j]; o[j] = o[j + 1]; o[j + 1] = x;
+        }
+      }, function (r) { var s = G.map(function (x) { return [r[x].x, r[x].y]; }); want.forEach(function (x, i) { r[x].x = s[i][0]; r[x].y = s[i][1]; }); },
+      function (r) { var x0 = Infinity, y = Infinity; G.forEach(function (x) { x0 = Math.min(x0, r[x].x); y = Math.min(y, r[x].y); }); want.forEach(function (x) { r[x].x = x0; r[x].y = y; y += r[x].h + 24; }); }];
+      function good(r, clean) {
+        if (lnOrder(G, r).join() !== want.join()) return false; if (!clean) return true;
+        var rest = lnTaken(c).filter(function (q) { return !G.some(function (x) { return T.N[x].r === q; }); });
+        return !G.some(function (x, i) { var a = r[x], a0 = T.N[x].r; return lnHit(a.x, a.y, a.w, a.h, rest, -1) && !lnHit(a0.x, a0.y, a0.w, a0.h, rest, -1) || G.some(function (z, j) { return j > i && lnHit(a.x, a.y, a.w, a.h, [r[z]], -1) && !lnHit(a0.x, a0.y, a0.w, a0.h, [T.N[z].r], -1); }); });
+      }
+      var pick = null; [true, false].some(function (cl) { return ways.some(function (w) { var r = fresh(); w(r); if (good(r, cl)) { pick = r; return true; } }); });
+      if (!pick) return false;
+      G.forEach(function (x) { lnMove(x, pick[x].x, pick[x].y); }); if (c) G.forEach(function (x) { lnGrow(c, lnModel().N[x].r); });
+      return true;
+    }
+    function lnPut(path, tid, how) { // a card (as it shows at this path) goes under another card
+      var T = lnModel(), id = path[path.length - 1], n = T.N[id], t = T.N[tid], rel = lnRel(path); if (!n || !t) return;
+      if (n.k === 'draw' || t.k === 'draw') { lnSay('Drawings are moved on the canvas: pick a part there and tap Make a card.'); return; }
+      if (tid === id || lnUnder(tid, id)) { lnSay('A card can\u2019t go under itself or under a card below it.'); return; }
+      if (n.lock) { lnSay('This one is locked: unlock it on the canvas first.'); return; }
+      if (how === 'in' && t.k === 'text') { lnAskText(tid, function (w) { if (w === 'ln') lnPut(path, tid, 'ln'); else { var z = w === 'paper' ? lnToPaper(tid, 'card') : lnFrame(tid); lnPut(path.map(function (x) { return x === tid ? z : x; }), z, 'in'); } }); return; }
+      if (t.k === 'item') tid = lnFrame(tid);
+      if (how === 'ln' && n.k === 'item') id = lnFrame(id);
+      if (rel && rel.how === 'ln' && lnPar(path) !== tid) lnUnlink(rel.lid);
+      n = lnModel().N[id];
+      if (how === 'in') {
+        if (rel && rel.how === 'ln' && lnPar(path) === tid) lnUnlink(rel.lid);
+        if (n.c !== tid) { var s = lnSpotIn(tid, n.r.w, n.r.h, id); lnMove(id, s.x, s.y); lnSetC(id, tid); lnGrow(tid, lnModel().N[id].r); }
+      } else {
+        var c = lnModel().N[tid].c;
+        if (n.c !== c) { var s2 = lnSpotBy(tid, n.r.w, n.r.h, id); lnMove(id, s2.x, s2.y); lnSetC(id, c); if (c) lnGrow(c, lnModel().N[id].r); } // on the same level it stays where it is
+        lnLink(tid, id);
+      }
+      lnP({ how: how }); LN.M = null; lnDone(null, lnPathTo(tid).concat(id));
+    }
+    function lnOut(path) { // one level up: beside the card it was under
+      var rel = lnRel(path), id = path[path.length - 1], pk = lnPar(path), n = lnModel().N[id]; if (pk === LN_TOP || !n) return;
+      var up = path.slice(0, -1), ur = lnRel(up), c = lnModel().N[pk].c, gp = lnPar(up);
+      if (n.lock) { lnSay('This one is locked: unlock it on the canvas first.'); return; }
+      if (rel.how === 'ln') lnUnlink(rel.lid);
+      if (n.c !== c) { var s = lnSpotBy(pk, n.r.w, n.r.h, id); lnMove(id, s.x, s.y); lnSetC(id, c); if (c) lnGrow(c, lnModel().N[id].r); }
+      if (ur && ur.how === 'ln') { if (n.k === 'item') id = lnFrame(id); lnLink(gp, id); }
+      LN.M = null; lnDone(null, up.slice(0, -1).concat(id));
+    }
+    function lnKind(id, k) { // a card changes its look: the paper kinds and the artboard are the same thing; plain text and paper trade places
+      var n = lnModel().N[id], b = n.b, path = LN.path.slice(), z = id;
+      if (n.k === 'text') { if (k === 'text') return; z = k === 'ab' ? lnFrame(id) : lnToPaper(id, k); }
+      else if (n.k === 'paper' && k === 'text') { var p0 = n.c; eng.linLift(id); delete b.st; delete b.sc; delete b.h; if (p0) b.ab = p0; else delete b.ab; eng.linSeen(b.id); z = b.id; LN.keep = b.id; }
+      else if (n.k === 'paper' && k === 'ab') {
+        var t = String(b.md || '').trim(), one = t && t.length < 48 && !/\n/.test(t); eng.linSet(id, { tb: null, st: null, sc: null, mh: null, w: n.r.w, h: n.r.h }); if (t) eng.linSet(id, { n: lnTitle(n).slice(0, 48) }); else eng.linSet(id, { n: n.named || 'Artboard' });
+        lnSwapEnd(b.id, id); delete b.st; delete b.sc; delete b.h;
+        if ((!t || one) && boxes.length > 1) boxApi().remove([b.id]); else { b.ab = id; b.x += 14; b.y += 12; b.w = Math.max(120, Math.round(n.r.w - 28)); eng.linSeen(b.id); }
+      } else if (n.k === 'paper') { b.st = k; if (k === 'sticky') { if (!b.sc && lnSticky()) b.sc = lnSticky(); } else delete b.sc; eng.linSet(id, { st: k, sc: b.sc || null }); if (k === 'sheet' || k === 'kraft') backPaper(editors[b.id].el); }
+      else if (n.k === 'ab' && k !== 'ab') {
+        var nm = n.nm, nb = { id: 'b' + window.Notes.shortId(), x: Math.max(0, Math.round(n.r.x)), y: Math.round(n.r.y), w: Math.round(n.r.w), h: Math.round(n.r.h), md: /^Artboard \d+$/.test(nm) ? '' : '**' + nm.replace(/[*_]/g, '') + '**', st: k, z: '' };
+        if (k === 'sticky' && lnSticky()) nb.sc = lnSticky(); boxes.push(nb); var e = mountBox(nb); backPaper(e.el); applyBoxLayers(); layout(); eng.linSeen(nb.id);
+        eng.linSet(id, { n: null, tb: nb.id, st: k, sc: nb.sc || null, mh: nb.h, x: nb.x, y: nb.y, w: nb.w, h: nb.h }); lnSwapEnd(id, nb.id);
+      }
+      LN.M = null; layout(); lnDone(null, path.map(function (x) { return x === id ? z : x; }));
+    }
+    function lnDelete(id, all) {
+      var n = lnModel().N[id], ins = (lnModel().by[id] || []).length; if (!n) return;
+      if (n.lock || n.b && boxLocked(n.b)) { if (n.lock) lnSay('This one is locked: unlock it on the canvas first.'); return; }
+      if (all == null && ins) { lnPop('<b class="tt">Delete \u201c' + lnEsc(lnCut(n, 40)) + '\u201d</b><button type="button" class="ln-l" data-v="all">Delete it with the ' + ins + (ins > 1 ? ' cards' : ' card') + ' inside</button><button type="button" class="ln-l" data-v="one">Delete only this card <small>what is inside goes one level up</small></button>', function (v) { lnPopEnd(); lnDelete(id, v === 'all'); }); return; }
+      if (n.k === 'item') { eng.linDel([n.it]); eng.linDone(); }
+      else if (n.k === 'text') { if (boxes.length === 1) { editors[n.b.id].ed.commands.clearContent(); n.b.md = ''; changed('layout'); } else removeBox(id); }
+      else eng.abDelete(id, all !== false, true);
+      LN.M = null; lnRender(true); lnSay('Deleted. Undo brings it back.');
+    }
+    function lnRename(id) {
+      var n = lnModel().N[id], c = LN.body.querySelector('.lin-c.hand'), nm = c && c.querySelector('.lin-nm'); if (!n || n.k !== 'ab' || !nm || nm.querySelector('input')) return;
+      var i = el('input', 'lin-in'), done = false; i.type = 'text'; i.value = n.nm; i.maxLength = 60; i.setAttribute('aria-label', 'Name of this card'); nm.textContent = ''; nm.appendChild(i); i.focus(); i.select();
+      function end(ok) { if (done) return; done = true; if (LN) { LN.nm = null; if (ok && i.value.trim() && i.value.trim() !== n.nm) eng.abRename(id, i.value); lnSoon(); } }
+      LN.nm = i; i.addEventListener('keydown', function (e) { e.stopPropagation(); if (e.key === 'Enter') end(true); if (e.key === 'Escape') end(false); }); i.addEventListener('blur', function () { end(true); });
+    }
+
+    // ---- Lineage: its small cards (the choice Inside / Linked and kind, plain text, more) ----
+    function lnPop(html, pick, cls) {
+      lnPopEnd(); lnEditEnd(true); var v = el('div', 'lin-veil', LN.el), p = el('div', 'lin-pop ' + (cls || ''), v); p.setAttribute('role', 'dialog'); p.innerHTML = html; LN.pop = v;
+      v.addEventListener('click', function (e) { e.stopPropagation(); if (e.target === v) { lnPopEnd(); return; } var b = e.target.closest('[data-v]'); if (b) pick(b.dataset.v, b, p); });
+      var f = p.querySelector('button'); if (f && !phoneNow()) f.focus(); return p;
+    }
+    function lnPopEnd() { if (LN && LN.pop) { LN.pop.remove(); LN.pop = null; return true; } return false; }
+    function lnBig(v, on, t, s) { return '<button type="button" class="ln-big' + (on ? ' on' : '') + '" data-v="' + v + '" aria-pressed="' + !!on + '">' + lnPicB(v) + '<b>' + t + '</b><small>' + s + '</small></button>'; }
+    function lnKinds(on, not) { return '<div class="ln-kd">' + LN_KIND.filter(function (k) { return (not || []).indexOf(k[0]) < 0; }).map(function (k) { return '<button type="button" data-v="k:' + k[0] + '"' + (k[0] === on ? ' class="on"' : '') + '><svg viewBox="0 0 32 32" fill="none">' + LNK[k[0]] + '</svg>' + k[1] + '</button>'; }).join('') + '</div>'; }
+    function lnAskNew(tid) {
+      var P = lnP(), how = P.how, n = lnModel().N[tid];
+      lnPop('<b class="tt">New card under ' + lnEsc(lnCut(n, 40)) + '</b><div class="ln-two">' + lnBig('in', how === 'in', 'Inside', n.k === 'paper' ? 'on that paper' : 'on that artboard') + lnBig('ln', how === 'ln', 'Linked', 'beside it, with a connector') + '</div>' + lnKinds(P.kind) + '<p>' + (n.k === 'item' ? 'The picture gets a frame (an artboard) first. ' : '') + 'Tap a kind to make the card. The last one used is marked.</p>', function (v, b, p) {
+        if (v === 'in' || v === 'ln') { how = v; [].forEach.call(p.querySelectorAll('.ln-big'), function (x) { x.classList.toggle('on', x === b); x.setAttribute('aria-pressed', String(x === b)); }); return; }
+        lnPopEnd(); lnMake(how, v.slice(2), tid);
+      });
+    }
+    function lnAskSib(dir) { lnPop('<b class="tt">New card ' + (dir > 0 ? 'below' : 'above') + '</b>' + lnKinds(lnP().kind), function (v) { lnPopEnd(); lnSib(dir, v.slice(2)); }); }
+    function lnAskText(tid, go) {
+      lnPop('<b class="tt">Plain text can\u2019t hold a card inside it</b><p>What should happen to \u201c' + lnEsc(lnCut(lnModel().N[tid], 44)) + '\u201d?</p><div class="ln-two">' + lnBig('paper', 0, 'Make it paper', 'the words stay') + lnBig('frame', 0, 'Draw a frame round it', 'an artboard') + lnBig('link', 0, 'Link it instead', 'nothing changes') + '</div>', function (v) { lnPopEnd(); go(v === 'link' ? 'ln' : v); });
+    }
+    function lnAskPut(path, tid) {
+      var T = lnModel(), P = lnP(), dr = T.N[path[path.length - 1]], same = dr && dr.c === T.N[tid].c;
+      if (tid === path[path.length - 1] || lnUnder(tid, path[path.length - 1])) { lnSay('A card can\u2019t go under itself or under a card below it.'); return; }
+      if (P.ask === 'def') { lnPut(path, tid, P.how); return; }
+      lnPop('<b class="tt">Put it under ' + lnEsc(lnCut(T.N[tid], 40)) + '</b><div class="ln-two">' + lnBig('in', 0, 'Inside', 'it moves into it') + lnBig('ln', 0, 'Linked', same ? 'it stays, a connector is added' : 'it goes beside it, with a connector') + '</div>', function (v) { lnPopEnd(); lnPut(path, tid, v); });
+    }
+    function lnMore(path) {
+      var T = lnModel(), id = path[path.length - 1], n = T.N[id], rel = lnRel(path), G = lnMates(lnPar(path), rel), i = G.indexOf(id), B = function (v, t, s) { return '<button type="button" class="ln-l" data-v="' + v + '">' + t + (s ? ' <small>' + s + '</small>' : '') + '</button>'; };
+      lnPop('<b class="tt">' + lnEsc(lnCut(n, 44)) + '</b>' + B('canvas', 'Edit on canvas') + (n.k === 'ab' ? B('name', 'Rename') : '') + (n.k !== 'item' ? B('kind', 'Change to\u2026') : '') + B('under', 'Put it under\u2026') + (path.length > 1 ? B('out', 'One level up') : '') +
+        (rel && rel.how ? B('how', rel.how === 'in' ? 'Make it Linked' : 'Make it Inside') : '') + (i > 0 ? B('up', 'Move up') : '') + (i >= 0 && i < G.length - 1 ? B('dn', 'Move down') : '') + B('del', 'Delete'), function (v) {
+        lnPopEnd(); if (path.join('/') !== LN.path.join('/')) { LN.path = path.slice(); lnRender(true); }
+        if (v === 'canvas') lnCanvas(id); else if (v === 'name') lnRename(id); else if (v === 'out') lnOut(path); else if (v === 'del') lnDelete(id);
+        else if (v === 'how') lnPut(path, lnPar(path), rel.how === 'in' ? 'ln' : 'in');
+        else if (v === 'up' || v === 'dn') { if (lnReorder(lnPar(path), id, i + (v === 'up' ? -1 : 1))) lnDone(null, path); }
+        else if (v === 'kind') lnPop('<b class="tt">Change to</b>' + lnKinds(n.k === 'ab' ? 'ab' : n.k === 'text' ? 'text' : n.st, n.k === 'ab' ? ['voice', 'text'] : ['voice']), function (k) { lnPopEnd(); lnKind(id, k.slice(2)); });
+        else if (v === 'under') lnPickUnder(path);
+      }, 'menu');
+    }
+    function lnPickUnder(path) { // every card of the note as a list, for places too far to drag to
+      var T = lnModel(), id = path[path.length - 1], seen = {}, h = '';
+      (function walk(k, d) { T.kids[k].forEach(function (q) { if (q.id === LN_DRAW || q.id === id || seen[q.id]) return; seen[q.id] = 1; h += '<button type="button" class="ln-l" data-v="' + lnEsc(q.id) + '" style="padding-left:' + (12 + Math.min(d, 8) * 18) + 'px">' + lnEsc(lnCut(T.N[q.id], 60)) + '</button>'; walk(q.id, d + 1); }); })(LN_TOP, 0);
+      lnPop('<b class="tt">Put it under\u2026</b>' + (h || '<p>There is no other card.</p>'), function (v) { lnPopEnd(); lnAskPut(path, v); }, 'menu');
+    }
+
+    // ---- Lineage: fingers, pen and mouse. Hold a card to drag it (the mouse drags at once); swipe sideways to go up or down a level.
+    function lnTouch(root) {
+      var D = null, quiet = 0;
+      function zone(ev) { // what lies under the pointer: { card or strip, where: 'before' | 'after' | 'under' | 'out' }
+        var x = document.elementFromPoint(ev.clientX, ev.clientY), c = x && x.closest && x.closest('.lin-c, .lin-strip, .lin-peek'); if (!c || !root.contains(c)) return x && x.closest && x.closest('.lin-col') && D.z && (D.z.w === 'before' || D.z.w === 'after') ? D.z : null; // in the gap between two cards: as it was
+        if (c._strip) return { el: c, w: 'out' }; if (!c._p || c.classList.contains('loop')) return null;
+        var id = c._p[c._p.length - 1], me = D.path[D.path.length - 1]; if (id === me) return null;
+        var r = c.getBoundingClientRect(), f = (ev.clientY - r.top) / r.height, edge = Math.min(0.3, 34 / r.height), sib = lnPar(c._p) === lnPar(D.path), G = lnMates(lnPar(D.path), lnRel(D.path)), par = D.path.length > 1 && id === lnPar(D.path);
+        if (sib && G.indexOf(id) >= 0 && G.indexOf(me) >= 0 && (f < edge || f > 1 - edge)) return { el: c, w: f < edge ? 'before' : 'after', id: id };
+        if (par) return { el: c, w: 'out' };
+        return id === LN_DRAW ? null : { el: c, w: 'under', id: id };
+      }
+      function start(ev) {
+        var c = D.card, r = c.getBoundingClientRect(); D.on = true; LN.D = D; D.path = c._p; if (navigator.vibrate) try { navigator.vibrate(10); } catch (e) {}
+        D.g = c.cloneNode(true); D.g.className += ' lift'; D.g.style.cssText += ';width:' + r.width + 'px;left:' + r.left + 'px;top:' + r.top + 'px'; var cv = c.querySelectorAll('canvas'); [].forEach.call(D.g.querySelectorAll('canvas'), function (q, i) { q.getContext('2d').drawImage(cv[i], 0, 0); });
+        root.appendChild(D.g); c.classList.add('from'); D.ox = D.x - r.left; D.oy = D.y - r.top; D.line = el('div', 'lin-line'); D.tag = el('div', 'lin-tag', root);
+        try { root.setPointerCapture(D.id); } catch (e) {} move(ev || { clientX: D.x, clientY: D.y });
+      }
+      function move(ev) {
+        D.g.style.left = (ev.clientX - D.ox) + 'px'; D.g.style.top = (ev.clientY - D.oy) + 'px'; D.lx = ev.clientX; D.ly = ev.clientY;
+        var z = zone(ev), key = z ? z.w + (z.id || '') : ''; if (key !== D.key) {
+          D.key = key; D.z = z; [].forEach.call(root.querySelectorAll('.drop'), function (x) { x.classList.remove('drop'); }); D.line.remove();
+          var t = z && z.id && lnTitle(lnModel().N[z.id]).slice(0, 28), G = lnMates(lnPar(D.path), lnRel(D.path)), a = G.indexOf(D.path[D.path.length - 1]), b = z && G.indexOf(z.id);
+          if (z && (z.w === 'before' || z.w === 'after')) { D.to = z.w === 'before' ? (a < b ? b - 1 : b) : (a < b ? b : b + 1); if (D.to === a) D.z = null; else { z.el.parentNode.appendChild(D.line); D.line.style.top = (z.w === 'before' ? z.el.offsetTop - 10 : z.el.offsetTop + z.el.offsetHeight + 5) + 'px'; D.line.style.left = z.el.offsetLeft + 'px'; D.line.style.width = z.el.offsetWidth + 'px'; } }
+          else if (z) z.el.classList.add('drop');
+          D.tag.textContent = !D.z ? '' : z.w === 'out' ? 'One level up' : z.w === 'under' ? 'Under \u201c' + t + '\u201d' : Math.abs(D.to - a) === 1 ? 'Changes places with \u201c' + t + '\u201d' : 'Goes here; the cards between move along';
+        }
+        D.tag.style.left = Math.max(8, Math.min(innerWidth - D.tag.offsetWidth - 8, ev.clientX - D.tag.offsetWidth / 2)) + 'px'; D.tag.style.top = (ev.clientY - 58) + 'px'; D.tag.style.visibility = D.tag.textContent ? '' : 'hidden';
+        if (!D.sc) D.sc = requestAnimationFrame(auto);
+      }
+      function auto() { // near the top or bottom of a column, it scrolls along
+        if (!D || !D.on) return; D.sc = 0; var x = document.elementFromPoint(D.lx, D.ly), c = x && x.closest && x.closest('.lin-col'); if (!c) return; var r = c.getBoundingClientRect(), v = D.ly < r.top + 60 ? D.ly - r.top - 60 : D.ly > r.bottom - 110 ? D.ly - r.bottom + 110 : 0;
+        if (!v) return; var y = c.scrollTop; c.scrollTop += Math.max(-14, Math.min(14, v / 5)); if (c.scrollTop !== y) move({ clientX: D.lx, clientY: D.ly });
+      }
+      function end(ok) {
+        var q = D; D = null; if (!q) return; clearTimeout(q.t); if (!q.on) return; quiet = Date.now(); LN.D = null; cancelAnimationFrame(q.sc); q.g.remove(); q.line.remove(); q.tag.remove(); q.card.classList.remove('from');
+        [].forEach.call(root.querySelectorAll('.drop'), function (x) { x.classList.remove('drop'); });
+        if (ok && q.z) { if (q.z.w === 'out') lnOut(q.path); else if (q.z.w === 'under') lnAskPut(q.path, q.z.id); else if (lnReorder(lnPar(q.path), q.path[q.path.length - 1], q.to)) lnDone(null, q.path); }
+        if (LN && LN.dirty) lnSoon();
+      }
+      root.addEventListener('pointerdown', function (ev) {
+        ev.stopPropagation(); if (D) { if (!D.on) end(false); return; } if (ev.button > 0 || LN.pop || ev.target.closest('.lin-veil, input')) return;
+        var c = ev.target.closest('.lin-c'), E = LN.E && LN.E.mount.contains(ev.target);
+        D = { id: ev.pointerId, x: ev.clientX, y: ev.clientY, card: c, row: ev.target.closest('.lin-row'), mouse: ev.pointerType === 'mouse', t0: Date.now(), E: E };
+        if (E) { D = null; return; }
+        var can = c && c._p && !c.classList.contains('loop') && c.dataset.n !== LN_DRAW && !ev.target.closest('[data-ln]:not(.cnt)'), hold = ev.target.closest('.lin-add');
+        if (can && !D.mouse) D.t = setTimeout(function () { if (D && !D.on) { lnEditEnd(); if (!D.card.isConnected) { D = null; return; } start(); } }, 380);
+        if (hold && lnP().ask === 'def') D.t = setTimeout(function () { quiet = Date.now(); D = null; var w = hold.dataset.ln; if (w === 'child') lnAskNew(lnCur()); else lnAskSib(w === 'below' ? 1 : -1); }, 450);
+        D.can = can;
+      });
+      root.addEventListener('pointermove', function (ev) {
+        if (!D || ev.pointerId !== D.id) return; if (D.on) { ev.preventDefault(); move(ev); return; }
+        var dx = ev.clientX - D.x, dy = ev.clientY - D.y; if (Math.hypot(dx, dy) < 9) return; clearTimeout(D.t);
+        if (D.mouse && D.can && ev.buttons & 1) { if (LN.E) { lnEditEnd(); D = null; return; } start(ev); } else D.far = [dx, dy];
+      });
+      function up(ev) {
+        if (!D || ev.pointerId !== D.id) return; if (D.on) { end(ev.type === 'pointerup'); return; }
+        var q = D; end(false); if (ev.type !== 'pointerup' || q.mouse || q.row || !q.far || Date.now() - q.t0 > 900) return; var dx = ev.clientX - q.x, dy = ev.clientY - q.y;
+        if (Math.abs(dx) > 56 && Math.abs(dx) > Math.abs(dy) * 1.7) { quiet = Date.now(); lnStep(dx < 0 ? 'down' : 'up'); }
+      }
+      root.addEventListener('pointerup', up); root.addEventListener('pointercancel', up);
+      root.addEventListener('touchmove', function (e) { if (D && D.on) e.preventDefault(); }, { passive: false });
+      root.addEventListener('contextmenu', function (e) { if (!e.target.closest('.typing, input')) e.preventDefault(); });
+      root.addEventListener('click', function (ev) {
+        ev.stopPropagation(); if (Date.now() - quiet < 350) { ev.preventDefault(); return; }
+        var t = ev.target, b = t.closest('[data-ln]'), c = t.closest('.lin-c'); if (LN.E && LN.E.mount.contains(t) || t.closest('input.lin-in')) return;
+        if (t.closest('a')) ev.preventDefault();
+        var lb = !t.matches('input') && t.closest('.lin-tx label'); if (lb && lb.querySelector('input')) return; // beside a tick box: the browser sends the click on to the box
+        if (b) {
+          var a = b.dataset.ln, P = lnP(), path = c && c._p; if (a === 'go') path = b._p;
+          if (a === 'more') { lnEditEnd(true); lnMore(path); return; }
+          if (a === 'play') { if (hooks.voicePlay) hooks.voicePlay(auList(lnModel().N[c.dataset.n].b), b); return; }
+          lnEditEnd();
+          if (a === 'go') lnGo(path); else if (a === 'up') lnStep('up'); else if (a === 'down') { LN.path = path.slice(); LN.M = null; lnStep('down'); }
+          else if (a === 'also') { if (b.dataset.to === LN_TOP) lnGo([c.dataset.n]); else lnGo(lnPathTo(b.dataset.to).concat(c.dataset.n)); }
+          else if (a === 'canvas') lnCanvas(c.dataset.n);
+          else if (a === 'child') { if (P.ask === 'def') lnMake(P.how, P.kind, lnCur()); else lnAskNew(lnCur()); }
+          else if (a === 'above' || a === 'below') { var d = a === 'below' ? 1 : -1; if (P.ask === 'def') lnSib(d, P.kind); else lnAskSib(d); }
+          else if (a === 'first') { LN.path = []; var id = lnBorn(P.kind === 'voice' ? 'card' : P.kind, 40, 40, null); lnAfterNew(id, P.kind === 'voice' ? 'card' : P.kind, [id]); }
+          return;
+        }
+        if (!c) { lnEditEnd(true); return; }
+        if (c._to) { lnGo(c._to); return; }
+        if (t.matches('input[type=checkbox]')) { // tick it on the page itself
+          ev.preventDefault(); var n = lnModel().N[c.dataset.n], i = [].indexOf.call(c.querySelectorAll('.lin-tx input[type=checkbox]'), t), e = editors[n.b.id]; if (boxLocked(n.b)) return; e.ed; var q = e.el.querySelectorAll('.ProseMirror input[type=checkbox]')[i]; if (q) { q.click(); clearTimeout(mdTimer); clearTimeout(textTimer); flushText(n.b.id); changed('layout'); } return;
+        }
+        if (!c.classList.contains('hand')) { lnGo(c._p); return; }
+        var now = Date.now(), dbl = LN.tap && LN.tap.n === c.dataset.n && now - LN.tap.t < 380; LN.tap = { n: c.dataset.n, t: now };
+        if (t.closest('.lin-tx')) { lnEdit(c.dataset.n, ev); return; }
+        if (t.closest('.lin-nm') && c.classList.contains('k-ab')) { lnRename(c.dataset.n); return; }
+        if (t.closest('.lin-pic') && dbl) { lnCanvas(c.dataset.n); return; }
+        if (LN.E) lnEditEnd(true);
+      });
+      ['dblclick', 'wheel', 'touchstart', 'touchend'].forEach(function (k) { root.addEventListener(k, function (e) { e.stopPropagation(); }, { passive: true }); });
+    }
+    on(document, 'keydown', function (e) {
+      if (!LN || e.defaultPrevented && !(e.key === 'Escape' && LN.E) || e.ctrlKey || e.metaKey || e.altKey) return; var ae = document.activeElement;
+      if (e.key === 'Escape') { if (lnPopEnd()) { e.preventDefault(); return; } if (LN.E) { e.preventDefault(); lnEditEnd(true); } return; }
+      if (LN.E || LN.pop || ae && (/^(INPUT|TEXTAREA|SELECT)$/.test(ae.tagName) || ae.isContentEditable) || document.querySelector('#sheetBack:not(.hidden)')) return;
+      var k = { ArrowUp: -1, ArrowDown: 1, ArrowLeft: 'up', ArrowRight: 'down' }[e.key];
+      if (k) { e.preventDefault(); lnStep(k); } else if (e.key === 'Enter' && !(ae && ae.tagName === 'BUTTON') && lnCur()) { e.preventDefault(); if (lnModel().N[lnCur()].b) lnEdit(lnCur()); else lnRename(lnCur()); }
+      else if (e.key === 'Delete' && lnCur() && lnCur() !== LN_DRAW) { e.preventDefault(); lnDelete(lnCur()); }
+    });
+
+    // ---- Lineage: on, off, and the way to the canvas and back ----
+    function lnNear() { // the card at the middle of the screen: where Lineage opens
+      var T = lnModel(), p = toWorld(host.clientWidth / 2, host.clientHeight / 2), x = p[0] - M, y = p[1] - M, best = null, bd = Infinity;
+      Object.keys(T.N).forEach(function (id) { if (id === LN_DRAW) return; var r = T.N[id].r, dx = Math.max(r.x - x, 0, x - r.x - r.w), dy = Math.max(r.y - y, 0, y - r.y - r.h), d = Math.hypot(dx, dy) * 1e4 + Math.sqrt(r.w * r.h); if (d < bd) { bd = d; best = id; } });
+      return best ? lnPathTo(best) : [];
+    }
+    function lnAt(x, y) { var T = lnModel(), best = null; Object.keys(T.N).forEach(function (id) { var r = T.N[id].r; if (x >= r.x && x <= r.x + r.w && y >= r.y && y <= r.y + r.h && (!best || r.w * r.h < T.N[best].r.w * T.N[best].r.h)) best = id; }); if (best) lnGo(lnPathTo(best)); } // a tap on the map
+    function lnOpen(path, fresh) {
+      if (LN) return; var pk = selected && selected.kind === 'box' ? selected.id : null;
+      flushAll(); mapFull(false); clearHold(); areaMode = false; host.classList.remove('picking'); if (document.activeElement && host.contains(document.activeElement)) document.activeElement.blur();
+      select(null); eng.finishText(); eng.clearSelection(); if (eng.curveStop) eng.curveStop(); if (eng.vectorStop) eng.vectorStop();
+      LN = { el: el('div', 'lin', wrap), path: [], E: null, M: null, D: null, fresh: fresh || null }; LN.body = el('div', 'lin-body', LN.el); lnTouch(LN.el);
+      if (pk) { var T = lnModel(); pk = T.tb[pk] || pk; if (T.N[pk]) path = lnPathTo(pk); }
+      LN.path = Array.isArray(path) ? path.slice() : lnNear();
+      host.classList.add('lineage'); lnPillOff(); if (hooks.lineage) hooks.lineage(true); if (hooks.view) hooks.view({ z: lnP().z, r: 0 }); drawBtns(); lnRender(true);
+    }
+    function lnClose() {
+      if (!LN) return; lnEditEnd(); cancelAnimationFrame(lnRaf); lnPopEnd(); LN.el.remove(); LN = null; lnPics = {}; lnQ = []; delete view.lg; host.classList.remove('lineage'); if (hooks.lineage) hooks.lineage(false); layout(); applyView(); drawBtns();
+    }
+    function lnCanvas(id) { // to the page, at this card, with a way back
+      var T = lnModel(), n = T.N[id] || null, r = n && n.r, path = LN.path.slice(), abs = {}; eng.artboards().forEach(function (a) { abs[a.id] = 1; });
+      lnClose(); lnBack = { path: path, abs: abs };
+      if (r) { var w = Math.max(r.w + 2 * Math.max(24, Math.min(80, r.w * 0.12)), host.clientWidth / 1.7), h = r.h + 60; fitRect({ x: r.x + r.w / 2 - w / 2, y: r.y + r.h / 2 - h / 2, w: w, h: h }, true); } // (a small card: not blown up)
+      lnPill = el('button', 'qn-linpill', host); lnPill.type = 'button'; lnPill.innerHTML = lnSvg(LNI.back, 18) + '<span>Lineage</span>'; lnPill.setAttribute('aria-label', 'Back to Lineage');
+      lnPill.addEventListener('pointerdown', function (e) { e.stopPropagation(); }); lnPill.addEventListener('click', lnReturn);
+      lnMk = el('button', 'qn-linpill mk hidden', host); lnMk.type = 'button'; lnMk.textContent = 'Make a card'; lnMk.title = 'An artboard round what is picked: in Lineage it is a card of its own';
+      lnMk.addEventListener('pointerdown', function (e) { e.stopPropagation(); }); lnMk.addEventListener('click', function () { eng.linMake(); }); lnPillAt();
+    }
+    function lnPillAt() { // under the top row, clear of the tools
+      if (!lnPill) return; var hr = host.getBoundingClientRect(), w = lnPill.offsetWidth, h = lnPill.offsetHeight, y = topIn() + 6, W = host.clientWidth, obs = [].map.call(document.querySelectorAll('#tools .tool-row, .tl-wscol, .tl-wslayers, .tl-wstop, .tl-pal, .tl-pucks-l, .tl-pucks-r, .tl-wheel, .tl-corner'), function (e) { return e.getBoundingClientRect(); }).filter(function (r) { return r.width; });
+      var x = 12; for (var i = 12; i + w < W - 8; i += 12) if (!obs.some(function (r) { return hr.left + i < r.right + 6 && hr.left + i + w > r.left - 6 && hr.top + y < r.bottom && hr.top + y + h > r.top; })) { x = i; break; }
+      lnPill.style.left = x + 'px'; lnPill.style.top = y + 'px'; if (lnMk) { lnMk.style.left = (x + w + 8) + 'px'; lnMk.style.top = y + 'px'; }
+    }
+    function lnPillOff() { if (lnPill) lnPill.remove(); if (lnMk) lnMk.remove(); lnPill = lnMk = null; }
+    function lnReturn() {
+      var b = lnBack || {}, made = eng.artboards().filter(function (a) { return !(b.abs || {})[a.id]; }).pop(); lnBack = null; select(null); // an artboard or paper made meanwhile: it is the card in hand, marked New
+      lnOpen(b.path, made ? made.id : null); if (made && LN) { LN.path = lnPathTo(made.id); lnRender(true); }
+    }
+    function lnMenu() { // the list the Scroll / Free / Lineage button opens
+      if (lnMenuEl) { lnMenuOff(); return; }
+      var cur = LN ? 'lin' : scrollMode() ? 'scroll' : 'free', m = lnMenuEl = el('div', 'lin-menu', document.body), P = lnP(); m.setAttribute('role', 'menu');
+      m.innerHTML = [['free', 'Free canvas'], ['scroll', 'Scroll'], ['lin', 'Lineage']].map(function (q) { return '<button type="button" role="menuitemradio" data-m="' + q[0] + '" aria-checked="' + (q[0] === cur) + '">' + lnSvg(LNI[q[0]]) + q[1] + '</button>'; }).join('') +
+        (LN ? '<div class="lk" role="group" aria-label="How Lineage looks">' + [['cards', lnWide() ? 'Columns' : 'Cards'], ['slide', 'Slide']].map(function (q) { return '<button type="button" data-k="' + q[0] + '" aria-pressed="' + (P.look === q[0]) + '">' + q[1] + '</button>'; }).join('') + '</div>' : '');
+      var r = scrollBtn.getBoundingClientRect(); m.style.left = Math.max(8, Math.min(innerWidth - m.offsetWidth - 8, r.left + r.width / 2 - m.offsetWidth / 2)) + 'px'; m.style.bottom = (innerHeight - r.top + 8) + 'px'; scrollBtn.setAttribute('aria-expanded', 'true');
+      m.addEventListener('click', function (e) {
+        var b = e.target.closest('button'); if (!b) return; lnMenuOff();
+        if (b.dataset.k) { lnP({ look: b.dataset.k }); lnEditEnd(); lnRender(true); return; }
+        var v = b.dataset.m; if (v === 'lin') { if (!LN) { var bk = lnBack; lnBack = null; lnOpen(bk && bk.path); } return; }
+        if (LN) lnClose(); lnPillOff(); lnBack = null; if (scrollMode() !== (v === 'scroll')) toggleMode();
+      });
+    }
+    function lnMenuOff() { if (lnMenuEl) lnMenuEl.remove(); lnMenuEl = null; scrollBtn.setAttribute('aria-expanded', 'false'); }
+    on(document, 'pointerdown', function (e) { if (lnMenuEl && !e.target.closest('.lin-menu, .qn-scrollbtn')) lnMenuOff(); }, true);
+    self.lineage = function () { return !!LN; };
+    self.linCanvas = function () { if (LN) lnCanvas(lnCur()); };
+    self.linType = function () { if (LN && lnCur()) { if (lnModel().N[lnCur()].b) lnEdit(lnCur()); else lnSay('This card has no text of its own: + adds one.'); } };
+    self.linRedraw = function () { if (LN) { lnEditEnd(); lnRender(); } };
+
     drawBtnsSoon();
     var shk = { t: 0, n: 0, last: 0 };
     on(window, 'devicemotion', function (e) {
@@ -1747,12 +2407,13 @@
       if (shk.n >= 3 && t - shk.last > 1500 && !drag && !gest) { shk.n = 0; shk.last = t; if (hooks.shake) hooks.shake(); } // (3.81, #290) a shake starts and leaves View only (it switched Scroll / Free before)
     });
 
+    function lnZoom(d) { if (!LN) return false; var z = d ? Math.max(0.7, Math.min(1.6, Math.round((lnP().z + d) * 10) / 10)) : 1; lnP({ z: z }); if (hooks.view) hooks.view({ z: z, r: 0 }); lnEditEnd(); lnRender(); return true; } // (3.84) in Lineage: the size of the words
     self.viewOps = {
       fit: function () { var b = contentBox(); if (b) fitStage({ x: b.x - 16, y: b.y - 16, w: b.w + 32, h: b.h + 32 }, 0); else animateView(1, 0, [host.clientWidth / 2, host.clientHeight / 2]); },
-      actual: function () { animateView(1, view.r, toWorld(host.clientWidth / 2, host.clientHeight / 2)); },
+      actual: function () { if (lnZoom(0)) return; animateView(1, view.r, toWorld(host.clientWidth / 2, host.clientHeight / 2)); },
       straighten: function () { animateView(view.z, 0, toWorld(host.clientWidth / 2, host.clientHeight / 2)); },
-      zoomIn: function () { animateView(view.z * 1.5, view.r, toWorld(host.clientWidth / 2, host.clientHeight / 2)); },
-      zoomOut: function () { animateView(view.z / 1.5, view.r, toWorld(host.clientWidth / 2, host.clientHeight / 2)); },
+      zoomIn: function () { if (lnZoom(0.1)) return; animateView(view.z * 1.5, view.r, toWorld(host.clientWidth / 2, host.clientHeight / 2)); },
+      zoomOut: function () { if (lnZoom(-0.1)) return; animateView(view.z / 1.5, view.r, toWorld(host.clientWidth / 2, host.clientHeight / 2)); },
       area: function () { areaMode = true; host.classList.add('picking'); },
       map: function (on) { if (navOpen !== !!on) setNav(on); }, // left open, it is open in the next note too
       mapFull: function (on) { return mapFull(on); }, mapPlace: function () { mapPlace(); },
@@ -1779,6 +2440,7 @@
     self.ink = function () { return eng; };
     // (3.81, #290) View only: the app hides its buttons; here nothing on the page can be touched. Picked things are let go first.
     self.viewOnly = function (on, back) {
+      if (on && LN) lnClose(); // (3.84) just the page
       if (on) { mapFull(false); clearHold(); self.setTool('hand'); areaMode = false; host.classList.remove('picking'); if (document.activeElement && host.contains(document.activeElement)) document.activeElement.blur(); }
       viewOnly = !!on; host.classList.toggle('view-only', viewOnly);
       if (!on && back) self.setTool(back);
@@ -1980,6 +2642,7 @@
       boxes.length = 0; JSON.parse(s.boxes).forEach(function (b) { boxes.push(b); });
       ink.length = 0; copyLayers(s.ink).forEach(function (g) { ink.push(g); });
       links.length = 0; JSON.parse(s.links || '[]').forEach(function (l) { links.push(l); }); selLink = null;
+      if (LN) LN.E = null; // (3.84) its editor goes with the page as it was
       select(null); active = null; eng.reset(); renderAll();
       hooks.change('restore');
       hooks.history(hist.length > 1, future.length > 0);
@@ -2112,6 +2775,7 @@
     self.showRect = function (b) { fitRect(b, false); }; // a part of the page, filling the screen
     self.setPage = function (page) { note.page = page || ''; setPage(note.page); };
     self.destroy = function () {
+      if (LN) { lnEditEnd(); cancelAnimationFrame(lnRaf); LN.el.remove(); LN = null; if (hooks.lineage) hooks.lineage(false); } lnMenuOff(); lnPillOff();
       flushAll();
       dropEditors();
       if (head) { if (headRO) headRO.disconnect(); head.classList.remove('in-page'); head.style.width = head.style.top = ''; wrap.insertBefore(head, host); }
@@ -2128,7 +2792,8 @@
     renderAll(true);
     applyView();
     if (eng.abInit && eng.abInit()) { hist[0] = snapshot(); hist[0].at = Date.now(); } // (3.63, #238) paper as artboards, and what artboards from before hold (nothing to undo)
-    on(window, 'resize', function () { layout(); drawBtnsSoon(); mapPlace(); }); // an upright phone follows View › Scroll mode
+    on(window, 'resize', function () { layout(); drawBtnsSoon(); mapPlace(); lnMenuOff(); lnPillAt(); }); // an upright phone follows View › Scroll mode
+    if (view.lg) lnOpen(view.lg); // (3.84) left in Lineage: it opens there
     self._unbind = function () { offs.forEach(function (f) { f(); }); offs = []; };
   }
 

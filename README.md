@@ -72,9 +72,21 @@ It asks Google only for the files it makes (`drive.file`), never the rest of Dri
   words go through the same spoken commands, and each card gets `au` pointing at the clip, so ▶ plays its part (no new
   saved field). Phone speech can only listen live: the clip is played into it at normal speed where the phone accepts a
   track that isn't the microphone; otherwise the app says so. Versions before 3.53 drop `au` when they re-save a note (the cards and text stay).
+- Lineage (3.84): the button beside Map opens a list with Free, Scroll and Lineage. Lineage shows the note as cards under
+  cards: the card in hand, its parent (a strip on top on a phone, a column on a tablet), its siblings, and what is under it.
+  The tree is read from the page, nothing is saved for it: what lies in an artboard or on paper is under it (Inside), a
+  connector A to B puts B under A (Linked); two cards of one artboard joined by a connector show one under the other. Inside
+  cards come first, then linked ones, each in reading order (top to bottom, then left to right). Loose drawing at the top of
+  the note shares one Drawings card. Everything edits the page, and Undo works in both: tap the card in hand to type or
+  rename, + adds above, below or under it (Inside or Linked, and the kind; Settings › Look has "my default, hold to ask"),
+  holding a card drags it (between two cards: they change places on the page; onto a card: under it; onto the parent: one
+  level up), ••• has Edit on canvas, Change to, Put it under, Move up and down, Delete. Swipe sideways or use the arrow keys
+  to go up and down a level. A drawing tool opens the card on the page with that tool; the Lineage button brings you back.
+  Two looks: Cards (three columns on a tablet) and Slide. A note left in Lineage opens in it on that device.
+- Make a card (3.84), on the bar of picked things: an artboard round exactly what is picked.
 - Scroll mode (3.45, in place of Linear mode): the free canvas with zoom, turning and everything else, but one finger
   (and the mouse wheel) moves the page only straight up and down or straight across the screen, whichever way the move
-  starts, even on a turned page. Two fingers still zoom, turn and move freely. The Scroll / Free button next to Map
+  starts, even on a turned page. Two fingers still zoom, turn and move freely. The Scroll / Free / Lineage button next to Map
   switches it for the note (a shake did too until 3.81, where it starts View only); an upright phone opens notes in Scroll mode (Settings › View ›
   Scroll mode: Phone upright, Always or Never). A note reopens in the mode it was left in; notes left in Linear mode open
   in Scroll mode. Linear mode's code (column, edge arrows, side maps) is kept in the branch `archive/linear-mode`.
