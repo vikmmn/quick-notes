@@ -1745,8 +1745,8 @@
       modeBtn.classList.remove('hidden'); scrollBtn.classList.remove('hidden');
       var sm = LN ? 'lin' : scrollMode() ? 'scroll' : 'free'; if (scrollBtn.dataset.sm === sm) return;
       scrollBtn.dataset.sm = sm; scrollBtn.setAttribute('aria-pressed', sm === 'free' ? 'false' : 'true'); scrollBtn.setAttribute('aria-haspopup', 'menu');
-      scrollBtn.title = 'How the page moves: ' + { lin: 'Lineage, the note as cards under cards', scroll: 'Scroll, one finger moves it straight up and down or straight across', free: 'Free, any way you like' }[sm] + '. Tap to change.';
-      scrollBtn.innerHTML = lnSvg(LNI[sm], 18) + '<span>' + { lin: 'Lineage', scroll: 'Scroll', free: 'Free' }[sm] + '</span>';
+      scrollBtn.title = 'How the page moves: ' + { lin: 'Nest, the note as cards under cards', scroll: 'Scroll, one finger moves it straight up and down or straight across', free: 'Free, any way you like' }[sm] + '. Tap to change.';
+      scrollBtn.innerHTML = lnSvg(LNI[sm], 18) + '<span>' + { lin: 'Nest', scroll: 'Scroll', free: 'Free' }[sm] + '</span>';
     }
     function setNav(on) {
       navOpen = !!on; if (navOpen) mapOpen(); else mapClose();
@@ -1758,17 +1758,19 @@
       applyView(); drawBtns();
       if (hooks.notice) hooks.notice(scrollMode() ? 'Scroll mode: one finger moves the page straight up and down or straight across. Pinch to zoom.' : 'Free canvas: move, zoom and turn as you like.');
     }
-    // ---- Lineage (3.84): a third way of seeing a note, beside Free and Scroll ----
+    // ---- Lineage (3.84; called Nest on screen since 3.86): a third way of seeing a note, beside Free and Scroll ----
     // The card in hand in the middle, its parent to the left (a strip on top on a phone), its siblings above and below, what is
     // under it to the right. The tree is read from the page each time, nothing is saved for it: things in an artboard or on
     // paper are under it (Inside), and a connector A to B puts B under A (Linked). Two cards of the same artboard joined by a
     // connector: the second shows under the first only. Every edit here is an edit of the page: cards move on it, change
     // artboard or connector, and Undo works across both. Order = reading order of the places on the page (inside cards first,
     // then linked ones), so putting a card before another moves them on the page.
-    // LN: { el, body, path: card ids from the top of the note to the card in hand, E: the text being typed in, M: the tree }.
-    var LN = null, lnBack = null, lnRaf = 0, lnMenuEl = null, lnPill = null, lnMk = null, LN_TOP = '~', LN_DRAW = '~draw';
+    // (3.86) A connector without an arrow is no parent or child: the two are Related (T.rel).
+    // LN: { el, nav, body, path: card ids from the top of the note to the card in hand, E: the text being typed in, M: the tree,
+    // sel: the cards picked { path key: path }, flash: the card something was just put under }. lnH: the cards visited, for back and forward.
+    var LN = null, lnBack = null, lnRaf = 0, lnMenuEl = null, lnPill = null, lnMk = null, lnH = { l: [], i: -1 }, lnCW = null, LN_TOP = '~', LN_DRAW = '~draw';
     var LN_KIND = [['sticky', 'Sticky'], ['card', 'Card'], ['sheet', 'Sheet'], ['kraft', 'Cardboard'], ['ab', 'Artboard'], ['text', 'Text'], ['voice', 'Voice']];
-    function lnP(v) { if (v && hooks.linPref) hooks.linPref(v); return Object.assign({ look: 'cards', ask: 'ask', how: 'in', kind: 'sticky', z: 1 }, hooks.linPref ? hooks.linPref() : null); }
+    function lnP(v) { if (v && hooks.linPref) hooks.linPref(v); return Object.assign({ look: 'cards', ask: 'ask', how: 'in', kind: 'sticky', nav: 'top', z: 1 }, hooks.linPref ? hooks.linPref() : null); }
     function lnSay(t) { if (hooks.notice) hooks.notice(t); }
     function lnEsc(s) { return String(s == null ? '' : s).replace(/[&<>"]/g, function (c) { return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]; }); }
     function lnSvg(d, w) { return '<svg viewBox="0 0 24 24" width="' + (w || 20) + '" height="' + (w || 20) + '" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">' + d + '</svg>'; }
@@ -1776,7 +1778,9 @@
       free: '<path d="M5 19L19 5M5 5l14 14M12 3v18M3 12h18"/>', scroll: '<path d="M12 3v18M3 12h18M9 6l3-3 3 3M9 18l3 3 3-3M6 9l-3 3 3 3M18 9l3 3-3 3"/>',
       lin: '<rect x="2.500" y="8.500" width="6" height="7" rx="1.500"/><rect x="14.500" y="3" width="7" height="5" rx="1.500"/><rect x="14.500" y="9.500" width="7" height="5" rx="1.500"/><rect x="14.500" y="16" width="7" height="5" rx="1.500"/><path d="M8.500 12h6M11.500 5.500v13M11.500 5.500h3M11.500 18.500h3"/>',
       'in': '<rect x="3" y="3" width="18" height="18" rx="3"/><rect x="8" y="9" width="8" height="7" rx="1.500" fill="currentColor"/>', ln: '<rect x="2.500" y="3.500" width="7" height="7" rx="1.500"/><rect x="14.500" y="13.500" width="7" height="7" rx="1.500"/><path d="M9.500 7h4c3 0 4.500 1.500 4.500 4.500M15.500 9.500l2.500 2.500 2.500-2.500"/>',
-      back: '<path d="M9 7L4 12l5 5M4 12h11a5 5 0 0 1 0 10h-2"/>', up: '<path d="M15 5l-7 7 7 7"/>', pen: '<path d="M4 20l1-5L16 4l4 4L9 19z"/>'
+      back: '<path d="M9 7L4 12l5 5M4 12h11a5 5 0 0 1 0 10h-2"/>', up: '<path d="M15 5l-7 7 7 7"/>', pen: '<path d="M4 20l1-5L16 4l4 4L9 19z"/>',
+      fw: '<path d="M9 5l7 7-7 7"/>', tree: '<path d="M4 5h5M4 5v14M4 12h5M4 19h5M12 5h8M12 12h8M12 19h8"/>', under: '<path d="M12 4v11M7 10l5 5 5-5M4 20h16"/>', rel: '<rect x="2.500" y="8" width="6.500" height="8" rx="1.500"/><rect x="15" y="8" width="6.500" height="8" rx="1.500"/><path d="M9 12h6"/>',
+      del: '<path d="M5 7h14M10 7V4h4v3M7 7l1 13h8l1-13"/>', x: '<path d="M6 6l12 12M18 6L6 18"/>', find: '<circle cx="11" cy="11" r="7"/><path d="M16 16l5 5"/>', ok: '<path d="M5 12l5 5 9-10"/>', nt: '<path d="M6 3h9l4 4v14H6zM15 3v4h4M9 12h7M9 16h5"/>'
     };
     var LNK = { // the pictures of the kinds
       sticky: '<rect x="4" y="4" width="24" height="24" fill="#ffe680" stroke="#c9b24a"/>', card: '<rect x="3" y="7" width="26" height="18" fill="#fffefa" stroke="#b9b2a5"/><path d="M3 8h26" stroke="#ef9a90" stroke-width="3"/>',
@@ -1808,7 +1812,7 @@
     }
     function lnModel() {
       if (LN && LN.M) return LN.M;
-      var N = {}, tb = {}, loose = [], R = {}, by = {}, up = {}, kids = {}, ups = {};
+      var N = {}, tb = {}, loose = [], R = {}, by = {}, up = {}, kids = {}, ups = {}, rel = {};
       var keep = LN && LN.keep, now = LN && LN.E && LN.E.b.id;
       eng.linAbs().forEach(function (a) { N[a.id] = { id: a.id, k: a.tb ? 'paper' : 'ab', c: a.p, tb: a.tb, st: a.st, r: a.r, nm: a.nm, named: a.n, pic: [] }; if (a.tb) tb[a.tb] = a.id; });
       boxes.forEach(function (b) {
@@ -1826,7 +1830,9 @@
       kids[LN_TOP] = [];
       function holds(a, id) { for (var x = N[id].c, n = 0; x && n++ < 60; x = N[x] && N[x].c) if (x === a) return true; return false; }
       links.forEach(function (l) {
-        var a = tb[l.a] || l.a, b = tb[l.b] || l.b; if (!N[a] || !N[b] || a === b || holds(a, b)) return;
+        var a = tb[l.a] || l.a, b = tb[l.b] || l.b; if (!N[a] || !N[b] || a === b) return;
+        if (l.e === '') { [[a, b], [b, a]].forEach(function (q) { var L = rel[q[0]] = rel[q[0]] || []; if (!L.some(function (z) { return z.id === q[1]; })) L.push({ id: q[1], lid: l.id }); }); return; } // (3.86) no arrow: Related
+        if (holds(a, b)) return;
         if ((up[b] || []).some(function (u) { return u.id === a; })) return;
         (up[b] = up[b] || []).push({ id: a, lid: l.id });
       });
@@ -1842,7 +1848,7 @@
       var lk = {}; Object.keys(up).forEach(function (id) { up[id].forEach(function (u) { (lk[u.id] = lk[u.id] || {})[id] = u.lid; ups[id].push({ id: u.id, how: 'ln', lid: u.lid }); }); });
       Object.keys(lk).forEach(function (a) { lnOrder(Object.keys(lk[a]), R).forEach(function (id) { kids[a].push({ id: id, how: 'ln', lid: lk[a][id] }); }); });
       if (loose.length) { N[LN_DRAW] = { id: LN_DRAW, k: 'draw', c: null, pic: loose, r: eng.linBounds(loose) }; kids[LN_DRAW] = []; ups[LN_DRAW] = [{ id: LN_TOP, how: '' }]; kids[LN_TOP].push({ id: LN_DRAW, how: '' }); }
-      var M1 = { N: N, kids: kids, ups: ups, R: R, by: by, tb: tb, loose: loose }; if (LN) LN.M = M1; return M1;
+      var M1 = { N: N, kids: kids, ups: ups, R: R, by: by, tb: tb, rel: rel, loose: loose }; if (LN) LN.M = M1; return M1;
     }
     function lnTitle(n) {
       if (!n) return String(note.title || '').trim() || 'This note';
@@ -1927,25 +1933,32 @@
       return d;
     }
     function lnCount(id) { return lnModel().kids[id].length; }
+    function lnKey(path) { return path.join('/'); }
+    function lnNoteOf(n) { return n.k === 'item' && /^qn:/.test(n.it.src || '') && hooks.linNote ? hooks.linNote(n.it.src) : null; } // (3.86) a card that is another note, or a part of one: { title, html, gone }
     function lnCard(path, o) { // o: hand (the card in hand), dim, slide (large), w (room for its picture)
       o = o || {};
       var T = lnModel(), id = path[path.length - 1], n = T.N[id], rel = (T.kids[lnPar(path)] || []).filter(function (k) { return k.id === id; })[0] || { how: '' };
-      var c = el('div', 'lin-c k-' + n.k + (o.hand ? ' hand' : '') + (o.dim ? ' dim' : '') + (o.slide ? ' big' : '') + (LN.fresh === id ? ' fresh' : '')); c._p = path; c.dataset.n = id;
+      var c = el('div', 'lin-c k-' + n.k + (o.hand ? ' hand' : '') + (o.dim ? ' dim' : '') + (o.slide ? ' big' : '') + (LN.fresh === id ? ' fresh' : '') + (LN.flash && LN.flash.id === id && Date.now() - LN.flash.t < 1700 ? ' flash' : '')); c._p = path; c.dataset.n = id;
       if (path.slice(0, -1).indexOf(id) >= 0) { c.classList.add('loop'); c._to = path.slice(0, path.indexOf(id) + 1); c.innerHTML = '<div class="lin-nm">' + lnEsc(lnTitle(n)) + '</div><div class="lin-ft"><span class="lin-mk">Shown above already: tap to go there</span></div>'; return c; }
       if (n.b && n.b.st) { c.dataset.st = n.b.st; if (n.b.sc) c.style.setProperty('--qn-sc', n.b.sc); }
+      var nt = lnNoteOf(n);
       if (n.k === 'ab' || n.k === 'draw' || n.k === 'item' && (n.it.mk || n.it.ttl)) { var nm = el('div', 'lin-nm', c); nm.textContent = lnTitle(n); }
       if (n.b) c.appendChild(lnWords(n));
-      if (o.slide && n.k === 'ab') { el('div', 'lin-pic', c).appendChild(lnPage(n, o.w, o.h)); }
-      else if (n.pic.length) { var pc = lnPic(n, o.slide ? o.w : Math.min(o.w || 260, 300), o.slide ? o.h : n.k === 'item' ? 190 : 120); if (pc) el('div', 'lin-pic', c).appendChild(pc); }
+      if (nt) { if (nt.html) { var nq = el('div', 'lin-note' + (nt.words ? ' ed' : ''), c); nq.innerHTML = nt.html; } }
+      else if (o.slide && n.k === 'ab') { el('div', 'lin-pic', c).appendChild(lnPage(n, o.w, o.h)); }
+      else if (n.pic.length) { var pics = n.k === 'item' ? n.pic : n.pic.filter(function (it) { return !/^qn:/.test(it.src || ''); }), pc = pics.length && lnPic(pics.length === n.pic.length ? n : { id: n.id + '|n', pic: pics }, o.slide ? o.w : Math.min(o.w || 260, 300), o.slide ? o.h : n.k === 'item' ? 190 : 120); if (pc) el('div', 'lin-pic', c).appendChild(pc); }
       var ft = '', cnt = lnCount(id), also = T.ups[id].filter(function (u) { return u.id !== lnPar(path); });
       if (rel.how) ft += '<span class="lin-mk">' + lnSvg(LNI[rel.how], 15) + (rel.how === 'in' ? 'Inside' : 'Linked') + '</span>';
       if (LN.fresh === id) ft += '<span class="lin-mk new">New</span>';
       if (n.b && auList(n.b).some(function (q) { return q.f; })) ft += '<button type="button" class="lin-b" data-ln="play" aria-label="Play its recording">\u25b6</button>';
       also.forEach(function (u) { ft += '<button type="button" class="lin-b also" data-ln="also" data-to="' + lnEsc(u.id) + '">also ' + (u.id === LN_TOP ? 'at the top' : 'under ' + lnEsc(lnCut(T.N[u.id], 26))) + ' \u203a</button>'; });
       if (n.k === 'draw') ft += '<span class="lin-mk">Loose lines on the page</span>' + (o.hand ? '<button type="button" class="lin-b cv" data-ln="canvas">' + lnSvg(LNI.pen, 16) + 'Edit on canvas</button>' : '');
+      if (nt) ft += nt.gone ? '<span class="lin-mk">That note isn\u2019t here (deleted, or not synced yet)</span>' : '<button type="button" class="lin-b" data-ln="note">From ' + lnEsc(nt.title.length > 26 ? nt.title.slice(0, 25) + '\u2026' : nt.title) + ' \u203a</button>';
       if (cnt) ft += '<button type="button" class="lin-b cnt" data-ln="down">' + cnt + ' under it \u203a</button>';
       if (n.k !== 'draw') ft += '<button type="button" class="lin-b more" data-ln="more" aria-label="More for this card" aria-haspopup="menu">\u2022\u2022\u2022</button>';
+      if ((T.rel[id] || []).length) el('div', 'lin-rl', c).innerHTML = 'Related ' + T.rel[id].slice(0, 8).map(function (q) { return '<button type="button" class="lin-b" data-ln="rel" data-to="' + lnEsc(q.id) + '">' + lnEsc(lnCut(T.N[q.id], 30)) + '</button>'; }).join('');
       el('div', 'lin-ft', c).innerHTML = ft;
+      if (LN.sel && n.k !== 'draw') { var pk0 = !!LN.sel[lnKey(path)]; if (pk0) c.classList.add('picked'); c.setAttribute('role', 'checkbox'); c.setAttribute('aria-checked', String(pk0)); el('span', 'lin-ck' + (pk0 ? ' on' : ''), c).innerHTML = pk0 ? lnSvg(LNI.ok, 18) : ''; return c; }
       if (o.hand && n.k !== 'draw') {
         var P = lnP(), k = P.ask === 'def' ? '<svg class="kd" viewBox="0 0 32 32" fill="none">' + LNK[P.kind] + '</svg>' : '';
         c.insertAdjacentHTML('beforeend', '<button type="button" class="lin-add r' + (k ? ' w' : '') + '" data-ln="child" aria-label="Add a card under this one">+' + k + '</button><button type="button" class="lin-add t" data-ln="above" aria-label="Add a card above">+</button><button type="button" class="lin-add b" data-ln="below" aria-label="Add a card below">+</button>');
@@ -1986,24 +1999,119 @@
         var b = col('k:' + cur, 'kid'); T.kids[cur].forEach(function (k) { b.appendChild(lnCard(LN.path.concat(k.id), { w: cw - 30 })); });
         if (!T.kids[cur].length) b.innerHTML = '<p class="lin-hint">Nothing under this card yet: + on its right side adds one.</p>';
       } else if (wide) { // a slide, its siblings to the left, what is under it to the right
-        var l = col('s:' + pk, 'side'); l.appendChild(lnStrip()); sibs(l, { dim: true, skip: true, w: 200 });
+        var l = col('s:' + pk, 'side'); sibs(l, { dim: true, skip: true, w: 200 });
         var m = col('h:' + cur, 'mid'), mw = W - 2 * 300 - 90; m.appendChild(lnCard(LN.path, { hand: true, slide: true, w: mw, h: Math.max(180, H - 260) }));
         var r = col('k:' + cur, 'side kid'); T.kids[cur].forEach(function (k) { r.appendChild(lnCard(LN.path.concat(k.id), { w: 200 })); });
       } else if (!slide) { // the phone: one column, the parent on top
-        var s1 = col('s:' + pk, 'one'); s1.appendChild(lnStrip()); sibs(s1, { w: W - 70 });
+        var s1 = col('s:' + pk, 'one'); sibs(s1, { w: W - 70 });
       } else {
-        var s2 = col('h:' + cur, 'one'), L = T.kids[pk], i = LN.at; s2.appendChild(lnStrip());
+        var s2 = col('h:' + cur, 'one'), L = T.kids[pk], i = LN.at;
         var peek = function (q, cls) { if (!q) return; var x = el('button', 'lin-peek ' + cls, s2); x.type = 'button'; x._p = par.concat(q.id); x.dataset.ln = 'go'; x.textContent = lnTitle(T.N[q.id]); };
         peek(L[i - 1], 'pre'); s2.appendChild(lnCard(LN.path, { hand: true, slide: true, w: W - 70, h: Math.max(160, H * 0.46) })); peek(L[i + 1], 'nxt');
         if (T.kids[cur].length) { el('div', 'lin-lab', s2).textContent = 'Under this card'; var rw = el('div', 'lin-row', s2); T.kids[cur].forEach(function (k) { rw.appendChild(lnCard(LN.path.concat(k.id), { w: 150 })); }); }
       }
-      LN.body.textContent = ''; LN.body.appendChild(f);
+      LN.body.textContent = ''; LN.body.appendChild(f); lnNav(); lnBar();
       [].forEach.call(LN.body.querySelectorAll('[data-col]'), function (c) { if (tops[c.dataset.col]) c.scrollTop = tops[c.dataset.col]; });
       var key = LN.path.join('/'); if (moved || LN.shown !== key) {
         LN.shown = key;
         [].forEach.call(LN.body.querySelectorAll('.lin-c.hand, .par .lin-c:not(.dim)'), function (c) { var q = c.closest('.lin-col'), y = c.offsetTop, h = c.offsetHeight; if (!q) return; if (y - 40 < q.scrollTop || h > q.clientHeight - 130) q.scrollTop = Math.max(0, y - 90); else if (y + h > q.scrollTop + q.clientHeight - 110) q.scrollTop = Math.min(y - 90, y + h - q.clientHeight + 110); });
       }
-      clearTimeout(viewTimer); viewTimer = setTimeout(lnSave, 400);
+      clearTimeout(viewTimer); viewTimer = setTimeout(lnSave, 400); lnWatch();
+    }
+
+    // ---- Lineage: finding the way (3.86). One bar: back and forward through the cards visited, the parents of the card in hand
+    // (tap one to go there), and the tree of every card. On top, or by the thumb on a phone (lnP().nav). Drop a card on a parent there to move it up.
+    function lnSeen() { // each card in hand is remembered once it shows
+      var k = lnKey(LN.path), was = lnH.l[lnH.i]; if (!k || was && lnKey(was) === k) return;
+      lnH.l = lnH.l.slice(0, lnH.i + 1).concat([LN.path.slice()]).slice(-120); lnH.i = lnH.l.length - 1;
+    }
+    function lnThere(d) { // the next card visited in this direction that is still on the page: { i, path }
+      var T = lnModel(), cur = lnKey(LN.path); for (var i = lnH.i + d; i >= 0 && i < lnH.l.length; i += d) {
+        var p = lnH.l[i], id = p[p.length - 1]; if (!T.N[id] || !T.ups[id].length) continue;
+        for (var j = 0, par = LN_TOP; j < p.length; j++) { if (!(T.kids[par] || []).some(function (q) { return q.id === p[j]; })) break; par = p[j]; }
+        if (j < p.length) p = lnPathTo(id); if (lnKey(p) !== cur) return { i: i, path: p };
+      }
+      return null;
+    }
+    function lnHist(d) { var q = lnThere(d); if (!q) return false; lnEditEnd(); LN.fresh = null; lnH.i = q.i; lnH.l[q.i] = q.path.slice(); LN.path = q.path.slice(); LN.at = 0; lnRender(true); return true; }
+    function lnFoot() { var y = innerHeight, r0 = LN.el.getBoundingClientRect(); [modeBtn, scrollBtn, document.getElementById('viewCtl'), document.getElementById('menuFab')].forEach(function (e) { var r = e && e.getBoundingClientRect(); if (r && r.height && r.top > innerHeight * 0.6) y = Math.min(y, r.top); }); return Math.max(12, Math.round(r0.bottom - y + 10)); } // clear of the buttons at the bottom
+    function lnNav() {
+      lnSeen(); var T = lnModel(), P = lnP(), cur = lnCur(), low = P.nav === 'low' && !lnWide(), n = LN.nav, pk = lnPar(), tot = (T.kids[pk] || []).length;
+      LN.el.classList.toggle('low', low); LN.el.style.setProperty('--lin-b', lnFoot() + 'px');
+      function b(a, ic, t, off) { return '<button type="button" class="lin-nb" data-ln="' + a + '" aria-label="' + t + '" title="' + t + '"' + (off ? ' disabled' : '') + '>' + lnSvg(LNI[ic], 23) + '</button>'; }
+      n.innerHTML = b('back', 'up', 'Back to the card before', !lnThere(-1)) + b('fwd', 'fw', 'Forward', !lnThere(1)) +
+        '<div class="lin-way"><div class="lin-cr">' + [null].concat(LN.path).map(function (id, i, all) { return (i ? '<i aria-hidden="true">\u203a</i>' : '') + '<button type="button" class="lin-crumb" data-ln="crumb" data-i="' + (i - 1) + '"' + (i === all.length - 1 ? ' aria-current="true"' : '') + '>' + lnEsc(lnCut(id ? T.N[id] : null, 34)) + '</button>'; }).join('') + '</div>' +
+        '<small>' + (cur ? 'Card ' + ((LN.at || 0) + 1) + ' of ' + tot + (pk === LN_TOP ? ' at the top' : ' in ' + lnEsc(lnCut(T.N[pk], 30))) : 'No cards yet') + '</small></div>' + b('tree', 'tree', 'Every card', !cur);
+      var cr = n.querySelector('.lin-cr'); cr.scrollLeft = cr.scrollWidth; cr.classList.toggle('cut', cr.scrollLeft > 2); cr.onscroll = function () { cr.classList.toggle('cut', cr.scrollLeft > 2); };
+    }
+    function lnTree() { // every card, as a list that opens
+      var T = lnModel(), open = LN.open = LN.open || {}, ps = []; LN.path.forEach(function (id, i) { if (i < LN.path.length - 1) open[lnKey(LN.path.slice(0, i + 1))] = 1; });
+      function rows() {
+        var h = '', cur = lnKey(LN.path); ps = [];
+        (function walk(k, path) { (T.kids[k] || []).forEach(function (q) {
+          var p = path.concat(q.id), key = lnKey(p), loop = path.indexOf(q.id) >= 0, m = loop ? 0 : T.kids[q.id].length, i = ps.push(p) - 1; if (i > 1500) return;
+          h += '<div class="lin-tr' + (key === cur ? ' on' : '') + '" style="padding-left:' + Math.min(path.length, 9) * 20 + 'px">' + (m ? '<button type="button" class="tg" data-v="t:' + i + '" aria-expanded="' + !!open[key] + '" aria-label="' + (open[key] ? 'Close ' : 'Open ') + lnEsc(lnCut(T.N[q.id], 40)) + '">' + lnSvg(LNI.fw, 16) + '</button>' : '<span class="tg"></span>') + '<button type="button" class="nm" data-v="g:' + i + '"' + (key === cur ? ' aria-current="true"' : '') + '><span>' + lnEsc(lnCut(T.N[q.id], 60)) + '</span>' + (m ? '<small>' + m + '</small>' : '') + '</button></div>';
+          if (m && open[key]) walk(q.id, p);
+        }); })(LN_TOP, []);
+        return h;
+      }
+      var pop = lnPop('<div class="lin-trs">' + rows() + '</div>', function (v) {
+        var p = ps[+v.slice(2)]; if (v[0] === 'g') { lnPopEnd(); lnGo(p); return; }
+        var k = lnKey(p); if (open[k]) delete open[k]; else open[k] = 1; pop.firstChild.innerHTML = rows(); var f = pop.querySelector('[data-v="' + v + '"]'); if (f) f.focus({ preventScroll: true });
+      }, 'tree');
+      var on = pop.querySelector('.on'); if (on && on.offsetTop + on.offsetHeight > pop.clientHeight) pop.scrollTop = on.offsetTop - pop.clientHeight / 2;
+    }
+    // The phone's back button: a panel closes, then picking ends, then the card before; with nothing left it leaves the note as always.
+    function lnBackKey() { return !!LN && (lnPopEnd() || !!LN.sel && (lnSelOff(), true) || lnHist(-1)); }
+    function lnWatch() {
+      if (!window.CloseWatcher || !/Android/i.test(navigator.userAgent)) return;
+      var need = !!LN && !!(LN.pop || LN.sel || lnThere(-1)); if (need === !!lnCW) return;
+      if (!need) { var w0 = lnCW; lnCW = null; w0.destroy(); return; }
+      try { var w = lnCW = new window.CloseWatcher(); w.onclose = function () { if (lnCW !== w) return; lnCW = null; if (document.querySelector('#sheetBack:not(.hidden), #whatsNew:not(.hidden), #drawer:not(.hidden)') || document.body.classList.contains('view-only')) history.back(); else if (!mapFull(false)) lnBackKey(); lnWatch(); }; } catch (e) { lnCW = null; }
+    }
+    // A line at the bottom after a move: where it went, a way there, and Undo. The card in hand stays.
+    function lnTell(text, go) {
+      lnTellEnd(); var t = LN.say = el('div', 'lin-say', LN.el); t.setAttribute('role', 'status'); t.innerHTML = '<span>' + lnEsc(text) + '</span>' + (go ? '<button type="button" data-go>Go there</button>' : '') + '<button type="button" data-undo>Undo</button>';
+      t.addEventListener('click', function (e) { e.stopPropagation(); var b = e.target.closest('button'); if (!b) return; lnTellEnd(); if (b.hasAttribute('data-undo')) self.undo(); else { var p = go(); if (p) lnGo(p); } });
+      LN.sayT = setTimeout(lnTellEnd, 6500);
+    }
+    function lnTellEnd() { if (LN && LN.say) { clearTimeout(LN.sayT); LN.say.remove(); LN.say = null; } }
+
+    // ---- Lineage: picking several cards (3.86) ----
+    function lnSelOn(path) { lnEditEnd(); lnTellEnd(); LN.sel = {}; if (path) LN.sel[lnKey(path)] = path.slice(); lnRender(); }
+    function lnSelOff() { if (LN && LN.sel) { LN.sel = null; lnRender(); } }
+    function lnSelPaths() { // still on the page, each card once
+      var T = lnModel(), seen = {}; return Object.keys(LN.sel || {}).map(function (k) { return LN.sel[k]; }).filter(function (p) { var id = p[p.length - 1]; if (!T.N[id] || seen[id]) return false; return seen[id] = 1; }).map(function (p) { return lnRel(p) ? p : lnPathTo(p[p.length - 1]); });
+    }
+    function lnSelTap(path) { var id = path[path.length - 1], had = false; if (id === LN_DRAW) { lnSay('Drawings are moved on the canvas: pick a part there and tap Make a card.'); return; } Object.keys(LN.sel).forEach(function (k) { if (LN.sel[k][LN.sel[k].length - 1] === id) { delete LN.sel[k]; had = true; } }); if (!had) LN.sel[lnKey(path)] = path.slice(); lnRender(); }
+    function lnBar() {
+      LN.el.classList.toggle('picking', !!LN.sel); if (!LN.sel) { if (LN.bar) { LN.bar.remove(); LN.bar = null; } return; }
+      var n = lnSelPaths().length, b = LN.bar || (LN.bar = el('div', 'lin-sb', LN.el)); b.setAttribute('role', 'toolbar'); b.setAttribute('aria-label', 'Picked cards');
+      b.innerHTML = '<b aria-live="polite">' + n + ' picked</b>' + [['under', 'under', 'Put under\u2026'], ['rel', 'rel', 'Relate'], ['del', 'del', 'Delete'], ['done', 'x', 'Done']].map(function (q) { return '<button type="button" data-ln="s:' + q[0] + '"' + (!n && q[0] !== 'done' ? ' disabled' : '') + '>' + lnSvg(LNI[q[1]], 21) + q[2] + '</button>'; }).join('');
+    }
+    function lnSelDo(a) {
+      var ps = lnSelPaths(), ids = ps.map(function (p) { return p[p.length - 1]; }); if (a === 'done') { lnSelOff(); return; } if (!ps.length) return;
+      if (a === 'under') lnFind(ps.length > 1 ? 'Put ' + ps.length + ' cards under\u2026' : 'Put it under\u2026', lnKin(ids), function (id) { lnAskPut(ps, id, true); });
+      else if (a === 'rel') { if (ps.length === 2) lnPutAll([ps[0]], ids[1], 'rel'); else lnFind('Relate to\u2026', ids, function (id) { lnPutAll(ps, id, 'rel'); }); }
+      else if (a === 'del') lnDelAll(ps);
+    }
+    function lnDelAll(ps, all) {
+      var T = lnModel(), ids = ps.map(function (p) { return p[p.length - 1]; }).filter(function (id) { var n = T.N[id]; return !(n.lock || n.b && boxLocked(n.b)); }), ins = ids.filter(function (id) { return (T.by[id] || []).length; }).length;
+      if (!ids.length) { lnSay('These are locked: unlock them on the canvas first.'); return; }
+      if (all == null) { lnPop('<b class="tt">Delete ' + ids.length + (ids.length > 1 ? ' cards' : ' card') + '</b>' + (ins ? '<button type="button" class="ln-l" data-v="all">Delete with the cards inside</button><button type="button" class="ln-l" data-v="one">Delete only the picked ones <small>what is inside goes one level up</small></button>' : '<button type="button" class="ln-l" data-v="all">Delete</button>') + '<button type="button" class="ln-l" data-v="no">Cancel</button>', function (v) { lnPopEnd(); if (v !== 'no') lnDelAll(ps, v === 'all'); }); return; }
+      var stay = lnStay(ps);
+      ids.forEach(function (id) {
+        LN.M = null; var n = lnModel().N[id]; if (!n) return; // (gone with the card it was in)
+        if (n.k === 'item') eng.linDel([n.it]); else if (n.k === 'text') boxApi().remove([id]); else eng.abDelete(id, all, true, true);
+      });
+      LN.sel = null; LN.M = null; lnDone(null, stay()); lnTell(ids.length + (ids.length > 1 ? ' cards deleted' : ' card deleted'));
+    }
+    function lnStay(ps, tid) { // the card in hand after these cards leave their places: itself, else the card they went under, else a neighbour, else the parent
+      var T = lnModel(), P0 = LN.path.slice(), keys = {}, gone = {}; ps.forEach(function (p) { keys[lnKey(p)] = 1; gone[p[p.length - 1]] = 1; });
+      for (var i = 0; i < P0.length && !keys[lnKey(P0.slice(0, i + 1))]; i++); if (i === P0.length) return function (m) { return P0.map(function (x) { return m && m[x] || x; }); };
+      var par = P0.slice(0, i), sib = (T.kids[i ? P0[i - 1] : LN_TOP] || []).map(function (k) { return k.id; }), at = sib.indexOf(P0[i]), left = sib.filter(function (x) { return !gone[x]; });
+      var nx = tid && left.indexOf(tid) >= 0 ? tid : left[Math.min(sib.slice(0, at).filter(function (x) { return !gone[x]; }).length, left.length - 1)];
+      return function (m) { return (nx ? par.concat(nx) : par).map(function (x) { return m && m[x] || x; }); };
     }
     function lnSave() { try { localStorage.setItem(VKEY, JSON.stringify(view)); } catch (e) {} }
     function lnGo(path) { if (!path || !path.length) return; lnEditEnd(); if (LN.fresh && path[path.length - 1] !== LN.fresh) LN.fresh = null; if (path.join('/') !== LN.path.join('/')) LN.keep = null; LN.path = path.slice(); LN.at = 0; lnRender(true); }
@@ -2069,14 +2177,19 @@
       var n = lnModel().N[id], tk = lnTaken(n.c, skip), x = n.r.x + n.r.w + 80, y = n.r.y, r, i = 0; while ((r = lnHit(x, y, w, h, tk, 16)) && i++ < 400) y = r.y + r.h + 24; return { x: x, y: y };
     }
     function lnEnd(id) { var n = lnModel().N[id]; return n.tb || n.id; } // what a connector holds on to
-    function lnLink(a, b) {
-      var A1 = lnEnd(a), B1 = lnEnd(b), st = hooks.linkStyle ? hooks.linkStyle() : { e: '>', k: 'curve' };
-      if (!links.some(function (l) { return l.a === A1 && l.b === B1; })) links.push({ id: 'k' + window.Notes.shortId(), a: A1, b: B1, e: st.e, k: st.k }); LN.M = null;
+    function lnLink(a, b) { // b goes under a: a connector with an arrow (a plain line between them gets one)
+      var A1 = lnEnd(a), B1 = lnEnd(b), st = hooks.linkStyle ? hooks.linkStyle() : { e: '>', k: 'curve' }, old = links.filter(function (l) { return l.a === A1 && l.b === B1 || l.e === '' && l.a === B1 && l.b === A1; })[0]; LN.M = null;
+      if (old) { if (old.e === '') { old.a = A1; old.b = B1; old.e = '>'; } return; }
+      links.push({ id: 'k' + window.Notes.shortId(), a: A1, b: B1, e: st.e || '>', k: st.k });
+    }
+    function lnRelate(a, b) { // (3.86) Related: a plain line; false if a connector already joins them
+      var A1 = lnEnd(a), B1 = lnEnd(b), st = hooks.linkStyle ? hooks.linkStyle() : { k: 'curve' }; if (A1 === B1 || links.some(function (l) { return l.a === A1 && l.b === B1 || l.a === B1 && l.b === A1; })) return false;
+      links.push({ id: 'k' + window.Notes.shortId(), a: A1, b: B1, e: '', k: st.k }); LN.M = null; return true;
     }
     function lnUnlink(lid) { var i = links.findIndex(function (l) { return l.id === lid; }); if (i >= 0) links.splice(i, 1); LN.M = null; }
     function lnSwapEnd(from, to) { links.forEach(function (l) { if (l.a === from) l.a = to; if (l.b === from) l.b = to; }); LN.M = null; }
     function lnFrame(id) { // an artboard round one thing, in its place
-      var n = lnModel().N[id], r = n.r, p = n.c, t = n.k === 'text' ? lnTitle(n).slice(0, 40) : '', aid = eng.linNew({ x: r.x - 20, y: r.y - 20, w: r.w + 40, h: r.h + 40 }, p, t);
+      var n = lnModel().N[id], r = n.r, p = n.c, t = n.k === 'text' ? lnTitle(n).slice(0, 40) : n.k === 'item' && n.it.ttl ? String(n.it.ttl).slice(0, 48) : '', aid = eng.linNew({ x: r.x - 20, y: r.y - 20, w: r.w + 40, h: r.h + 40 }, p, t);
       LN.M = null; lnSetC(id, aid); if (n.k === 'text') lnSwapEnd(id, aid); if (p) lnGrow(p, lnModel().N[aid].r); return aid;
     }
     function lnToPaper(id, st) { // plain text becomes paper; the words stay
@@ -2150,34 +2263,72 @@
       G.forEach(function (x) { lnMove(x, pick[x].x, pick[x].y); }); if (c) G.forEach(function (x) { lnGrow(c, lnModel().N[x].r); });
       return true;
     }
-    function lnPut(path, tid, how) { // a card (as it shows at this path) goes under another card
-      var T = lnModel(), id = path[path.length - 1], n = T.N[id], t = T.N[tid], rel = lnRel(path); if (!n || !t) return;
-      if (n.k === 'draw' || t.k === 'draw') { lnSay('Drawings are moved on the canvas: pick a part there and tap Make a card.'); return; }
-      if (tid === id || lnUnder(tid, id)) { lnSay('A card can\u2019t go under itself or under a card below it.'); return; }
-      if (n.lock) { lnSay('This one is locked: unlock it on the canvas first.'); return; }
-      if (how === 'in' && t.k === 'text') { lnAskText(tid, function (w) { if (w === 'ln') lnPut(path, tid, 'ln'); else { var z = w === 'paper' ? lnToPaper(tid, 'card') : lnFrame(tid); lnPut(path.map(function (x) { return x === tid ? z : x; }), z, 'in'); } }); return; }
-      if (t.k === 'item') tid = lnFrame(tid);
+    // (3.86) Four ways to put a card under another: 'in' (it moves into it), 'ln' (it moves beside it, with an arrow), 'also' (it stays where
+    // it is and an arrow is added), 'rel' (a plain line, no parent). kids: 'with' what is under it, or 'one': that goes up to where the card was.
+    function lnTail(id) { // the linked cards that go along: on its level, and only under it (or under each other)
+      var T = lnModel(), c = T.N[id].c, set = {}, out = [], more = true; set[id] = 1;
+      while (more) { more = false; Object.keys(set).forEach(function (x) { T.kids[x].forEach(function (k) { if (k.how !== 'ln' || set[k.id] || T.N[k.id].c !== c || !T.ups[k.id].every(function (u) { return u.how === 'ln' && set[u.id]; })) return; set[k.id] = 1; out.push(k.id); more = true; }); }); }
+      return out;
+    }
+    function lnBring(id, tail) { // after the card moved to another artboard
+      var c = lnModel().N[id].c; tail.forEach(function (x) { var q = lnModel().N[x]; if (!q || q.c === c) return; var s = lnSpotBy(id, q.r.w, q.r.h, x); lnMove(x, s.x, s.y); lnSetC(x, c); if (c) lnGrow(c, lnModel().N[x].r); });
+    }
+    function lnFree(path) { // what is under this card goes up to the card's own place
+      var T = lnModel(), id = path[path.length - 1], pk = lnPar(path), rel = lnRel(path), n = T.N[id], ks = T.kids[id].slice(), ins = (T.by[id] || []).slice();
+      ins.forEach(function (x) { lnSetC(x, n.c); if (n.c) lnGrow(n.c, lnModel().N[x].r); });
+      ks.forEach(function (k) { if (k.how === 'ln') lnUnlink(k.lid); if (rel && rel.how === 'ln' && k.id !== pk) lnLink(pk, lnModel().N[k.id].k === 'item' ? lnFrame(k.id) : k.id); });
+    }
+    function lnPut1(path, tid, how, kids) { // changes only; returns the card's id (an artboard's, if it got a frame)
+      var id = path[path.length - 1], n = lnModel().N[id], rel = lnRel(path), pk = lnPar(path);
+      if (how === 'rel' || how === 'also') { if (n.k === 'item') id = lnFrame(id); if (how === 'rel') return lnRelate(tid, id) ? id : null; lnLink(tid, id); return id; }
+      if (kids === 'one') lnFree(path); var tail = kids === 'one' ? [] : lnTail(id);
       if (how === 'ln' && n.k === 'item') id = lnFrame(id);
-      if (rel && rel.how === 'ln' && lnPar(path) !== tid) lnUnlink(rel.lid);
+      if (rel && rel.how === 'ln' && (pk !== tid || how === 'in')) lnUnlink(rel.lid);
       n = lnModel().N[id];
       if (how === 'in') {
-        if (rel && rel.how === 'ln' && lnPar(path) === tid) lnUnlink(rel.lid);
         if (n.c !== tid) { var s = lnSpotIn(tid, n.r.w, n.r.h, id); lnMove(id, s.x, s.y); lnSetC(id, tid); lnGrow(tid, lnModel().N[id].r); }
       } else {
         var c = lnModel().N[tid].c;
         if (n.c !== c) { var s2 = lnSpotBy(tid, n.r.w, n.r.h, id); lnMove(id, s2.x, s2.y); lnSetC(id, c); if (c) lnGrow(c, lnModel().N[id].r); } // on the same level it stays where it is
         lnLink(tid, id);
       }
-      lnP({ how: how }); LN.M = null; lnDone(null, lnPathTo(tid).concat(id));
+      lnBring(id, tail); return id;
     }
-    function lnOut(path) { // one level up: beside the card it was under
-      var rel = lnRel(path), id = path[path.length - 1], pk = lnPar(path), n = lnModel().N[id]; if (pk === LN_TOP || !n) return;
-      var up = path.slice(0, -1), ur = lnRel(up), c = lnModel().N[pk].c, gp = lnPar(up);
-      if (n.lock) { lnSay('This one is locked: unlock it on the canvas first.'); return; }
+    function lnPutAll(ps, tid, how, kids) { // one or several cards, one step for Undo; you stay where you are
+      var T = lnModel(), t = T.N[tid], why = '', all = ps.map(function (p) { return p[p.length - 1]; }); if (!t) return;
+      if (t.k === 'draw') { lnSay('Drawings are moved on the canvas: pick a part there and tap Make a card.'); return; }
+      ps = ps.filter(function (p) {
+        var id = p[p.length - 1], n = T.N[id]; if (!n) return false;
+        if (n.k === 'draw') { why = 'Drawings are moved on the canvas: pick a part there and tap Make a card.'; return false; }
+        if (id === tid || how !== 'rel' && lnUnder(tid, id)) { why = how === 'rel' ? 'That is the same card.' : 'A card can\u2019t go under itself or under a card below it.'; return false; }
+        if ((how === 'in' || how === 'ln') && n.lock) { why = 'This one is locked: unlock it on the canvas first.'; return false; }
+        return how === 'rel' || how === 'also' || kids === 'one' || !all.some(function (x) { return x !== id && x !== tid && lnUnder(id, x); }); // it goes along with the picked card it is under
+      });
+      if (!ps.length) { if (why) lnSay(why); return; }
+      if (how === 'in' && t.k === 'text') { lnAskText(tid, function (w) { if (w === 'ln') { lnPutAll(ps, tid, 'ln', kids); return; } var z = w === 'paper' ? lnToPaper(tid, 'card') : lnFrame(tid), sw = function (p) { return p.map(function (x) { return x === tid ? z : x; }); }; LN.path = sw(LN.path); lnPutAll(ps.map(sw), z, 'in', kids); }); return; }
+      var stay = how === 'rel' || how === 'also' ? function (P0) { return function (m) { return P0.map(function (x) { return m[x] || x; }); }; }(LN.path.slice()) : lnStay(ps, tid), m = {}, t0 = tid, name = ps.length > 1 ? ps.length + ' cards' : '\u201c' + lnCut(T.N[ps[0][ps[0].length - 1]], 30) + '\u201d', got = [];
+      if (t.k === 'item') { tid = lnFrame(tid); m[t0] = tid; }
+      ps.forEach(function (p) { p = p.map(function (x) { return m[x] || x; }); if (!lnRel(p)) p = lnPathTo(p[p.length - 1]); var id = p[p.length - 1], z = lnPut1(p, tid, how, kids); if (z) { got.push(z); if (z !== id) m[id] = z; } });
+      if (!got.length) { if (how === 'rel') lnSay('A connector already joins these cards.'); lnDone(null, stay(m)); return; }
+      if (how === 'in' || how === 'ln') lnP({ how: how }); LN.sel = null; LN.flash = { id: tid, t: Date.now() }; LN.M = null;
+      lnDone(null, stay(m)); var tn = '\u201c' + lnCut(lnModel().N[tid], 30) + '\u201d';
+      lnTell(name + (how === 'rel' ? ' and ' + tn + ' are related' : how === 'also' ? (ps.length > 1 ? ' also show under ' : ' also shows under ') + tn : (ps.length > 1 ? ' are' : ' is') + ' now under ' + tn), function () { var T = lnModel(); return !T.N[tid] ? null : how === 'rel' ? lnPathTo(tid) : T.N[got[0]] ? lnPathTo(tid).concat(got[0]) : null; });
+    }
+    function lnOut1(path) { // one level up: beside the card it was under; returns its new way from the top
+      var rel = lnRel(path), id = path[path.length - 1], pk = lnPar(path), n = lnModel().N[id];
+      var up = path.slice(0, -1), ur = lnRel(up), c = lnModel().N[pk].c, gp = lnPar(up), tail = lnTail(id);
       if (rel.how === 'ln') lnUnlink(rel.lid);
       if (n.c !== c) { var s = lnSpotBy(pk, n.r.w, n.r.h, id); lnMove(id, s.x, s.y); lnSetC(id, c); if (c) lnGrow(c, lnModel().N[id].r); }
       if (ur && ur.how === 'ln') { if (n.k === 'item') id = lnFrame(id); lnLink(gp, id); }
-      LN.M = null; lnDone(null, up.slice(0, -1).concat(id));
+      lnBring(id, tail); LN.M = null; return up.slice(0, -1).concat(id);
+    }
+    function lnOutAll(ps, depth) { // depth: how many parents are left (a card dropped on a parent in the bar)
+      ps = ps.filter(function (p) { return p.length - 1 > depth && lnRel(p); }); if (!ps.length) return;
+      if (ps.some(function (p) { return lnModel().N[p[p.length - 1]].lock; })) { lnSay('This one is locked: unlock it on the canvas first.'); return; }
+      var stay = lnStay(ps), name = ps.length > 1 ? ps.length + ' cards are' : '\u201c' + lnCut(lnModel().N[ps[0][ps[0].length - 1]], 30) + '\u201d is', to = null;
+      ps.forEach(function (p) { while (p.length - 1 > depth && lnRel(p)) p = lnOut1(p); to = to || p; });
+      LN.sel = null; lnDone(null, stay()); var par = to.length > 1 ? to[to.length - 2] : null;
+      lnTell(name + (par ? ' now under \u201c' + lnCut(lnModel().N[par], 30) + '\u201d' : ' now at the top of the note'), function () { return lnModel().N[to[to.length - 1]] ? to : null; });
     }
     function lnKind(id, k) { // a card changes its look: the paper kinds and the artboard are the same thing; plain text and paper trade places
       var n = lnModel().N[id], b = n.b, path = LN.path.slice(), z = id;
@@ -2213,64 +2364,174 @@
 
     // ---- Lineage: its small cards (the choice Inside / Linked and kind, plain text, more) ----
     function lnPop(html, pick, cls) {
-      lnPopEnd(); lnEditEnd(true); var v = el('div', 'lin-veil', LN.el), p = el('div', 'lin-pop ' + (cls || ''), v); p.setAttribute('role', 'dialog'); p.innerHTML = html; LN.pop = v;
+      lnPopEnd(); lnEditEnd(true); var v = el('div', 'lin-veil', LN.el), p = el('div', 'lin-pop ' + (cls || ''), v); p.setAttribute('role', 'dialog'); p.innerHTML = html; LN.pop = v; lnTellEnd(); lnWatch();
       v.addEventListener('click', function (e) { e.stopPropagation(); if (e.target === v) { lnPopEnd(); return; } var b = e.target.closest('[data-v]'); if (b) pick(b.dataset.v, b, p); });
       var f = p.querySelector('button'); if (f && !phoneNow()) f.focus(); return p;
     }
-    function lnPopEnd() { if (LN && LN.pop) { LN.pop.remove(); LN.pop = null; return true; } return false; }
+    function lnPopEnd() { if (LN && LN.pop) { LN.pop.remove(); LN.pop = null; lnWatch(); return true; } return false; }
     function lnBig(v, on, t, s) { return '<button type="button" class="ln-big' + (on ? ' on' : '') + '" data-v="' + v + '" aria-pressed="' + !!on + '">' + lnPicB(v) + '<b>' + t + '</b><small>' + s + '</small></button>'; }
     function lnKinds(on, not) { return '<div class="ln-kd">' + LN_KIND.filter(function (k) { return (not || []).indexOf(k[0]) < 0; }).map(function (k) { return '<button type="button" data-v="k:' + k[0] + '"' + (k[0] === on ? ' class="on"' : '') + '><svg viewBox="0 0 32 32" fill="none">' + LNK[k[0]] + '</svg>' + k[1] + '</button>'; }).join('') + '</div>'; }
+    // The + on the right of a card: a new card or an existing one (of this note, another note, or a part of one), under this card or above it as its parent.
     function lnAskNew(tid) {
-      var P = lnP(), how = P.how, n = lnModel().N[tid];
-      lnPop('<b class="tt">New card under ' + lnEsc(lnCut(n, 40)) + '</b><div class="ln-two">' + lnBig('in', how === 'in', 'Inside', n.k === 'paper' ? 'on that paper' : 'on that artboard') + lnBig('ln', how === 'ln', 'Linked', 'beside it, with a connector') + '</div>' + lnKinds(P.kind) + '<p>' + (n.k === 'item' ? 'The picture gets a frame (an artboard) first. ' : '') + 'Tap a kind to make the card. The last one used is marked.</p>', function (v, b, p) {
-        if (v === 'in' || v === 'ln') { how = v; [].forEach.call(p.querySelectorAll('.ln-big'), function (x) { x.classList.toggle('on', x === b); x.setAttribute('aria-pressed', String(x === b)); }); return; }
-        lnPopEnd(); lnMake(how, v.slice(2), tid);
-      });
+      var P = lnP(), how = P.how, n = lnModel().N[tid], dir = 'd:u', src = 's:n', sc = 'w:t', q = '', open = {}, R = [], hasN = !!hooks.linNotes, pop;
+      function body() {
+        var up = dir === 'd:a';
+        if (src === 's:n') return '<div class="ln-two">' + (up ? lnBig('in', how === 'in', 'Round it', 'this card goes inside it') : lnBig('in', how === 'in', 'Inside', n.k === 'paper' ? 'on that paper' : 'on that artboard')) + lnBig('ln', how === 'ln', 'Linked', 'beside it, with a connector') + '</div>' + lnKinds(P.kind) + '<p>' + (n.k === 'item' ? 'The picture gets a frame (an artboard) first. ' : '') + 'Tap a kind to make the card. The last one used is marked.</p>';
+        return lnQBox(q, sc === 'w:o' ? 'Find a note' : '') + (hasN ? '<div class="ln-ch"><button type="button" data-v="w:t" aria-pressed="' + (sc === 'w:t') + '">This note</button><button type="button" data-v="w:o" aria-pressed="' + (sc === 'w:o') + '">Other notes</button></div>' : '') + '<div class="ln-rs">' + rows() + '</div>';
+      }
+      function rows() {
+        if (sc === 'w:t') { var r = lnRows(q, lnKin([tid], dir === 'd:u'), 'Add'); R = r[1]; return r[0]; }
+        R = []; var L = hooks.linNotes(q);
+        return L.map(function (x) {
+          var i = R.push(x) - 1, h = '<div class="ln-nr">' + lnRow('n:' + i, null, x.title, x.sub, 'Add') + '<button type="button" class="pt" data-v="p:' + i + '" aria-expanded="' + !!open[x.id] + '">Parts ' + (open[x.id] ? '\u2303' : '\u2304') + '</button></div>';
+          if (open[x.id]) { var ps = hooks.linParts(x.id); h += ps.length ? ps.map(function (z) { var j = R.push(z) - 1; return '<div class="ln-pt">' + lnRow('n:' + j, null, z.title, z.sub, 'Add') + '</div>'; }).join('') : '<p class="ln-pt">This note has no parts of its own: add the whole note.</p>'; }
+          return h;
+        }).join('') || '<p>No note with these words.</p>';
+      }
+      function draw() {
+        pop.innerHTML = '<b class="tt">Add to ' + lnEsc(lnCut(n, 36)) + '</b>' + lnSeg(dir, [['d:u', 'Under it'], ['d:a', 'Above it, as a parent']]) + lnSeg(src, [['s:n', 'New card'], ['s:e', 'Existing']]) + '<div class="ln-bd">' + body() + '</div>';
+        lnQOn(pop, function (v) { q = v; pop.querySelector('.ln-rs').innerHTML = rows(); });
+      }
+      pop = lnPop('', function (v) {
+        var k = v.slice(0, 2), i = +v.slice(2);
+        if (v === 'in' || v === 'ln') { how = v; [].forEach.call(pop.querySelectorAll('.ln-big'), function (x) { var on = x.dataset.v === v; x.classList.toggle('on', on); x.setAttribute('aria-pressed', String(on)); }); return; }
+        if (k === 'd:' || k === 's:' || k === 'w:') { if (k === 'd:') dir = v; else if (k === 's:') src = v; else sc = v; draw(); var f = pop.querySelector('[data-v="' + v + '"]'); if (f) f.focus({ preventScroll: true }); return; }
+        if (k === 'p:') { var x = R[i]; if (open[x.id]) delete open[x.id]; else open[x.id] = 1; pop.querySelector('.ln-rs').innerHTML = rows(); return; }
+        lnPopEnd(); var up = dir === 'd:a';
+        if (k === 'k:') { if (up) lnAbove(tid, how, v.slice(2)); else lnMake(how, v.slice(2), tid); }
+        else if (k === 'c:') { var p = R[i], id = p[p.length - 1]; if (up) lnAskPut([LN.path.slice()], id, true); else lnAskPut([p], tid, true); }
+        else if (k === 'n:') lnAddNote(tid, up, R[i]);
+      }, 'add'); draw(); var f0 = pop.querySelector('button'); if (f0 && !phoneNow()) f0.focus();
+    }
+    function lnSlip(pid, id) { // the new card pid takes the place of id under its parent (id is the card in hand)
+      var rel = lnRel(), pk = lnPar(); if (rel && rel.how === 'ln') { lnUnlink(rel.lid); lnLink(pk, pid); }
+    }
+    function lnLeft(id, w, h) { var n = lnModel().N[id], x = n.r.x - w - 80, C = n.c && lnModel().N[n.c].r; return x >= (C ? C.x + 8 : 0) && !lnHit(x, n.r.y, w, h, lnTaken(n.c), 15) ? { x: x, y: n.r.y } : lnSpotBy(id, w, h); } // before a card, else beside it
+    function lnAbove(id, how, kind) { // a new card as the parent of the one in hand
+      var n = lnModel().N[id], up = LN.path.slice(0, -1), pid, S = lnDim(kind); if (n.k === 'draw') return; if (n.lock) { lnSay('This one is locked: unlock it on the canvas first.'); return; }
+      if (kind === 'text' || kind === 'voice') how = 'ln';
+      if (how === 'in') {
+        var g = 24, top = kind === 'ab' ? 24 : 84, C = n.c && lnModel().N[n.c].r, x = Math.min(n.r.x, Math.max(C ? C.x + 8 : kind === 'ab' ? -1e9 : 0, Math.round(n.r.x - g))), y = Math.max(C ? C.y + 8 : kind === 'ab' ? -1e9 : 0, Math.round(n.r.y - top)); if (kind === 'ab') y = Math.min(n.r.y, y);
+        var dy = kind === 'ab' ? 0 : Math.max(0, y + top - n.r.y), w = Math.round(Math.max(kind === 'ab' ? 0 : S.w, n.r.x + n.r.w + g - x)), h = Math.round(Math.max(kind === 'ab' ? 0 : S.h, n.r.y + dy + n.r.h + g - y)), tk = lnTaken(n.c, id), dx = 0;
+        if (kind !== 'ab' && lnHit(x, y, w, h, tk, -1) && !lnHit(n.r.x, n.r.y, n.r.w, n.r.h, tk, -1)) { // no room round it here: both go to a free place
+          var fr = null, y1 = y, i1 = 0; if (n.c) fr = lnSpotIn(n.c, w, h, id); else { while ((fr = lnHit(x, y1, w, h, tk, 16)) && i1++ < 400) y1 = fr.y + fr.h + 24; fr = { x: x, y: y1 }; } dx = fr.x - x; dy += fr.y - y; x = fr.x; y = fr.y;
+        }
+        if (dx || dy) lnMove(id, n.r.x + dx, n.r.y + dy);
+        if (kind === 'ab') { pid = eng.linNew({ x: x, y: y, w: w, h: h }, n.c, ''); LN.M = null; }
+        else { pid = lnBorn(kind, x, y, n.c); lnSize(pid, w, h); backPaper(editors[lnModel().N[pid].b.id].el); }
+        lnSlip(pid, id); lnSetC(id, pid); lnGrow(pid, lnModel().N[id].r);
+      } else { if (n.k === 'item') { var f = lnFrame(id); LN.path = up.concat(f); id = f; } var s = lnLeft(id, S.w, S.h); pid = lnBorn(kind, s.x, s.y, lnModel().N[id].c); lnSlip(pid, id); lnLink(pid, id); }
+      var c = lnModel().N[pid].c; if (c) lnGrow(c, lnModel().N[pid].r); lnP({ how: how }); lnAfterNew(pid, kind, up.concat(pid));
+    }
+    function lnAddNote(tid, up, o) { // another note, or a part of it, as a card that shows it live; nothing leaves that note
+      var t = lnModel().N[tid], spec = { src: o.src, mk: 'note', ttl: o.title }, path = LN.path.slice(), nm = '\u201c' + (o.title.length > 30 ? o.title.slice(0, 29) + '\u2026' : o.title) + '\u201d', go, id;
+      if (up) {
+        if (t.k === 'item') { var f = lnFrame(tid); path = path.slice(0, -1).concat(f); LN.path = path.slice(); tid = f; }
+        var s = lnLeft(tid, o.w + 40, o.h + 40), c = lnModel().N[tid].c; id = eng.linMedia(spec, s.x + 20, s.y + 20, o.w, o.h, c); if (!id) return; LN.M = null; var fid = lnFrame(id);
+        lnSlip(fid, tid); lnLink(fid, tid); if (c) lnGrow(c, lnModel().N[fid].r); LN.M = null; lnDone(null, path.slice(0, -1).concat(fid, tid));
+        lnTell('This card is now under ' + nm, function () { return lnModel().N[fid] ? lnPathTo(fid) : null; }); return;
+      }
+      if (t.k === 'text') { lnAskText(tid, function (w) {
+        if (w !== 'ln') { var z = w === 'paper' ? lnToPaper(tid, 'card') : lnFrame(tid); LN.path = path.map(function (x) { return x === tid ? z : x; }); lnAddNote(z, false, o); return; }
+        var s1 = lnSpotBy(tid, o.w + 40, o.h + 40), c1 = lnModel().N[tid].c; id = eng.linMedia(spec, s1.x + 20, s1.y + 20, o.w, o.h, c1); if (!id) return; LN.M = null; id = lnFrame(id); lnLink(tid, id); if (c1) lnGrow(c1, lnModel().N[id].r); fin();
+      }); return; }
+      if (t.k === 'item') { var f2 = lnFrame(tid); path = path.map(function (x) { return x === tid ? f2 : x; }); tid = f2; }
+      var s2 = lnSpotIn(tid, o.w, o.h); id = eng.linMedia(spec, s2.x, s2.y, o.w, o.h, tid); if (!id) return; LN.M = null; lnGrow(tid, lnModel().N[id].r); fin();
+      function fin() { LN.flash = { id: tid, t: Date.now() }; LN.M = null; lnDone(null, path); lnTell(nm + ' is now under this card', function () { return lnModel().N[id] ? lnPathTo(tid).concat(id) : null; }); }
     }
     function lnAskSib(dir) { lnPop('<b class="tt">New card ' + (dir > 0 ? 'below' : 'above') + '</b>' + lnKinds(lnP().kind), function (v) { lnPopEnd(); lnSib(dir, v.slice(2)); }); }
     function lnAskText(tid, go) {
       lnPop('<b class="tt">Plain text can\u2019t hold a card inside it</b><p>What should happen to \u201c' + lnEsc(lnCut(lnModel().N[tid], 44)) + '\u201d?</p><div class="ln-two">' + lnBig('paper', 0, 'Make it paper', 'the words stay') + lnBig('frame', 0, 'Draw a frame round it', 'an artboard') + lnBig('link', 0, 'Link it instead', 'nothing changes') + '</div>', function (v) { lnPopEnd(); go(v === 'link' ? 'ln' : v); });
     }
-    function lnAskPut(path, tid) {
-      var T = lnModel(), P = lnP(), dr = T.N[path[path.length - 1]], same = dr && dr.c === T.N[tid].c;
-      if (tid === path[path.length - 1] || lnUnder(tid, path[path.length - 1])) { lnSay('A card can\u2019t go under itself or under a card below it.'); return; }
-      if (P.ask === 'def') { lnPut(path, tid, P.how); return; }
-      lnPop('<b class="tt">Put it under ' + lnEsc(lnCut(T.N[tid], 40)) + '</b><div class="ln-two">' + lnBig('in', 0, 'Inside', 'it moves into it') + lnBig('ln', 0, 'Linked', same ? 'it stays, a connector is added' : 'it goes beside it, with a connector') + '</div>', function (v) { lnPopEnd(); lnPut(path, tid, v); });
+    function lnPicP(k) { // the pictures of the three ways
+      return '<svg viewBox="0 0 64 46" aria-hidden="true">' + { 'in': '<rect x="24" y="4" width="36" height="38" rx="4"/><rect x="33" y="15" width="19" height="16" rx="3" class="a"/><path d="M3 23h15M13 18l5 5-5 5"/>', also: '<rect x="3" y="4" width="25" height="38" rx="4"/><rect x="36" y="4" width="25" height="38" rx="4"/><rect x="9" y="15" width="13" height="14" rx="3" class="a"/><rect x="42" y="15" width="13" height="14" rx="3" class="d"/>', rel: '<rect x="3" y="13" width="19" height="20" rx="4"/><rect x="42" y="13" width="19" height="20" rx="4"/><path d="M22 23h20" class="l"/>' }[k] + '</svg>';
+    }
+    function lnSeg(on, L) { return '<div class="ln-sg">' + L.map(function (q) { return '<button type="button" data-v="' + q[0] + '" aria-pressed="' + (q[0] === on) + '">' + q[1] + '</button>'; }).join('') + '</div>'; }
+    function lnAskPut(ps, tid, force) { // Move here (with what is under it, or only the card), Also show here, Related
+      var T = lnModel(), t = T.N[tid], P = lnP(), one = ps.length === 1, id = ps[0][ps[0].length - 1], n = T.N[id], way = 'in', kd = 'k:with', kids = 0, pk = lnPar(ps[0]), from = one ? pk === LN_TOP ? 'the top of the note' : '\u201c' + lnEsc(lnCut(T.N[pk], 26)) + '\u201d' : 'their places'; if (!t || !n) return;
+      if (ps.every(function (p) { var x = p[p.length - 1]; return x === tid || lnUnder(tid, x); })) { lnSay('A card can\u2019t go under itself or under a card below it.'); return; }
+      if (P.ask === 'def' && !force) { lnPutAll(ps, tid, P.how, 'with'); return; }
+      ps.forEach(function (p) { kids += T.kids[p[p.length - 1]].length; });
+      var same = ps.every(function (p) { var r = lnRel(p), x = T.N[p[p.length - 1]]; return x.c === t.c && !(r && r.how === 'ln'); }); // side by side on one level: with an arrow, it shows under the other only
+      function op(v, b, s) { return '<button type="button" class="ln-op" data-v="' + v + '" aria-pressed="' + (way === v) + '">' + lnPicP(v) + '<span><b>' + b + '</b><small>' + s + '</small></span></button>'; }
+      function html() {
+        return '<b class="tt">' + (one ? lnEsc(lnCut(n, 26)) : ps.length + ' cards') + ', under ' + lnEsc(lnCut(t, 26)) + '</b>' + op('in', 'Move here', (one ? 'It leaves ' : 'They leave ') + from) +
+          (way === 'in' && kids ? lnSeg(kd, [['k:with', one ? 'With the ' + kids + (kids > 1 ? ' cards' : ' card') + ' under it' : 'With what is under them'], ['k:one', one ? 'Only this card' : 'Only these cards']]) + (kd === 'k:one' ? '<p>What is under ' + (one ? 'it goes' : 'them goes') + ' up to ' + (one ? from : 'where they were') + '.</p>' : '') : '') +
+          (same ? op('also', 'Link here', (one ? 'It stays' : 'They stay') + ' put on the page; in Nest ' + (one ? 'it shows' : 'they show') + ' under this card') : op('also', 'Also show here', one ? 'It stays in ' + from + ' and shows under both' : 'They stay where they are and show here too')) +
+          op('rel', 'Related', 'A plain line; nobody is the parent') + '<div class="ln-end"><button type="button" data-v="no">Cancel</button><button type="button" class="primary" data-v="go">' + (way === 'rel' ? 'Relate' : 'Put here') + '</button></div>';
+      }
+      var pop = lnPop(html(), function (v) {
+        if (v === 'no') { lnPopEnd(); return; } if (v === 'go') { lnPopEnd(); lnPutAll(ps, tid, way, kd.slice(2)); return; }
+        if (v.slice(0, 2) === 'k:') kd = v; else way = v; pop.innerHTML = html(); var f = pop.querySelector('[data-v="' + v + '"]'); if (f) f.focus({ preventScroll: true });
+      });
+    }
+    function lnList(q, skip) { // the cards of this note with these words, each with its parents
+      var T = lnModel(), seen = {}, out = [], w = String(q || '').toLowerCase().trim(); (skip || []).forEach(function (x) { seen[x] = 1; });
+      (function walk(k, path, dep) { if (dep > 40) return; T.kids[k].forEach(function (r) {
+        if (r.id === LN_DRAW || path.indexOf(r.id) >= 0) return; var n = T.N[r.id], p = path.concat(r.id), had = seen[r.id]; if (had === 2) return; seen[r.id] = 2;
+        if (!had && (!w || (lnTitle(n) + ' ' + (n.b && n.b.md || '')).toLowerCase().indexOf(w) >= 0)) out.push(p); walk(r.id, p, dep + 1);
+      }); })(LN_TOP, [], 0);
+      return out;
+    }
+    function lnKin(ids, up) { // these cards and everything under them (up: every card above them)
+      var T = lnModel(), seen = {}, st = ids.slice(); while (st.length) { var x = st.pop(); if (seen[x] || x === LN_TOP) continue; seen[x] = 1; ((up ? T.ups[x] : T.kids[x]) || []).forEach(function (q) { st.push(q.id); }); } return Object.keys(seen);
+    }
+    function lnRow(v, n, t, s, b) { return '<button type="button" class="ln-r" data-v="' + v + '">' + (n ? '<i class="sw' + (n.k === 'ab' ? ' ab' : '') + '"' + (n.b && n.b.st ? ' style="background:' + (n.b.st === 'sticky' ? lnEsc(n.b.sc || '#ffe680') : n.b.st === 'kraft' ? '#c9a47a' : '#fffdf7') + '"' : '') + '></i>' : '') + '<span>' + lnEsc(t) + '<small>' + lnEsc(s) + '</small></span>' + (b ? '<b>' + b + '</b>' : '') + '</button>'; }
+    function lnRows(q, skip, b) { // [html, paths]
+      var T = lnModel(), L = lnList(q, skip), h = L.slice(0, 120).map(function (p, i) { return lnRow('c:' + i, T.N[p[p.length - 1]], lnCut(T.N[p[p.length - 1]], 60), p.length > 1 ? p.slice(0, -1).map(function (x) { return lnCut(T.N[x], 24); }).join(' \u203a ') : 'At the top', b); }).join('');
+      return [h || '<p>No card with these words.</p>', L];
+    }
+    function lnQBox(v, t) { return '<label class="ln-q">' + lnSvg(LNI.find, 19) + '<input type="search" class="lin-in" value="' + lnEsc(v || '') + '" placeholder="' + (t || 'Find a card') + '" aria-label="' + (t || 'Find a card') + '" autocomplete="off"></label>'; }
+    function lnQOn(pop, fn) { var i = pop.querySelector('.ln-q input'); if (!i) return; i.addEventListener('input', function () { fn(i.value); }); i.addEventListener('keydown', function (e) { if (e.key !== 'Escape') e.stopPropagation(); }); }
+    function lnFind(title, skip, go) { // one card of this note, picked from a list
+      var r = lnRows('', skip), pop = lnPop('<b class="tt">' + title + '</b>' + lnQBox() + '<div class="ln-rs">' + r[0] + '</div>', function (v) { var p = r[1][+v.slice(2)]; lnPopEnd(); go(p[p.length - 1], p); }, 'find');
+      lnQOn(pop, function (q) { r = lnRows(q, skip); pop.querySelector('.ln-rs').innerHTML = r[0]; });
     }
     function lnMore(path) {
       var T = lnModel(), id = path[path.length - 1], n = T.N[id], rel = lnRel(path), G = lnMates(lnPar(path), rel), i = G.indexOf(id), B = function (v, t, s) { return '<button type="button" class="ln-l" data-v="' + v + '">' + t + (s ? ' <small>' + s + '</small>' : '') + '</button>'; };
-      lnPop('<b class="tt">' + lnEsc(lnCut(n, 44)) + '</b>' + B('canvas', 'Edit on canvas') + (n.k === 'ab' ? B('name', 'Rename') : '') + (n.k !== 'item' ? B('kind', 'Change to\u2026') : '') + B('under', 'Put it under\u2026') + (path.length > 1 ? B('out', 'One level up') : '') +
-        (rel && rel.how ? B('how', rel.how === 'in' ? 'Make it Linked' : 'Make it Inside') : '') + (i > 0 ? B('up', 'Move up') : '') + (i >= 0 && i < G.length - 1 ? B('dn', 'Move down') : '') + B('del', 'Delete'), function (v) {
-        lnPopEnd(); if (path.join('/') !== LN.path.join('/')) { LN.path = path.slice(); lnRender(true); }
-        if (v === 'canvas') lnCanvas(id); else if (v === 'name') lnRename(id); else if (v === 'out') lnOut(path); else if (v === 'del') lnDelete(id);
-        else if (v === 'how') lnPut(path, lnPar(path), rel.how === 'in' ? 'ln' : 'in');
+      lnPop('<b class="tt">' + lnEsc(lnCut(n, 44)) + '</b>' + B('canvas', 'Edit on canvas') + (n.k === 'ab' ? B('name', 'Rename') : '') + (n.k !== 'item' ? B('kind', 'Change to\u2026') : '') + B('sel', 'Select several') + B('under', 'Put it under\u2026') + B('rel', 'Relate to\u2026') + (path.length > 1 ? B('out', 'One level up') : '') +
+        (rel && rel.how ? B('how', rel.how === 'in' ? 'Make it Linked' : 'Make it Inside') : '') + (rel && rel.how === 'ln' && T.ups[id].length > 1 ? B('off', 'Don\u2019t show it here', 'it stays in its other place') : '') + (T.rel[id] || []).slice(0, 8).map(function (q) { return B('u:' + q.lid, 'Not related to \u201c' + lnEsc(lnCut(T.N[q.id], 24)) + '\u201d'); }).join('') +
+        (i > 0 ? B('up', 'Move up') : '') + (i >= 0 && i < G.length - 1 ? B('dn', 'Move down') : '') + B('del', 'Delete'), function (v) {
+        lnPopEnd(); if (v === 'sel') { lnSelOn(path); return; }
+        if (v === 'under') { lnFind('Put it under\u2026', lnKin([id]), function (to) { lnAskPut([path], to, true); }); return; }
+        if (v === 'rel') { lnFind('Relate to\u2026', [id], function (to) { lnPutAll([path], to, 'rel'); }); return; }
+        if (path.join('/') !== LN.path.join('/')) { LN.path = path.slice(); lnRender(true); }
+        if (v === 'canvas') lnCanvas(id); else if (v === 'name') lnRename(id); else if (v === 'out') lnOutAll([path], path.length - 2); else if (v === 'del') lnDelete(id);
+        else if (v === 'how') lnHow(path, rel.how === 'in' ? 'ln' : 'in');
+        else if (v === 'off' || v.slice(0, 2) === 'u:') { var st = v === 'off' ? lnStay([path]) : null; lnUnlink(v === 'off' ? rel.lid : v.slice(2)); lnDone(null, st ? st() : path); lnTell(v === 'off' ? 'Taken off here; it stays in its other place' : 'Not related any more'); }
         else if (v === 'up' || v === 'dn') { if (lnReorder(lnPar(path), id, i + (v === 'up' ? -1 : 1))) lnDone(null, path); }
         else if (v === 'kind') lnPop('<b class="tt">Change to</b>' + lnKinds(n.k === 'ab' ? 'ab' : n.k === 'text' ? 'text' : n.st, n.k === 'ab' ? ['voice', 'text'] : ['voice']), function (k) { lnPopEnd(); lnKind(id, k.slice(2)); });
-        else if (v === 'under') lnPickUnder(path);
       }, 'menu');
     }
-    function lnPickUnder(path) { // every card of the note as a list, for places too far to drag to
-      var T = lnModel(), id = path[path.length - 1], seen = {}, h = '';
-      (function walk(k, d) { T.kids[k].forEach(function (q) { if (q.id === LN_DRAW || q.id === id || seen[q.id]) return; seen[q.id] = 1; h += '<button type="button" class="ln-l" data-v="' + lnEsc(q.id) + '" style="padding-left:' + (12 + Math.min(d, 8) * 18) + 'px">' + lnEsc(lnCut(T.N[q.id], 60)) + '</button>'; walk(q.id, d + 1); }); })(LN_TOP, 0);
-      lnPop('<b class="tt">Put it under\u2026</b>' + (h || '<p>There is no other card.</p>'), function (v) { lnPopEnd(); lnAskPut(path, v); }, 'menu');
+    function lnHow(path, how) { // Inside or Linked, under the same card
+      var tid = lnPar(path), t = lnModel().N[tid], id = path[path.length - 1]; if (lnModel().N[id].lock) { lnSay('This one is locked: unlock it on the canvas first.'); return; }
+      if (how === 'in' && t.k === 'text') { lnAskText(tid, function (w) { if (w === 'ln') return; var z = w === 'paper' ? lnToPaper(tid, 'card') : lnFrame(tid); path = path.map(function (x) { return x === tid ? z : x; }); LN.path = path.slice(); lnHow(path, 'in'); }); return; }
+      id = lnPut1(path, tid, how, 'with'); lnP({ how: how }); LN.M = null; lnDone(null, path.slice(0, -1).concat(id));
     }
 
     // ---- Lineage: fingers, pen and mouse. Hold a card to drag it (the mouse drags at once); swipe sideways to go up or down a level.
     function lnTouch(root) {
       var D = null, quiet = 0;
       function zone(ev) { // what lies under the pointer: { card or strip, where: 'before' | 'after' | 'under' | 'out' }
-        var x = document.elementFromPoint(ev.clientX, ev.clientY), c = x && x.closest && x.closest('.lin-c, .lin-strip, .lin-peek'); if (!c || !root.contains(c)) return x && x.closest && x.closest('.lin-col') && D.z && (D.z.w === 'before' || D.z.w === 'after') ? D.z : null; // in the gap between two cards: as it was
-        if (c._strip) return { el: c, w: 'out' }; if (!c._p || c.classList.contains('loop')) return null;
-        var id = c._p[c._p.length - 1], me = D.path[D.path.length - 1]; if (id === me) return null;
+        var x = document.elementFromPoint(ev.clientX, ev.clientY), c = x && x.closest && x.closest('.lin-c, .lin-peek'), nv = x && x.closest && x.closest('.lin-nav');
+        if (nv) { // (3.86) a parent in the bar: up to under it; elsewhere on the bar: one level up
+          var cr = x.closest('.lin-crumb'), ci = cr ? +cr.dataset.i : D.path.length - 3, up0 = D.path.slice(0, -1), C = cr ? LN.path.slice(0, ci + 1) : up0.slice(0, -1); if (!up0.length && !cr) return null;
+          if (lnKey(C) === lnKey(up0)) return null; if (up0.length > C.length && lnKey(up0.slice(0, C.length)) === lnKey(C)) return { el: cr || nv, w: 'out', dep: C.length, id: C[C.length - 1] || null };
+          return C.length && C[C.length - 1] !== D.path[D.path.length - 1] ? { el: cr, w: 'under', id: C[C.length - 1] } : null;
+        }
+        if (!c || !root.contains(c)) return x && x.closest && x.closest('.lin-col') && D.z && (D.z.w === 'before' || D.z.w === 'after') ? D.z : null; // in the gap between two cards: as it was
+        if (!c._p || c.classList.contains('loop')) return null;
+        var id = c._p[c._p.length - 1], me = D.path[D.path.length - 1]; if (id === me || D.ps.length > 1 && D.ps.some(function (p) { return p[p.length - 1] === id; })) return null;
         var r = c.getBoundingClientRect(), f = (ev.clientY - r.top) / r.height, edge = Math.min(0.3, 34 / r.height), sib = lnPar(c._p) === lnPar(D.path), G = lnMates(lnPar(D.path), lnRel(D.path)), par = D.path.length > 1 && id === lnPar(D.path);
-        if (sib && G.indexOf(id) >= 0 && G.indexOf(me) >= 0 && (f < edge || f > 1 - edge)) return { el: c, w: f < edge ? 'before' : 'after', id: id };
-        if (par) return { el: c, w: 'out' };
+        if (D.ps.length < 2 && sib && G.indexOf(id) >= 0 && G.indexOf(me) >= 0 && (f < edge || f > 1 - edge)) return { el: c, w: f < edge ? 'before' : 'after', id: id };
+        if (par) return { el: c, w: 'out', dep: D.path.length - 2, id: D.path[D.path.length - 3] || null };
         return id === LN_DRAW ? null : { el: c, w: 'under', id: id };
       }
       function start(ev) {
-        var c = D.card, r = c.getBoundingClientRect(); D.on = true; LN.D = D; D.path = c._p; if (navigator.vibrate) try { navigator.vibrate(10); } catch (e) {}
+        var c = D.card, r = c.getBoundingClientRect(); D.on = true; LN.D = D; D.path = c._p; lnTellEnd();
+        if (LN.sel) { if (!c.classList.contains('picked')) { LN.sel[lnKey(c._p)] = c._p.slice(); c.classList.add('picked'); lnBar(); } D.ps = lnSelPaths(); [].forEach.call(root.querySelectorAll('.lin-c.picked'), function (q) { q.classList.add('from'); }); } else D.ps = [c._p]; if (navigator.vibrate) try { navigator.vibrate(10); } catch (e) {}
         D.g = c.cloneNode(true); D.g.className += ' lift'; D.g.style.cssText += ';width:' + r.width + 'px;left:' + r.left + 'px;top:' + r.top + 'px'; var cv = c.querySelectorAll('canvas'); [].forEach.call(D.g.querySelectorAll('canvas'), function (q, i) { q.getContext('2d').drawImage(cv[i], 0, 0); });
-        root.appendChild(D.g); c.classList.add('from'); D.ox = D.x - r.left; D.oy = D.y - r.top; D.line = el('div', 'lin-line'); D.tag = el('div', 'lin-tag', root);
+        if (D.ps.length > 1) { D.g.classList.add('many'); el('span', 'lin-n', D.g).textContent = D.ps.length; } root.appendChild(D.g); c.classList.add('from'); D.ox = D.x - r.left; D.oy = D.y - r.top; D.line = el('div', 'lin-line'); D.tag = el('div', 'lin-tag', root);
         try { root.setPointerCapture(D.id); } catch (e) {} move(ev || { clientX: D.x, clientY: D.y });
       }
       function move(ev) {
@@ -2280,7 +2541,7 @@
           var t = z && z.id && lnTitle(lnModel().N[z.id]).slice(0, 28), G = lnMates(lnPar(D.path), lnRel(D.path)), a = G.indexOf(D.path[D.path.length - 1]), b = z && G.indexOf(z.id);
           if (z && (z.w === 'before' || z.w === 'after')) { D.to = z.w === 'before' ? (a < b ? b - 1 : b) : (a < b ? b : b + 1); if (D.to === a) D.z = null; else { z.el.parentNode.appendChild(D.line); D.line.style.top = (z.w === 'before' ? z.el.offsetTop - 10 : z.el.offsetTop + z.el.offsetHeight + 5) + 'px'; D.line.style.left = z.el.offsetLeft + 'px'; D.line.style.width = z.el.offsetWidth + 'px'; } }
           else if (z) z.el.classList.add('drop');
-          D.tag.textContent = !D.z ? '' : z.w === 'out' ? 'One level up' : z.w === 'under' ? 'Under \u201c' + t + '\u201d' : Math.abs(D.to - a) === 1 ? 'Changes places with \u201c' + t + '\u201d' : 'Goes here; the cards between move along';
+          D.tag.textContent = !D.z ? '' : z.w === 'out' ? (z.id ? 'Up, under \u201c' + t + '\u201d' : 'Up, to the top of the note') : z.w === 'under' ? (D.ps.length > 1 ? D.ps.length + ' cards under' : 'Under') + ' \u201c' + t + '\u201d' : Math.abs(D.to - a) === 1 ? 'Changes places with \u201c' + t + '\u201d' : 'Goes here; the cards between move along';
         }
         D.tag.style.left = Math.max(8, Math.min(innerWidth - D.tag.offsetWidth - 8, ev.clientX - D.tag.offsetWidth / 2)) + 'px'; D.tag.style.top = (ev.clientY - 58) + 'px'; D.tag.style.visibility = D.tag.textContent ? '' : 'hidden';
         if (!D.sc) D.sc = requestAnimationFrame(auto);
@@ -2290,15 +2551,15 @@
         if (!v) return; var y = c.scrollTop; c.scrollTop += Math.max(-14, Math.min(14, v / 5)); if (c.scrollTop !== y) move({ clientX: D.lx, clientY: D.ly });
       }
       function end(ok) {
-        var q = D; D = null; if (!q) return; clearTimeout(q.t); if (!q.on) return; quiet = Date.now(); LN.D = null; cancelAnimationFrame(q.sc); q.g.remove(); q.line.remove(); q.tag.remove(); q.card.classList.remove('from');
+        var q = D; D = null; if (!q) return; clearTimeout(q.t); if (!q.on) return; quiet = Date.now(); LN.D = null; cancelAnimationFrame(q.sc); q.g.remove(); q.line.remove(); q.tag.remove(); [].forEach.call(root.querySelectorAll('.from'), function (x) { x.classList.remove('from'); });
         [].forEach.call(root.querySelectorAll('.drop'), function (x) { x.classList.remove('drop'); });
-        if (ok && q.z) { if (q.z.w === 'out') lnOut(q.path); else if (q.z.w === 'under') lnAskPut(q.path, q.z.id); else if (lnReorder(lnPar(q.path), q.path[q.path.length - 1], q.to)) lnDone(null, q.path); }
+        if (ok && q.z) { if (q.z.w === 'out') lnOutAll(q.ps, q.z.dep); else if (q.z.w === 'under') lnAskPut(q.ps, q.z.id); else if (lnReorder(lnPar(q.path), q.path[q.path.length - 1], q.to)) lnDone(null, q.path); }
         if (LN && LN.dirty) lnSoon();
       }
       root.addEventListener('pointerdown', function (ev) {
         ev.stopPropagation(); if (D) { if (!D.on) end(false); return; } if (ev.button > 0 || LN.pop || ev.target.closest('.lin-veil, input')) return;
         var c = ev.target.closest('.lin-c'), E = LN.E && LN.E.mount.contains(ev.target);
-        D = { id: ev.pointerId, x: ev.clientX, y: ev.clientY, card: c, row: ev.target.closest('.lin-row'), mouse: ev.pointerType === 'mouse', t0: Date.now(), E: E };
+        D = { id: ev.pointerId, x: ev.clientX, y: ev.clientY, card: c, row: ev.target.closest('.lin-row, .lin-nav, .lin-sb'), mouse: ev.pointerType === 'mouse', t0: Date.now(), E: E };
         if (E) { D = null; return; }
         var can = c && c._p && !c.classList.contains('loop') && c.dataset.n !== LN_DRAW && !ev.target.closest('[data-ln]:not(.cnt)'), hold = ev.target.closest('.lin-add');
         if (can && !D.mouse) D.t = setTimeout(function () { if (D && !D.on) { lnEditEnd(); if (!D.card.isConnected) { D = null; return; } start(); } }, 380);
@@ -2323,8 +2584,15 @@
         var t = ev.target, b = t.closest('[data-ln]'), c = t.closest('.lin-c'); if (LN.E && LN.E.mount.contains(t) || t.closest('input.lin-in')) return;
         if (t.closest('a')) ev.preventDefault();
         var lb = !t.matches('input') && t.closest('.lin-tx label'); if (lb && lb.querySelector('input')) return; // beside a tick box: the browser sends the click on to the box
+        if (LN.sel && c && !(b && b.dataset.ln === 'down')) { if (t.closest('input, a')) ev.preventDefault(); if (c._p && !c._to) lnSelTap(c._p); return; } // (3.86) picking
         if (b) {
-          var a = b.dataset.ln, P = lnP(), path = c && c._p; if (a === 'go') path = b._p;
+          var a = b.dataset.ln, P = lnP(), path = c && c._p;
+          if (a === 'back' || a === 'fwd') { lnHist(a === 'back' ? -1 : 1); return; }
+          if (a === 'crumb') { var ci = Math.max(0, +b.dataset.i), cp = LN.path.slice(0, ci + 1); lnEditEnd(); if (lnKey(cp) === lnKey(LN.path)) { [].forEach.call(LN.body.querySelectorAll('.lin-col'), function (q) { q.scrollTop = 0; }); lnSoon(); } else { if (LN.path.length > cp.length) (LN.last = LN.last || {})[cp[cp.length - 1]] = LN.path[cp.length]; lnGo(cp); } return; }
+          if (a === 'tree') { lnEditEnd(true); lnTree(); return; }
+          if (a.slice(0, 2) === 's:') { lnSelDo(a.slice(2)); return; }
+          if (a === 'rel') { lnEditEnd(); lnGo(lnPathTo(b.dataset.to)); return; }
+          if (a === 'note') { hooks.linOpen(lnModel().N[c.dataset.n].it.src); return; } if (a === 'go') path = b._p;
           if (a === 'more') { lnEditEnd(true); lnMore(path); return; }
           if (a === 'play') { if (hooks.voicePlay) hooks.voicePlay(auList(lnModel().N[c.dataset.n].b), b); return; }
           lnEditEnd();
@@ -2352,11 +2620,11 @@
     }
     on(document, 'keydown', function (e) {
       if (!LN || e.defaultPrevented && !(e.key === 'Escape' && LN.E) || e.ctrlKey || e.metaKey || e.altKey) return; var ae = document.activeElement;
-      if (e.key === 'Escape') { if (lnPopEnd()) { e.preventDefault(); return; } if (LN.E) { e.preventDefault(); lnEditEnd(true); } return; }
+      if (e.key === 'Escape') { if (lnPopEnd()) { e.preventDefault(); return; } if (LN.sel) { e.preventDefault(); lnSelOff(); return; } if (LN.E) { e.preventDefault(); lnEditEnd(true); } return; }
       if (LN.E || LN.pop || ae && (/^(INPUT|TEXTAREA|SELECT)$/.test(ae.tagName) || ae.isContentEditable) || document.querySelector('#sheetBack:not(.hidden)')) return;
       var k = { ArrowUp: -1, ArrowDown: 1, ArrowLeft: 'up', ArrowRight: 'down' }[e.key];
       if (k) { e.preventDefault(); lnStep(k); } else if (e.key === 'Enter' && !(ae && ae.tagName === 'BUTTON') && lnCur()) { e.preventDefault(); if (lnModel().N[lnCur()].b) lnEdit(lnCur()); else lnRename(lnCur()); }
-      else if (e.key === 'Delete' && lnCur() && lnCur() !== LN_DRAW) { e.preventDefault(); lnDelete(lnCur()); }
+      else if (e.key === 'Delete' && lnCur() && lnCur() !== LN_DRAW) { e.preventDefault(); if (LN.sel) lnSelDo('del'); else lnDelete(lnCur()); }
     });
 
     // ---- Lineage: on, off, and the way to the canvas and back ----
@@ -2370,21 +2638,21 @@
       if (LN) return; var pk = selected && selected.kind === 'box' ? selected.id : null;
       flushAll(); mapFull(false); clearHold(); areaMode = false; host.classList.remove('picking'); if (document.activeElement && host.contains(document.activeElement)) document.activeElement.blur();
       select(null); eng.finishText(); eng.clearSelection(); if (eng.curveStop) eng.curveStop(); if (eng.vectorStop) eng.vectorStop();
-      LN = { el: el('div', 'lin', wrap), path: [], E: null, M: null, D: null, fresh: fresh || null }; LN.body = el('div', 'lin-body', LN.el); lnTouch(LN.el);
+      LN = { el: el('div', 'lin', wrap), path: [], E: null, M: null, D: null, fresh: fresh || null }; LN.nav = el('div', 'lin-nav', LN.el); LN.nav.setAttribute('role', 'navigation'); LN.nav.setAttribute('aria-label', 'Where this card is'); LN.body = el('div', 'lin-body', LN.el); lnTouch(LN.el);
       if (pk) { var T = lnModel(); pk = T.tb[pk] || pk; if (T.N[pk]) path = lnPathTo(pk); }
       LN.path = Array.isArray(path) ? path.slice() : lnNear();
       host.classList.add('lineage'); lnPillOff(); if (hooks.lineage) hooks.lineage(true); if (hooks.view) hooks.view({ z: lnP().z, r: 0 }); drawBtns(); lnRender(true);
     }
     function lnClose() {
-      if (!LN) return; lnEditEnd(); cancelAnimationFrame(lnRaf); lnPopEnd(); LN.el.remove(); LN = null; lnPics = {}; lnQ = []; delete view.lg; host.classList.remove('lineage'); if (hooks.lineage) hooks.lineage(false); layout(); applyView(); drawBtns();
+      if (!LN) return; lnEditEnd(); cancelAnimationFrame(lnRaf); lnPopEnd(); LN.el.remove(); LN = null; lnPics = {}; lnQ = []; delete view.lg; host.classList.remove('lineage'); if (hooks.lineage) hooks.lineage(false); lnWatch(); layout(); applyView(); drawBtns();
     }
     function lnCanvas(id) { // to the page, at this card, with a way back
       var T = lnModel(), n = T.N[id] || null, r = n && n.r, path = LN.path.slice(), abs = {}; eng.artboards().forEach(function (a) { abs[a.id] = 1; });
       lnClose(); lnBack = { path: path, abs: abs };
       if (r) { var w = Math.max(r.w + 2 * Math.max(24, Math.min(80, r.w * 0.12)), host.clientWidth / 1.7), h = r.h + 60; fitRect({ x: r.x + r.w / 2 - w / 2, y: r.y + r.h / 2 - h / 2, w: w, h: h }, true); } // (a small card: not blown up)
-      lnPill = el('button', 'qn-linpill', host); lnPill.type = 'button'; lnPill.innerHTML = lnSvg(LNI.back, 18) + '<span>Lineage</span>'; lnPill.setAttribute('aria-label', 'Back to Lineage');
+      lnPill = el('button', 'qn-linpill', host); lnPill.type = 'button'; lnPill.innerHTML = lnSvg(LNI.back, 18) + '<span>Nest</span>'; lnPill.setAttribute('aria-label', 'Back to Nest');
       lnPill.addEventListener('pointerdown', function (e) { e.stopPropagation(); }); lnPill.addEventListener('click', lnReturn);
-      lnMk = el('button', 'qn-linpill mk hidden', host); lnMk.type = 'button'; lnMk.textContent = 'Make a card'; lnMk.title = 'An artboard round what is picked: in Lineage it is a card of its own';
+      lnMk = el('button', 'qn-linpill mk hidden', host); lnMk.type = 'button'; lnMk.textContent = 'Make a card'; lnMk.title = 'An artboard round what is picked: in Nest it is a card of its own';
       lnMk.addEventListener('pointerdown', function (e) { e.stopPropagation(); }); lnMk.addEventListener('click', function () { eng.linMake(); }); lnPillAt();
     }
     function lnPillAt() { // under the top row, clear of the tools
@@ -2397,14 +2665,15 @@
       var b = lnBack || {}, made = eng.artboards().filter(function (a) { return !(b.abs || {})[a.id]; }).pop(); lnBack = null; select(null); // an artboard or paper made meanwhile: it is the card in hand, marked New
       lnOpen(b.path, made ? made.id : null); if (made && LN) { LN.path = lnPathTo(made.id); lnRender(true); }
     }
-    function lnMenu() { // the list the Scroll / Free / Lineage button opens
+    function lnMenu() { // the list the Scroll / Free / Nest button opens
       if (lnMenuEl) { lnMenuOff(); return; }
       var cur = LN ? 'lin' : scrollMode() ? 'scroll' : 'free', m = lnMenuEl = el('div', 'lin-menu', document.body), P = lnP(); m.setAttribute('role', 'menu');
-      m.innerHTML = [['free', 'Free canvas'], ['scroll', 'Scroll'], ['lin', 'Lineage']].map(function (q) { return '<button type="button" role="menuitemradio" data-m="' + q[0] + '" aria-checked="' + (q[0] === cur) + '">' + lnSvg(LNI[q[0]]) + q[1] + '</button>'; }).join('') +
-        (LN ? '<div class="lk" role="group" aria-label="How Lineage looks">' + [['cards', lnWide() ? 'Columns' : 'Cards'], ['slide', 'Slide']].map(function (q) { return '<button type="button" data-k="' + q[0] + '" aria-pressed="' + (P.look === q[0]) + '">' + q[1] + '</button>'; }).join('') + '</div>' : '');
+      m.innerHTML = [['free', 'Free canvas'], ['scroll', 'Scroll'], ['lin', 'Nest']].map(function (q) { return '<button type="button" role="menuitemradio" data-m="' + q[0] + '" aria-checked="' + (q[0] === cur) + '">' + lnSvg(LNI[q[0]]) + q[1] + '</button>'; }).join('') +
+        (LN ? '<div class="lk" role="group" aria-label="How Nest looks">' + [['cards', lnWide() ? 'Columns' : 'Cards'], ['slide', 'Slide']].map(function (q) { return '<button type="button" data-k="' + q[0] + '" aria-pressed="' + (P.look === q[0]) + '">' + q[1] + '</button>'; }).join('') + '</div>' + (lnWide() ? '' : '<div class="lk" role="group" aria-label="Where its bar sits">' + [['top', 'Bar on top'], ['low', 'Bar below']].map(function (q) { return '<button type="button" data-nv="' + q[0] + '" aria-pressed="' + (P.nav === q[0]) + '">' + q[1] + '</button>'; }).join('') + '</div>') : '');
       var r = scrollBtn.getBoundingClientRect(); m.style.left = Math.max(8, Math.min(innerWidth - m.offsetWidth - 8, r.left + r.width / 2 - m.offsetWidth / 2)) + 'px'; m.style.bottom = (innerHeight - r.top + 8) + 'px'; scrollBtn.setAttribute('aria-expanded', 'true');
       m.addEventListener('click', function (e) {
         var b = e.target.closest('button'); if (!b) return; lnMenuOff();
+        if (b.dataset.nv) { lnP({ nav: b.dataset.nv }); lnEditEnd(); lnRender(true); return; }
         if (b.dataset.k) { lnP({ look: b.dataset.k }); lnEditEnd(); lnRender(true); return; }
         var v = b.dataset.m; if (v === 'lin') { if (!LN) { var bk = lnBack; lnBack = null; lnOpen(bk && bk.path); } return; }
         if (LN) lnClose(); lnPillOff(); lnBack = null; if (scrollMode() !== (v === 'scroll')) toggleMode();
@@ -2800,7 +3069,7 @@
     self.showRect = function (b) { fitRect(b, false); }; // a part of the page, filling the screen
     self.setPage = function (page) { note.page = page || ''; setPage(note.page); };
     self.destroy = function () {
-      if (LN) { lnEditEnd(); cancelAnimationFrame(lnRaf); LN.el.remove(); LN = null; if (hooks.lineage) hooks.lineage(false); } lnMenuOff(); lnPillOff();
+      if (LN) { lnEditEnd(); cancelAnimationFrame(lnRaf); LN.el.remove(); LN = null; if (hooks.lineage) hooks.lineage(false); } lnWatch(); lnMenuOff(); lnPillOff();
       flushAll();
       dropEditors();
       if (head) { if (headRO) headRO.disconnect(); head.classList.remove('in-page'); head.style.width = head.style.top = ''; wrap.insertBefore(head, host); }
