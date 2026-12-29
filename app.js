@@ -1297,6 +1297,7 @@
       var k = devClass(); if (!v) return PREF.mapBox && PREF.mapBox[k]; PREF.mapBox = PREF.mapBox || {}; PREF.mapBox[k] = Object.assign(PREF.mapBox[k] || {}, v); savePref();
     },
     // (3.84) Lineage: its choices, kept on this device (look, how a card is added, the last kind, the size of the words); the tools step aside while it is on.
+    tidyPref: function (v) { if (v) { PREF.tidy = Object.assign(PREF.tidy || {}, v); savePref(); } return PREF.tidy || null; }, // (3.88, #300) the way last used, the shades
     linPref: function (v) { if (v) { PREF.lineage = Object.assign(PREF.lineage || {}, v); savePref(); } return PREF.lineage || null; },
     lineage: function (on) {
       if (on) { closeMenu(); closeViewMenu(); $('pop').classList.add('hidden'); showFmt(false); if (window.QNUsage) QNUsage.act('lineage'); }
@@ -1338,7 +1339,7 @@
   };
   // (3.33, #90) While a pen line or a moved thing passes under a button, a tab, the tool rail or another floating
   // control, that control fades out; it comes back a moment after the pen or finger lifts.
-  var DODGE = '#topChrome .bar > :not(.spacer), #tabBar, #tools .tool-row, #tools .tool-opts:not(.shv), #tools .shelf, #menuFab, #viewCtl, #toolQuick, #penQuick, .qn-map:not(.full), .qn-modebtn, .qn-scrollbtn, .qn-linpill, .tl-wheel, .tl-puck, .tl-corner, .tl-pal, #fbSlotNote';
+  var DODGE = '#topChrome .bar > :not(.spacer), #tabBar, #tools .tool-row, #tools .tool-opts:not(.shv), #tools .shelf, #menuFab, #viewCtl, #toolQuick, #penQuick, .qn-map:not(.full), .qn-modebtn, .qn-scrollbtn, .qn-tidybtn, .qn-linpill, .tl-wheel, .tl-puck, .tl-corner, .tl-pal, #fbSlotNote';
   var dodged = [], dodgeT = 0, dodgeLast = 0, dodgeRects = null;
   function uiDodge(x, y) {
     if (x == null) {
@@ -3655,7 +3656,7 @@
     shIn(PK, function () {
       var t = 'pick', ord = shOrder(t), p = SH.els[0].getBoundingClientRect(), R = shRoom(), W = R.W, keep = SH.keep, up = p.top + p.height / 2 < (T.t + T.b) / 2, dir = up ? 'u' : 'd', hi = 8, lo = R.lo; SH.keep = null; SH.home = {};
       if (p.top < R.hi + 60) hi = 8;
-      var obs = []; [].forEach.call(document.querySelectorAll('#topChrome .bar, #tabBar, #tools .tl-wstop, #tools:not(.hidden) .tool-row, #tools .tl-wscol, #tools .tl-wslayers, #tools.opts #penOpts .shelf, #menuFab, #viewCtl, .qn-modebtn, .qn-scrollbtn'), function (e) { var r = mvShown(e); if (r && r.width) obs.push(r); }); // (3.85) Free and Map too
+      var obs = []; [].forEach.call(document.querySelectorAll('#topChrome .bar, #tabBar, #tools .tl-wstop, #tools:not(.hidden) .tool-row, #tools .tl-wscol, #tools .tl-wslayers, #tools.opts #penOpts .shelf, #menuFab, #viewCtl, .qn-modebtn, .qn-scrollbtn, .qn-tidybtn'), function (e) { var r = mvShown(e); if (r && r.width) obs.push(r); }); // (3.85) Free and Map too
       function cover(x, y, w, h, r, g) { g = g || 0; return Math.max(0, Math.min(x + w, r.right + g) - Math.max(x, r.left - g)) * Math.max(0, Math.min(y + h, r.bottom + g) - Math.max(y, r.top - g)); }
       var thing = { left: T.l, right: T.r, top: T.t - 4, bottom: T.b + 10 }, fx = function (x, w) { return Math.max(lane[0], Math.min(lane[1] - w, x)); };
       var mine = []; shShown(t).forEach(function (i) {
@@ -4539,7 +4540,7 @@
     var m = it.m, W = innerWidth, H = innerHeight, others = [];
     mvItems().forEach(function (o) { if (o.m !== m && !m.contains(o.m) && !o.m.contains(m)) { var r = mvShown(o.m); if (r) others.push(r); } });
     ['menuFab', 'topChrome', 'tabBar', 'viewCtl'].forEach(function (id) { var e = $(id), r = e && mvShown(e); if (r && r.height < H / 2) others.push(r); });
-    [].forEach.call(document.querySelectorAll('.qn-modebtn, .qn-scrollbtn'), function (e) { var r = mvShown(e); if (r) others.push(r); });
+    [].forEach.call(document.querySelectorAll('.qn-modebtn, .qn-scrollbtn, .qn-tidybtn'), function (e) { var r = mvShown(e); if (r) others.push(r); });
     for (var pass = 0; pass < 4; pass++) {
       var r = m.getBoundingClientRect(), hit = others.filter(function (o) { return r.left < o.right && r.right > o.left && r.top < o.bottom && r.bottom > o.top; })[0];
       if (!hit) return;
@@ -7475,6 +7476,8 @@
   var A = 'var(--accent)', Y = '#f2c94c', INKC = 'var(--ink)', MUT = 'var(--muted)', SOFT = 'var(--accent-soft)', SURF = 'var(--surface)', RULE = 'var(--rule)';
   function art(inner) { return '<svg viewBox="0 0 240 140" class="wn-art" aria-hidden="true">' + inner + '</svg>'; }
   var SLIDES = [
+    { t: 'Tidy the page, and a map you can read', d: 'The new button beside ••• puts a cluttered page in order. Boxes: everything side by side inside its artboard. Columns: each big artboard a column, top to bottom. Cards stay as they are, artboards fit what is in them, and Undo brings it all back. Each level has its own shade and size of name. In Nest, the map on the full screen now shows where a card is and what it says while you move over it; switch to Columns to go level by level.',
+      a: art('<rect x="14" y="14" width="100" height="112" rx="8" fill="' + SURF + '" stroke="' + RULE + '" stroke-width="2"/><rect x="24" y="26" width="80" height="58" rx="5" fill="' + SOFT + '" stroke="' + MUT + '" stroke-width="2"/><rect x="32" y="36" width="28" height="18" rx="3" fill="' + Y + '"/><rect x="67" y="36" width="28" height="18" rx="3" fill="' + Y + '"/><rect x="32" y="60" width="28" height="18" rx="3" fill="' + Y + '"/><rect x="24" y="94" width="36" height="22" rx="4" fill="none" stroke="' + MUT + '" stroke-width="2"/><rect x="67" y="94" width="36" height="22" rx="4" fill="' + Y + '"/><rect x="130" y="14" width="96" height="112" rx="8" fill="' + SURF + '" stroke="' + RULE + '" stroke-width="2"/><path d="M162 15v68M194 15v68M131 84h94" stroke="' + RULE + '" stroke-width="2"/><rect x="135" y="22" width="23" height="11" rx="3" fill="' + SOFT + '"/><rect x="135" y="39" width="23" height="11" rx="3" fill="' + RULE + '"/><rect x="167" y="22" width="23" height="11" rx="3" fill="' + RULE + '"/><rect x="167" y="39" width="23" height="11" rx="3" fill="' + SOFT + '"/><rect x="199" y="22" width="23" height="11" rx="3" fill="' + A + '"/><path d="M140 98h60M140 108h76M140 118h44" stroke="' + INKC + '" stroke-width="2.4" stroke-linecap="round"/>') },
     { t: 'Typing in Nest stays in view', d: 'When the keyboard comes up in Nest, the card you are typing in scrolls so the line stays above it and above the formatting bar. A tap on empty space now takes nothing in hand: the frame and the three + go, and a tap on a card picks it again. The Slide look is put away while a better one is made; Nest shows its cards.',
       a: art('<rect x="70" y="8" width="100" height="124" rx="10" fill="' + SURF + '" stroke="' + RULE + '" stroke-width="2"/><rect x="80" y="20" width="80" height="20" rx="5" fill="none" stroke="' + MUT + '" stroke-width="2"/><rect x="80" y="48" width="80" height="34" rx="5" fill="' + SOFT + '" stroke="' + A + '" stroke-width="2.4"/><path d="M90 60h52M90 70h30M124 65v10" stroke="' + INKC + '" stroke-width="2.4" stroke-linecap="round"/><rect x="76" y="92" width="88" height="34" rx="6" fill="' + RULE + '"/><path d="M84 101h72M84 109h72M100 118h40" stroke="' + SURF + '" stroke-width="4" stroke-linecap="round" stroke-dasharray="5 5"/>') },
     { t: 'Nest keeps the page tidy, and the map follows your card', d: 'When a card or an artboard gets bigger in Nest, what is below and beside it on the page moves along, so nothing slides over its neighbour. Undo brings it all back. The map in Nest now marks the card you are on: drag the mark, and Nest shows each card you pass. In View only, Exit sits in the top right corner; drag it to the left one if you like.',
