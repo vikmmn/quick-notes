@@ -98,6 +98,19 @@ It asks Google only for the files it makes (`drive.file`), never the rest of Dri
     level moves down by the same amount (or to the right), with its drawings, and the artboards around it grow. What lay over it before
     stays, and so do locked things (`lnRoom` in canvas.js).
   - (3.87.1, #301) The map marks the card in hand. Drag the mark: Nest shows the nearest card as you go; Back returns to where you began.
+  - (3.88, #301) On the full screen the map in Nest shows the parents of a card on top and the card itself below (at the side on a
+    wide screen) while a finger moves over the page: a tap or a drag picks, Open or a second tap goes there. Its switch: Page, or
+    Columns, one list for each level (arrow keys work in both). The way last used is kept on the device (`PREF.lineage.map`). Outside
+    Nest the full-screen map is as before.
+- Tidy (3.88, #300): the button beside •••, on a page with at least two things to put in order. **Boxes**: what is in an artboard sits
+  in it side by side in rows. **Columns**: each top artboard is a column, read top to bottom; loose cards before and after them stand
+  in rows of their own. Only places change, and an artboard takes the size of what is in it; what is in what, connectors and the order
+  of the cards in Nest stay. One step for Undo. A card moves with the lines drawn on it; a drawing from card to card holds them
+  together; linked cards stand beside (Columns: under) the card they hang on. Left as they are: locked things, and what is on an
+  artboard with a background or of a ready size (a slide, a web page: moved whole). In canvas.js: "Tidy".
+- (3.88, #300) On a page with things inside artboards each level has a shade of its own, and names get smaller level by level; far out,
+  the names Sticky and Card, and names with no room, step aside. Only on screen: nothing in the note, not in exports. The Tidy card has
+  a switch for the shades (`PREF.tidy`).
 - Make a card (3.84), on the bar of picked things: an artboard round exactly what is picked.
 - (3.87) **Shadow and Soft edge** (Select, shelf 2 of what is picked; for lines, shapes, fills, Text art, pictures and combined shapes):
   a shadow with colour, strength, softness, distance and direction, and a blur of the thing itself. While a shadow is on, handles on

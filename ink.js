@@ -3131,6 +3131,17 @@
     function abPut(list) { var h = abHost(); if (list.length) h._ab = list; else delete h._ab; }
     function abGet(id) { var l = abList(); for (var i = 0; i < l.length; i++) if (l[i].id === id) return l[i]; return null; }
     function abWith(a, ch) { var c = {}, k; for (k in a) if (has(a, k)) c[k] = a[k]; for (k in ch) { if (ch[k] == null) delete c[k]; else c[k] = ch[k]; } return c; }
+    // (3.88, #300) How deep each artboard lies: 1 at the top of the page. Any nesting on the page at all: its levels are told apart.
+    var abLvOf = null, abLvs = {}, abNest = false;
+    function abLevels() {
+      var L = abList(); if (L === abLvOf) return abLvs; abLvOf = L; var m = abMap(), o = {}; abNest = false;
+      function lv(a, n) { if (o[a.id]) return o[a.id]; var p = a.p && m[a.p]; if (p) abNest = true; return (o[a.id] = p && n < 60 ? lv(p, n + 1) + 1 : 1); }
+      L.forEach(function (a) { lv(a, 0); }); return (abLvs = o);
+    }
+    function abHasIn() { abLevels(); if (abNest) return true; var m = null; return !!(BX && BX.list) && abList().length > 0 && BX.list().some(function (b) { return b.ab && (m = m || abMap())[b.ab]; }); }
+    function abShades() { // the artboards that get their level's shade: not paper, none with a background, none on one
+      if (!abHasIn()) return []; var m = abMap(), lv = abLevels(); return abList().filter(function (a) { for (var x = a, n = 0; x && n++ < 60; x = x.p && m[x.p]) if (bgOk(x.bg)) return false; return !a.tb; }).sort(function (a, b) { return lv[a.id] - lv[b.id]; });
+    }
     function abTool() { return tool === 'artboard' || tool === 'lasso'; } // (3.63) an artboard picked in Select shows its handles and bar too
     function abNm(a) { return a.n || (a.st ? PAPER_NM[a.st] || 'Paper' : 'Artboard'); }
     function abMap() { var m = {}; abList().forEach(function (a) { m[a.id] = a; }); return m; }
@@ -3395,7 +3406,7 @@
     }
     function abLabels() { // the name labels, the same size on screen at any zoom; kept and changed in place (one being dragged keeps the pointer)
       if (!abHostEl) return;
-      var k = 1 / Math.max(0.02, Z()), have = {}, kids = abHostEl.children, i, labs = [];
+      var z = Math.max(0.02, Z()), k = 1 / z, have = {}, kids = abHostEl.children, i, labs = [], lvs = abLevels(), nest = abHasIn();
       for (i = 0; i < kids.length; i++) have[kids[i].dataset.ab] = kids[i];
       abList().forEach(function (a) {
         var r = abLive(a), e = have[a.id], nm = abNm(a), on = a.id === abSel && abTool();
@@ -3403,20 +3414,26 @@
         if (!e) { e = document.createElement('button'); e.type = 'button'; e.className = 'ab-label'; e.dataset.ab = a.id; abHostEl.appendChild(e); }
         if (e._nm !== nm) { if (!e.firstChild) e.appendChild(document.createElement('span')); e.firstChild.textContent = nm; e.title = nm + ': hold and drag to move it with everything on it'; e._nm = nm; e._w = 0; }
         if (e.classList.contains('on') !== on) e.classList.toggle('on', on);
-        labs.push({ e: e, x: r.x + M, y: r.y + M, area: r.w * r.h });
+        // (3.88, #300) in a page with levels: a bigger name for the top ones, a smaller one for each level below, none wider than
+        // its artboard; far out, the names that say nothing (Sticky, Card) and those with no room step aside
+        var lv = nest && !a.tb ? Math.min(3, lvs[a.id]) : 0, mw = nest && !(lv === 1) ? Math.max(24, r.w * z) : lv === 1 ? Math.max(110, r.w * z) : 0, off = nest && !on && (a.tb && !a.n && z < 0.5 || lv > 1 && r.w * z < 34);
+        if (e._lv !== lv) { e.classList.remove('l1', 'l2', 'l3'); if (lv) e.classList.add('l' + lv); e._lv = lv; e._w = 0; }
+        if (!e._w && e._st) { e.removeAttribute('style'); e._st = ''; }
+        labs.push({ e: e, x: r.x + M, y: r.y + M, area: r.w * r.h, mw: mw, off: off, end: lv > 1 && !on ? r.x + M + r.w : 0 });
       });
       // (#265) a name that would cover another moves along to its right; the bigger artboard's stays put
-      labs.forEach(function (l) { if (!l.e._w) l.e._w = l.e.offsetWidth; }); // measured once per name, before any is moved
+      labs.forEach(function (l) { if (!l.e._w) l.e._w = l.e.offsetWidth; l.w = l.mw ? Math.min(l.e._w, l.mw) : l.e._w; }); // measured once per name, before any is moved
       labs.sort(function (a, b) { return b.area - a.area; });
       labs.forEach(function (l, n) {
         for (var moved = true, t = 0; moved && t < 20; t++) {
           moved = false;
           for (var j = 0; j < n; j++) {
-            var q = labs[j];
-            if (Math.abs(q.y - l.y) < 22 * k && l.x < q.x + q.e._w * k && l.x + l.e._w * k > q.x) { l.x = q.x + (q.e._w + 4) * k; moved = true; }
+            var q = labs[j]; if (q.off || l.off) continue;
+            if (Math.abs(q.y - l.y) < (l.end ? 20 : 22) * k && l.x < q.x + q.w * k && l.x + l.w * k > q.x) { l.x = q.x + (q.w + 4) * k; moved = true; }
           }
         }
-        var st = 'left:' + l.x.toFixed(1) + 'px;top:' + l.y.toFixed(1) + 'px;transform:scale(' + k.toFixed(4) + ') translateY(-100%)';
+        if (l.end && l.x + 24 * k > l.end) l.off = true; // no room left over its own artboard
+        var st = 'left:' + l.x.toFixed(1) + 'px;top:' + l.y.toFixed(1) + 'px;transform:scale(' + k.toFixed(4) + ') translateY(-100%)' + (l.w < l.e._w ? ';max-width:' + l.w.toFixed(0) + 'px' : '') + (l.off ? ';visibility:hidden' : '');
         if (l.e._st !== st) { l.e.setAttribute('style', st); l.e._st = st; }
       });
       Object.keys(have).forEach(function (id) { if (!(abLab && abLab.el === have[id])) have[id].remove(); });
@@ -3427,7 +3444,8 @@
     var abBgLast = '';
     function abBgs() {
       var L = abBgList(layers).map(function (a) { var r = abLive(a); return { r: r, bg: a.bg }; }); // (moved or sized just now: where it is drawn)
-      var h = L.map(function (q) { return '<div style="left:' + (q.r.x + M).toFixed(1) + 'px;top:' + (q.r.y + M).toFixed(1) + 'px;width:' + q.r.w.toFixed(1) + 'px;height:' + q.r.h.toFixed(1) + 'px;background:' + bgCss(q.bg) + '"></div>'; }).join('');
+      var h = L.map(function (q) { return '<div style="left:' + (q.r.x + M).toFixed(1) + 'px;top:' + (q.r.y + M).toFixed(1) + 'px;width:' + q.r.w.toFixed(1) + 'px;height:' + q.r.h.toFixed(1) + 'px;background:' + bgCss(q.bg) + '"></div>'; }).join('') +
+        abShades().map(function (a) { var r = abLive(a); return '<div class="sh" style="left:' + (r.x + M).toFixed(1) + 'px;top:' + (r.y + M).toFixed(1) + 'px;width:' + r.w.toFixed(1) + 'px;height:' + r.h.toFixed(1) + 'px"></div>'; }).join(''); // (3.88) one shade over the other: each level a little darker
       if (h !== abBgLast) { abBgEl.innerHTML = h; abBgLast = h; }
       var on = Object.keys(INKAB).length; if ((on || inkBx) && BX && BX.dark) { var bk = BX.list().filter(function (b) { return b.ab && INKAB[b.ab]; }).map(function (b) { return b.id; }); if (bk.join() !== inkBx) { inkBx = bk.join(); BX.dark(bk); } } // text boxes on one
     }
@@ -3563,6 +3581,7 @@
       return false;
     }
     self.artboards = function () { return abList().map(function (a) { var r = abR(a); return { id: a.id, n: abNm(a), x: r.x, y: r.y, w: r.w, h: r.h, paper: a.st || '', named: !!a.n, bg: bgOk(a.bg) ? a.bg : null }; }); };
+    self.abShaded = function () { return abShades().map(function (a) { return { x: a.x, y: a.y, w: a.w, h: a.h }; }); };
     self.abSelect = function (id) { abSel = abGet(id) ? id : null; drawUi(); };
     self.abRename = function (id, n) { n = String(n || '').replace(/\s+/g, ' ').trim().slice(0, 60); if (!n || !abGet(id)) return; abPut(abList().map(function (a) { return a.id === id ? abWith(a, { n: n }) : a; })); drawUi(); commit(); };
     self.abDelete = function (id, all, quiet, hold) { // hold (3.86): one of several, linDone draws and saves once
@@ -3631,6 +3650,11 @@
       layers.forEach(function (l) { if (l.vis === false) return; l.items.forEach(function (it) { out.push({ it: it, id: it.id, ab: it.ab && mp[it.ab] ? it.ab : null, card: it.t === 'i' && !it.g && !it.mi && !it.mh, lock: !!(l.lock || it.lk), r: itemBox(it) }); }); });
       return out;
     };
+    self.linAll = function () { // (3.88) for Tidy: every drawing item, hidden and locked ones too
+      var mp = abMap(), out = [];
+      layers.forEach(function (l) { l.items.forEach(function (it) { out.push({ it: it, id: it.id, ab: it.ab && mp[it.ab] ? it.ab : null, vis: l.vis !== false && !it.mh, lock: !!(l.lock || /s/.test(it.lk || '')), r: itemBox(it) }); }); });
+      return out;
+    };
     self.linWith = function (id) { return abMembers(id); };
     self.linGroup = function (g) { var out = []; layers.forEach(function (l) { l.items.forEach(function (it) { if (it.g === g) out.push(it); }); }); return out; };
     self.linBounds = function (items) { return unionBox(items); };
@@ -3639,6 +3663,12 @@
       if (mv.size) layers.forEach(function (l) { for (var i = 0; i < l.items.length; i++) if (mv.has(l.items[i])) { var c = abShifted(l.items[i], dx, dy); l.items[i] = c; staleItems.add(c); } });
       (abs || []).forEach(function (x) { ids[x] = 1; });
       if (abs && abs.length) abPut(abList().map(function (a) { return ids[a.id] ? abWith(a, { x: r1(a.x + dx), y: r1(a.y + dy) }) : a; }));
+    };
+    self.linShiftAll = function (G) { // (3.88) many moves at once: [{ d: [dx, dy], it: items, ab: artboards }]
+      var mv = new Map(), ids = {};
+      G.forEach(function (g) { g.it.forEach(function (it) { mv.set(it, g.d); }); g.ab.forEach(function (x) { ids[x] = g.d; }); });
+      if (mv.size) layers.forEach(function (l) { for (var i = 0; i < l.items.length; i++) { var d = mv.get(l.items[i]); if (d) { var c = abShifted(l.items[i], d[0], d[1]); l.items[i] = c; staleItems.add(c); } } });
+      abPut(abList().map(function (a) { var d = ids[a.id]; return d ? abWith(a, { x: r1(a.x + d[0]), y: r1(a.y + d[1]) }) : a; }));
     };
     self.linTag = function (items, ab) { var ch = new Map(); items.forEach(function (it) { ch.set(it, ab || null); }); abRetag(ch); };
     self.linSet = function (id, ch) { abPut(abList().map(function (a) { return a.id === id ? abWith(a, ch) : a; })); };
