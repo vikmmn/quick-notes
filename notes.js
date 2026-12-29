@@ -36,6 +36,14 @@
     if (/Mobi|iPhone|Android/i.test(ua)) return 'phone';
     return 'computer';
   }
+  // (3.92, Founder OK 29 Dec) ta: 'c' centre, 'r' right or 'j' justified for the whole box, or, where paragraphs differ, a list
+  // [which paragraph (empty ones not counted), 'c' | 'r' | 'j', a short mark of its words, to find it again after a merge].
+  function taOk(v) {
+    if (typeof v === 'string') return /^[crj]$/.test(v) ? v : null;
+    if (!Array.isArray(v)) return null;
+    v = v.filter(function (q) { return Array.isArray(q) && q[0] >= 0 && /^[crj]$/.test(q[1]); }).map(function (q) { return [q[0] | 0, q[1], String(q[2] || '')]; });
+    return v.length ? v : null;
+  }
   var BOX = /^<!-- qn:box (\{.*\}) -->[ \t]*$/;
 
   function parseLabels(v) {
@@ -72,6 +80,7 @@
         if (o.ls) cur.ls = +o.ls; // (3.28) line spacing of the box
         if (o.ps != null) cur.ps = +o.ps; // (3.28) space after each paragraph, in em
         if (o.tk != null) cur.tk = +o.tk; // (3.34) letter spacing of the box, in em
+        if (o.ta && taOk(o.ta)) cur.ta = taOk(o.ta); // (3.92, Founder OK 29 Dec) how its text is aligned (Markdown can't say it)
         if (o.st) cur.st = String(o.st); // (3.35) paper: 'sticky' | 'card' | 'sheet' | 'kraft'
         if (o.sc) cur.sc = String(o.sc); // its colour
         if (o.h) cur.h = +o.h; // its height (paper keeps its size; plain text grows with what is in it)
@@ -125,7 +134,7 @@
   function hasInk(n) { return !!(n && window.QNInk && window.QNInk.hasInk(n.ink)); }
   function isPlain(n) {
     var b = n.boxes || [];
-    return !hasInk(n) && !(n.links && n.links.length) && b.length === 1 && !b[0].x && !b[0].y && !b[0].w && !b[0].ls && b[0].ps == null && b[0].tk == null && !b[0].st && !b[0].lk;
+    return !hasInk(n) && !(n.links && n.links.length) && b.length === 1 && !b[0].x && !b[0].y && !b[0].w && !b[0].ls && b[0].ps == null && b[0].tk == null && !b[0].ta && !b[0].st && !b[0].lk;
   }
   function readingOrder(boxes) {
     return (boxes || []).slice().sort(function (a, b) { return (a.y - b.y) || (a.x - b.x); });
@@ -147,6 +156,7 @@
       if (b.ls) meta.ls = b.ls;
       if (b.ps != null) meta.ps = b.ps;
       if (b.tk != null) meta.tk = b.tk;
+      if (b.ta) meta.ta = b.ta; // (3.92)
       if (b.st && !tbs[b.id]) { meta.st = b.st; if (b.sc) meta.sc = b.sc; if (b.h) meta.h = Math.round(b.h); } // (3.63) paper's look is kept in its artboard entry
       if (b.ab && !tbs[b.id]) meta.ab = b.ab;
       if (b.z != null) meta.z = b.z;
