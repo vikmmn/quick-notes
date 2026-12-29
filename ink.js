@@ -2766,16 +2766,19 @@
       liveRaf = 0;
       var d = drag; if (!d || !d.stroke) return;
       var it = d.stroke, pts = d.pred && d.pred.length ? it.p.concat(d.pred) : it.p;
+      var mm = G ? G.mirrorMaps() : []; // (3.85) the mirror line: the copies are drawn along
       if (d.svgLive) {
         var g = groupOf(d.layer); if (!g) return;
         if (!d.liveEl) { d.liveEl = document.createElementNS('http://www.w3.org/2000/svg', 'g'); d.liveEl.setAttribute('class', 'ink-livesvg'); g.appendChild(d.liveEl); }
         d.liveEl.innerHTML = itemSvg1(Object.assign({}, it, { id: 'live' + it.id, p: pts.length > 1 ? pts : pts.concat([[pts[0][0] + 0.4, pts[0][1] + 0.4].concat(pts[0].slice(2))]) }));
+        if (mm.length) { var one = d.liveEl.innerHTML; mm.forEach(function (m) { d.liveEl.insertAdjacentHTML('beforeend', '<g transform="matrix(' + m.join(' ') + ')">' + one + '</g>'); }); }
         return;
       }
       if (d.tip) {
         if (d.snap || it.p.length < d.tipN) { lctx.setTransform(1, 0, 0, 1, 0, 0); lctx.clearRect(0, 0, live.width, live.height); d.tipAt = 0; } // a clean shape: stamp it afresh
         d.tipN = it.p.length;
-        d.tipAt = stampTips(d, d.tipAt);
+        var tip0 = d.tipAt; d.tipAt = stampTips(d, tip0);
+        mm.forEach(function (m) { stampTips({ stroke: it, tip: d.tip, m: matMul(d.m, m) }, tip0); });
         live.style.display = '';
         return;
       }
@@ -2788,8 +2791,15 @@
       lctx.closePath();
       lctx.globalAlpha = d.alpha; lctx.fillStyle = d.grain || d.color; lctx.fill();
       if (it.dk) dkPaint(lctx, { dk: it.dk, b: it.b, s: it.s, p: pts }, null, d.color); // (3.49, #176) the shades, as the line is drawn
+      mm.forEach(function (m) { // (3.85)
+        var q = matMul(d.m, m); lctx.setTransform(q[0], q[1], q[2], q[3], q[4], q[5]);
+        lctx.beginPath(); lctx.moveTo(out[0][0], out[0][1]); for (var j = 1; j < out.length; j++) lctx.lineTo(out[j][0], out[j][1]);
+        lctx.closePath(); lctx.globalAlpha = d.alpha; lctx.fillStyle = d.grain || d.color; lctx.fill();
+        if (it.dk) dkPaint(lctx, { dk: it.dk, b: it.b, s: it.s, p: pts }, null, d.color);
+      });
       live.style.display = '';
     }
+    function matMul(a, b) { return [a[0] * b[0] + a[2] * b[1], a[1] * b[0] + a[3] * b[1], a[0] * b[2] + a[2] * b[3], a[1] * b[2] + a[3] * b[3], a[0] * b[4] + a[2] * b[5] + a[4], a[1] * b[4] + a[3] * b[5] + a[5]]; }
     function liveSoon() { if (!liveRaf) liveRaf = requestAnimationFrame(drawLive); }
 
     // ---- (3.38) The page as a picture while it is moved, zoomed or turned ----
@@ -2937,7 +2947,7 @@
         var lp = 'M' + drag.lasso.map(function (q) { return (q[0] + M) + ' ' + (q[1] + M); }).join('L');
         // Drawing a filled shape (like Concepts): the colour fills in as the outline is drawn.
         // With a pattern, the pattern shows as the shape is drawn (before 3.18 only once the pen was lifted).
-        if (drag.fillShape) fillLp = lp + 'Z'; // (3.70, #59/#60) drawn in its own layer (fillPreview)
+        if (drag.fillShape) { fillLp = lp + 'Z'; if (G) G.mirrorMaps().forEach(function (m) { fillLp += 'M' + drag.lasso.map(function (q) { var w = matPt(m, q); return (w[0] + M) + ' ' + (w[1] + M); }).join('L') + 'Z'; }); } // (3.70, #59/#60) drawn in its own layer (fillPreview); (3.85) with its mirror copies
         else h += '<path d="' + lp + '" fill="none" stroke="var(--accent)" stroke-width="' + 1.5 * k + '" stroke-dasharray="' + 5 * k + ' ' + 4 * k + '"/>';
       }
       if (cursor) h += '<circle cx="' + (cursor[0] + M) + '" cy="' + (cursor[1] + M) + '" r="' + cursor[2] + '" fill="none" stroke="var(--muted)" stroke-width="' + k + '" stroke-dasharray="' + 3 * k + ' ' + 3 * k + '"/>';
@@ -2969,6 +2979,8 @@
           h += '<path d="' + maskGeo(ms) + '" transform="translate(' + M + ' ' + M + ')" fill="none" stroke="var(--accent)" stroke-opacity=".75" stroke-width="' + 1.2 * k + '" stroke-dasharray="' + 2 * k + ' ' + 3 * k + '"/>';
         });
       }
+      if (sel && sel.box) h += rcSvg(); // (3.85) corner dots
+      if (G && G.mirror()) h += mirGhost(); // (3.85)
       if (tool === 'curve') h += curveUi();
       if (tool === 'vector') h += vectorUi(); // (3.64)
       h += snapSvg(); // (3.68)
@@ -2977,7 +2989,7 @@
       h = abSvg() + h; // (3.52, #145) artboard edges under the rest of the overlay
       fillPreview(fillLp);
       if (h !== uiLast) { ui.innerHTML = h; uiLast = h; } // (3.44.4, #175) unchanged: not written again (this runs on every frame the view moves)
-      placeBar(); abLabels(); abPlaceBar(); placeNodeBar();
+      placeBar(); abLabels(); abPlaceBar(); placeNodeBar(); mirPlace();
     }
     // (3.48.0, #175) Only when the size really changes: setting the same width again still made the browser lay out every
     // line of the page at the next measurement (after each layer tap, stroke or undo on a busy page).
@@ -3547,6 +3559,77 @@
       if (o.curveInfo) o.curveInfo(st);
       return st;
     }
+    // ---- Mirror (3.85): with the mirror line on (guides.js), what is drawn gets its copies on the other side (or the other three)
+    // in the same undo step. The copies are ordinary lines, shapes and fills. A thing that is its own mirror image gets none.
+    var MIRT = { pen: 1, curve: 1, vector: 1, fill: 1 }, mirBarOn = false;
+    function matPt(m, q) { return [m[0] * q[0] + m[2] * q[1] + m[4], m[1] * q[0] + m[3] * q[1] + m[5]]; }
+    function mirItem(src, m) {
+      var it = JSON.parse(JSON.stringify(src)), map = function (q) { return matPt(m, q); }, rnd = function (v) { return Math.round(v * 1000) / 1000; };
+      it.id = uid(it.t === 'f' ? 'f' : 's'); delete it.cva;
+      if (it.t === 'f') { it.d = src.d.map(function (ring) { return ring.map(function (q) { var w = map(q); return [rnd(w[0]), rnd(w[1])]; }); }); return it; }
+      if (src.cv) {
+        var sh = shOf(src), ns = sh ? shAfter(sh, map) : null;
+        if (ns) { it.sh = ns; it.cv = shCv(ns, src.cv); }
+        else { delete it.sh; it.cv.c = src.cv.c.map(function (q) { var w = map(q); return [rnd(w[0]), rnd(w[1])]; }); delete it.cv._out; }
+        cvApply(it);
+      } else it.p = src.p.map(function (q) { var w = map(q); return [rnd(w[0]), rnd(w[1])].concat(q.slice(2)); });
+      if (src.vs) grFollow(it, src, map);
+      return it;
+    }
+    function mirPts(it) { return it.t === 'f' ? it.d[0] : it.p; }
+    function mirSame(a, b) { // b lies on a (within a page unit): a circle in the middle of the line, a line along it
+      var A = mirPts(a), B = mirPts(b); if (!A || !B || !A.length || !B.length) return false;
+      var n = Math.min(24, B.length), ok = true;
+      for (var i = 0; i < n && ok; i++) {
+        var q = B[Math.floor(i * B.length / n)], best = Infinity;
+        for (var j = 0; j < A.length; j++) { var u = A[j], v = A[j + 1] || (a.t === 'f' ? A[0] : u), dx = v[0] - u[0], dy = v[1] - u[1], l = dx * dx + dy * dy, t = l ? Math.max(0, Math.min(1, ((q[0] - u[0]) * dx + (q[1] - u[1]) * dy) / l)) : 0, d = Math.hypot(q[0] - u[0] - t * dx, q[1] - u[1] - t * dy); if (d < best) best = d; }
+        ok = best < 1;
+      }
+      return ok;
+    }
+    function mirNew(list, quiet) { // the copies of things just drawn; the caller records the undo step (quiet: it draws them too)
+      var mm = G ? G.mirrorMaps() : []; if (!mm.length) return;
+      list.forEach(function (it) {
+        var l = layerOf(it); if (!l) return; var at = l.items.indexOf(it), all = [it];
+        mm.forEach(function (m) { var c = mirItem(it, m); if (all.some(function (x) { return mirSame(x, c) && mirSame(c, x); })) return; all.push(c); invalidate(c); });
+        if (all.length < 2) return;
+        l.items.splice.apply(l.items, [at + 1, 0].concat(all.slice(1)));
+        if (!quiet) { if (at + all.length === l.items.length) all.slice(1).forEach(function (c) { addEl(l, c); }); else render(); }
+      });
+    }
+    function mirCurve() { // a curve of points (B-spline and the like) is finished
+      if (!cedit || !cedit.fresh) return; cedit.fresh = false; var e = byId(cedit.id); if (e && e.it.cv && e.it.cv.c.length >= 2) { flushPatch(); mirNew([e.it]); }
+    }
+    function mirGhost() { // the copies of a path or shape still being drawn, faint
+      var it = null, e = null;
+      if (drag && drag.vec === 'shape' && drag.id) e = byId(drag.id);
+      else if (vedit && vedit.build && vedit.fresh) e = vAct(); else if (cedit && cedit.building && cedit.fresh) e = byId(cedit.id);
+      if (e) it = e.it; var h = '';
+      if (it && it.p && it.p.length > 1) { var g = itemSvg(Object.assign({}, it, { id: 'mir' + it.id })); G.mirrorMaps().forEach(function (m) { h += '<g transform="translate(' + M + ' ' + M + ') matrix(' + m.join(' ') + ')" opacity=".5">' + g + '</g>'; }); }
+      if (drag && drag.curve === 'trace' && drag.pts.length > 1) { var k = 1 / Z(); G.mirrorMaps().forEach(function (m) { h += '<path d="M' + drag.pts.map(function (q) { var w = matPt(m, q); return (w[0] + M).toFixed(1) + ' ' + (w[1] + M).toFixed(1); }).join('L') + '" fill="none" stroke="var(--accent)" stroke-opacity=".6" stroke-width="' + 1.5 * k + '"/>'; }); }
+      return h;
+    }
+    // Its small bar: 2 sides, 4 sides, Off. Under the handle that moves the line; gone as soon as something is drawn.
+    var mirBar = document.createElement('div'); mirBar.className = 'abbar mirbar hidden'; (o.uiHost || stage).appendChild(mirBar);
+    mirBar.innerHTML = '<button type="button" data-mr="2">2 sides</button><button type="button" data-mr="4">4 sides</button><button type="button" data-mr="0">Off</button>';
+    mirBar.addEventListener('pointerdown', function (e) { e.stopPropagation(); });
+    mirBar.addEventListener('click', function (e) { var b = e.target.closest('[data-mr]'); if (b) self.mirrorSet(+b.dataset.mr); });
+    function mirPlace() {
+      var m = G && G.mirror(), on = !!m && (tool === 'guide' || (mirBarOn && !!MIRT[tool])) && !(drag && !drag.guide);
+      if (mirBar.classList.contains('hidden') !== !on) mirBar.classList.toggle('hidden', !on);
+      if (!on) return;
+      [].forEach.call(mirBar.children, function (b) { if (b.dataset.mr !== '0') { var v = String(+b.dataset.mr === m.n); if (b.getAttribute('aria-pressed') !== v) b.setAttribute('aria-pressed', v); } });
+      var q = G.mirrorFoot(1 / Z()), s = o.toScreen(q[0], q[1]), hst = o.uiHost || stage, W = hst.clientWidth, H = hst.clientHeight, bw = mirBar.offsetWidth, bh = mirBar.offsetHeight, y = s[1] + 20;
+      if (y + bh > H - 70) y = s[1] - 20 - bh;
+      mirBar.style.left = Math.round(Math.max(8, Math.min(W - bw - 8, s[0] - bw / 2))) + 'px'; mirBar.style.top = Math.round(Math.max(8, Math.min(H - bh - 8, y))) + 'px';
+    }
+    self.mirrorSet = function (n) { // 0 off, 2 or 4 sides; no number: on or off
+      if (!G) return; if (vedit && vedit.build) vFinish(); if (cedit && cedit.building) cFinishBuild();
+      if (n == null) n = G.mirror() ? 0 : 2;
+      G.mirrorSet((o.center ? o.center() : [200, 200, 0]).slice(), n); mirBarOn = !!n; drawUi(); if (o.mirrorInfo) o.mirrorInfo();
+    };
+    self.mirrorState = function () { var m = G && G.mirror(); return m ? m.n : 0; };
+    self.mirrorAt = function (p) { return !!(G && MIRT[tool] && G.mirrorHit(p, 1 / Z(), false)); };
     function curveEnd() { // stop editing; a curve still being placed with one point is dropped
       var e = cedit && byId(cedit.id); cedit = null;
       if (e && e.it.cv && e.it.cv.c.length < 2) { dropE(e); render(); commit(); }
@@ -3595,7 +3678,7 @@
       var k = K, nc = { k: k, c: [[p[0], p[1]]] };
       if (k === 'nurbs' || k === 'tspline') nc.w = [1];
       var it = newCurve(nc); if (vk) vLookNew(it); L.items.push(it); addEl(L, it);
-      cedit = { id: it.id, pi: 0, building: true, ends: [], picks: [] };
+      cedit = { id: it.id, pi: 0, building: true, fresh: true, ends: [], picks: [] };
       drag = { curve: 'pt', id: it.id, i: 0, start: p, last: p, far: false, adding: true };
       curveInfo(); drawUi(); return true;
     }
@@ -3623,6 +3706,7 @@
       if (d.curve === 'finish' || d.curve === 'close') {
         if (e && d.curve === 'close') { var cl = CV().close(e.it.cv); if (cl) { var t0 = own(e.it); t0.cv = cl; cvRedraw(t0); } }
         if (cedit) { cedit.building = false; cedit.pi = -1; cedit.ends = []; }
+        mirCurve();
         if (e && e.it.cv.c.length < 2) curveEnd(); else { flushPatch(); commit(); }
         if (tool === 'vector') cedit = null; // (3.67) the Vector tool's Curve lets go of a finished curve: the next tap starts another (Nodes edits it)
         curveInfo(); drawUi(); return;
@@ -3634,7 +3718,7 @@
         var bx = boundsOfPts(pts), closed = Math.hypot(pts[0][0] - pts[pts.length - 1][0], pts[0][1] - pts[pts.length - 1][1]) < Math.max(14 / Z(), 0.08 * Math.hypot(bx.w, bx.h));
         var it = newCurve(CV().fit(pts, d.k || opt.curve.k || 'bspline', Math.max(cvTol(), widthOf({ b: opt.pen.b, s: opt.pen.s }) * 0.12), closed));
         if (d.vk) vLookNew(it); // (3.67) the Vector tool's settings for new ones
-        d.layer.items.push(it); addEl(d.layer, it); cedit = d.vk ? null : { id: it.id, pi: -1, ends: [], picks: [] };
+        d.layer.items.push(it); addEl(d.layer, it); mirNew([it]); cedit = d.vk ? null : { id: it.id, pi: -1, ends: [], picks: [] };
         commit(); curveInfo(); drawUi(); return;
       }
       if (d.curve === 'ins') {
@@ -3661,7 +3745,7 @@
     // The buttons in the Curve tool's card and quick panel.
     self.curveAct = function (a, v) {
       var e = cedit && byId(cedit.id);
-      if (a === 'done') { if (cedit && cedit.building && e && e.it.cv.c.length >= 2) { cedit.building = false; cedit.pi = -1; commit(); curveInfo(); drawUi(); return; } curveEnd(); return; }
+      if (a === 'done') { if (cedit && cedit.building && e && e.it.cv.c.length >= 2) { cedit.building = false; cedit.pi = -1; mirCurve(); commit(); curveInfo(); drawUi(); return; } curveEnd(); return; }
       if (!e) return curveInfo();
       var it = e.it, cv = it.cv, t;
       if (a === 'kind') { // the same curve as another kind
@@ -3673,7 +3757,7 @@
         cedit.pi = -1; cedit.ends = []; cvRedraw(t, true); flushPatch(); commit(); curveInfo(); drawUi(); return;
       }
       if (a === 'del') { if (cedit.pi < 0) return o.notice('Tap a point first.'); t = own(it); if (!CV().removePt(t.cv, cedit.pi)) return o.notice(cv.k === 'bezier' ? 'Pick an anchor (a round point); a curve keeps at least two.' : 'A curve keeps at least two points.'); cedit.pi = -1; cvRedraw(t); flushPatch(); commit(); }
-      else if (a === 'close') { var cl = CV().close(cv); if (!cl) return o.notice('It needs at least three points to close.'); t = own(it); t.cv = cl; cedit.building = false; cvRedraw(t); flushPatch(); commit(); }
+      else if (a === 'close') { var cl = CV().close(cv); if (!cl) return o.notice('It needs at least three points to close.'); t = own(it); t.cv = cl; cedit.building = false; cvRedraw(t); flushPatch(); mirCurve(); commit(); }
       else if (a === 'break') {
         if (cedit.pi < 0) return o.notice('Tap the point to break at first.');
         var parts = CV().breakAt(cv, cedit.pi); if (!parts) return o.notice('Pick a point between the ends to break there.');
@@ -3895,8 +3979,9 @@
     }
     function vFinish() { // stop placing nodes; a path left with one node goes
       if (!vedit) return;
-      var e = vAct(); vedit.build = false; vedit.out = null; vedit.fromStart = false; vedit.picks = [];
+      var e = vAct(), fr = vedit.build && vedit.fresh; vedit.build = false; vedit.fresh = false; vedit.out = null; vedit.fromStart = false; vedit.picks = [];
       if (e && nodesFor(e.it).n.length < 2) { dropE(e); vedit = null; render(); }
+      else if (e && fr) { flushPatch(); mirNew([e.it]); }
       commit();
     }
     function vEnd() { if (vedit && vedit.build) vFinish(); vedit = null; vInfo(); drawUi(); }
@@ -3910,7 +3995,7 @@
       var e = cAct(); cedit = null;
       if (e && e.it.cv.c.length < 2) { dropE(e); render(); commit(); }
     }
-    function cFinishBuild() { var e = cAct(); if (!e || !cedit.building) return; if (e.it.cv.c.length < 2) { cStop(); return; } cedit.building = false; cedit.pi = -1; cedit.picks = []; commit(); }
+    function cFinishBuild() { var e = cAct(); if (!e || !cedit.building) return; if (e.it.cv.c.length < 2) { cStop(); return; } cedit.building = false; cedit.pi = -1; cedit.picks = []; mirCurve(); commit(); }
     function cPick(k) { cedit.picks = [k]; cedit.pi = k; }
     function cnDown(p, R) { // Nodes on a spline: its control points
       var e = cAct(); if (!e) return false;
@@ -3982,7 +4067,7 @@
         var L = active();
         if (!editable(L)) { o.notice(L.vis ? 'This layer is locked.' : 'This layer is hidden.'); return false; }
         var it = vLookNew(newCurve({ k: 'bezier', c: [[p[0], p[1]]], pa: 1, nt: 'c' })); L.items.push(it); addEl(L, it);
-        vStart(it); vedit.build = true;
+        vStart(it); vedit.build = true; vedit.fresh = true;
         drag = { vec: 'pnode', k: 0, start: p, raw: raw, far: false }; vInfo(); drawUi(); return true;
       }
       // Nodes
@@ -4034,11 +4119,14 @@
       var d = drag, Pt = PT();
       if (d.vec === 'box') { d.cur = p; uiSoon(); return; }
       if (d.vec === 'shape') { // (3.66) the shape follows the drag, from the corner where it started
+        d.last = p;
         p = snapPt(d, p); // (3.68)
         d.cur = p;
         if (!d.far && Math.hypot(p[0] - d.start[0], p[1] - d.start[1]) > 6 / Z()) d.far = true;
         if (!d.far) return;
-        var bx = Math.min(d.start[0], p[0]), by = Math.min(d.start[1], p[1]), bw = Math.max(1, Math.abs(p[0] - d.start[0])), bh = Math.max(1, Math.abs(p[1] - d.start[1]));
+        var W = shHow(d), dx1 = p[0] - d.start[0], dy1 = p[1] - d.start[1]; // (3.85) round, from the middle
+        if (W.rd) { var sd = Math.max(Math.abs(dx1), Math.abs(dy1)); dx1 = dx1 < 0 ? -sd : sd; dy1 = dy1 < 0 ? -sd : sd; }
+        var bx = W.mid ? d.start[0] - Math.abs(dx1) : Math.min(d.start[0], d.start[0] + dx1), by = W.mid ? d.start[1] - Math.abs(dy1) : Math.min(d.start[1], d.start[1] + dy1), bw = Math.max(1, Math.abs(dx1) * (W.mid ? 2 : 1)), bh = Math.max(1, Math.abs(dy1) * (W.mid ? 2 : 1));
         if (!d.id) {
           var L = active();
           if (!editable(L)) { o.notice(L.vis ? 'This layer is locked.' : 'This layer is hidden.'); d.vec = 'none'; return; }
@@ -4086,18 +4174,18 @@
         curveInfo(); drawUi(); return;
       }
       if (d.vec === 'shape') {
-        if (d.far && d.id) { flushPatch(); commit(); vInfo(); drawUi(); return; }
+        if (d.far && d.id) { flushPatch(); var es = byId(d.id); if (es) mirNew([es.it]); commit(); vInfo(); drawUi(); return; }
         if (d.far) return;
         if (d.under) { vStart(d.under); vInfo(); drawUi(); return; }
         if (vedit) { vEnd(); return; }
         var L = active(); if (!editable(L)) { o.notice(L.vis ? 'This layer is locked.' : 'This layer is hidden.'); return; }
-        var it = shNew(vMode(), p[0] - 60, p[1] - 60, 120, 120); L.items.push(it); addEl(L, it); vStart(it); commit(); vInfo(); drawUi(); return; // a tap: one of a standard size
+        var it = shNew(vMode(), p[0] - 60, p[1] - 60, 120, 120); L.items.push(it); addEl(L, it); vStart(it); mirNew([it]); commit(); vInfo(); drawUi(); return; // a tap: one of a standard size
       }
       if (d.vec === 'finish') { vFinish(); vInfo(); drawUi(); return; }
       if (d.vec === 'close') {
         var N = vBuildN(), last = N.length - 1; N[last].o = vedit.out ? vedit.out.slice() : N[last].a.slice();
         var C = Pt.close(N); vedit.out = null; vedit.fromStart = false;
-        if (C) { vWrite(C, true); vedit.build = false; vedit.picks = []; flushPatch(); commit(); o.notice('Closed.'); } else vFinish();
+        if (C) { vWrite(C, true); vedit.build = false; vedit.picks = []; flushPatch(); if (vedit.fresh) { vedit.fresh = false; mirNew([vAct().it]); } commit(); o.notice('Closed.'); } else vFinish();
         vInfo(); drawUi(); return;
       }
       if (d.vec === 'pnode') { flushPatch(); if (s && s.n.length >= 2) commit(); vInfo(); drawUi(); return; }
@@ -4308,7 +4396,7 @@
       if (drag && drag.vec === 'box' && drag.cur) { var bx = Math.min(drag.start[0], drag.cur[0]) + M, by = Math.min(drag.start[1], drag.cur[1]) + M; h += '<rect x="' + bx + '" y="' + by + '" width="' + Math.abs(drag.cur[0] - drag.start[0]) + '" height="' + Math.abs(drag.cur[1] - drag.start[1]) + '" fill="var(--accent)" fill-opacity=".06" stroke="var(--accent)" stroke-width="' + k + '" stroke-dasharray="' + 4 * k + ' ' + 3 * k + '"/>'; }
       if (!s) return h;
       var shv = SHAPE_M[vMode()] && shOf(e.it); // (3.66) a live shape picked with a shape tool: its frame, no nodes
-      if (shv) { var fm = shMap(shv); h += '<path d="M' + [[0, 0], [shv.w, 0], [shv.w, shv.h], [0, shv.h]].map(function (q) { return P(fm(q)); }).join('L') + 'Z" fill="none" stroke="var(--accent)" stroke-width="' + 1.4 * k + '" stroke-dasharray="' + 5 * k + ' ' + 4 * k + '"/>'; return h; }
+      if (shv) { var fm = shMap(shv); h += shLabel() + '<path d="M' + [[0, 0], [shv.w, 0], [shv.w, shv.h], [0, shv.h]].map(function (q) { return P(fm(q)); }).join('L') + 'Z" fill="none" stroke="var(--accent)" stroke-width="' + 1.4 * k + '" stroke-dasharray="' + 5 * k + ' ' + 4 * k + '"/>'; return h; }
       var N = s.n, n = N.length, d = 'M' + P(N[0].a);
       for (var i = 1; i < n; i++) d += 'C' + P(N[i - 1].o) + ' ' + P(N[i].i) + ' ' + P(N[i].a);
       if (s.cl && n > 1) d += 'C' + P(N[n - 1].o) + ' ' + P(N[0].i) + ' ' + P(N[0].a) + 'Z';
@@ -4350,6 +4438,27 @@
       shRound(sh);
       var it = newCurve(shCv(sh)); it.sh = sh; it.vs = JSON.parse(JSON.stringify(vTpl().vs || {})); // shapes always take the exact look
       return it;
+    }
+    // (3.85) Round (as wide as it is high) and From the middle: the two buttons, or, while a shape is being drawn with the pen,
+    // one finger on the page (round) or two (from the middle as well); on a keyboard Shift and Alt.
+    function shHow(d) { var v = opt.vector, m = d.mods || 0; return { rd: !!v.rd || m > 0 || !!d.shift, mid: !!v.mid || m > 1 || !!d.alt }; }
+    self.shapeDrag = function () { return !!(drag && drag.vec === 'shape'); };
+    self.shapeMods = function (n) { // a finger lifted just before the pen still counts
+      var d = drag; if (!d || d.vec !== 'shape') return; clearTimeout(d.modT);
+      var set = function () { if (drag !== d) return; d.mods = n; if (d.cur) vectorMove(d.last || d.cur); };
+      if (n >= (d.mods || 0)) set(); else d.modT = setTimeout(set, 200);
+    };
+    function shLabel() { // the size, under the shape while it is drawn
+      var d = drag; if (!d || d.vec !== 'shape' || !d.far || !d.id) return '';
+      var e = byId(d.id), sh = e && shOf(e.it); if (!sh) return '';
+      var W = shHow(d), k = 1 / Z(), h = '', cx = sh.x + sh.w / 2 + M, cy = sh.y + sh.h / 2 + M, c0 = o.toScreen(cx - M, cy - M)[1], low = Math.max.apply(null, [[0, 0], [sh.w, 0], [sh.w, sh.h], [0, sh.h]].map(function (q) { return o.toScreen(sh.x + q[0], sh.y + q[1])[1] - c0; })); // under its lowest corner, on a turned page too
+      if (W.mid) h += '<path d="M' + (cx - 8 * k) + ' ' + cy + 'h' + 16 * k + 'M' + cx + ' ' + (cy - 8 * k) + 'v' + 16 * k + '" stroke="var(--accent)" stroke-width="' + 2 * k + '" fill="none"/>';
+      return h + tagSvg((W.rd ? 'Round  ' : '') + Math.round(sh.w) + ' × ' + Math.round(sh.h), [cx - M, cy - M], low + 28);
+    }
+    function tagSvg(t, q, dy) { // a small label by a page point, dy screen px below it, straight on a turned page
+      var k = 1 / Z(), w = t.length * 7.4 + 18, r = o.center ? o.center()[2] || 0 : 0;
+      return '<g transform="translate(' + (q[0] + M) + ' ' + (q[1] + M) + ') rotate(' + (r * 180 / Math.PI) + ') scale(' + k + ')"><rect x="' + -w / 2 + '" y="' + (dy - 14) + '" width="' + w + '" height="24" rx="8" fill="var(--accent)"/>' +
+        '<text x="0" y="' + (dy + 2.500) + '" text-anchor="middle" font-size="13" font-weight="600" fill="var(--surface)" style="white-space:pre">' + t + '</text></g>';
     }
     function shPut(it, sh) { var t = own(it); shRound(sh); t.sh = sh; t.cv = shCv(sh, t.cv); delete t.cva; cvApply(t); invalidate(t); patch([t]); return t; }
     function geoBox(items, boxes) { // the outline's own extent (lines without their width): what X, Y, W and H say
@@ -4410,7 +4519,7 @@
       else if (k === 'pp') { if (PROF[v]) vs.pp = PROF[v].slice(); else delete vs.pp; }
       else if (k === 'p0' || k === 'p1' || k === 'p2') { vs.pp = Array.isArray(vs.pp) ? vs.pp.slice() : [1, 1, 1]; vs.pp[+k[1]] = Math.max(0, Math.min(1, +v / 100)); }
       else if (k === 'fn') { if (v === '1') { if (!vs.fc) vs.fc = opt.fill.c && opt.fill.c !== 'ink' ? opt.fill.c : '#f2c94c'; } else { delete vs.fc; delete vs.fo; } }
-      else if (k === 'fc') vs.fc = v;
+      else if (k === 'fc') { vs.fc = v; if (grOk(vs.fg)) { vs.fg = JSON.parse(JSON.stringify(vs.fg)); vs.fg.s[0][1] = v; } } // (3.85) the row's Fill button on a gradient: its first colour
       else if (k === 'fo') { var fo = Math.max(0.05, Math.min(1, +v / 100)); if (fo >= 1) delete vs.fo; else vs.fo = fo; }
       else return false;
       t.vs = vs; return true;
@@ -4472,7 +4581,7 @@
       }
       var any = [];
       list.forEach(function (it) {
-        var sh = shOf(it), ns = sh ? vShapeKey(sh, k, v) : null;
+        var sh = shOf(it), ns = sh && !((k === 'rc' || k === 'ck') && sh.k === 'ell') ? vShapeKey(sh, k, v) : null;
         if (ns) { any.push(shPut(it, ns)); return; }
         if (k === 'unshape') { if (it.sh) { var u = own(it); delete u.sh; any.push(u); } return; }
         if (!isVec(it) && !(it.t === 's' && (k === 'c' || k === 'sw' || k === 'o'))) return;
@@ -4490,6 +4599,7 @@
     self.vecPanel = function (part, where) {
       var list = vTargets(where), it, fake = false;
       if (list === null) { it = vFake(); fake = true; } else it = list.filter(isVec)[0] || (part === 'xf' ? list[0] : null);
+      if (part === 'shape' && !fake && list.length > 1) { it = rcItems(list)[0]; if (!it) return ''; } // (3.85) several shapes: their corners
       if (!it && part !== 'xf') return '';
       var B = function (k, v, label, on, tip) { return '<button type="button" class="ochip" data-vk="' + k + '" data-vv="' + v + '"' + (tip ? ' title="' + tip + '"' : '') + ' aria-pressed="' + !!on + '">' + label + '</button>'; };
       var R = function (label, k, min, max, val, step) { return '<label class="oslider">' + label + '<input type="range" data-vk="' + k + '" min="' + min + '" max="' + max + '" step="' + (step || 1) + '" value="' + val + '"></label>'; };
@@ -4502,6 +4612,10 @@
         var sh = fake ? it.sh : shOf(it); if (!sh) return '';
         var h = '', ck = sh.ck || 'r', CK = function () { return row(L2('Corners') + B('ck', 'r', 'Round', ck === 'r') + B('ck', 's', 'Straight', ck === 's') + B('ck', 'c', 'Concave', ck === 'c')); };
         var rmax = Math.max(1, Math.round(Math.min(sh.w, sh.h) / 2));
+        if (!fake && list.length > 1) { // (3.85)
+          var rs = rcItems(list), v0 = Array.isArray(sh.rc) ? +sh.rc[0] || 0 : +sh.rc || 0; rmax = Math.max.apply(null, rs.map(function (x) { return rcMax(shOf(x)); }));
+          return CK() + row(N('Corner', 'rc', v0, 1, 0) + R('', 'rc', 0, rmax, Math.min(rmax, v0)));
+        }
         if (sh.k === 'rect') {
           var each = Array.isArray(sh.rc);
           h += CK() + row(L2('Size') + B('rcm', 'one', 'All the same', !each) + B('rcm', 'each', 'Each corner', each));
@@ -4624,7 +4738,7 @@
       var pk = pkOn(); if (pk && mode === 'mask') { var ms = maskState(); if (!ms.S && !ms.inside) pk = false; } // which shape is the mask: asked in a line of its own
       if (pk && mode !== 'crop') { // (3.80) on shelves: every part at once, so nothing has to be opened and closed again
         bar.classList.remove('inkbar', 'vtall', 'hidden'); bar.classList.add('pkbar', 'shv'); bar.style.left = bar.style.top = bar.style.maxWidth = '';
-        o.shelves.fill(bar, barParts(), { mode: mode, key: sel.items.map(function (it) { return it.id; }).concat(sel.boxes).sort().join(), warp: !!sel.warp, colour: selColour(), api: pkApi }); return;
+        o.shelves.fill(bar, barParts(), { mode: mode, key: sel.items.map(function (it) { return it.id; }).concat(sel.boxes).sort().join(), warp: !!sel.warp, colour: selColour(), fill: selFill(), api: pkApi }); return;
       }
       if (bar.classList.contains('pkbar')) { bar.classList.remove('pkbar', 'shv', 'edit'); bar.classList.add('inkbar'); barPos = null; if (o.shelves) o.shelves.off(true); }
       if (mode === 'color') sel.lw0 = sel.lw1 = null;
@@ -4644,6 +4758,10 @@
         b.remove(); out.push(barHtml(m));
       });
       return [d.innerHTML].concat(out);
+    }
+    function selFill() { // (3.85) the fill shown on the row's Fill button: the first path's that has one, '' when none has; null: nothing here can take one
+      var P = sel.items.filter(vsOf); if (!P.length) return null;
+      for (var i = 0; i < P.length; i++) { var v = vsOf(P[i]); if (v && v.fc) return v.fc; } return '';
     }
     function selColour() { // the colour shown on the Colour button: the one most of what is picked has
       var n = {}, best = ''; sel.items.forEach(function (it) { if (it.t === 'i') return; n[it.c] = (n[it.c] || 0) + (it.t === 'f' ? 1.5 : 1); if (!best || n[it.c] > n[best]) best = it.c; }); return best;
@@ -4749,8 +4867,8 @@
           h = T('Mask') + '<span class="op">' + (MK.roots.length > 1 ? 'One of them must be a line, a vector path or a fill' : 'Pick the shape and what goes inside it') + '</span><button type="button" data-act="back">Done</button>';
         }
       } else if (mode === 'vstyle' || mode === 'vshape' || mode === 'xf') { // (3.66) a path's stroke and fill, a live shape's settings, exact place and size
-        var vsh = mode === 'vshape' && sel.items.length === 1 ? shOf(sel.items[0]) : null;
-        h = '<div class="vrow">' + T(mode === 'vstyle' ? 'Stroke and fill' : mode === 'xf' ? 'Size and place' : SHAPE_N[(vsh || {}).k] || 'Shape') + '</div>' +
+        var vsh = mode === 'vshape' && sel.items.length === 1 ? shOf(sel.items[0]) : mode === 'vshape' ? { k: 'many' } : null;
+        h = '<div class="vrow">' + T(mode === 'vstyle' ? 'Stroke and fill' : mode === 'xf' ? 'Size and place' : (vsh || {}).k === 'many' ? 'Corners' : SHAPE_N[(vsh || {}).k] || 'Shape') + '</div>' +
           self.vecPanel(mode === 'vstyle' ? 'style' : mode === 'xf' ? 'xf' : 'shape', 'sel') + '<button type="button" data-act="back">Done</button>';
       } else if (mode === 'tpath') { // (3.69) text on a path
         var tps = sel.items.filter(tpOk), t0 = tps[0];
@@ -4806,6 +4924,7 @@
           (sel.items.length || count > 1 || !BX.isPaper(sel.boxes[0]) ? B('mkcard', 'Make a card (an artboard round what is picked; Lineage shows it as a card)', '<path d="M7 3v18M17 3v18M3 7h18M3 17h18"/><path d="M12 9.5v5M9.500 12h5"/>') : '') + // (3.84)
           (inkSel ? B('color', sel.items.every(function (it) { return it.t === 'i'; }) ? 'Opacity' : 'Colour, opacity, line width', '<path d="M12 3s6 6.5 6 11a6 6 0 0 1-12 0c0-4.5 6-11 6-11z"/>') : '') +
           (sel.items.some(isVec) ? B('vstyle', 'Stroke and fill (width, ends, corners, dashes, width along the path, fill)', '<rect x="4" y="4" width="16" height="16" rx="3" fill="currentColor" fill-opacity=".25" stroke-width="3"/>') : '') + // (3.66)
+          (sel.items.length > 1 && rcItems().length ? B('vshape', 'Corners of the picked shapes', '<path d="M4 20V11a7 7 0 0 1 7-7h9"/>') : '') + // (3.85) one corner size for all of them
           (sel.items.length === 1 && !sel.boxes.length && shOf(sel.items[0]) ? B('vshape', SHAPE_N[shOf(sel.items[0]).k] + ' settings (corners, sides, points, arc)', '<path d="M12 3l2.6 5.6 6 .7-4.5 4.1 1.2 6L12 16.4 6.7 19.4l1.2-6L3.4 9.3l6-.7z"/>') : '') +
           B('xf', 'Size and place (exact X, Y, width, height, angle)', '<path d="M3 21V9M3 21h12"/><path d="M8 4h12v12H8z" stroke-dasharray="2.5 2"/><path d="M6 12l-3-3-3 3" transform="translate(3 0)"/>') +
           (count > 1 || selAbR() ? B('align', 'Align', '<path d="M4 3v18M8 7h12M8 15h7"/>') : '') +
@@ -5770,6 +5889,44 @@
     }
 
     // ---- Transforming the selection: drag inside to move, the corner to scale, the knob to rotate ----
+    // ---- Corner dots (3.85): on picked rectangles, polygons and stars; dragging one changes the corner size of every picked shape
+    function rcItems(list) { return (list || (sel ? sel.items : [])).filter(function (it) { var s = shOf(it); return s && s.k !== 'ell'; }); }
+    function rcMax(sh) { return Math.max(1, Math.round(Math.min(sh.w, sh.h) / 2)); }
+    function rcDots() { // { it, i: which corner, q: where, u: the way into the shape }, page units
+      if (!sel || !sel.box || sel.crop || sel.warp || tool !== 'lasso' || (drag && !drag.rc)) return [];
+      var L = rcItems(), k = 1 / Z(), out = []; if (!L.length || L.length > 12) return out;
+      L.forEach(function (it) {
+        if (lockedS(it)) return; var sh = shOf(it); if (Math.min(sh.w, sh.h) < 64 * k) return; // too small on the screen: the dots would lie over the handles and each other
+        var m = shMap(sh), n = sh.k === 'rect' ? 4 : 1, V = sh.k === 'rect' ? [[0, 0], [sh.w, 0], [sh.w, sh.h], [0, sh.h]] : [[sh.w / 2, 0]];
+        for (var i = 0; i < n; i++) {
+          var rc = Array.isArray(sh.rc) ? +sh.rc[i] || 0 : +sh.rc || 0, c = Math.min(Math.max(rc, 16 * k), Math.min(sh.w, sh.h) / 2 - 7 * k), v = V[i], d = n === 4 ? [v[0] ? -1 : 1, v[1] ? -1 : 1] : [0, 1.4];
+          var a = m(v), q = m([v[0] + d[0] * c, v[1] + d[1] * c]); out.push({ it: it, i: i, n: n, q: q, u: [(q[0] - a[0]) / c, (q[1] - a[1]) / c] });
+        }
+      });
+      return out;
+    }
+    function rcSvg() {
+      var k = 1 / Z(), h = ''; rcDots().forEach(function (d) { h += '<circle cx="' + (d.q[0] + M) + '" cy="' + (d.q[1] + M) + '" r="' + 5 * k + '" fill="var(--surface)" stroke="var(--accent)" stroke-width="' + 2 * k + '"/>'; });
+      if (drag && drag.rc && drag.far) h += tagSvg('Corners ' + Math.round(drag.v), drag.cur, -34);
+      return h;
+    }
+    function rcAt(p) { var k = 1 / Z(), best = null, bd = 13 * k; rcDots().forEach(function (d) { var r = Math.hypot(p[0] - d.q[0], p[1] - d.q[1]); if (r < bd) { bd = r; best = d; } }); return best; }
+    function rcStart(h, p) {
+      var sh = shOf(h.it), ar = Array.isArray(sh.rc);
+      drag = { rc: h, start: p, cur: p, far: false, one: ar && rcItems().length === 1, v0: Math.min(rcMax(sh), ar ? +sh.rc[h.i] || 0 : +sh.rc || 0), v: 0, L: rcItems().map(function (it) { return it.id; }), max: Math.max.apply(null, rcItems().map(function (it) { return rcMax(shOf(it)); })) };
+      drawUi();
+    }
+    function rcMove(p) {
+      var d = drag, u = d.rc.u, l = u[0] * u[0] + u[1] * u[1]; d.cur = p;
+      if (!d.far && Math.hypot(p[0] - d.start[0], p[1] - d.start[1]) < 5 / Z()) return; d.far = true;
+      d.v = Math.max(0, Math.min(d.max, Math.round(d.v0 + ((p[0] - d.start[0]) * u[0] + (p[1] - d.start[1]) * u[1]) / l)));
+      d.L.forEach(function (id) { var e = byId(id), sh = e && shOf(e.it); if (sh) { var ns = vShapeKey(sh, d.one ? 'rc' + d.rc.i : 'rc', d.v); if (ns) shPut(e.it, ns); } }); // (a shape set corner by corner, picked alone: only that corner)
+      uiSoon();
+    }
+    function rcEnd(d) {
+      if (!d.far) { var h = pickAt(d.start), op = opt.lasso.op || 'new'; if (opt.lasso.how !== 'loop' && h && op === 'new') { drawUi(); tapPick(d.start); return; } drawUi(); return; }
+      flushPatch(); commit(); if (sel) { refreshBox(); renderBar(sel.bm); } drawUi();
+    }
     function handleAt(p) {
       if (sel && sel.warp && sel.quad) {
         var kq = 1 / Z(), Qd = sel.quad;
@@ -6011,8 +6168,12 @@
     self.down = function (p, ev) {
       picEnd();
       if (tool === 'artboard') return abDown(p, ev); // (3.52, #145)
+      if (MIRT[tool] && G) { // (3.85) the mirror line's handles work while drawing too
+        var mh = G.mirrorHit(p, 1 / Z(), false); if (mh) { mirBarOn = true; drag = { guide: mh }; drawUi(); return true; }
+        if (mirBarOn) { mirBarOn = false; mirPlace(); }
+      }
       if (tool === 'guide') { // a guide: move it, turn it with its knob, size it with its corner
-        var gh = G && G.hit(p, 18 / Z()); if (!gh) return false;
+        var gh = G && (G.hit(p, 18 / Z()) || G.mirrorHit(p, 1 / Z(), true)); if (!gh) return false;
         drag = { guide: gh }; drawUi(); return true;
       }
       if (tool === 'lasso') {
@@ -6021,6 +6182,7 @@
           var abh = abHandleAt(p); if (abh) { var aa0 = abR(abGet(abSel)); drag = { abSize: abSel, h: abh, a0: { x: aa0.x, y: aa0.y, w: aa0.w, h: aa0.h }, start: p, cur: null }; return true; }
           abSel = null; drawUi();
         }
+        var rch = rcAt(p); if (rch) { rcStart(rch, p); return true; } // (3.85) a corner dot
         var hnd = handleAt(p);
         // Tap (3.21.1): a quick tap picks just that thing (or, on empty space, picks nothing); tap and hold adds it to
         // what is picked, or takes it away if it is already in. A drag on the selection still moves it.
@@ -6114,8 +6276,9 @@
       if (drag.held) return;
       if ((drag.abPend || drag.abMove || drag.abSize || drag.abNew) && abMove(p)) return;
       if (drag.curve) { curveMove(p); return; }
-      if (drag.vec) { vectorMove(p); return; }
+      if (drag.vec) { if (drag.vec === 'shape' && ev) { drag.shift = !!ev.shiftKey; drag.alt = !!ev.altKey; } vectorMove(p); return; }
       if (drag.guide) { G.drag(drag.guide, p); drawUi(); return; }
+      if (drag.rc) { rcMove(p); return; }
       if (drag.crop) { moveCrop(p); return; }
       if (drag.kind) { if (Math.hypot(p[0] - drag.start[0], p[1] - drag.start[1]) > 6 / Z()) { drag.far = true; clearTimeout(drag.holdT); } if (drag.far) applyTransform(p); return; }
       if (drag.pick) { if (Math.hypot(p[0] - drag.pick[0], p[1] - drag.pick[1]) > 6 / Z()) { drag.far = true; clearTimeout(drag.holdT); } return; }
@@ -6267,6 +6430,7 @@
       if (d.curve) { curveUp(d, p); return; }
       if (d.vec) { vectorUp(d, p); return; }
       if (d.guide) { G.end(); drawUi(); return; }
+      if (d.rc) { rcEnd(d); return; }
       if (d.lock) { G.highlight(null); drawUi(); }
       if (d.hold) clearTimeout(d.hold.t);
       if (d.fhold) clearTimeout(d.fhold.t);
@@ -6295,7 +6459,7 @@
           if (d.snap.q3 != null) lc.q3 = d.snap.q3; d.stroke.cv = lc; cvApply(d.stroke);
         }
         d.layer.items.push(d.stroke); invalidate(d.stroke);
-        addEl(d.layer, d.stroke); dropLiveSvg(d);
+        addEl(d.layer, d.stroke); dropLiveSvg(d); mirNew([d.stroke]);
         // Take the live stroke away once the saved one is on screen (two frames), unless a new stroke has begun.
         requestAnimationFrame(function () { requestAnimationFrame(function () { if (!drag || !drag.stroke) clearLive(); }); });
         commit(); return;
@@ -6338,6 +6502,7 @@
     self.cancel = function () {
       if (drag && drag.abMove) { abMoveCancel(drag); drag = null; drawUi(); return; }
       if (drag && (drag.abPend || drag.abSize || drag.abNew)) { drag = null; drawUi(); return; }
+      if (drag && drag.rc) { var dr = drag; drag = null; rcEnd(dr); return; }
       if (drag && drag.curve) { var dc = drag; drag = null; flushPatch(); if (dc.curve === 'pt' && dc.far) commit(); drawUi(); return; }
       if (drag && drag.stroke) { cancelAnimationFrame(liveRaf); liveRaf = 0; clearLive(); dropLiveSvg(drag); }
       if (drag && (drag.kind || drag.crop || drag.nudge || drag.erase) && drag.any !== false) { drag = null; cursor = null; flushPatch(); commit(); return; }
@@ -6412,6 +6577,7 @@
       // A tapped fill colours inside the lines, so it goes under them. (3.43, #167) A drawn fill shape is new drawing, like
       // a pen line: it goes on top of what is there, pictures included.
       if (onTop || at < 0) L.items.push(f); else L.items.splice(at, 0, f);
+      mirNew([f], true);
       done();
     }
     function fillAt(p) {
@@ -6642,7 +6808,7 @@
       if (any) { soon(); if (sel) { refreshBox(); drawUi(); } }
     }
     if (document.fonts && document.fonts.addEventListener) document.fonts.addEventListener('loadingdone', onFonts);
-    self.destroy = function () { clearTimeout(movT); if (o.shelves) o.shelves.off(); abHostEl.remove(); abBar.remove(); nodeBar.remove(); var li = inkLive.indexOf(ownedNow); if (li > -1) inkLive.splice(li, 1); if (document.fonts && document.fonts.removeEventListener) document.fonts.removeEventListener('loadingdone', onFonts); };
+    self.destroy = function () { clearTimeout(movT); if (o.shelves) o.shelves.off(); abHostEl.remove(); abBar.remove(); mirBar.remove(); nodeBar.remove(); var li = inkLive.indexOf(ownedNow); if (li > -1) inkLive.splice(li, 1); if (document.fonts && document.fonts.removeEventListener) document.fonts.removeEventListener('loadingdone', onFonts); };
     self.bounds = function () {
       var all = []; layers.forEach(function (l) { all = all.concat(l.items); });
       var b = unionBox(all), r = b ? { r: b.x + b.w, b: b.y + b.h } : { r: 0, b: 0 };

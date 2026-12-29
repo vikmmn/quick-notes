@@ -66,7 +66,47 @@
     self.kinds = function () { return Object.keys(SHAPES); };
     self.dirKinds = function () { return Object.keys(DIRK); };
     self.label = function (k) { return (SHAPES[k] || DIRK[k]).label; };
-    self.clear = function () { list = []; dir = null; hl = null; badge = null; };
+    self.clear = function () { list = []; dir = null; hl = null; badge = null; mir = null; };
+    // (3.85) The mirror line: what is drawn on one side shows on the other too (ink.js, "Mirror"). { x, y: its middle, a: its
+    // direction (radians), n: 2 or 4 sides }. One per open note; like the other guides it is not saved with the note.
+    var mir = null, MARM = 190; // MARM: how far its two handles sit from its middle, in screen px
+    self.mirror = function () { return mir; };
+    self.mirrorSet = function (c, n) { // c: the middle of the screen, and the turn that is straight on it; n 0 takes it away
+      if (!n) { mir = null; badge = null; return; }
+      if (mir) mir.n = n; else mir = { x: c[0], y: c[1], a: (c[2] || 0) - Math.PI / 2, n: n };
+    };
+    function mirAt(d) { return [mir.x + Math.cos(mir.a) * d, mir.y + Math.sin(mir.a) * d]; }
+    self.mirrorFoot = function (k) { return mir ? mirAt(-MARM * k) : null; }; // the handle that moves it
+    self.mirrorHit = function (p, k, any) { // k: page units per screen px; any: the line itself counts too (the Guides tool)
+      if (!mir) return null;
+      var up = mirAt(MARM * k), dn = mirAt(-MARM * k), m = null;
+      if (Math.hypot(p[0] - up[0], p[1] - up[1]) < 20 * k) m = 'rot';
+      else if (Math.hypot(p[0] - dn[0], p[1] - dn[1]) < 20 * k) m = 'move';
+      else if (any) {
+        var dx = p[0] - mir.x, dy = p[1] - mir.y, c = Math.cos(mir.a), s = Math.sin(mir.a);
+        if (Math.abs(dx * s - dy * c) < 12 * k || (mir.n === 4 && Math.abs(dx * c + dy * s) < 12 * k)) m = 'move';
+      }
+      return m && { mir: m, p0: [p[0], p[1]], x0: mir.x, y0: mir.y };
+    };
+    // The maps from what is drawn to its copies, as canvas / SVG matrices [a, b, c, d, e, f].
+    self.mirrorMaps = function () {
+      if (!mir) return [];
+      var flip = function (a) { var c = Math.cos(2 * a), s = Math.sin(2 * a); return [c, s, s, -c, mir.x - c * mir.x - s * mir.y, mir.y - s * mir.x + c * mir.y]; };
+      var out = [flip(mir.a)]; if (mir.n === 4) out.push(flip(mir.a + Math.PI / 2), [-1, 0, 0, -1, 2 * mir.x, 2 * mir.y]);
+      return out;
+    };
+    function mirSvg(Z, M) {
+      var k = 1 / Z, L = 60000, h = '', ns = ' vector-effect="non-scaling-stroke"', up = mirAt(MARM * k), dn = mirAt(-MARM * k), deg = mir.a * 180 / Math.PI;
+      for (var i = 0; i < mir.n / 2; i++) {
+        var c = Math.cos(mir.a + i * Math.PI / 2), s = Math.sin(mir.a + i * Math.PI / 2);
+        h += '<line x1="' + f(mir.x + M - c * L) + '" y1="' + f(mir.y + M - s * L) + '" x2="' + f(mir.x + M + c * L) + '" y2="' + f(mir.y + M + s * L) + '" stroke="var(--accent)" stroke-width="1.8" stroke-dasharray="9 7" stroke-opacity="' + (i ? '.6' : '.9') + '"' + ns + '/>';
+      }
+      h += '<circle cx="' + f(up[0] + M) + '" cy="' + f(up[1] + M) + '" r="' + f(10 * k) + '" fill="var(--surface)" stroke="var(--accent)" stroke-width="' + f(2.4 * k) + '"/>' +
+        '<g transform="translate(' + f(dn[0] + M) + ' ' + f(dn[1] + M) + ') rotate(' + f(deg + 90) + ') scale(' + k + ')"><rect x="-15" y="-11" width="30" height="22" rx="11" fill="var(--surface)" stroke="var(--accent)" stroke-width="2.4"/>' +
+        '<path d="M-4 -4l-4 4 4 4M4 -4l4 4-4 4" fill="none" stroke="var(--accent)" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></g>';
+      if (badge && badge.mir) { var dg = Math.round((((mir.a * 180 / Math.PI + 90) % 180) + 180) % 180 * 10) / 10; h += '<text x="' + f(up[0] + M + 16 * k) + '" y="' + f(up[1] + M + 4 * k) + '" font-size="' + f(13 * k) + '" fill="var(--ink)" font-weight="600">' + dg + '°</text>'; }
+      return h;
+    }
     // Put one on the page (c: the middle of what is on screen), or take it away if it is already there.
     self.toggle = function (k, c, a) {
       if (DIRK[k]) { // one at a time: picking another replaces it; picking the same takes it away
@@ -106,6 +146,12 @@
       return null;
     };
     self.drag = function (h, p) {
+      if (h.mir) {
+        if (!mir) return;
+        if (h.mir === 'move') { mir.x = h.x0 + p[0] - h.p0[0]; mir.y = h.y0 + p[1] - h.p0[1]; return; }
+        var ma = Math.atan2(p[1] - mir.y, p[0] - mir.x), ms = Math.PI / 12, mn = Math.round(ma / ms) * ms; // catches every 15°, as the other guides do
+        mir.a = Math.abs(ma - mn) < Math.PI / 72 ? mn : ma; badge = { mir: 1 }; return;
+      }
       if (h.dirv != null) { // a vanishing point (or the grid's anchor): 1- and 2-point keep the horizon level
         var dx = p[0] - h.p0[0], dy = p[1] - h.p0[1];
         if (!dir.v) { dir.x = h.v0[0][0] + dx; dir.y = h.v0[0][1] + dy; return; }
@@ -205,7 +251,7 @@
       return h;
     }
     self.svg = function (Z, M) {
-      var pre = dir ? dirSvg(Z, M) : '';
+      var pre = (dir ? dirSvg(Z, M) : '') + (mir ? mirSvg(Z, M) : '');
       if (!list.length) return pre;
       var k = 1 / Z, h = pre, ns = ' vector-effect="non-scaling-stroke"';
       list.forEach(function (g, gi) {

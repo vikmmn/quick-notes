@@ -211,6 +211,7 @@
       textLook: function (t) { if (hooks.textLook) hooks.textLook(t); },
       curveInfo: function (st) { if (hooks.curveInfo) hooks.curveInfo(st); },
       vectorInfo: function (st) { if (hooks.vectorInfo) hooks.vectorInfo(st); }, // (3.64) the Vector tool's card follows the path being edited
+      mirrorInfo: function () { if (hooks.mirrorInfo) hooks.mirrorInfo(); }, // (3.85) the mirror line was switched on or off
       vectorTpl: function (t, pen, live) { if (hooks.vectorTpl) hooks.vectorTpl(t, pen, live); }, // (3.66) the settings for new paths and shapes
       noteTitle: function () { return hooks.noteTitle ? hooks.noteTitle() : ''; }, // (3.69) an SVG file's name
       toTool: function (t) { if (hooks.autoTool) hooks.autoTool(t); else self.setTool(t); },
@@ -404,9 +405,9 @@
           // An undo step every pause in typing, and at least every 2 seconds while typing on.
           if (Date.now() - lastRec > 2000) { flushText(b.id); record(); }
           else textTimer = setTimeout(function () { textStep(b.id); }, 700);
-          requestAnimationFrame(layout);
+          requestAnimationFrame(function () { fitBox(b); layout(); });
         },
-        onFocus: function () { active = { box: b, ed: ed }; lastBoxId = b.id; focusAt = Date.now(); e.classList.add('focused'); hooks.focus(ed); },
+        onFocus: function () { fitAgain(b); active = { box: b, ed: ed }; lastBoxId = b.id; focusAt = Date.now(); e.classList.add('focused'); hooks.focus(ed); },
         onBlur: function () {
           e.classList.remove('focused');
           flushText(b.id);
@@ -514,7 +515,7 @@
         },
         place: function (id, x, y, w, h) {
           var b = byId(id), e = editors[id]; if (!b || !e) return;
-          b.x = Math.max(0, x); b.y = y; if (w) b.w = Math.round(w); // (3.60, #237) up is free: a card can go above the title (the page's top edge was a wall here, though the box's own grip never had it)
+          b.x = Math.max(0, x); b.y = y; if (w) { b.w = Math.round(w); delete fitW[b.id]; } // (3.60, #237) up is free: a card can go above the title (the page's top edge was a wall here, though the box's own grip never had it)
           e.el.style.left = (b.x + M) + 'px'; e.el.style.top = (b.y + M) + 'px'; if (w) e.el.style.width = b.w + 'px';
           if (h && b.st) { b.h = Math.max(60, Math.round(h)); e.el.style.setProperty('--qn-mh', b.h + 'px'); } // (3.60, #230, #233) paper: the frame's bottom and corner handles change its height (its minimum height)
         },
@@ -668,6 +669,17 @@
       if (selected && selected.id === id) select(null);
       changed('layout');
     }
+    // (3.85) New text is as wide as its words, up to 320, then it wraps as before. Only its width is kept (b.w, as always);
+    // that a box still follows its words is known while the note is open (fitW). On coming back to one, it goes on doing so
+    // if its width is still what its words ask for; a width set by hand, and older boxes, stay as they are.
+    var fitW = {};
+    function wordW(b) { // the width its words ask for; a little to spare, as another device's letters can be wider
+      var st = editors[b.id].el.style, was = st.width, cap = Math.max(160, Math.min(320, autoWidth() - b.x));
+      st.width = 'max-content'; st.maxWidth = cap + 'px'; var n = parseFloat(getComputedStyle(editors[b.id].el).width) || 0; st.width = was; st.maxWidth = '';
+      return Math.round(Math.max(56, Math.min(cap, n * 1.04 + 8)));
+    }
+    function fitBox(b) { if (fitW[b.id] && !b.st && editors[b.id] && !editors[b.id].pending) b.w = wordW(b); }
+    function fitAgain(b) { if (fitW[b.id] || b.st || !b.w || b.w >= 318 || b === boxes[0] || !String(b.md || '').trim()) return; if (Math.abs(wordW(b) - b.w) <= 3 + b.w * 0.03) fitW[b.id] = true; }
     function addBox(x, y, o) {
       var w = Math.max(160, Math.min(320, autoWidth() - x));
       var b = { id: 'b' + window.Notes.shortId(), x: Math.max(0, x), y: Math.max(0, y), w: w, md: '' };
@@ -681,6 +693,7 @@
       if (Math.abs(tr) > 0.01) b.r = Math.round(tr * 1000) / 1000;
       boxes.push(b);
       var e = mountBox(b);
+      if (o && o.fit) { fitW[b.id] = true; fitBox(b); }
       if (!(o && o.st) && eng && eng.zBox) eng.zBox(b.id);
       layout();
       setTimeout(function () { e.ed.commands.focus('end'); }, 30);
@@ -956,7 +969,7 @@
       // Drawing tools. A pen draws even in Type mode; once a pen has been used, a finger scrolls instead.
       var inkTool = INK[tool] ? tool : ((tool === 'type' && !onBox || tool === 'hand') && ev.pointerType === 'pen' ? 'pen' : null);
       if (pa === 'erase' && !onGrip && !onResize) inkTool = 'erase';
-      if (inkTool && !(isFinger && !fingerDraws() && inkTool !== 'guide' && inkTool !== 'artboard')) { // (a finger can always move a guide; with the Artboard tool the engine decides: outlines and handles yes, empty space moves the page)
+      if (inkTool && !(isFinger && !fingerDraws() && inkTool !== 'guide' && inkTool !== 'artboard' && !(eng.mirrorAt && eng.mirrorAt(p)))) { // (a finger can always move a guide; with the Artboard tool the engine decides: outlines and handles yes, empty space moves the page)
         // The pen writing in Type mode switches the tools to Pen, so the toolbar shows what is happening.
         if ((tool === 'type' || tool === 'hand') && inkTool === 'pen' && hooks.autoTool) { hooks.autoTool('pen'); tool = 'pen'; }
         var prevEng = eng.tool();
@@ -1009,9 +1022,10 @@
         if (pk) { addBox(Math.round(p[0]), Math.round(p[1]), { st: pk.st, sc: pk.sc }); layout(); changed('layout'); record(); return; }
         if (tool !== 'type' && hooks.autoTool) { hooks.autoTool('type'); tool = 'type'; }
         // Just below the first text, a double tap carries on at its end (like Keep); elsewhere it starts new text.
-        var f0 = editors[boxes[0].id], b0 = boxes[0];
-        if (f0 && p[1] > b0.y + f0.el.offsetHeight - 10 && p[1] < b0.y + f0.el.offsetHeight + 90 && p[0] > b0.x - 20 && p[0] < b0.x + f0.el.offsetWidth) { if (boxLocked(b0)) return; f0.ed.commands.focus('end'); return; } // (3.83.1) on a locked layer it takes no text: it now says so
-        addBox(p[0] - 4, p[1] - 14); changed('layout');
+        // (3.85) With an artboard on the page it starts new text there too: the first text isn't what the page is about.
+        var f0 = editors[boxes[0].id], b0 = boxes[0], abPage = eng.artboards && eng.artboards().some(function (a) { return !a.paper; });
+        if (f0 && !abPage && p[1] > b0.y + f0.el.offsetHeight - 10 && p[1] < b0.y + f0.el.offsetHeight + 90 && p[0] > b0.x - 20 && p[0] < b0.x + f0.el.offsetWidth) { if (boxLocked(b0)) return; f0.ed.commands.focus('end'); return; } // (3.83.1) on a locked layer it takes no text: it now says so
+        addBox(p[0] - 4, p[1] - 14, { fit: 1 }); changed('layout');
         return;
       }
       taps.push({ t: now, x: p[0], y: p[1] });
@@ -1065,7 +1079,7 @@
         e.ed.commands.focus(pos ? pos.pos : 'end');
         return;
       }
-      addBox(h.p[0] - 4, h.p[1] - 14); changed('layout');
+      addBox(h.p[0] - 4, h.p[1] - 14, { fit: 1 }); changed('layout');
     }
     function startPan(ev, mouseToo) {
       if (ev.pointerType === 'mouse' && !mouseToo) return; // a mouse scrolls with its wheel
@@ -1144,7 +1158,7 @@
         drag.item.y = drag.oy + dd[1];
         layout();
       } else if (drag.type === 'resize') {
-        drag.item.w = Math.max(120, (drag.ow || 200) + dd[0]);
+        delete fitW[drag.item.id]; drag.item.w = Math.max(56, (drag.ow || 200) + dd[0]);
         if (drag.item.st) drag.item.h = Math.max(60, (drag.oh || PAPER[drag.item.st].h) + dd[1]); // paper: width and height
         layout();
       }
@@ -1290,7 +1304,18 @@
         if (Math.abs(r - q) < 0.07) animateView(view.z, q, toWorld(host.clientWidth / 2, host.clientHeight / 2));
       }
     }
+    // (3.85) While the pen draws a shape, a finger put on the page makes it round, a second one draws it from the middle as well.
+    // A hand resting by the pen is no finger: what is near the pen, or a broad contact, doesn't count (and does nothing else).
+    var mods = {};
+    function modCount() { var n = 0; for (var k in mods) if (mods[k]) n++; eng.shapeMods(Math.min(2, n)); }
+    function modUp(ev) { if (!(ev.pointerId in mods)) return; delete mods[ev.pointerId]; ev.stopImmediatePropagation(); modCount(); }
+    on(host, 'pointerup', modUp, true); on(host, 'pointercancel', modUp, true);
+    on(host, 'pointermove', function (ev) { if (ev.pointerId in mods) ev.stopImmediatePropagation(); else if (drag && drag.type === 'ink' && ev.pointerId === drag.id) { drag.px = ev.clientX; drag.py = ev.clientY; } }, true);
     on(host, 'pointerdown', function (ev) {
+      if (ev.pointerType === 'touch' && drag && drag.type === 'ink' && !drag.finger && eng.shapeDrag && eng.shapeDrag()) {
+        mods[ev.pointerId] = !(drag.px != null && Math.hypot(ev.clientX - drag.px, ev.clientY - drag.py) < 110) && Math.max(ev.width || 0, ev.height || 0) < 60;
+        ev.stopImmediatePropagation(); ev.preventDefault(); modCount(); return;
+      }
       if (ev.pointerType === 'pen') penAt = Date.now(); // (3.44.1) a hand resting by the pen is not a tap
       if (ev.pointerType !== 'touch' || ev.target.closest('.inkbar, .pkbar, .selbar, .qn-scrollbtn, .qn-modebtn')) return;
       touches[ev.pointerId] = { x0: ev.clientX, y0: ev.clientY, x: ev.clientX, y: ev.clientY, t0: Date.now() };

@@ -799,7 +799,7 @@ try { (function () { var p = JSON.parse(localStorage.getItem('qn-pen') || '{}'),
   /* (3.81, #290) View only: everything but the page and its way out is gone (hidden, not removed, so the page stays exactly where it is) */
   #canvasHost.view-only { cursor: grab; }
   #canvasHost.view-only * { pointer-events: none !important; }
-  body.view-only :is(#topChrome, #tools, .tlx, #menuFab, #viewCtl, #viewMenu, #tabList, #toolQuick, #penQuick, #fmtBar, #layersPanel, #histPanel, #noteMenu, #pop, #pickBar, #collectBar, #importBar, #conflict, .shelf, .shpop, .pal-pop, .tl-wheel, .tl-puck, .tl-corner, .tl-radial, .tl-wspop, .tl-colpop, .inkbar, .pkbar, .selbar, .linkbar, .qn-modebtn, .qn-scrollbtn, .qn-linpill, .lin, .lin-menu, .qn-map, .ink-ui, .txt-menu, .inktip),
+  body.view-only :is(#topChrome, #tools, .tlx, #menuFab, #viewCtl, #viewMenu, #tabList, #toolQuick, #penQuick, #fmtBar, #layersPanel, #histPanel, #noteMenu, #pop, #pickBar, #collectBar, #importBar, #conflict, .shelf, .shpop, .pal-pop, .tl-wheel, .tl-puck, .tl-corner, .tl-radial, .tl-wspop, .tl-colpop, .inkbar, .pkbar, .selbar, .linkbar, .qn-modebtn, .qn-scrollbtn, .qn-linpill, .lin, .lin-menu, .qn-map, .ink-ui, .mirbar, .txt-menu, .inktip),
   body.view-only :is(#topChrome, #tools, .tlx, #viewCtl, #fmtBar, #layersPanel, #histPanel, .shelf, .qn-map) * { visibility: hidden !important; pointer-events: none !important; }
   body.view-only #noteHead :is(input, button, a) { pointer-events: none; }
   #voExit { position: fixed; z-index: 34; left: 50%; transform: translateX(-50%); bottom: calc(22px + env(safe-area-inset-bottom)); display: flex; align-items: center; gap: 8px; min-height: 46px; padding: 0 18px 0 14px; border: 0; border-radius: 23px; background: #26272c; color: #fff; font-size: 15px; font-weight: 600; white-space: nowrap; box-shadow: 0 4px 16px rgba(0,0,0,.3), 0 0 0 1px rgba(255,255,255,.14); }
@@ -1081,6 +1081,7 @@ try { (function () { var p = JSON.parse(localStorage.getItem('qn-pen') || '{}'),
   .ab-label.held { background: var(--accent); color: var(--surface); border-color: var(--accent); cursor: grabbing; }
   .abbar { position: absolute; z-index: 7; display: flex; flex-wrap: wrap; gap: 6px; align-items: center; max-width: min(92vw, 520px); padding: 6px; background: var(--surface); border-radius: 14px; box-shadow: var(--shadow); }
   .abbar.hidden { display: none; }
+  .mirbar { gap: 3px; flex-wrap: nowrap; } .mirbar button { min-height: 44px; border: 0; background: none; box-shadow: none; } .mirbar button[aria-pressed=true] { background: var(--accent-soft); color: var(--accent); font-weight: 600; } /* (3.85) */
   .abbar button { min-height: 34px; padding: 6px 12px; font-size: 14px; }
   .inkbar .sw { width: 28px; height: 28px; min-height: 0; padding: 0; border-radius: 50%; border: 2px solid var(--rule); }
   .inkbar .bop { display: inline-flex; flex-direction: column; align-items: center; gap: 1px; font-size: 11px; padding: 4px 8px; }
