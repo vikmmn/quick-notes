@@ -1489,13 +1489,15 @@
         out.boxes.push(q);
       });
       eng.artboards().forEach(function (a) { if (!a.paper || a.named) out.abs.push({ id: a.id, n: a.n, x: a.x + M, y: a.y + M, w: a.w, h: a.h, paper: a.paper }); });
+      out.abs.forEach(function (a) { out.box = lnBoth(out.box, a); }); // (3.87.1) an artboard's empty part counts too
       [].forEach.call(lkG.querySelectorAll('.lline'), function (l) { out.links.push(l.getAttribute('d')); });
-      var t = hooks.noteTitle ? hooks.noteTitle() : ''; if (t && head && headH) out.title = { s: t, x: 12, y: -headH + 4, w: Math.min(head.offsetWidth, 480) };
+      var t = String(note.title || '').trim(); if (t && head && headH) out.title = { s: t, x: 12, y: -headH + 4, w: Math.min(head.offsetWidth, 480) };
       return (MP.parts = out);
     }
-    function mapScreen() { // the screen on the page: its middle, size and the box around it when the page is turned
+    function mapScreen() { // the screen on the page: its middle, size and the box around it when the page is turned. In Nest (3.87.1, #301): the card in hand
+      if (LN) { var T = lnModel(), n = T.N[LN.over] || T.N[lnCur()], B = mapParts().box, q = n ? n.r : null; if (q) return { x: q.x + M + q.w / 2, y: q.y + M + q.h / 2, w: q.w, h: q.h, bw: q.w, bh: q.h, r: 0 }; return { x: B ? B.x + B.w / 2 : 0, y: B ? B.y + B.h / 2 : 0, w: 0, h: 0, bw: B ? 0 : 400, bh: B ? 0 : 400, r: 0, none: true }; }
       var W = MP.W / view.z, H = MP.H / view.z, c = toWorld(MP.W / 2, MP.H / 2), a = Math.abs(Math.cos(view.r)), b = Math.abs(Math.sin(view.r));
-      return { x: c[0], y: c[1], w: W, h: H, bw: W * a + H * b, bh: W * b + H * a };
+      return { x: c[0], y: c[1], w: W, h: H, bw: W * a + H * b, bh: W * b + H * a, r: view.r };
     }
     function mapFit() { // the whole page and the screen, as big as they go
       var S = mapScreen(), B = mapParts().box, x0 = S.x - S.bw / 2, y0 = S.y - S.bh / 2, x1 = S.x + S.bw / 2, y1 = S.y + S.bh / 2;
@@ -1515,7 +1517,7 @@
       var s = MP.s, P = MP.pic, ox = MP.w / 2 - MP.x * s, oy = MP.h / 2 - MP.y * s;
       if (P) mapSet(P.el, 'transform', 'translate(' + (ox + P.x * s).toFixed(2) + 'px,' + (oy + P.y * s).toFixed(2) + 'px) scale(' + (s / P.s).toFixed(5) + ')');
       var fw = Math.max(12, S.w * s), fh = Math.max(12, S.h * s);
-      mapSet(MP.fr, 'width', fw.toFixed(1) + 'px'); mapSet(MP.fr, 'height', fh.toFixed(1) + 'px'); mapSet(MP.fr, 'transform', 'translate(' + (ox + S.x * s - fw / 2).toFixed(2) + 'px,' + (oy + S.y * s - fh / 2).toFixed(2) + 'px) rotate(' + (-view.r) + 'rad)');
+      mapSet(MP.fr, 'width', fw.toFixed(1) + 'px'); mapSet(MP.fr, 'height', fh.toFixed(1) + 'px'); mapSet(MP.fr, 'transform', 'translate(' + (ox + S.x * s - fw / 2).toFixed(2) + 'px,' + (oy + S.y * s - fh / 2).toFixed(2) + 'px) rotate(' + (-S.r) + 'rad)'); mapSet(MP.fr, 'visibility', S.none ? 'hidden' : 'visible'); MP.fr.classList.toggle('nest', !!LN);
       MP.fr.classList.toggle('big', Math.min(fw, MP.w) * Math.min(fh, MP.h) > MP.w * MP.h * 0.55); // it covers most of the map: only its edge
       MP.fitBtn.classList.toggle('hidden', MP.auto);
       if (!P || Math.abs(s / P.s - 1) > 0.02 || MP.x - MP.w / 2 / s < P.x || MP.y - MP.h / 2 / s < P.y || MP.x + MP.w / 2 / s > P.x + P.w || MP.y + MP.h / 2 / s > P.y + P.h) mapPaintSoon(MP.act ? 90 : 60);
@@ -1626,7 +1628,7 @@
         var sh = el('div', 'qn-map-shield', document.body); sh.addEventListener('pointerdown', function (e) { e.preventDefault(); e.stopPropagation(); }); setTimeout(function () { sh.remove(); }, 450);
       }
       MP.full = !!on; MP.act = null; MP.auto = true; MP.el.classList.toggle('full', MP.full); MP.sizeBtn.innerHTML = MP.full ? MP.icS : MP.icF; MP.sizeBtn.setAttribute('aria-label', MP.full ? 'Back to the small map' : 'Map on the full screen'); MP.sizeBtn.title = MP.sizeBtn.getAttribute('aria-label');
-      MP.nm.textContent = MP.full && hooks.noteTitle && hooks.noteTitle() ? 'Map · ' + hooks.noteTitle() : 'Map';
+      MP.nm.textContent = MP.full && String(note.title || '').trim() ? 'Map · ' + String(note.title).trim() : 'Map';
       if (MP.full && document.activeElement && document.activeElement.blur) document.activeElement.blur(); // the keyboard goes
       if (MP.pic) { MP.pic.el.remove(); MP.pic = null; }
       mapRow(); mapPlace(); mapShow(); mapPaint(true);
@@ -1652,6 +1654,7 @@
       MP.row.addEventListener('click', function (ev) {
         var b = ev.target.closest('[data-go]'), p = b && MP.list[+b.dataset.go]; if (!p) return;
         mapStop(); mapFull(false, true);
+        if (LN) { if (p.id && lnModel().N[p.id]) lnGo(lnPathTo(p.id)); else lnAt(p.x - M + 4, p.y - M + 4); return; }
         if (p.id) { self.goArtboard(p.id); return; }
         var F = freeArea(), z = view.z, over = p.w * z > F.w - 24; // the heading near the top, from its start when it is wider than the screen
         animateView(z, view.r, over && !view.r ? [p.x + (F.w / 2 - 12) / z, p.y] : [p.x + p.w / 2, p.y], [F.x + F.w / 2, F.y + F.h * 0.22]);
@@ -1668,7 +1671,7 @@
       function at(ev) { var r = MP.rect; return [ev.clientX - r.left, ev.clientY - r.top]; }
       function world(p) { return [MP.x + (p[0] - MP.w / 2) / MP.s, MP.y + (p[1] - MP.h / 2) / MP.s]; }
       function onFrame(p) { // the frame, at least as big as a fingertip
-        var S = mapScreen(), w = world(p), dx = w[0] - S.x, dy = w[1] - S.y, c = Math.cos(view.r), s = Math.sin(view.r), x = dx * c - dy * s, y = dx * s + dy * c, g = 22 / MP.s;
+        var S = mapScreen(), w = world(p), dx = w[0] - S.x, dy = w[1] - S.y, c = Math.cos(S.r), s = Math.sin(S.r), x = dx * c - dy * s, y = dx * s + dy * c, g = 22 / MP.s;
         return Math.abs(x) <= Math.max(g, S.w / 2) && Math.abs(y) <= Math.max(g, S.h / 2);
       }
       function pair() { var k = Object.keys(pt), a = pt[k[0]], b = pt[k[1]]; return { d: Math.max(10, Math.hypot(a[0] - b[0], a[1] - b[1])), m: [(a[0] + b[0]) / 2, (a[1] + b[1]) / 2] }; }
@@ -1681,14 +1684,14 @@
         var a = MP && MP.act; raf = 0; if (!a || a.k !== 'frame' || !a.on) return;
         var p = a.p, e = 22, ex = p[0] < e ? p[0] - e : p[0] > MP.w - e ? p[0] - MP.w + e : 0, ey = p[1] < e ? p[1] - e : p[1] > MP.h - e ? p[1] - MP.h + e : 0;
         if (!MP.auto && (ex || ey)) { MP.x += Math.max(-9, Math.min(9, ex / 2)) / MP.s; MP.y += Math.max(-9, Math.min(9, ey / 2)) / MP.s; raf = requestAnimationFrame(dragFrame); }
-        var w = world(p); centerOn(w[0] - a.o[0], w[1] - a.o[1]); cancelAnimationFrame(MP.raf); MP.raf = 0; mapShow();
+        var w = world(p); if (LN) lnHover(w[0] - M, w[1] - M, 30 / MP.s); else centerOn(w[0] - a.o[0], w[1] - a.o[1]); cancelAnimationFrame(MP.raf); MP.raf = 0; mapShow();
       }
       vw.addEventListener('pointerdown', function (ev) {
         if (ev.button > 0 || n() >= 2) return; ev.preventDefault();
         MP.rect = vw.getBoundingClientRect(); var p = at(ev); pt[ev.pointerId] = p; try { vw.setPointerCapture(ev.pointerId); } catch (x) {}
         mapStop();
         if (n() === 2) { start2(); return; }
-        var S = mapScreen(), w = world(p); MP.act = { k: onFrame(p) ? 'frame' : 'pan', p0: p, p: p, o: [w[0] - S.x, w[1] - S.y], x: MP.x, y: MP.y, on: false };
+        var S = mapScreen(), w = world(p); MP.act = { k: onFrame(p) || LN && MP.auto ? 'frame' : 'pan', p0: p, p: p, o: [w[0] - S.x, w[1] - S.y], x: MP.x, y: MP.y, on: false };
       });
       vw.addEventListener('pointermove', function (ev) {
         if (!pt[ev.pointerId] || !MP.act) return; ev.preventDefault(); var p = at(ev), a = MP.act; pt[ev.pointerId] = p;
@@ -1703,7 +1706,8 @@
         if (a.k === 'pinch') { if (n()) return; if (MP.s <= mapFit().s * 1.06) MP.auto = true; else keep(); MP.act = null; mapSoon(); return; }
         if (n()) return; MP.act = null;
         if (!a.on && ev.type === 'pointerup') { var w = world(a.p0); mapGo(w[0], w[1]); return; }
-        if (a.k === 'frame' && a.on) { cancelAnimationFrame(raf); raf = 0; var e = world(a.p); centerOn(e[0] - a.o[0], e[1] - a.o[1]); }
+        if (a.k === 'frame' && a.on && LN) { cancelAnimationFrame(raf); raf = 0; var u = world(a.p); lnHover(u[0] - M, u[1] - M, 30 / MP.s); lnPeekEnd(); if (MP.full && ev.type === 'pointerup') mapFull(false, true); }
+        else if (a.k === 'frame' && a.on) { cancelAnimationFrame(raf); raf = 0; var e = world(a.p); centerOn(e[0] - a.o[0], e[1] - a.o[1]); }
         mapSoon();
       }
       vw.addEventListener('pointerup', up); vw.addEventListener('pointercancel', up);
@@ -2019,7 +2023,7 @@
         LN.shown = key;
         [].forEach.call(LN.body.querySelectorAll('.lin-c.hand, .par .lin-c:not(.dim)'), function (c) { var q = c.closest('.lin-col'), y = c.offsetTop, h = c.offsetHeight; if (!q) return; if (y - 40 < q.scrollTop || h > q.clientHeight - 130) q.scrollTop = Math.max(0, y - 90); else if (y + h > q.scrollTop + q.clientHeight - 110) q.scrollTop = Math.min(y - 90, y + h - q.clientHeight + 110); });
       }
-      clearTimeout(viewTimer); viewTimer = setTimeout(lnSave, 400); lnWatch();
+      clearTimeout(viewTimer); viewTimer = setTimeout(lnSave, 400); lnWatch(); if (MP) mapSoon();
     }
 
     // ---- Lineage: finding the way (3.86). One bar: back and forward through the cards visited, the parents of the card in hand
@@ -2039,7 +2043,7 @@
     function lnHist(d) { var q = lnThere(d); if (!q) return false; lnEditEnd(); LN.fresh = null; lnH.i = q.i; lnH.l[q.i] = q.path.slice(); LN.path = q.path.slice(); LN.at = 0; lnRender(true); return true; }
     function lnFoot() { var y = innerHeight, r0 = LN.el.getBoundingClientRect(); [modeBtn, scrollBtn, document.getElementById('viewCtl'), document.getElementById('menuFab')].forEach(function (e) { var r = e && e.getBoundingClientRect(); if (r && r.height && r.top > innerHeight * 0.6) y = Math.min(y, r.top); }); return Math.max(12, Math.round(r0.bottom - y + 10)); } // clear of the buttons at the bottom
     function lnNav() {
-      lnSeen(); var T = lnModel(), P = lnP(), cur = lnCur(), low = P.nav === 'low' && !lnWide(), n = LN.nav, pk = lnPar(), tot = (T.kids[pk] || []).length;
+      if (!LN.peek) lnSeen(); var T = lnModel(), P = lnP(), cur = lnCur(), low = P.nav === 'low' && !lnWide(), n = LN.nav, pk = lnPar(), tot = (T.kids[pk] || []).length;
       LN.el.classList.toggle('low', low); LN.el.style.setProperty('--lin-b', lnFoot() + 'px');
       function b(a, ic, t, off) { return '<button type="button" class="lin-nb" data-ln="' + a + '" aria-label="' + t + '" title="' + t + '"' + (off ? ' disabled' : '') + '>' + lnSvg(LNI[ic], 23) + '</button>'; }
       n.innerHTML = b('back', 'up', 'Back to the card before', !lnThere(-1)) + b('fwd', 'fw', 'Forward', !lnThere(1)) +
@@ -2126,7 +2130,7 @@
       if (LN.E && LN.E.b === b) return; lnEditEnd();
       var c = [].filter.call(LN.body.querySelectorAll('.lin-c.hand'), function (x) { return x.dataset.n === id; })[0], tx = c && c.querySelector('.lin-tx'); if (!tx) return;
       var ed = e.ed, mount = e.el.querySelector('.ed'); e.el.style.minHeight = e.el.offsetHeight + 'px';
-      tx.classList.remove('empty'); tx.textContent = ''; tx.appendChild(mount); c.classList.add('typing'); LN.E = { b: b, e: e, mount: mount };
+      tx.classList.remove('empty'); tx.textContent = ''; tx.appendChild(mount); c.classList.add('typing'); LN.E = { b: b, e: e, mount: mount, id: id, r: n.r };
       var at = null; if (ev) try { at = ed.view.posAtCoords({ left: ev.clientX, top: ev.clientY }); } catch (x) {}
       try { ed.view.dom.focus({ preventScroll: true }); if (at) ed.commands.setTextSelection(at.pos); else ed.commands.focus('end'); } catch (x) {}
       setTimeout(function () { if (LN && LN.E && LN.E.e === e) try { ed.commands.scrollIntoView(); } catch (x) {} }, 350); // once the keyboard is up
@@ -2134,7 +2138,7 @@
     function lnEditEnd(soon) {
       var E = LN && LN.E; if (!E) return; LN.E = null;
       if (E.mount.contains(document.activeElement)) document.activeElement.blur();
-      if (editors[E.b.id] === E.e) { E.e.el.insertBefore(E.mount, E.e.el.querySelector('.resize')); E.e.el.style.minHeight = ''; clearTimeout(mdTimer); clearTimeout(textTimer); flushText(E.b.id); layout(); record(); } // (nothing typed: nothing saved)
+      if (editors[E.b.id] === E.e) { E.e.el.insertBefore(E.mount, E.e.el.querySelector('.resize')); E.e.el.style.minHeight = ''; clearTimeout(mdTimer); clearTimeout(textTimer); flushText(E.b.id); layout(); if (boxes.indexOf(E.b) >= 0 && lnFits(E.id, E.r)) { layout(); eng.linDone(); } record(); } // (nothing typed: nothing saved)
       if (soon) lnSoon();
     }
 
@@ -2158,8 +2162,39 @@
       LN.M = null;
     }
     function lnSize(id, w, h) { var n = lnModel().N[id]; w = Math.round(w); h = Math.round(h); if (n.b && n.tb) { n.b.w = w; n.b.h = h; eng.linSet(id, { w: w, h: h, mh: h }); layout(); } else eng.linSet(id, { w: w, h: h }); LN.M = null; }
-    function lnGrow(c, r) { // an artboard gets big enough for what was put in it, and so do the ones around it
-      for (var n = 0; c && n++ < 40;) { var q = lnModel().N[c], w = Math.max(q.r.w, r.x + r.w + 20 - q.r.x), h = Math.max(q.r.h, r.y + r.h + 20 - q.r.y); if (w > q.r.w + 0.5 || h > q.r.h + 0.5) lnSize(c, w, h); q = lnModel().N[c]; r = q.r; c = q.c; }
+    function lnBoth(a, b) { if (!a || !b) return a || b; var x = Math.min(a.x, b.x), y = Math.min(a.y, b.y); return { x: x, y: y, w: Math.max(a.x + a.w, b.x + b.w) - x, h: Math.max(a.y + a.h, b.y + b.h) - y }; }
+    function lnGrow(c, r) { // an artboard gets big enough for what was put in it, and so do the ones around it; what is below and beside each makes room
+      for (var n = 0; c && n++ < 40;) {
+        var q = lnModel().N[c], o = q.r, w = Math.max(o.w, r.x + r.w + 20 - o.x), h = Math.max(o.h, r.y + r.h + 20 - o.y), m = null;
+        if (w > o.w + 0.5 || h > o.h + 0.5) { lnSize(c, w, h); m = lnRoom(c, o); }
+        q = lnModel().N[c]; r = lnBoth(q.r, m); c = q.c;
+      }
+    }
+    // (3.87.1, #300) A card got bigger than it was (o): if it now reaches a card below it, everything below on its level goes down
+    // by the same amount, so rows and order stay; the same to the right. What lay over it before stays. Returns the space of what moved.
+    function lnRoom(id, o) {
+      var out = null;
+      [['y', 'h', 'x', 'w'], ['x', 'w', 'y', 'h']].forEach(function (k) {
+        var T = lnModel(), n = T.N[id], r = n.r, c = n.c || null, end = o[k[0]] + o[k[1]], d = 0, its = {}, L, bx = {}, abs = {}, dx, dy;
+        if (r[k[0]] + r[k[1]] <= end + 0.5) return;
+        function past(q) { return q[k[0]] >= end - 1; }
+        function hit(q) { if (q[k[2]] < r[k[2]] + r[k[3]] && q[k[2]] + q[k[3]] > r[k[2]]) d = Math.max(d, r[k[0]] + r[k[1]] + Math.min(24, Math.max(0, q[k[0]] - end)) - q[k[0]]); }
+        var cs = (T.by[c || LN_TOP] || []).filter(function (x) { var q = T.N[x], y = q.b && layerOfBox(q.b); return x !== id && !q.lock && !(y && y.lock) && past(q.r); });
+        var all = eng.linItems(), at = {}; all.forEach(function (q) { at[q.it.id] = q; });
+        var ln = all.filter(function (q) { var g = q.it.g; if (q.card || q.lock || (q.ab || null) !== c) return false; if (g && boxes.some(function (b) { return b.g === g; })) return false; return past(g ? eng.linBounds(eng.linGroup(g)) : (q.it.mi && at[q.it.mi] || q).r); });
+        cs.forEach(function (x) { hit(T.N[x].r); }); ln.forEach(function (q) { hit(q.r); });
+        if (d < 0.5) return; d = Math.ceil(d); dx = k[0] === 'x' ? d : 0; dy = d - dx;
+        L = ln.map(function (q) { return q.it; });
+        cs.forEach(function (x) { var w = lnWith(x); L = L.concat(w.items); w.boxes.forEach(function (b) { bx[b] = 1; }); w.abs.forEach(function (a) { abs[a] = 1; }); });
+        L = L.filter(function (it) { if (its[it.id]) return false; its[it.id] = 1; return true; });
+        boxes.forEach(function (b) { if (bx[b.id]) { b.x += dx; b.y += dy; } }); eng.linShift(L, Object.keys(abs), dx, dy); LN.M = null; layout();
+        T = lnModel(); cs.forEach(function (x) { if (T.N[x]) out = lnBoth(out, T.N[x].r); }); ln.forEach(function (q) { out = lnBoth(out, { x: q.r.x + dx, y: q.r.y + dy, w: q.r.w, h: q.r.h }); });
+      });
+      return out;
+    }
+    function lnFits(id, o) { // after a card changed its size: room beside and below it, and the artboards around it big enough
+      LN.M = null; var n = lnModel().N[id]; if (!n || n.r.w <= o.w + 0.5 && n.r.h <= o.h + 0.5) return false;
+      var m = lnRoom(id, o); n = lnModel().N[id]; if (n.c) lnGrow(n.c, lnBoth(n.r, m)); return true;
     }
     function lnTaken(c, skip) { // what already lies on this level: cards, and lines drawn there
       var T = lnModel(), out = (T.by[c || LN_TOP] || []).filter(function (x) { return x !== skip; }).map(function (x) { return T.N[x].r; });
@@ -2192,14 +2227,15 @@
     function lnUnlink(lid) { var i = links.findIndex(function (l) { return l.id === lid; }); if (i >= 0) links.splice(i, 1); LN.M = null; }
     function lnSwapEnd(from, to) { links.forEach(function (l) { if (l.a === from) l.a = to; if (l.b === from) l.b = to; }); LN.M = null; }
     function lnFrame(id) { // an artboard round one thing, in its place
-      var n = lnModel().N[id], r = n.r, p = n.c, t = n.k === 'text' ? lnTitle(n).slice(0, 40) : n.k === 'item' && n.it.ttl ? String(n.it.ttl).slice(0, 48) : '', aid = eng.linNew({ x: r.x - 20, y: r.y - 20, w: r.w + 40, h: r.h + 40 }, p, t);
-      LN.M = null; lnSetC(id, aid); if (n.k === 'text') lnSwapEnd(id, aid); if (p) lnGrow(p, lnModel().N[aid].r); return aid;
+      var n = lnModel().N[id], r = n.r, p = n.c, t = n.k === 'text' ? lnTitle(n).slice(0, 40) : n.k === 'item' && n.it.ttl ? String(n.it.ttl).slice(0, 48) : '', tk = lnTaken(p, id), m = 20, aid; while (m > 6 && lnHit(r.x - m, r.y - m, r.w + m, r.h + m, tk, 0) && !lnHit(r.x, r.y, r.w, r.h, tk, 0)) m -= 2; // (3.87.1) not over a close neighbour
+      aid = eng.linNew({ x: r.x - m, y: r.y - m, w: r.w + m + 20, h: r.h + m + 20 }, p, t);
+      LN.M = null; lnSetC(id, aid); if (n.k === 'text') lnSwapEnd(id, aid); lnFits(aid, r); if (p) lnGrow(p, lnModel().N[aid].r); return aid;
     }
     function lnToPaper(id, st) { // plain text becomes paper; the words stay
       var n = lnModel().N[id], b = n.b, e = editors[b.id], p = b.ab || null;
       b.w = Math.round(b.w || e.el.offsetWidth); b.st = st; b.h = Math.max(st === 'text' ? 0 : 90, Math.ceil(n.r.h + 24)); delete b.r; delete b.ab; if (st === 'sticky') { var sc = lnSticky(); if (sc) b.sc = sc; }
       layout(); if (st === 'sheet' || st === 'kraft') backPaper(e.el);
-      var pid = eng.linPaper(b, p); LN.M = null; return pid;
+      var pid = eng.linPaper(b, p); lnFits(pid, n.r); return pid;
     }
     function lnSticky() { for (var i = boxes.length - 1; i >= 0; i--) if (boxes[i].st === 'sticky') return boxes[i].sc || null; return null; } // the colour last used on this page
     function lnBorn(kind, x, y, c) { // a new card at this place, in this artboard
@@ -2347,7 +2383,7 @@
         if (k === 'sticky' && lnSticky()) nb.sc = lnSticky(); boxes.push(nb); var e = mountBox(nb); backPaper(e.el); applyBoxLayers(); layout(); eng.linSeen(nb.id);
         eng.linSet(id, { n: null, tb: nb.id, st: k, sc: nb.sc || null, mh: nb.h, x: nb.x, y: nb.y, w: nb.w, h: nb.h }); lnSwapEnd(id, nb.id);
       }
-      LN.M = null; layout(); lnDone(null, path.map(function (x) { return x === id ? z : x; }));
+      LN.M = null; layout(); lnFits(z, n.r); lnDone(null, path.map(function (x) { return x === id ? z : x; }));
     }
     function lnDelete(id, all) {
       var n = lnModel().N[id], ins = (lnModel().by[id] || []).length; if (!n) return;
@@ -2422,7 +2458,7 @@
         if (dx || dy) lnMove(id, n.r.x + dx, n.r.y + dy);
         if (kind === 'ab') { pid = eng.linNew({ x: x, y: y, w: w, h: h }, n.c, ''); LN.M = null; }
         else { pid = lnBorn(kind, x, y, n.c); lnSize(pid, w, h); backPaper(editors[lnModel().N[pid].b.id].el); }
-        lnSlip(pid, id); lnSetC(id, pid); lnGrow(pid, lnModel().N[id].r);
+        lnSlip(pid, id); lnSetC(id, pid); lnFits(pid, { x: n.r.x + dx, y: n.r.y + dy, w: n.r.w, h: n.r.h }); lnGrow(pid, lnModel().N[id].r);
       } else { if (n.k === 'item') { var f = lnFrame(id); LN.path = up.concat(f); id = f; } var s = lnLeft(id, S.w, S.h); pid = lnBorn(kind, s.x, s.y, lnModel().N[id].c); lnSlip(pid, id); lnLink(pid, id); }
       var c = lnModel().N[pid].c; if (c) lnGrow(c, lnModel().N[pid].r); lnP({ how: how }); lnAfterNew(pid, kind, up.concat(pid));
     }
@@ -2636,7 +2672,20 @@
       Object.keys(T.N).forEach(function (id) { if (id === LN_DRAW) return; var r = T.N[id].r, dx = Math.max(r.x - x, 0, x - r.x - r.w), dy = Math.max(r.y - y, 0, y - r.y - r.h), d = Math.hypot(dx, dy) * 1e4 + Math.sqrt(r.w * r.h); if (d < bd) { bd = d; best = id; } });
       return best ? lnPathTo(best) : [];
     }
-    function lnAt(x, y) { var T = lnModel(), best = null; Object.keys(T.N).forEach(function (id) { var r = T.N[id].r; if (x >= r.x && x <= r.x + r.w && y >= r.y && y <= r.y + r.h && (!best || r.w * r.h < T.N[best].r.w * T.N[best].r.h)) best = id; }); if (best) lnGo(lnPathTo(best)); } // a tap on the map
+    function lnOver(x, y) { var T = lnModel(), best = null; Object.keys(T.N).forEach(function (id) { var r = T.N[id].r; if (x >= r.x && x <= r.x + r.w && y >= r.y && y <= r.y + r.h && (!best || r.w * r.h < T.N[best].r.w * T.N[best].r.h)) best = id; }); return best; }
+    function lnAt(x, y) { var id = lnOver(x, y); if (id) lnGo(lnPathTo(id)); } // a tap on the map
+    // (3.87.1, #301) A finger drags the map's frame from card to card: Nest shows each at once; only the one it ends on is a card visited.
+    function lnHover(x, y, near) { // the nearest card with nothing on it, within a fingertip; else the artboard under the finger
+      var T = lnModel(), id = null, d0 = near, cur = lnCur();
+      Object.keys(T.N).forEach(function (q) {
+        if (q === LN_DRAW || T.kids[q].some(function (k) { return k.how === 'in'; })) return;
+        var r = T.N[q].r, d = Math.hypot(Math.max(r.x - x, 0, x - r.x - r.w), Math.max(r.y - y, 0, y - r.y - r.h)); if (d < d0 || d === d0 && q === cur) { d0 = d; id = q; }
+      });
+      id = id || lnOver(x, y); if (!id || id === (LN.over || cur)) return; LN.over = id; LN.peek = true;
+      if (!LN.overT) LN.overT = setTimeout(lnFollow, Math.max(0, 110 - (performance.now() - (LN.overAt || 0)))); // the frame keeps up with the finger, the cards follow a little later
+    }
+    function lnFollow() { if (!LN) return; clearTimeout(LN.overT); LN.overT = 0; var id = LN.over; if (id && lnModel().N[id] && id !== lnCur()) lnGo(lnPathTo(id)); LN.overAt = performance.now(); }
+    function lnPeekEnd() { if (LN && LN.peek) { lnFollow(); LN.over = null; LN.peek = false; lnNav(); mapSoon(); } }
     function lnOpen(path, fresh) {
       if (LN) return; var pk = selected && selected.kind === 'box' ? selected.id : null;
       flushAll(); mapFull(false); clearHold(); areaMode = false; host.classList.remove('picking'); if (document.activeElement && host.contains(document.activeElement)) document.activeElement.blur();

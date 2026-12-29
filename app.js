@@ -4657,9 +4657,24 @@
       if (document.activeElement && document.activeElement.blur) document.activeElement.blur();
       showFmt(false); S.canvas.flush(); S.canvas.viewOnly(true);
     } else if (S.canvas) S.canvas.viewOnly(false, cvTool(PREF.tool));
-    document.body.classList.toggle('view-only', on); $('voExit').classList.toggle('hidden', !on);
+    document.body.classList.toggle('view-only', on); $('voExit').classList.toggle('hidden', !on); $('voExit').classList.toggle('l', PREF.voSide === 'l');
   }
-  $('voExit').onclick = function () { viewOnly(false); };
+  // (3.87.1, #298) Exit sits in the top right corner; dragged over the middle it stays in the left one (PREF.voSide, on this device).
+  (function () {
+    var b = $('voExit'), d = null, skip = 0;
+    b.onclick = function () { if (Date.now() - skip < 400) return; viewOnly(false); };
+    b.addEventListener('pointerdown', function (e) { if (e.button > 0 || d) return; var r = b.getBoundingClientRect(); d = { id: e.pointerId, x: e.clientX, y: e.clientY, r: r, on: false }; try { b.setPointerCapture(e.pointerId); } catch (x) {} });
+    b.addEventListener('pointermove', function (e) {
+      if (!d || e.pointerId !== d.id) return; var dx = e.clientX - d.x, dy = e.clientY - d.y; if (!d.on && Math.hypot(dx, dy) < 9) return; d.on = true;
+      dx = Math.max(8 - d.r.left, Math.min(innerWidth - 8 - d.r.right, dx)); dy = Math.max(4 - d.r.top, Math.min(innerHeight - 8 - d.r.bottom, dy)); b.style.transform = 'translate(' + dx + 'px,' + dy + 'px)'; d.dx = dx;
+    });
+    function end(e) {
+      if (!d || e.pointerId !== d.id) return; var q = d; d = null; b.style.transform = ''; if (!q.on) { if (e.type === 'pointerup') setTimeout(function () { viewOnly(false); }, 140); return; } // (a browser can swallow the click just after a quick drag)
+      skip = Date.now(); if (e.type !== 'pointerup') return;
+      PREF.voSide = q.r.left + q.r.width / 2 + q.dx < innerWidth / 2 ? 'l' : 'r'; b.classList.toggle('l', PREF.voSide === 'l'); savePref();
+    }
+    b.addEventListener('pointerup', end); b.addEventListener('pointercancel', end);
+  })();
   window.addEventListener('keydown', function (e) { // no key changes the note meanwhile
     if (!S.vo || !$('sheetBack').classList.contains('hidden')) return;
     if (e.key === 'Escape') { e.preventDefault(); viewOnly(false); }
@@ -7462,6 +7477,8 @@
   var A = 'var(--accent)', Y = '#f2c94c', INKC = 'var(--ink)', MUT = 'var(--muted)', SOFT = 'var(--accent-soft)', SURF = 'var(--surface)', RULE = 'var(--rule)';
   function art(inner) { return '<svg viewBox="0 0 240 140" class="wn-art" aria-hidden="true">' + inner + '</svg>'; }
   var SLIDES = [
+    { t: 'Nest keeps the page tidy, and the map follows your card', d: 'When a card or an artboard gets bigger in Nest, what is below and beside it on the page moves along, so nothing slides over its neighbour. Undo brings it all back. The map in Nest now marks the card you are on: drag the mark, and Nest shows each card you pass. In View only, Exit sits in the top right corner; drag it to the left one if you like.',
+      a: art('<rect x="26" y="14" width="92" height="112" rx="8" fill="' + SURF + '" stroke="' + RULE + '" stroke-width="2"/><rect x="36" y="24" width="72" height="50" rx="5" fill="' + SOFT + '" stroke="' + A + '" stroke-width="2"/><rect x="44" y="31" width="30" height="16" rx="3" fill="' + Y + '"/><rect x="44" y="52" width="30" height="16" rx="3" fill="' + Y + '"/><rect x="36" y="92" width="72" height="26" rx="5" fill="none" stroke="' + MUT + '" stroke-width="2"/><path d="M72 78v9M68 83l4 5 4-5" fill="none" stroke="' + A + '" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"/><rect x="142" y="30" width="72" height="80" rx="8" fill="' + SURF + '" stroke="' + RULE + '" stroke-width="2"/><rect x="154" y="40" width="22" height="15" rx="2" fill="' + Y + '"/><rect x="154" y="62" width="22" height="15" rx="2" fill="' + Y + '"/><rect x="154" y="84" width="22" height="15" rx="2" fill="' + Y + '"/><rect x="150" y="58" width="30" height="23" rx="4" fill="none" stroke="' + A + '" stroke-width="3"/><path d="M194 64v24M190 83l4 5 4-5" fill="none" stroke="' + A + '" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"/>') },
     { t: 'Shadows, soft edges, gradients you keep, guide lines', d: 'Pick a thing, shelf 2: Shadow and Soft edge. Drag the dot on the page to where the shadow falls, the small one to make it softer. My gradients keeps the gradients you like, under Fill and in the Colours card. Copy look (the brush) takes a thing\u2019s fill, line, shadow and soft edge: tap other things to give it to them, or pick several and Paste look. An artboard has Size (ready sizes, exact width and height) and Background in its bar. In Guides, turn on the rulers and drag guide lines out of them, or add one with a button and type its exact place; they stay with the note, and things snap to them.',
       a: art('<defs><linearGradient id="wn387" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#f7d07a"/><stop offset="1" stop-color="#e0763b"/></linearGradient><filter id="wn387b" x="-30%" y="-30%" width="160%" height="160%"><feGaussianBlur stdDeviation="6"/></filter></defs><rect x="0" y="0" width="240" height="12" fill="' + SURF + '"/><path d="M0 12H240M20 12V5M40 12V8M60 12V5M80 12V8M100 12V5M120 12V8M140 12V5M160 12V8M180 12V5M200 12V8M220 12V5" stroke="' + MUT + '" stroke-width="1.5" fill="none"/><rect x="42" y="46" width="84" height="66" rx="10" fill="#000" opacity=".4" filter="url(#wn387b)"/><rect x="34" y="34" width="84" height="66" rx="10" fill="url(#wn387)"/><path d="M76 66l16 16" stroke="' + A + '" stroke-width="3"/><circle cx="94" cy="84" r="7" fill="' + SURF + '" stroke="' + A + '" stroke-width="3"/><path d="M150 12V140" stroke="#1a8fb8" stroke-width="2"/><rect x="150" y="34" width="62" height="28" rx="7" fill="url(#wn387)"/><rect x="150" y="72" width="62" height="28" rx="7" fill="url(#wn387)"/><path d="M166 122c4 0 5-2 5-4a3 3 0 0 0-5-2c-1 1 0 4-1 6zM171 116l12-12" stroke="' + INKC + '" stroke-width="2.5" fill="none" stroke-linecap="round" stroke-linejoin="round"/>') },
     { t: 'Nest: find your way, move many, connect anything', d: 'Lineage is now called Nest. A bar shows where you are: tap a parent to go there, use the arrows to go back and forward through the cards you visited (the phone\u2019s back button does the same), or open the list of every card. When you put a card under another you stay where you are, and choose: Move here, with what is under it or only the card; Also show here, so it shows in both places; or Related, a plain line with no parent. \u2022\u2022\u2022 \u203a Select several moves, relates or deletes many cards at once. The + on a card also adds one that exists: from this note, from another note, or a part of one, under the card or above it as its parent. Connectors without an arrow now mean Related.',

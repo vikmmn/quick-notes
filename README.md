@@ -93,6 +93,10 @@ It asks Google only for the files it makes (`drive.file`), never the rest of Dri
     Relate to, Don't show it here, Move up and down, Delete. Swipe sideways or use the arrow keys to go up and down a level. A drawing
     tool opens the card on the page with that tool; the Nest button brings you back. Two looks: Cards (three columns on a tablet) and
     Slide. A note left in Nest opens in it on that device.
+  - (3.87.1, #300) A card or artboard that gets bigger in Nest (a new card in it, more words) makes room: everything below it on its
+    level moves down by the same amount (or to the right), with its drawings, and the artboards around it grow. What lay over it before
+    stays, and so do locked things (`lnRoom` in canvas.js).
+  - (3.87.1, #301) The map marks the card in hand. Drag the mark: Nest shows the nearest card as you go; Back returns to where you began.
 - Make a card (3.84), on the bar of picked things: an artboard round exactly what is picked.
 - (3.87) **Shadow and Soft edge** (Select, shelf 2 of what is picked; for lines, shapes, fills, Text art, pictures and combined shapes):
   a shadow with colour, strength, softness, distance and direction, and a blur of the thing itself. While a shadow is on, handles on
@@ -400,8 +404,8 @@ It asks Google only for the files it makes (`drive.file`), never the rest of Dri
   Pinned notes show as tabs under the top row on a phone, in it on a tablet. A pin stays when the note is closed, also with
   Close all; Unpin is behind the pin. Kept on this device (`PREF.tabPin`), never in a note. Settings › Look › **Open notes** ›
   Strip of tabs brings back the pill and strip of 3.76, described next.
-- (3.81) **View only** (#290): in the zoom menu, or shake the phone (not while recording). Every button goes but "Exit view
-  only"; one finger, the pen or the mouse moves the page, two fingers move, zoom and turn it (Scroll mode, the lock and Turn
+- (3.81) **View only** (#290): in the zoom menu, or shake the phone (not while recording). Every button goes but "Exit
+  view" (3.87.1, #298: top right, or top left once dragged there, `PREF.voSide` on this device); one finger, the pen or the mouse moves the page, two fingers move, zoom and turn it (Scroll mode, the lock and Turn
   with two fingers still count). Nothing can be typed, drawn, ticked, picked or undone. Exit, another shake, Back or Esc leaves it.
 - (3.76) **Tabs start hidden** as a small pill at the top right (tab count, +, Close all; on a phone it keeps clear of
   the tool rail and the workspace row, on a tablet it sits in the top row). Tap the count to show the strip; +, Close all
