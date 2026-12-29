@@ -799,7 +799,7 @@ try { (function () { var p = JSON.parse(localStorage.getItem('qn-pen') || '{}'),
   /* (3.81, #290) View only: everything but the page and its way out is gone (hidden, not removed, so the page stays exactly where it is) */
   #canvasHost.view-only { cursor: grab; }
   #canvasHost.view-only * { pointer-events: none !important; }
-  body.view-only :is(#topChrome, #tools, .tlx, #menuFab, #viewCtl, #viewMenu, #tabList, #toolQuick, #penQuick, #fmtBar, #layersPanel, #histPanel, #noteMenu, #pop, #pickBar, #collectBar, #importBar, #conflict, .shelf, .shpop, .pal-pop, .tl-wheel, .tl-puck, .tl-corner, .tl-radial, .tl-wspop, .tl-colpop, .inkbar, .pkbar, .selbar, .linkbar, .qn-modebtn, .qn-scrollbtn, .qn-map, .ink-ui, .txt-menu, .inktip),
+  body.view-only :is(#topChrome, #tools, .tlx, #menuFab, #viewCtl, #viewMenu, #tabList, #toolQuick, #penQuick, #fmtBar, #layersPanel, #histPanel, #noteMenu, #pop, #pickBar, #collectBar, #importBar, #conflict, .shelf, .shpop, .pal-pop, .tl-wheel, .tl-puck, .tl-corner, .tl-radial, .tl-wspop, .tl-colpop, .inkbar, .pkbar, .selbar, .linkbar, .qn-modebtn, .qn-scrollbtn, .qn-linpill, .lin, .lin-menu, .qn-map, .ink-ui, .txt-menu, .inktip),
   body.view-only :is(#topChrome, #tools, .tlx, #viewCtl, #fmtBar, #layersPanel, #histPanel, .shelf, .qn-map) * { visibility: hidden !important; pointer-events: none !important; }
   body.view-only #noteHead :is(input, button, a) { pointer-events: none; }
   #voExit { position: fixed; z-index: 34; left: 50%; transform: translateX(-50%); bottom: calc(22px + env(safe-area-inset-bottom)); display: flex; align-items: center; gap: 8px; min-height: 46px; padding: 0 18px 0 14px; border: 0; border-radius: 23px; background: #26272c; color: #fff; font-size: 15px; font-weight: 600; white-space: nowrap; box-shadow: 0 4px 16px rgba(0,0,0,.3), 0 0 0 1px rgba(255,255,255,.14); }
@@ -856,6 +856,72 @@ try { (function () { var p = JSON.parse(localStorage.getItem('qn-pen') || '{}'),
   .qn-map .mp-row { flex: none; display: flex; gap: 8px; align-items: center; height: 60px; padding: 0 12px; overflow-x: auto; scrollbar-width: none; border-top: 1px solid var(--rule); touch-action: pan-x; } .qn-map .mp-row.hidden { display: none; }
   .qn-map .mp-row button { flex: none; height: 44px; min-height: 0; max-width: 220px; padding: 0 14px; margin: 0; border: 1px solid var(--rule); border-radius: 22px; background: var(--surface); color: var(--ink); font: 600 14px var(--font); overflow: hidden; white-space: nowrap; text-overflow: ellipsis; } .qn-map .mp-row button.ab { color: var(--accent); }
   .qn-map-shield { position: fixed; inset: 0; z-index: 45; touch-action: none; }
+  /* ---- Lineage (3.84): the note as cards under cards, over the page (which stays laid out under it, unseen) ---- */
+  #canvasHost.lineage > :not(.qn-modebtn):not(.qn-scrollbtn), #canvasHost.lineage .stage * { visibility: hidden !important; }
+  body.lin-on:not(.lin-tools) :is(#tools, .tlx, .tl-wheel, .tl-puck, .tl-corner, .tl-radial), body.lin-on :is(#toolQuick, #penQuick, #layersPanel, #compass), body.lin-on #tools .shelf, body.lin-on #tools .tool-opts { display: none !important; }
+  body.lin-on #viewMenu :is([data-v=fit], [data-v=area], [data-v=straighten], [data-v=rot], [data-v=page], [data-v=lock], hr) { display: none; }
+  .lin { position: absolute; z-index: 8; left: 0; right: 0; bottom: 0; background: var(--paper); color: var(--ink); font: calc(16px * var(--lin-z, 1))/1.42 var(--font); user-select: none; -webkit-user-select: none; -webkit-touch-callout: none; }
+  .lin button { font: inherit; color: inherit; }
+  .lin-body { position: absolute; inset: 0; display: flex; gap: 0; justify-content: center; }
+  .lin-col { position: relative; flex: 1 1 0; min-width: 0; overflow-y: auto; overflow-x: hidden; overscroll-behavior: contain; padding: 14px 18px 150px; touch-action: pan-y; scrollbar-width: none; }
+  .lin-col::-webkit-scrollbar { display: none; }
+  .lin-col > * + * { margin-top: 14px; }
+  .lin.wide[data-look=cards] .lin-col { max-width: 470px; padding-left: 22px; padding-right: 22px; }
+  .lin.wide .lin-col.side { flex: 0 0 290px; } .lin.wide .lin-col.mid { padding-left: 26px; padding-right: 26px; }
+  .lin-c { position: relative; box-sizing: border-box; background: var(--lin-card, var(--surface)); border: 1px solid var(--rule); border-radius: 14px; padding: 12px 14px; box-shadow: 0 1px 3px rgba(60,48,36,.14); cursor: pointer; content-visibility: auto; contain-intrinsic-size: auto 90px; }
+  .lin-c.hand, .lin-c.lift, .lin-c.drop { content-visibility: visible; }
+  .lin-c.k-text, .lin-c.k-draw { background: transparent; border-style: dashed; box-shadow: none; }
+  .lin-c.k-ab { border: 2px solid var(--muted); border-radius: 8px; }
+  .lin-c[data-st] { --ink: #2b2723; --muted: #6b645b; --rule: rgba(43,39,35,.22); --accent: #b23a24; color: #2b2723; border-color: transparent; border-radius: 5px; background: #fffdf7; }
+  .lin-c[data-st=sticky] { background: var(--qn-sc, #ffe680); border-radius: 5px 5px 15px 5px; }
+  .lin-c[data-st=card] { background: #fffefa; border-top: 3px solid #ef9a90; } .lin-c[data-st=kraft] { background: #c9a47a; }
+  .lin-c.dim { opacity: .55; }
+  .lin-c.hand { outline: 3px solid var(--lin-acc, #c4432b); outline-offset: 3px; cursor: default; }
+  .lin { --lin-acc: var(--accent); }
+  .lin-c.fresh:not(.hand), .lin-c.fresh.hand { outline: 3px solid #2f855a; outline-offset: 3px; }
+  .lin-nm { font-weight: 600; font-size: 1.06em; overflow-wrap: anywhere; } .hand > .lin-nm { cursor: text; }
+  .lin-in { width: 100%; box-sizing: border-box; font: inherit; font-size: max(16px, 1em); padding: 4px 8px; border: 1px solid var(--accent); border-radius: 8px; background: var(--field); color: var(--ink); user-select: text; -webkit-user-select: text; }
+  .lin-tx { min-height: 26px; overflow-wrap: anywhere; } .hand .lin-tx { cursor: text; } .lin-tx.empty { opacity: .55; }
+  .lin-tx .ProseMirror { padding: 0 !important; min-height: 26px !important; } .lin-tx img { max-width: 100%; height: auto; }
+  .lin-c:not(.hand) .lin-tx { max-height: 15em; overflow: hidden; }
+  .typing .lin-tx { user-select: text; -webkit-user-select: text; -webkit-touch-callout: default; }
+  .lin-pic { display: flex; justify-content: center; align-items: center; padding: 8px 0 2px; max-width: 100%; overflow: hidden; } .lin-cv { max-width: 100%; display: block; }
+  .lin-ft { display: flex; flex-wrap: wrap; align-items: center; gap: 2px 12px; margin-top: 8px; font-size: 13px; color: var(--muted); min-height: 24px; } .lin-ft:empty { display: none; }
+  .lin-mk { display: inline-flex; gap: 5px; align-items: center; } .lin-mk.new { color: #2f855a; font-weight: 700; } :root[data-shade=grey] .lin-c:not([data-st]) .lin-mk.new { color: #8fe0b3; } :root[data-shade=grey] .lin-c.fresh { outline-color: #7fd6a4 !important; } .lin-c.hand .lin-ft { padding-right: 16px; }
+  .lin button.lin-b { border: 0; background: transparent; padding: 0; min-height: 28px; font-size: 13px; color: var(--accent); font-weight: 600; display: inline-flex; align-items: center; gap: 6px; position: relative; box-shadow: none; }
+  .lin button.lin-b::after { content: ""; position: absolute; inset: -8px -5px; } .lin button.lin-b.also { font-weight: 500; }
+  .lin button.lin-b.more { margin-left: auto; color: var(--muted); letter-spacing: 1px; font-size: 15px; min-width: 34px; justify-content: flex-end; } .lin button.lin-b.cv { margin-left: auto; padding: 0 12px; min-height: 38px; border-radius: 20px; background: var(--surface); box-shadow: var(--shadow); }
+  .lin button.lin-add { position: absolute; z-index: 2; width: 36px; height: 36px; min-height: 0; padding: 0; border-radius: 18px; display: inline-flex; align-items: center; justify-content: center; font-size: 22px; line-height: 1; background: var(--surface); color: var(--lin-acc); border: 1.5px solid var(--lin-acc); box-shadow: 0 2px 6px rgba(0,0,0,.22); }
+  .lin button.lin-add::after { content: ""; position: absolute; inset: -5px; }
+  .lin button.lin-add.r { right: -17px; top: calc(50% - 18px); background: var(--lin-acc); color: #fff; } .lin button.lin-add.r.w { width: 56px; gap: 5px; } .lin-add .kd { width: 20px; height: 20px; }
+  :root[data-shade=grey] .lin button.lin-add.r { color: #2a1712; }
+  .lin button.lin-add.t { left: calc(50% - 18px); top: -21px; } .lin button.lin-add.b { left: calc(50% - 18px); bottom: -21px; }
+  .lin-col > .hand + *, .lin-col > .hand { margin-top: 26px; } .lin-c.hand:last-child { margin-bottom: 10px; }
+  .lin button.lin-strip { width: 100%; box-sizing: border-box; display: flex; align-items: center; gap: 10px; text-align: left; padding: 8px 12px; border: 1px solid var(--muted); border-radius: 10px; background: var(--lin-card, var(--surface)); box-shadow: none; min-height: 52px; opacity: 1; }
+  .lin-strip svg { flex: none; color: var(--accent); } .lin-strip .tt { flex: 1; min-width: 0; } .lin-strip small { display: block; font-size: 12.5px; color: var(--muted); font-weight: 400; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; } .lin-strip b { font-weight: 600; display: block; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; } .lin-strip .n { font-size: 13px; color: var(--muted); font-weight: 400; white-space: nowrap; }
+  .lin-col.one > .lin-strip, .lin-col.side > .lin-strip { position: sticky; top: 0; z-index: 4; }
+  .lin button.lin-peek { display: block; width: calc(100% - 48px); margin-left: 24px; margin-right: 24px; box-sizing: border-box; text-align: left; border: 1px solid var(--rule); border-radius: 12px; background: var(--lin-card, var(--surface)); color: var(--muted); padding: 9px 14px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; box-shadow: none; }
+  .lin-peek.nxt { margin-top: 30px !important; }
+  .lin-lab { font-size: 13.5px; font-weight: 600; color: var(--muted); } .lin-row { display: flex; gap: 12px; overflow-x: auto; margin: 8px -18px 0 !important; padding: 5px 18px 12px; touch-action: pan-x; scrollbar-width: none; align-items: flex-start; font-size: .86em; --qn-fs: 14.5px; } .lin-row .lin-c { flex: 0 0 190px; max-height: 250px; overflow: hidden; }
+  .lin-c.big > .lin-nm { font-size: 1.35em; } .lin-c.big .lin-tx { font-size: 1.15em; } .lin-c.big .lin-tx .ProseMirror { font-size: calc(var(--qn-fs) * 1.2); min-height: 120px !important; }
+  .lin-page { position: relative; overflow: hidden; border: 1px solid var(--rule); border-radius: 4px; background: var(--paper); } .lin-pg { position: absolute; left: 0; top: 0; transform-origin: 0 0; pointer-events: none; --qn-fs: 17px; font-size: 16px; } .lin-page .over { position: absolute; left: 0; top: 0; max-width: none; pointer-events: none; }
+  .lin-fr { position: absolute; box-sizing: border-box; border: 1.5px solid var(--muted); } .lin-fr::before { content: attr(data-nm); position: absolute; left: 0; bottom: 100%; font: 600 15px var(--font); color: var(--muted); white-space: nowrap; }
+  .lin-hint, .lin-none p { color: var(--muted); font-size: 15px; padding: 10px 4px; } .lin-none { margin: auto; text-align: center; }
+  .lin-c.lift { position: fixed; z-index: 60; margin: 0 !important; pointer-events: none; transform: rotate(-1.5deg); opacity: .95; background-color: var(--surface); box-shadow: 0 14px 30px rgba(40,30,20,.35); outline: 0; } .lin-c.lift .lin-add { display: none; } .lin-c.lift[data-st=sticky] { background: var(--qn-sc, #ffe680); }
+  .lin-c.from { opacity: .4; } .lin-c.drop, .lin-strip.drop { outline: 3px dashed var(--lin-acc) !important; outline-offset: 3px; }
+  .lin-line { height: 5px; border-radius: 3px; background: var(--lin-acc); position: absolute; margin: 0 !important; z-index: 5; pointer-events: none; }
+  .lin-tag { position: fixed; z-index: 61; pointer-events: none; background: var(--accent); color: var(--accent-ink); font-size: 13.5px; font-weight: 600; border-radius: 9px; padding: 4px 10px; white-space: nowrap; max-width: calc(100vw - 16px); overflow: hidden; text-overflow: ellipsis; }
+  .lin-veil { position: fixed; inset: 0; z-index: 70; background: rgba(30,24,18,.32); display: flex; align-items: flex-end; justify-content: center; padding: 20px 16px calc(96px + env(safe-area-inset-bottom)); box-sizing: border-box; } .lin.wide .lin-veil { align-items: center; padding-bottom: 20px; }
+  .lin:has(.lin-veil) { z-index: 40; }
+  .lin-pop { width: 100%; max-width: 480px; max-height: 100%; overflow-y: auto; box-sizing: border-box; background: var(--surface); color: var(--ink); border: 1px solid var(--rule); border-radius: 18px; box-shadow: 0 8px 30px rgba(40,30,20,.3); padding: 15px; font-size: 16px; } .lin-pop .tt { display: block; font-size: 17px; font-weight: 600; margin-bottom: 10px; } .lin-pop p { margin: 8px 0; font-size: 13.5px; color: var(--muted); }
+  .lin-pop.menu { max-width: 340px; }
+  .ln-two { display: flex; gap: 10px; } .lin button.ln-big { flex: 1 1 0; min-width: 0; display: block; text-align: center; padding: 10px 6px; border: 1.5px solid var(--rule); border-radius: 14px; background: transparent; box-shadow: none; line-height: 1.3; } .ln-big svg { display: block; margin: 0 auto 6px; width: 86px; max-width: 100%; height: 52px; } .ln-big b { font-weight: 600; display: block; } .ln-big small { color: var(--muted); font-size: 13px; font-weight: 400; } .lin button.ln-big.on { border-color: var(--accent); background: var(--accent-soft); }
+  .ln-kd { display: flex; flex-wrap: wrap; justify-content: space-between; margin-top: 12px; } .lin .ln-kd button { width: 58px; flex: none; min-height: 62px; border: 0; background: transparent; border-radius: 12px; padding: 6px 0 5px; font-size: 12px; text-align: center; box-shadow: none; } .ln-kd svg { display: block; margin: 0 auto 4px; width: 32px; height: 32px; } .lin .ln-kd button.on { background: var(--accent-soft); color: var(--accent); font-weight: 600; }
+  .lin button.ln-l { display: block; width: 100%; text-align: left; border: 0; background: transparent; border-radius: 10px; padding: 11px 12px; min-height: 44px; font-size: 15.5px; box-shadow: none; } .lin button.ln-l:hover { background: var(--field); } .ln-l small { display: block; color: var(--muted); font-size: 13px; }
+  .lin-menu { position: fixed; z-index: 45; width: 220px; box-sizing: border-box; background: var(--surface); border: 1px solid var(--rule); border-radius: 16px; box-shadow: 0 8px 28px rgba(40,30,20,.28); padding: 7px; } .lin-menu button { display: flex; align-items: center; gap: 12px; width: 100%; min-height: 48px; border: 0; background: transparent; border-radius: 11px; padding: 0 12px; font-size: 16px; font-weight: 600; color: var(--ink); box-shadow: none; } .lin-menu button[aria-checked=true] { background: var(--accent-soft); color: var(--accent); }
+  .lin-menu .lk { display: flex; gap: 4px; margin-top: 6px; padding-top: 7px; border-top: 1px solid var(--rule); } .lin-menu .lk button { justify-content: center; min-height: 40px; font-size: 14.5px; } .lin-menu .lk button[aria-pressed=true] { background: var(--accent-soft); color: var(--accent); }
+  .qn-linpill { position: absolute; z-index: 9; min-height: 42px; padding: 6px 15px; display: inline-flex; align-items: center; gap: 7px; border-radius: 22px; background: var(--surface); border: 1px solid var(--rule); box-shadow: var(--shadow); font-size: 15px; font-weight: 600; color: var(--accent); } .qn-linpill.hidden { display: none; } .qn-linpill.mk { background: var(--accent); color: var(--accent-ink); }
+  .lin .lin-none button.primary { color: var(--accent-ink); padding: 10px 20px; }
   .qn-modebtn { position: absolute; z-index: 9; bottom: 16px; right: 110px; min-height: 36px; padding: 6px 12px; display: inline-flex; align-items: center; gap: 6px; border-radius: 18px; background: var(--surface); border: 1px solid var(--rule); box-shadow: var(--shadow); font-size: 14px; color: var(--ink); }
   .qn-modebtn[aria-pressed=true] { color: var(--accent); }
   .qn-modebtn.hidden { display: none; }

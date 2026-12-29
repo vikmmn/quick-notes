@@ -1238,7 +1238,7 @@
     // (3.43, #152) With a drawing tool in hand (pen, curve, eraser, fill, nudge, guide), a text box doesn't take the
     // keyboard: no typing into the page and no text formatting bar. The Text tool, Hand, Lasso and Link still can.
     focus: function (ed) {
-      if ({ pen: 1, curve: 1, vector: 1, erase: 1, nudge: 1, fill: 1, guide: 1, artboard: 1 }[PREF.tool]) { var ae = document.activeElement; if (ae && ae.blur && ae.closest && ae.closest('.ProseMirror')) ae.blur(); return; }
+      if (!(S.canvas && S.canvas.lineage()) && { pen: 1, curve: 1, vector: 1, erase: 1, nudge: 1, fill: 1, guide: 1, artboard: 1 }[PREF.tool]) { var ae = document.activeElement; if (ae && ae.blur && ae.closest && ae.closest('.ProseMirror')) ae.blur(); return; }
       showFmt(true);
     },
     blur: function () { setTimeout(function left() { var ae = document.activeElement; if (ae && ae.closest && ae.closest('#pop')) { ae.addEventListener('focusout', function () { setTimeout(left, 120); }, { once: true }); return; } /* (3.83.2, A6) typing a size in its card: the card stays; once it is left, look again */ if (!S.canvas || !S.canvas.active() || !ae || !ae.closest || !ae.closest('.ProseMirror')) showFmt(false); }, 120); },
@@ -1289,12 +1289,19 @@
     mapBox: function (v) { // (3.82, #290) the small map's size and place, for each kind of screen
       var k = devClass(); if (!v) return PREF.mapBox && PREF.mapBox[k]; PREF.mapBox = PREF.mapBox || {}; PREF.mapBox[k] = Object.assign(PREF.mapBox[k] || {}, v); savePref();
     },
+    // (3.84) Lineage: its choices, kept on this device (look, how a card is added, the last kind, the size of the words); the tools step aside while it is on.
+    linPref: function (v) { if (v) { PREF.lineage = Object.assign(PREF.lineage || {}, v); savePref(); } return PREF.lineage || null; },
+    lineage: function (on) {
+      if (on) { closeMenu(); closeViewMenu(); $('pop').classList.add('hidden'); showFmt(false); if (window.QNUsage) QNUsage.act('lineage'); }
+      document.body.classList.toggle('lin-on', on); document.body.classList.remove('lin-tools'); $('toolsBtn').setAttribute('aria-pressed', !on && PREF.showTools ? 'true' : 'false');
+    },
+    linVoice: function (id) { S.vPick = { t: Date.now(), b: { id: id } }; voiceTool(); },
     imageUrl: function (src) { return isLocalRef(src) ? attachmentUrl(refName(src)) : Promise.resolve(src); },
     textLook: function (t) { Object.assign(INKOPT.text, t); savePref(); if (PREF.tool === 'text') setTool('text'); } // tapped text: the card shows its look
   };
   // (3.33, #90) While a pen line or a moved thing passes under a button, a tab, the tool rail or another floating
   // control, that control fades out; it comes back a moment after the pen or finger lifts.
-  var DODGE = '#topChrome .bar > :not(.spacer), #tabBar, #tools .tool-row, #tools .tool-opts:not(.shv), #tools .shelf, #menuFab, #viewCtl, #toolQuick, #penQuick, .qn-map:not(.full), .qn-modebtn, .qn-scrollbtn, .tl-wheel, .tl-puck, .tl-corner, .tl-pal, #fbSlotNote';
+  var DODGE = '#topChrome .bar > :not(.spacer), #tabBar, #tools .tool-row, #tools .tool-opts:not(.shv), #tools .shelf, #menuFab, #viewCtl, #toolQuick, #penQuick, .qn-map:not(.full), .qn-modebtn, .qn-scrollbtn, .qn-linpill, .tl-wheel, .tl-puck, .tl-corner, .tl-pal, #fbSlotNote';
   var dodged = [], dodgeT = 0, dodgeLast = 0, dodgeRects = null;
   function uiDodge(x, y) {
     if (x == null) {
@@ -2538,7 +2545,19 @@
     if (S.canvas) requestAnimationFrame(S.canvas.relayout);
     if (on && (PREF.tl || 'rail') === 'ws') setTimeout(function () { if (S.canvas && S.canvas.clearTop) S.canvas.clearTop(); }, 60); // (#272)
   }
-  $('toolsBtn').onclick = function () { showTools(!PREF.showTools); };
+  $('toolsBtn').onclick = function () {
+    if (S.canvas && S.canvas.lineage()) { // (3.84) in Lineage the tool bar starts closed; this only shows or hides it there
+      if (!PREF.showTools) showTools(true);
+      var on = document.body.classList.toggle('lin-tools'); $('toolsBtn').setAttribute('aria-pressed', on ? 'true' : 'false'); return;
+    }
+    showTools(!PREF.showTools);
+  };
+  // (3.84) A tool tapped in Lineage: the card in hand opens on the canvas and the tool is ready there (Text types in the card itself).
+  document.addEventListener('click', function (e) {
+    if (!S.canvas || !S.canvas.lineage() || !e.target.closest) return; var b = e.target.closest('#tools [data-tool], #tools [data-act], .tlx [data-tool], .tl-wheel [data-tool], .tl-puck [data-tool], .tl-radial [data-tool]'); if (!b) return;
+    if (b.dataset.tool === 'type') { e.preventDefault(); e.stopImmediatePropagation(); S.canvas.linType(); return; }
+    S.canvas.linCanvas();
+  }, true);
   // ---------- Smoothness meter (3.38) ----------
   // Counts screen frames: frames a second, the longest gap between frames, and how many frames were late (over 50 ms)
   // in the last 5 seconds, plus what was happening (tool, note size). Always measured lightly; shown when turned on.
@@ -3065,7 +3084,7 @@
     fill: [['Fill', 1, [['', 'fill.m=lasso fill.m=tap'], ['', '@fill ~fill.o ~fill.sm']]], ['Pattern', 3, [['', 'pt:* editdef:* newdef:pat ~fill.ps ~fill.pd']]]],
     guide: [['Guides', 1, [['', 'guide:ruler guide:sq45 guide:sq30 guide:prot'], ['', 'gsnap gclear']]], ['Perspective and grids', 3, [['', 'guide:p1 guide:p2 guide:p3 guide:iso guide:ortho']]]],
     artboard: [['Artboard', 1, [['', 'abm:mid abm:full']]], ['On this page', 3, [['', 'abgo:*']], 'No artboards on this page yet.']],
-    pick: [['Picked', 5, [['', 'pkways @p.c act:dup act:del act:group act:ungroup act:editpath act:editcurve act:editpart act:pall act:pout act:pdel']]],
+    pick: [['Picked', 5, [['', 'pkways @p.c act:dup act:del act:group act:ungroup act:mkcard act:editpath act:editcurve act:editpart act:pall act:pout act:pdel']]],
       ['Colour and line', 6, [['', '~p.op ~p.lw ~p.cop'], ['Pattern', 'spt:* act:newpat ~p.ps ~p.pr ~p.pd'], ['Look', 'vk:look=exact vk:look=brush'], ['Stroke', 'vk:st=1 vk:st=0 @v.c'], ['Stroke paint', 'vk:sgk=s vk:sgk=l vk:sgk=r @v.sg0 @v.sgm @v.sg1 ~sga vk:sgx=1 vk:sgmt=1 vk:sge=1'], ['', '~sw #sw ~o'],
         ['Fill', 'vk:fgk=none vk:fgk=s vk:fgk=l vk:fgk=r @v.fc @v.fg0 @v.fgm @v.fg1 ~fga vk:fgx=1 vk:fgmt=1 vk:fge=1 ~fo'], ['Ends', 'vk:cp=r vk:cp=b vk:cp=s'], ['Corners', 'vk:j=r vk:j=m vk:j=b'], ['Dashes', 'vk:da=none vk:da=dash vk:da=dot vk:da=dashdot ~dl ~dg'],
         ['Width along', 'vk:pp=none vk:pp=taper vk:pp=start vk:pp=end vk:pp=swell vk:pp=pinch ~p0 ~p1 ~p2']], 'Pick a line, a fill or a picture: its colour and line settings show here.'],
@@ -7103,6 +7122,13 @@
         .map(function (o) { return opt('pal', o[0], o[1], (PREF.palLay || 'shelves') === o[0], o[2]); }).join('') + '</div>' +
       '<p style="margin-top:10px !important">Open notes (at the top of a note)</p><div class="pick" style="margin:0">' +
         opt('tablay', 'list', 'List', tabLay() === 'list', 'the number after the back arrow opens it; look, pin, close, reopen') + opt('tablay', 'strip', 'Strip of tabs', tabLay() === 'strip', 'a small pill; its number shows the tabs, \u2303 hides them') + '</div>' + // (3.81, #292)
+      (function (L) { // (3.84) Lineage
+        return '<p style="margin-top:10px !important">Lineage (the button beside Map): how it looks</p><div class="pick" style="margin:0">' +
+          opt('linlook', 'cards', 'Cards and columns', (L.look || 'cards') === 'cards', 'one column on the phone, three on the tablet') + opt('linlook', 'slide', 'Slide', L.look === 'slide', 'the card in hand large, what is under it beside or below') + '</div>' +
+          '<p style="margin-top:10px !important">Lineage: adding a card under another</p><div class="pick" style="margin:0">' +
+          opt('linask', 'ask', 'Ask every time', L.ask !== 'def', 'Inside or Linked, and the kind of card') + opt('linask', 'def', 'Use my default, hold to ask', L.ask === 'def', 'a tap makes the last kind you used, a hold opens the choice') + '</div>' +
+          (L.ask === 'def' ? '<p style="margin-top:10px !important">Lineage: my default</p><div class="pick" style="margin:0">' + opt('linhow', 'in', 'Inside', L.how !== 'ln', 'on the card') + opt('linhow', 'ln', 'Linked', L.how === 'ln', 'beside it, with a connector') + '</div>' : '');
+      })(PREF.lineage || {}) +
       '<p style="margin-top:10px !important">Full screen on this device (hides the phone\u2019s own top bar with the clock and battery too; a swipe in from the edge shows it for a moment)</p><div class="pick" style="margin:0">' +
         opt('fs', 'on', 'On', fsOn(), 'entered at your first tap after opening') + opt('fs', 'off', 'Off', !fsOn(), '') + '</div>' + // (3.76, item 9)
       '<p style="margin-top:10px !important">Android\u2019s own text menu (trial: Serendipity\u2019s own menu shows when you pick words; tell us whether Android\u2019s still shows beside it)</p><div class="pick" style="margin:0">' +
@@ -7214,6 +7240,7 @@
       if (act === 'rings') { PREF.rings = b.dataset.v; savePref(); settingsSheet(); return; }
       if (act === 'osmenu') { PREF.osMenu = b.dataset.v; savePref(); settingsSheet(); return; } // (3.76, item 8)
       if (act === 'tablay') { PREF.tabLay = b.dataset.v; savePref(); renderTabs(); if (S.canvas && S.canvas.relayout) S.canvas.relayout(); settingsSheet(); return; } // (3.81, #292)
+      if (act === 'linlook' || act === 'linask' || act === 'linhow') { PREF.lineage = PREF.lineage || {}; PREF.lineage[act.slice(3)] = b.dataset.v; savePref(); if (S.canvas && S.canvas.linRedraw) S.canvas.linRedraw(); settingsSheet(); return; } // (3.84)
       if (act === 'fs') { PREF.fs = b.dataset.v; savePref(); fsApply(); settingsSheet(); return; } // (3.76, item 9)
       if (act === 'pal') { PREF.palLay = b.dataset.v; S.palPop = false; savePref(); if (S.view === 'note') { showOpts(false); setTool(PREF.tool); updatePenQuick(); } settingsSheet(); return; } // (3.75, #282)
       if (act === 'tl') { PREF.tl = b.dataset.v; savePref(); applyLayout(); settingsSheet(); toast({ rail: 'Rail: tap a tool again for its settings.', wheel: 'Wheel: tap the middle for settings; drag the ring to move it; it shrinks to a dot while you draw.', pucks: 'Pucks: drag the left puck up/down for size, sideways for opacity; the right one is colour.', pen1: 'Pen first: tap the tool button for all the tools. Settings › Tool layout › Rings has three kinds to try.', ws: 'Workspaces: tap Write, Draw, Board, Talk or All on the left edge. Tap a tool again for its sub-tools.' }[PREF.tl], null, null, 5000); return; }
@@ -7275,6 +7302,8 @@
   var A = 'var(--accent)', Y = '#f2c94c', INKC = 'var(--ink)', MUT = 'var(--muted)', SOFT = 'var(--accent-soft)', SURF = 'var(--surface)', RULE = 'var(--rule)';
   function art(inner) { return '<svg viewBox="0 0 240 140" class="wn-art" aria-hidden="true">' + inner + '</svg>'; }
   var SLIDES = [
+    { t: 'Lineage: your page as cards under cards', d: 'The Scroll / Free button beside Map now opens a list: Free, Scroll, Lineage. Lineage shows one card, its parent, the cards beside it and what is under it. Things in an artboard or on paper are Inside it; a connector makes a card Linked. Tap to type, + adds, hold and drag to reorder or put a card under another; the page changes with it and Undo works in both. Swipe sideways for the next level. A drawing tool, or \u2022\u2022\u2022 \u203a Edit on canvas, opens the card on the page. Try both looks in the same list. New on the page too: pick a part of a drawing, then Make a card.',
+      a: art('<rect x="14" y="44" width="54" height="50" rx="7" fill="' + SURF + '" stroke="' + INKC + '" stroke-width="2"/><path d="M23 58h30M23 68h22" stroke="' + MUT + '" stroke-width="4" stroke-linecap="round"/><path d="M68 69h18M168 69h8M176 24v90M176 24h8M176 69h8M176 114h8" stroke="' + MUT + '" stroke-width="2" fill="none"/><rect x="86" y="14" width="80" height="26" rx="6" fill="#ffe680"/><rect x="84" y="46" width="84" height="50" rx="7" fill="' + SOFT + '" stroke="' + A + '" stroke-width="3"/><path d="M96 60h44M96 71h30" stroke="' + INKC + '" stroke-width="4" stroke-linecap="round"/><path d="M98 87c8-10 14 4 24-6" fill="none" stroke="#2b6cb0" stroke-width="3" stroke-linecap="round"/><rect x="86" y="103" width="80" height="24" rx="6" fill="' + SURF + '" stroke="' + RULE + '" stroke-width="2"/><rect x="184" y="10" width="46" height="28" rx="6" fill="#cfe5ff"/><rect x="184" y="55" width="46" height="28" rx="6" fill="' + SURF + '" stroke="' + INKC + '" stroke-width="2"/><rect x="184" y="100" width="46" height="28" rx="6" fill="#ffe680"/>') },
     { t: 'Your own pens, one tap away', d: 'Set up the Pen as you like it (brush, colour, size, every setting), then open its shelf 2, My pens, and tap Save this pen. Give it a name; from then on one tap brings it all back. Change something while you draw and the saved pen stays as it was: a small dot shows it, and a tap on the pen undoes your changes. Hold a pen to keep the new settings, rename, duplicate or remove it. Pin the shelf to keep it open, or use \u2022\u2022\u2022 \u203a Arrange to drag your favourites to the first shelf. Pens are kept on this device.',
       a: art('<rect x="52" y="12" width="104" height="116" rx="10" fill="' + SURF + '" stroke="' + INKC + '" stroke-width="2"/><rect x="58" y="46" width="92" height="28" rx="8" fill="' + SOFT + '"/><path d="M66 34C72 18 80 42 92 24" fill="none" stroke="' + INKC + '" stroke-width="3" stroke-linecap="round"/><path d="M67 66C73 50 80 72 91 55" fill="none" stroke="#2b6cb0" stroke-width="7" stroke-linecap="round"/><path d="M66 88H92" stroke="' + Y + '" stroke-width="13"/><path d="M79 106v14M72 113h14" stroke="' + MUT + '" stroke-width="3" stroke-linecap="round"/><path d="M102 30h32M102 60h26M102 88h36M102 113h30" stroke="' + MUT + '" stroke-width="4" stroke-linecap="round"/><circle cx="143" cy="53" r="4" fill="' + A + '"/><rect x="164" y="12" width="26" height="116" rx="9" fill="' + SURF + '" stroke="' + INKC + '" stroke-width="2"/><circle cx="177" cy="60" r="6" fill="#2b6cb0"/><path d="M171 30C174 22 178 36 183 26" fill="none" stroke="' + INKC + '" stroke-width="2" stroke-linecap="round"/><path d="M180 88l-5 4 5 4" fill="none" stroke="' + A + '" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"/>') },
     { t: 'A new map of the page', d: 'The Map button opens a small live map in the corner. The frame is your screen: drag it and the page moves with it, or tap anywhere to go there; your zoom stays as it is. Pinch the map to zoom it, and move it with two fingers; a button at its top shows the whole page again. Drag the map by its name, and pull the curve at its corner to resize it. The button with four corners fills the screen: headings and sticky notes can be read, a tap takes you there, and below is a row of headings and artboards to jump to.',
