@@ -76,6 +76,7 @@
         if (o.sc) cur.sc = String(o.sc); // its colour
         if (o.h) cur.h = +o.h; // its height (paper keeps its size; plain text grows with what is in it)
         if (o.ab) cur.ab = String(o.ab); // (3.63, #238) the artboard (or paper) it belongs to
+        if (o.lk) cur.lk = 1; // (3.90, #299, Founder OK 29 Dec) locked: can't be moved, typed in or deleted (artboards keep it in their own entry)
         if (o.l) cur.l = String(o.l); // the drawing layer the text belongs to (hidden, locked and faded with it)
         if (o.z != null) cur.z = String(o.z); // the drawing item it sits just in front of ('' = the back of its layer)
         if (o.au && typeof o.au === 'object') cur.au = { f: String(o.au.f || ''), s: +o.au.s || 0, e: +o.au.e || 0 }; // (3.53) a card from a voice note: its part of the recording (file in Attachments, start, end in seconds)
@@ -124,7 +125,7 @@
   function hasInk(n) { return !!(n && window.QNInk && window.QNInk.hasInk(n.ink)); }
   function isPlain(n) {
     var b = n.boxes || [];
-    return !hasInk(n) && !(n.links && n.links.length) && b.length === 1 && !b[0].x && !b[0].y && !b[0].w && !b[0].ls && b[0].ps == null && b[0].tk == null && !b[0].st;
+    return !hasInk(n) && !(n.links && n.links.length) && b.length === 1 && !b[0].x && !b[0].y && !b[0].w && !b[0].ls && b[0].ps == null && b[0].tk == null && !b[0].st && !b[0].lk;
   }
   function readingOrder(boxes) {
     return (boxes || []).slice().sort(function (a, b) { return (a.y - b.y) || (a.x - b.x); });
@@ -139,6 +140,7 @@
     var parts = readingOrder(n.boxes).map(function (b) {
       var meta = { id: b.id, x: Math.round(b.x), y: Math.round(b.y), w: b.w ? Math.round(b.w) : null };
       if (b.l) meta.l = b.l;
+      if (b.lk) meta.lk = 1; // (3.90)
       if (b.r) meta.r = Math.round(b.r * 1000) / 1000;
       if (b.g) meta.g = b.g;
       if (b.co) meta.co = Math.round(b.co * 100) / 100;

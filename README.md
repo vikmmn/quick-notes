@@ -100,6 +100,12 @@ It asks Google only for the files it makes (`drive.file`), never the rest of Dri
     once; tablet: three columns (two when held upright). The other columns move on a tap only, or as you scroll.
     Long texts show whole. Typing, +, dragging (at the side of the screen the columns move along), Select several and Undo are those
     of Nest. Cards are built only when they come near the screen (`lg…` in canvas.js).
+  - (3.90, #299) **A card's own settings.** The card in hand has a row of buttons, under it (it waits at the bottom of the screen when the
+    card is longer) or always at the bottom (`PREF.lineage.row`, the Nest button or Settings › Look). Left of the line what only this kind has
+    (sticky, card, sheet, cardboard: colour, letters, kind; text: colour of the words, letters, kind; artboard: background, size, name, clip; picture:
+    crop, shadow and soft edge, opacity, turn; voice card: play, add by voice, colour, letters; sound clip: play, write it as cards; link: open, shows
+    as, address, opacity; another note and files: open, opacity), right of it what every card has (copy look, paste look, duplicate, lock). The
+    arrow opens all settings; "Arrange this row" chooses the buttons for each kind (`PREF.linRow`). Each change is one step for Undo.
   - (3.87.1, #300) A card or artboard that gets bigger in Nest (a new card in it, more words) makes room: everything below it on its
     level moves down by the same amount (or to the right), with its drawings, and the artboards around it grow. What lay over it before
     stays, and so do locked things (`lnRoom` in canvas.js).
@@ -131,6 +137,10 @@ It asks Google only for the files it makes (`drive.file`), never the rest of Dri
   picked, tap the page to put one there), exact width and height, Turn; what is on it stays or grows along. The background is a
   colour or a gradient, under everything; saved as `bg` on the artboard (older versions keep it and don't show it). On such an
   artboard ink stays dark in the grey look.
+- (3.90, #299) **Locked** text, paper and artboards (Lock in the bar of what is picked, in an artboard's bar, or in Nest): they can't be moved,
+  sized, changed or deleted by themselves; a padlock on the corner opens them. What lies on a locked artboard is free. Saved as `lk` on the
+  text box (paper too) and on the artboard's entry; versions before 3.90 drop it from the text and paper they save.
+- (3.90) **Any paper can have a colour** (`sc`); before 3.90 only stickies showed theirs. On a dark colour the words are light.
 - (3.87) **Guide lines** (Guides): rulers along the top and left edge to drag lines out of (drag back to take away), counting from the
   artboard in view; or + Upright / + Level line. With the Guides tool a tap picks one: drag it, type its place, lock it, remove it.
   Shapes, nodes, artboards and moved things snap to them while Lines follow the guides is on. Saved with the note (`gl` next to
