@@ -100,12 +100,17 @@ It asks Google only for the files it makes (`drive.file`), never the rest of Dri
     once; tablet: three columns (two when held upright). The other columns move on a tap only, or as you scroll.
     Long texts show whole. Typing, +, dragging (at the side of the screen the columns move along), Select several and Undo are those
     of Nest. Cards are built only when they come near the screen (`lg…` in canvas.js).
-  - (3.90, #299) **A card's own settings.** The card in hand has a row of buttons, under it (it waits at the bottom of the screen when the
-    card is longer) or always at the bottom (`PREF.lineage.row`, the Nest button or Settings › Look). Left of the line what only this kind has
-    (sticky, card, sheet, cardboard: colour, letters, kind; text: colour of the words, letters, kind; artboard: background, size, name, clip; picture:
+  - (3.90, #299) **A card's own settings.** Shown on request (3.92, #305, #307): the button beside ••• on the card in hand brings
+    them out, and they stay out from card to card until it is tapped again. As a row under the card (it waits at the bottom of the screen when the
+    card is longer, and stays at the edge with the card's name once the card is scrolled away), or as a panel at the side with every setting; the
+    columns get narrower beside it, and on a phone it steps aside while you type (`PREF.lineage.set`, the Nest button or Settings › Look). Left of the line what only this kind has
+    (sticky, card, sheet, cardboard: colour, letters, kind; text: colour of the words, letters, align, kind; artboard: background, size, name, clip; picture:
     crop, shadow and soft edge, opacity, turn; voice card: play, add by voice, colour, letters; sound clip: play, write it as cards; link: open, shows
     as, address, opacity; another note and files: open, opacity), right of it what every card has (copy look, paste look, duplicate, lock). The
     arrow opens all settings; "Arrange this row" chooses the buttons for each kind (`PREF.linRow`). Each change is one step for Undo.
+  - (3.92, #306) **Colours for cards.** The six paper colours, or any palette of the Colours card in their place (tap the palette's name; `PREF.pal.card`),
+    and always My colours below (`PREF.pal.cards`): + adds the colour chosen in the Colours card, hold one to remove it. In a card's settings and in
+    the Paper tool. On this device, like the palettes.
   - (3.87.1, #300) A card or artboard that gets bigger in Nest (a new card in it, more words) makes room: everything below it on its
     level moves down by the same amount (or to the right), with its drawings, and the artboards around it grow. What lay over it before
     stays, and so do locked things (`lnRoom` in canvas.js).
@@ -483,6 +488,10 @@ Anywhere other than https://vikmmn.github.io it opens in demo mode with a preten
 `YYYY-MM-DD HHmm <title or first words>.md`, in Notes › Inbox, with front matter for `id`, `created`,
 `updated`, `labels`, `pinned` and `source` (notes, keep, notion or obsidian), then `# Title` and the note.
 Checklists are `- [ ]` / `- [x]` lines; underline, highlight, colour and size are small inline HTML tags.
+
+(3.92) How a text box's words are aligned is in its marker, since Markdown can't say it: `"ta":"c"` (centre, `r` right, `j` both sides) for the whole
+box, or, where paragraphs differ, a list of `[which paragraph, how, a short mark of its words]`; the mark finds the paragraph again after a merge or
+an edit in another app. Without `ta` everything is at the left, as before. Older versions drop the field when they save the note.
 
 A drawing may hold things this version does not know (3.46): item types, extra fields on an item or a layer, extra keys next to `layers` in the block.
 Opening and saving a note keeps them and writes them back unchanged (items of an unknown type stay out of sight: not drawn, picked or erased), so an
