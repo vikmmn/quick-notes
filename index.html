@@ -799,7 +799,7 @@ try { (function () { var p = JSON.parse(localStorage.getItem('qn-pen') || '{}'),
   /* (3.81, #290) View only: everything but the page and its way out is gone (hidden, not removed, so the page stays exactly where it is) */
   #canvasHost.view-only { cursor: grab; }
   #canvasHost.view-only * { pointer-events: none !important; }
-  body.view-only :is(#topChrome, #tools, .tlx, #menuFab, #viewCtl, #viewMenu, #tabList, #toolQuick, #penQuick, #fmtBar, #layersPanel, #histPanel, #noteMenu, #pop, #pickBar, #collectBar, #importBar, #conflict, .shelf, .shpop, .pal-pop, .tl-wheel, .tl-puck, .tl-corner, .tl-radial, .tl-wspop, .tl-colpop, .inkbar, .pkbar, .selbar, .linkbar, .qn-modebtn, .qn-scrollbtn, .qn-tidybtn, .td-card, .qn-linpill, .lin, .lin-menu, .qn-map, .ink-ui, .mirbar, .lookbar, .abcard, .qn-ruler, .glbar, .txt-menu, .inktip),
+  body.view-only :is(#topChrome, #tools, .tlx, #menuFab, #viewCtl, #viewMenu, #tabList, #toolQuick, #penQuick, #fmtBar, #layersPanel, #histPanel, #noteMenu, #pop, #pickBar, #collectBar, #importBar, #conflict, .shelf, .shpop, .pal-pop, .tl-wheel, .tl-puck, .tl-corner, .tl-radial, .tl-wspop, .tl-colpop, .inkbar, .pkbar, .selbar, .linkbar, .wd-row, .wd-card, .qn-modebtn, .qn-scrollbtn, .qn-tidybtn, .td-card, .qn-linpill, .lin, .lin-menu, .qn-map, .ink-ui, .mirbar, .lookbar, .abcard, .qn-ruler, .glbar, .txt-menu, .inktip),
   body.view-only :is(#topChrome, #tools, .tlx, #viewCtl, #fmtBar, #layersPanel, #histPanel, .shelf, .qn-map) * { visibility: hidden !important; pointer-events: none !important; }
   body.view-only #noteHead :is(input, button, a) { pointer-events: none; }
   /* (3.87.1, #298) in the app's own colours, in a top corner: the right one, or the left one after dragging it there */
@@ -1153,6 +1153,20 @@ try { (function () { var p = JSON.parse(localStorage.getItem('qn-pen') || '{}'),
   .stage[data-tool=link] .qn-links .lhit, .stage[data-tool=type] .qn-links .lhit, .stage[data-tool=hand] .qn-links .lhit, .stage[data-tool=select] .qn-links .lhit { pointer-events: stroke; cursor: pointer; }
   .qn-links .ltemp { fill: none; stroke: var(--accent); stroke-width: 2.4; stroke-dasharray: 6 5; }
   .qn-links .ltemp.hidden { display: none; }
+  /* (3.91, #297) Words picked with the lasso: the words themselves, their row, its card, and the words being pulled out */
+  ::highlight(qn-words) { background-color: rgba(232, 85, 61, .27); text-decoration: underline 2px var(--accent); }
+  ::highlight(qn-words-out) { background-color: rgba(232, 85, 61, .1); text-decoration: underline dashed 1.5px var(--accent); }
+  .wd-row { position: fixed; z-index: 31; box-sizing: border-box; max-width: calc(100vw - 12px); display: flex; align-items: center; padding: 4px; background: var(--surface); color: var(--ink); border: 1px solid var(--rule); border-radius: 16px; box-shadow: 0 6px 22px rgba(0,0,0,.2); font: 500 13px var(--font); touch-action: manipulation; user-select: none; -webkit-user-select: none; }
+  .wd-row span { padding: 0 6px 0 9px; color: var(--muted); white-space: nowrap; } .wd-row i { width: 1px; height: 30px; margin: 0 3px; background: var(--rule); flex: none; }
+  .wd-row button { width: 44px; height: 44px; min-height: 0; flex: none; display: grid; place-items: center; padding: 0; margin: 0; border: 0; border-radius: 12px; background: transparent; color: inherit; box-shadow: none; }
+  .wd-row button:active, .wd-card .ln:active { background: var(--accent-soft); color: var(--accent); }
+  .wd-card { position: fixed; z-index: 33; box-sizing: border-box; width: min(330px, calc(100vw - 12px)); max-height: calc(100dvh - 24px); overflow-y: auto; padding: 8px 12px 10px; background: var(--surface); color: var(--ink); border: 1px solid var(--rule); border-radius: 16px; box-shadow: 0 10px 30px rgba(0,0,0,.25); font: 500 14px/1.3 var(--font); }
+  .wd-card b { display: block; margin: 9px 0 5px; font-size: 12.5px; font-weight: 600; color: var(--muted); } .wd-card div { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; }
+  .wd-card button:not(.swatch) { min-height: 36px; padding: 5px 11px; margin: 0; border: 1px solid var(--rule); border-radius: 10px; background: transparent; color: inherit; font: inherit; font-size: 13.5px; box-shadow: none; }
+  .wd-card button[aria-pressed=true] { border-color: var(--accent); background: var(--accent-soft); color: var(--accent); } .wd-card .swatch { width: 30px; height: 30px; margin: 0; }
+  .wd-card button.ln { display: flex; align-items: center; gap: 10px; width: 100%; min-height: 42px; padding: 4px 2px; border: 0; font-size: 14px; } .wd-card div + .ln { margin-top: 8px; }
+  .wd-ghost { position: fixed; left: 0; top: 0; z-index: 60; box-sizing: border-box; width: max-content; max-width: 210px; max-height: 190px; overflow: hidden; padding: 11px 14px; border-radius: 4px; background: var(--surface); color: var(--ink); box-shadow: 0 12px 30px rgba(0,0,0,.35); font: 400 15px/1.4 var(--font); pointer-events: none; } .wd-ghost.st { color: #1b1b1f; } .wd-ghost small { opacity: .7; }
+  .wd-gap { position: fixed; z-index: 59; height: 3px; border-radius: 2px; background: var(--accent); pointer-events: none; } .wd-gap.hidden { display: none; } .box.wd-into { outline: 2.5px solid var(--accent); outline-offset: 2px; border-radius: 6px; }
   .linkbar { position: absolute; z-index: 100004; display: flex; gap: 4px; padding: 4px; border-radius: 12px; background: var(--surface); border: 1px solid var(--rule); box-shadow: var(--shadow); }
   .linkbar.hidden { display: none; }
   .linkbar button { min-height: 32px; min-width: 34px; padding: 4px 10px; border-radius: 8px; font-size: 14px; background: transparent; color: var(--ink); }

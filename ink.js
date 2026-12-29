@@ -5124,6 +5124,7 @@
       items = items || [];
       items = items.filter(function (it) { return !lockedS(it); }); bids = BX ? (bids || []) : [];
       if (!items.length && !bids.length) { sel = null; bar.classList.add('hidden'); hideTip(); if (o.shelves) o.shelves.off(); drawUi(); return; }
+      wordsOff(); // (3.91) things or words, not both
       // A collective (items grouped across layers, text boxes too) comes along as one.
       var gs = {}, any = false; items.forEach(function (it) { if (it.g) { gs[it.g] = 1; any = true; } });
       bids.forEach(function (id) { var g = BX.groupOf(id); if (g) { gs[g] = 1; any = true; } });
@@ -6254,8 +6255,14 @@
       }
       var bh = BX && BX.at(p[0], p[1], scopeId); return bh ? { box: bh } : null;
     }
+    function wordsOff() { if (BX && BX.wdOff) BX.wdOff(); }
+    function wordTap(p, hold) { // (3.91, #297) a tap on a word: with Select's Words button on, or while words are picked and a tap adds or takes away
+      if (!BX || !BX.wdTap) return false; var op = opt.lasso.op || 'new'; if (opt.lasso.wd !== 'on' && !(BX.wdOn() && (op !== 'new' || hold))) return false;
+      if (!BX.wdTap(p, hold ? 'flip' : op, scopeId)) return false; setSel(null); drawUi(); return true;
+    }
     function tapPick(p) {
-      var h = pickAt(p); if (!h) { setSel(null); return; }
+      if (wordTap(p)) return;
+      var h = pickAt(p); if (!h) { setSel(null); wordsOff(); return; }
       // (3.72) A tap on a live shape that is already picked, or on the shape whose part is being edited, picks the part under it
       // (the top one there: a cutting part too, where it makes a hole). A part that is itself a shape: the next tap goes into it.
       if (h.it && h.it.t === 'b' && sel && sel.items.length === 1 && !sel.boxes.length) {
@@ -6297,6 +6304,7 @@
     }
     function toggleAt(p) { // the item selector: a tap adds to the selection, or takes away what is already in it
       if (sel && sel.pp) { tapPick(p); return; } // (3.72) a part is edited alone
+      if (wordTap(p, true)) return;
       var h = pickAt(p);
       if (!h) { setSel(null); return; }
       var items = sel ? sel.items.slice() : [], bids = sel ? sel.boxes.slice() : [];
@@ -6674,6 +6682,10 @@
       }
       if (tool === 'lasso') {
         if (sel && sel.crop && sel.items[0]) { var chit = cropHit(p); if (chit) { startCrop(chit, p); return true; } }
+        if (BX && BX.wdAt && BX.wdAt(p)) { // (3.91, #297) on picked words: held, they come along; else a tap or a loop as ever
+          var wd = drag = opt.lasso.how === 'tap' ? { pick: p } : { lasso: [p], t: Date.now(), prev: null };
+          wd.holdT = setTimeout(function () { if (drag === wd && !wd.far && BX.wdGrab(p)) { wd.wdrag = true; drawUi(); if (navigator.vibrate) navigator.vibrate(15); } }, 350); return true;
+        }
         if (abSel) { // (3.63) an artboard picked in Select: its handles size it; anything else lets it go
           var abh = abHandleAt(p); if (abh) { var aa0 = abR(abGet(abSel)); drag = { abSize: abSel, h: abh, a0: { x: aa0.x, y: aa0.y, w: aa0.w, h: aa0.h }, start: p, cur: null }; return true; }
           abSel = null; drawUi();
@@ -6783,7 +6795,7 @@
       }
       if (drag.crop) { moveCrop(p); return; }
       if (drag.kind) { if (Math.hypot(p[0] - drag.start[0], p[1] - drag.start[1]) > 6 / Z()) { drag.far = true; clearTimeout(drag.holdT); } if (drag.far) applyTransform(p); return; }
-      if (drag.pick) { if (Math.hypot(p[0] - drag.pick[0], p[1] - drag.pick[1]) > 6 / Z()) { drag.far = true; clearTimeout(drag.holdT); } return; }
+      if (drag.pick && !drag.wdrag) { if (Math.hypot(p[0] - drag.pick[0], p[1] - drag.pick[1]) > 6 / Z()) { drag.far = true; clearTimeout(drag.holdT); } return; }
       if (drag.stroke && drag.snap) { // a clean shape: the pen now sizes and turns it (a line: moves its end)
         var S0 = drag.snap, it0 = drag.stroke;
         if (S0.name === 'line') { var e0 = S0.base[0]; it0.p = dense([e0, p], Math.max(1, 2 / Z())).map(function (q) { return [q[0], q[1], S0.pr].concat(S0.q3 != null ? [S0.q3] : []); }); }
@@ -6851,6 +6863,7 @@
         drag.lasso = F.base.map(function (q) { var ex = q[0] - F.c[0], ey = q[1] - F.c[1]; return [F.c[0] + ex * fc - ey * fs, F.c[1] + ex * fs + ey * fc]; });
         drawUi(); return;
       }
+      if (drag.wdrag) { BX.wdMove(p); return; } // (3.91)
       if (drag.lasso) {
         if (drag.held) return;
         if (drag.holdT && Math.hypot(p[0] - drag.lasso[0][0], p[1] - drag.lasso[0][1]) > 6 / Z()) { clearTimeout(drag.holdT); drag.holdT = null; }
@@ -6928,6 +6941,7 @@
       var d = drag; drag = null;
       if (bar.classList.contains('still')) bar.classList.remove('still'); // (3.83.1) the row was faded for the touch; a hold that added or took out a thing returned below without waking it
       if (!d) return;
+      if (d.wdrag) { drawUi(); BX.wdDrop(p); return; } // (3.91)
       if ((d.abPend || d.abMove || d.abSize || d.abNew) && abUp(d)) return;
       if (d.curve) { curveUp(d, p); return; }
       if (d.vec) { vectorUp(d, p); return; }
@@ -6988,8 +7002,9 @@
           return;
         }
         if (len < 12 / Z()) { // a tap: pick what is under it
+          if (wordTap(p)) return; // (3.91, #297)
           var hit = pickAt(p);
-          if (!hit) { setSel(null); return; } // a tap on empty space clears the selection, whichever way a loop adds (3.24.1)
+          if (!hit) { setSel(null); wordsOff(); return; } // a tap on empty space clears the selection, whichever way a loop adds (3.24.1)
           if ((opt.lasso.op || 'new') === 'new') { setSel(hit ? hit.it ? [hit.it] : [] : null, hit && hit.box ? [hit.box] : []); return; }
           return combineSel(d.prev, hit && hit.it ? [hit.it] : [], hit && hit.box ? [hit.box] : []);
         }
@@ -7004,10 +7019,14 @@
             if (n && inside >= need && !lockedS(it)) picked.push(it);
           });
         });
-        combineSel(d.prev, picked, BX ? BX.pick(poly, inPoly, opt.lasso.m, scopeId) : []);
+        var pb = BX ? BX.pick(poly, inPoly, opt.lasso.m, scopeId) : [];
+        if (BX && BX.wdLoop && BX.wdLoop(poly, inPoly, { on: opt.lasso.wd === 'on', op: opt.lasso.op || 'new', m: opt.lasso.m, okL: scopeId, items: picked.length, boxes: pb.length, sel: !!d.prev })) { setSel(null); return; } // (3.91, #297) words, not things
+        wordsOff();
+        combineSel(d.prev, picked, pb);
       }
     };
     self.cancel = function () {
+      if (drag && drag.wdrag) { drag = null; BX.wdDragOff(); drawUi(); return; } // (3.91)
       if (drag && drag.abMove) { abMoveCancel(drag); drag = null; drawUi(); return; }
       if (drag && (drag.abPend || drag.abSize || drag.abNew)) { drag = null; drawUi(); return; }
       if (drag && drag.rc) { var dr = drag; drag = null; rcEnd(dr); return; }
@@ -7020,6 +7039,7 @@
       drag = null; cursor = null; drawUi();
     };
     self.pickPending = function () { return !!(drag && drag.pick && !drag.far); }; // (3.32, #85) a Tap-mode touch that began on empty space
+    self.wordsHeld = function () { return !!(drag && drag.wdrag); }; // (3.91) picked words come along with the finger: not panning
     self.busy = function () { return !!drag; };
     self.leave = function () { if (!drag) { cursor = null; drawUi(); } };
 
@@ -7199,7 +7219,7 @@
     self.setTool = function (t) {
       if (t !== 'text') finishText(); if (t !== 'curve' && t !== 'vector' && cedit) curveEnd(); if (t !== 'vector' && vedit) vEnd(); if (t === 'curve' && tool === 'vector' && cedit && (cedit.picks || []).length > 1) cedit.picks = []; // (3.67) the Vector tool edits curves too
       if (t === 'nudge' && tool !== 'nudge') { nudgeSel = null; if (sel && sel.items.length) { nudgeSel = {}; sel.items.forEach(function (it) { nudgeSel[it.id] = 1; }); } }
-      tool = t; if (t !== 'lasso') { setSel(null); if (lookOn) lookStrip(false); } if (t !== 'artboard' && t !== 'lasso') abSel = null; if (t !== 'artboard') abNext = null; cursor = null; drawUi();
+      tool = t; if (t !== 'lasso') { setSel(null); wordsOff(); if (lookOn) lookStrip(false); } if (t !== 'artboard' && t !== 'lasso') abSel = null; if (t !== 'artboard') abNext = null; cursor = null; drawUi();
     };
     self.tool = function () { return tool; };
     // Guides (3.24): put one on the page (or take it away), ask which are there, clear them all.
@@ -7333,7 +7353,10 @@
       if (abList().length) abPut(abList().map(function (a) { return abWith(a, { x: a.x + dx, y: a.y + dy }); }));
       render(); owned = new WeakSet();
     };
-    self.clearSelection = function () { setSel(null); };
+    self.clearSelection = function () { setSel(null); wordsOff(); };
+    self.selectBoxes = function (ids) { setSel([], ids); drawUi(); }; // (3.91)
+    self.wdTaken = function () { var out = []; layers.forEach(function (l) { l.items.forEach(function (it) { out.push(itemBox(it)); }); }); return out; }; // where the drawn things are
+    self.wdJoin = function (ids) { abPaperSync(); abPlace([], ids); };
     self.pickAt = function (p) { return !!pickAt(p); }; // 3.27: the Hand's double tap
     self.pictureAt = function (p) { var it = pickAt(p); return !!it && it.t === 'i'; }; // (3.39) a picture, video, PDF page or link under the finger
     self.selectAt = function (p) { tapPick(p); };
