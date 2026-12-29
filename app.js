@@ -1298,6 +1298,10 @@
     },
     // (3.84) Lineage: its choices, kept on this device (look, how a card is added, the last kind, the size of the words); the tools step aside while it is on.
     tidyPref: function (v) { if (v) { PREF.tidy = Object.assign(PREF.tidy || {}, v); savePref(); } return PREF.tidy || null; }, // (3.88, #300) the way last used, the shades
+    // (3.91, #297) Words picked with the lasso: where their row is, what a new card is, whether they stay in the text; Collect; the Colours card.
+    wordPref: function (v) { if (v) { PREF.words = Object.assign(PREF.words || {}, v); savePref(); } return PREF.words || null; },
+    stickyColour: function () { return PREF.stickyC || STICKY_C[0]; },
+    collect: function (l) { collectPut(l); }, wordColour: function (b, set) { var c = 'ink'; colourPop(b, { k: 'words', get: function () { return c; }, set: function (x, done) { if (done) { c = x; set(x); } } }); },
     linPref: function (v) { if (v) { PREF.lineage = Object.assign(PREF.lineage || {}, v); savePref(); } return PREF.lineage || null; },
     lineage: function (on) {
       if (on) { closeMenu(); closeViewMenu(); $('pop').classList.add('hidden'); showFmt(false); if (window.QNUsage) QNUsage.act('lineage'); }
@@ -2373,7 +2377,8 @@
       var lm = (o.lasso && o.lasso.m) || 'most', how = o.lasso.how || 'loop', sc = o.lasso.sc || 'all';
       html = G(chip('Lasso', 'data-set="lasso.how" data-v="loop" title="Draw a loop round things"', how === 'loop') +
           chip('Tap to pick', 'data-set="lasso.how" data-v="tap" title="A quick tap picks just that (empty space: nothing); tap and hold adds it, or takes it out if already picked"', how === 'tap') +
-          chip('Tap and lasso', 'data-set="lasso.how" data-v="both" title="One tap picks a thing; hold on another to add it (hold again to take it out); drag to draw a loop"', how === 'both')) + // (3.50.0, #149)
+          chip('Tap and lasso', 'data-set="lasso.how" data-v="both" title="One tap picks a thing; hold on another to add it (hold again to take it out); drag to draw a loop"', how === 'both') +
+          chip('Words', 'data-set="lasso.wd" data-v="' + (o.lasso.wd === 'on' ? 'off' : 'on') + '" title="Every loop or tap takes words, across several cards too. Off: a loop that stays inside one text still takes its words"', o.lasso.wd === 'on')) + // (3.50.0, #149) (3.91, #297: Words)
         G(HINT('From') + chip('All layers', 'data-set="lasso.sc" data-v="all"', sc === 'all') + chip('This layer', 'data-set="lasso.sc" data-v="layer"', sc === 'layer') +
           chip('This group', 'data-set="lasso.sc" data-v="group" title="The layer group the current layer is in"', sc === 'group')) +
         G(HINT('Picks what is') + chip('Partly in', 'data-k="lasso" data-m="part" title="Anything the loop touches"', lm === 'part') +
@@ -3040,6 +3045,7 @@
     ersz: '<circle cx="12" cy="12" r="8" stroke-dasharray="2.4 2.4"/><circle cx="12" cy="12" r="3"/>',
     lloop: '<path d="M4 11c0-4 4-6.5 8.5-6.5S21 7 21 11s-4 6.5-8.5 6.5S4 15 4 11z" stroke-dasharray="2.2 2.2"/><path d="M8 17c-2 1-1 4-3.5 4"/>',
     ltap: '<path d="M9 13V6.5a1.5 1.5 0 0 1 3 0V12l4.5 1.2c1.5.3 2 1.2 1.8 2.5L17.5 20H11l-3.5-4.5c-1-1.5.5-2.5 1.5-1.5"/><path d="M6 5.5C6.5 3.5 8.5 2.5 10.5 2.5s4 1 4.5 3" stroke-width="1.3"/>',
+    lwords: '<ellipse cx="12" cy="12" rx="10" ry="8.2" stroke-dasharray="3 2.500"/><path d="M10.800 10.200v5M10.800 12.700a2.300 2.300 0 1 1-4.600 0a2.300 2.300 0 0 1 4.600 0M13.400 7.700v7.500M18 12.700a2.300 2.300 0 1 1-4.600 0a2.300 2.300 0 0 1 4.600 0" stroke-width="1.7"/>',
     lboth: '<path d="M3 8.5C3 5 6.5 3 11 3s8 2 8 5.5" stroke-dasharray="2.2 2.2"/><g transform="translate(1.5 3.5) scale(.9)"><path d="M9 13V6.5a1.5 1.5 0 0 1 3 0V12l4.5 1.2c1.5.3 2 1.2 1.8 2.5L17.5 20H11l-3.5-4.5c-1-1.5.5-2.5 1.5-1.5"/></g>',
     scall: '<path d="M12 4l8.5 4.5L12 13 3.5 8.5z"/><path d="M3.5 12.5L12 17l8.5-4.5M3.5 16.5L12 21l8.5-4.5"/>',
     sclay: '<path d="M12 4l8.5 4.5L12 13 3.5 8.5z" fill="currentColor"/><path d="M3.5 13L12 17.5l8.5-4.5" opacity=".4"/>',
@@ -3142,7 +3148,7 @@
     paper: [['Paper', 1, [['', 'pnew:*'], ['', 'pcol:*']]], ['This one', 3, [['Turn it into', 'pset:*']], 'Tap a paper: here you can turn it into another kind.']],
     link: [['Connect', 1, [['', 'lnke:> lnke:<> lnke:'], ['', 'lnkk:curve lnkk:line']]], ['Paper', 4, [['Add', 'pnew:*'], ['This one', 'pset:*'], ['Sticky', 'pcol:*']]]],
     erase: [['Erase', 1, [['', 'erase.m=stroke erase.m=slice'], ['', '~erase.s']]]],
-    lasso: [['Select', 1, [['', 'lasso.how=loop lasso.how=tap lasso.how=both'], ['', 'lasso.op=new lasso.op=add lasso.op=sub'], ['', 'vsnap:on']]],
+    lasso: [['Select', 1, [['', 'lasso.how=loop lasso.how=tap lasso.how=both lasso.wd'], ['', 'lasso.op=new lasso.op=add lasso.op=sub'], ['', 'vsnap:on']]],
       ['What it picks', 3, [['From', 'lasso.sc=all lasso.sc=layer lasso.sc=group'], ['Picks what is', 'lasso.m=part lasso.m=most lasso.m=full'], ['Snaps to', 'vsnap:n vsnap:e vsnap:c vsnap:g vsnap:gd']]]],
     nudge: [['Nudge / Smooth', 1, [['', 'nudge.m=nudge nudge.m=smooth nudge.m=width'], ['', '~nudge.r ~nudge.k']]],
       ['Width, works on', 4, [['Width', 'nudge.w=thick nudge.w=thin nudge.w=taper nudge.w=start nudge.w=end nudge.w=swell nudge.w=pinch nudge.w=even'], ['Works on', 'nudge.sc=all nudge.sc=first nudge.sc=sel']]]],
@@ -3177,7 +3183,7 @@
     'tf:bold': 'bold', 'tf:italic': 'ital', 'tf:underline': 'und', 'tf:color': 'tcol', 'tf:highlight': 'thl', 'tf:bullet': 'bul', 'tf:task': 'task', 'tf:para': 'body', 'tf:left': 'tl', 'tf:center': 'tc', 'tf:right': 'tr', 'tf:justify': 'tj', 'tf:ordered': 'num', 'tf:outdent': 'outd', 'tf:indent': 'ind', 'tf:clear': 'clr', 'tf:image': 'img', 'tf:collect': 'coll',
     'tls:1.2': 'ln1', 'tls:1.55': 'ln2', 'tls:1.9': 'ln3', 'tls:2.3': 'ln4', 'tps:0': 'ps1', 'tps:0.35': 'ps2', 'tps:0.8': 'ps3', 'tps:1.4': 'ps4', 'ttk:-0.02': 'ls1', 'ttk:0': 'ls2', 'ttk:0.05': 'ls3', 'ttk:0.12': 'ls4',
     '~text.fs': 'tsz', '~text.o': 'opac', 'pset:': 'pplain', 'lnke:>': 'ar1', 'lnke:<>': 'ar2', 'lnke:': 'ar0', 'lnkk:curve': 'lcv', 'lnkk:line': 'lst', 'erase.m=stroke': 'ewipe', 'erase.m=slice': 'slice', '~erase.s': 'ersz',
-    'lasso.how=loop': 'lloop', 'lasso.how=tap': 'ltap', 'lasso.how=both': 'lboth', 'lasso.sc=all': 'scall', 'lasso.sc=layer': 'sclay', 'lasso.sc=group': 'scgrp', 'lasso.m=part': 'part', 'lasso.m=most': 'most', 'lasso.m=full': 'full', 'lasso.op=new': 'onew', 'lasso.op=add': 'oadd', 'lasso.op=sub': 'osub',
+    'lasso.how=loop': 'lloop', 'lasso.how=tap': 'ltap', 'lasso.how=both': 'lboth', 'lasso.wd': 'lwords', 'lasso.sc=all': 'scall', 'lasso.sc=layer': 'sclay', 'lasso.sc=group': 'scgrp', 'lasso.m=part': 'part', 'lasso.m=most': 'most', 'lasso.m=full': 'full', 'lasso.op=new': 'onew', 'lasso.op=add': 'oadd', 'lasso.op=sub': 'osub',
     'nudge.m=nudge': 'nud', 'nudge.m=smooth': 'nsm', 'nudge.m=width': 'nwd', 'nudge.w=thick': 'thick', 'nudge.w=thin': 'thin', 'nudge.w=taper': 'w1', 'nudge.w=start': 'w2', 'nudge.w=end': 'w3', 'nudge.w=swell': 'w4', 'nudge.w=pinch': 'w5', 'nudge.w=even': 'w0', '~nudge.r': 'reach', '~nudge.k': 'stren', 'nudge.sc=all': 'wall', 'nudge.sc=first': 'wfirst', 'nudge.sc=sel': 'wsel',
     'fill.m=lasso': 'fshape', 'fill.m=tap': 'ftap', '~fill.o': 'opac', '~fill.sm': 'smooth', 'pt:': 'plain', 'newdef:pat': 'patadd', '~fill.ps': 'patsz', '~fill.pd': 'patsp', 'gclear': 'clear', 'grul': 'grul', 'gl:x': 'glx', 'gl:y': 'gly', 'mir:on': 'mir', 'mir:4': 'mir4', 'vt:rd': 'rdn', 'vt:mid': 'fmid', 'abm:mid': 'abmid', 'abturn': 'abturn', 'abbg:': 'fnone', 'abm:full': 'abfull',
     'vq:card': 'vcard', 'vq:tap': 'vspot', 'vq:audio': 'vaud', 'vq:set': 'gear', 'tq:into=new': 'tnew', 'tq:into=card': 'ttap', 'tq:eng=chrome': 'ep',
@@ -3194,7 +3200,7 @@
     var d = el.dataset, i = el.tagName === 'LABEL' ? el.querySelector('input') : null, k;
     if (el.classList.contains('pcg')) return 'graph';
     if (i) { d = i.dataset; for (k in { op: 1, lw: 1, ps: 1, pr: 1, pd: 1, cop: 1, tpo: 1, tplf: 1, off: 1, offr: 1 }) if (d[k] != null) return (i.type === 'number' ? '#' : '~') + 'p.' + k; return d.abk ? '#ab.' + d.abk : d.k ? '~' + d.k + '.' + d.f : d.vk ? (i.type === 'number' ? '#' : '~') + d.vk : d.cw != null ? '~cw' : d.tipsp != null ? '~tipsp' : ''; }
-    if (d.set) return d.set + '=' + d.v; if (d.m) return d.k + '.m=' + d.m; if (d.vact) return 'va:' + d.vact + (d.v ? '=' + d.v : ''); if (d.vk) return 'vk:' + d.vk + '=' + d.vv;
+    if (d.set === 'lasso.wd') return d.set; /* (3.91) a switch: its next value isn't part of its name */ if (d.set) return d.set + '=' + d.v; if (d.m) return d.k + '.m=' + d.m; if (d.vact) return 'va:' + d.vact + (d.v ? '=' + d.v : ''); if (d.vk) return 'vk:' + d.vk + '=' + d.vv;
     if (d.vq) return 'vq:' + d.vq; if (d.tq) return 'tq:' + d.tq + '=' + (d.v || d.id); if (d.act) return 'act:' + d.act;
     for (k in { brush: 1, rp: 1, cs: 1, newdef: 1, editdef: 1, finger: 1, pc: 1, vsnap: 1, cact: 1, tf: 1, tls: 1, ttk: 1, tps: 1, guide: 1, pt: 1, tfont: 1, pnew: 1, pset: 1, pcol: 1, lnke: 1, lnkk: 1, abm: 1, abgo: 1, abs: 1, gl: 1, abgrow: 1, abbg: 1, mir: 1, vt: 1, arr: 1, bop: 1, spt: 1, lk: 1, tol: 1, wm: 1, mkp: 1, pp: 1, gr: 1 }) if (d[k] != null) return k + ':' + d[k];
     for (k in { rpsave: 1, big: 1, snap: 1, gsnap: 1, gclear: 1, svgin: 1, svgout: 1, tipspp: 1, tipspt: 1, gradd: 1, abturn: 1, grul: 1 }) if (d[k] != null) return k;
@@ -5465,10 +5471,16 @@
   function collectAdd() {
     var pk = S.canvas && S.canvas.pickedText && S.canvas.pickedText();
     if (!pk || !S.cur) { toast('Pick some words in a card first (hold on a word, then drag the handles), then ＋ Collect.', null, null, 5000); return; }
+    collectPut([pk]);
+  }
+  function collectPut(list) { // [{ id: the text box, text }]
+    var n = 0; list.forEach(function (pk) {
     var r = S.canvas.boxRect(pk.id) || { x: 0, y: 0, w: 0, h: 0 };
-    if (COL.some(function (c) { return c.note === S.cur.id && c.id === pk.id && c.text === pk.text; })) { toast('Already collected.'); return; }
+    if (COL.some(function (c) { return c.note === S.cur.id && c.id === pk.id && c.text === pk.text; })) return;
     var src = S.canvas.voiceBoxes().filter(function (x) { return x.id === pk.id; })[0], cw = src ? String(src.md).replace(/[#*_`>\[\]()]/g, '').replace(/\s+/g, ' ').trim().split(' ').slice(0, 4).join(' ') : '';
-    COL.push({ note: S.cur.id, title: S.cur.title || 'Untitled', id: pk.id, text: pk.text, r: r, cw: cw });
+    COL.push({ note: S.cur.id, title: S.cur.title || 'Untitled', id: pk.id, text: pk.text, r: r, cw: cw }); n++;
+    });
+    if (!n) { toast('Already collected.'); return; }
     collectBar(); hideToast();
     var bar = $('collectBar'); bar.classList.remove('qn-pulse'); void bar.offsetWidth; bar.classList.add('qn-pulse'); // the count changes on the bar itself (a toast would cover it)
   }
@@ -7654,6 +7666,8 @@
   var A = 'var(--accent)', Y = '#f2c94c', INKC = 'var(--ink)', MUT = 'var(--muted)', SOFT = 'var(--accent-soft)', SURF = 'var(--surface)', RULE = 'var(--rule)';
   function art(inner) { return '<svg viewBox="0 0 240 140" class="wn-art" aria-hidden="true">' + inner + '</svg>'; }
   var SLIDES = [
+    { t: 'Pick words with the lasso', d: 'With Select, draw a loop inside a text and it takes the words in it. + adds more, from the same text or another card, − takes some out, and a tap on a word works too. The new Words button makes every loop take words, across several cards. The row that comes up copies or cuts them, moves them out as one card or a card for each line, or widens to the whole sentence or line; ••• has Collect, highlight, colour, the kind of card, and a place for the row near your thumb. Or hold the picked words and pull them onto the page or into another card.',
+      a: art('<path d="M20 28h120M20 48h40M20 88h110M20 108h70" stroke="' + MUT + '" stroke-width="5" stroke-linecap="round"/><rect x="66" y="40" width="68" height="17" rx="4" fill="' + SOFT + '"/><path d="M72 48h56" stroke="' + INKC + '" stroke-width="5" stroke-linecap="round"/><path d="M20 68h50" stroke="' + MUT + '" stroke-width="5" stroke-linecap="round"/><rect x="58" y="34" width="84" height="29" rx="14" fill="none" stroke="' + A + '" stroke-width="2.4" stroke-dasharray="6 5"/><path d="M146 58c16 6 20 14 22 24" fill="none" stroke="' + A + '" stroke-width="2.4" stroke-dasharray="2 6" stroke-linecap="round"/><g transform="rotate(-4 185 108)"><rect x="150" y="88" width="72" height="38" rx="3" fill="' + Y + '"/><path d="M160 102h50M160 113h30" stroke="#2b2723" stroke-width="4" stroke-linecap="round"/></g>') },
     { t: 'In Nest, every card has its own settings', d: 'The card in hand has a row of buttons under it. First what only this kind has: a sticky its colour, letters and kind, a picture Crop, Shadow and Turn, an artboard its background and size, a voice card Play and Add by voice, a link how it shows. Then what every card has: Copy look, Paste look, Duplicate, Lock. The arrow opens everything, and Arrange this row puts your favourites first. The Nest button moves the row to the bottom, near your thumb. New on the page too: a colour on any paper, and Lock for text, paper and artboards; tap the padlock to open it.',
       a: art('<rect x="40" y="10" width="160" height="50" rx="6" fill="#ffd3a0" stroke="' + A + '" stroke-width="3"/><path d="M54 27h86M54 41h60" stroke="#2b2723" stroke-width="4" stroke-linecap="round"/><rect x="40" y="68" width="160" height="26" rx="9" fill="' + SURF + '" stroke="' + INKC + '" stroke-width="2"/><circle cx="56" cy="81" r="7" fill="#ffd3a0" stroke="' + MUT + '" stroke-width="1.500"/><path d="M74 87l5-12 5 12M76 83h6" fill="none" stroke="' + INKC + '" stroke-width="2"/><path d="M96 73v16" stroke="' + RULE + '" stroke-width="2"/><rect x="106" y="75" width="9" height="9" rx="2" fill="none" stroke="' + INKC + '" stroke-width="2"/><rect x="110" y="79" width="9" height="9" rx="2" fill="' + SURF + '" stroke="' + INKC + '" stroke-width="2"/><rect x="134" y="80" width="12" height="9" rx="2" fill="none" stroke="' + INKC + '" stroke-width="2"/><path d="M136.500 80v-3a3.500 3.500 0 0 1 7 0v3" fill="none" stroke="' + INKC + '" stroke-width="2"/><path d="M180 79l5 5 5-5" fill="none" stroke="' + A + '" stroke-width="3" stroke-linecap="round"/><rect x="40" y="102" width="160" height="28" rx="9" fill="' + SURF + '" stroke="' + RULE + '" stroke-width="2"/><circle cx="58" cy="116" r="8" fill="' + Y + '"/><circle cx="82" cy="116" r="8" fill="#ffc2d1"/><circle cx="106" cy="116" r="8" fill="#bfe3ff"/><circle cx="130" cy="116" r="8" fill="#c8efb0"/><circle cx="154" cy="116" r="8" fill="#ffd3a0" stroke="' + A + '" stroke-width="3"/><circle cx="178" cy="116" r="8" fill="#ddd0ff"/>') },
     { t: 'Nest has a second look: Lineage', d: 'Every level of the note is a column. Tap a card: its parents and what is under it come beside it on one line, other branches get faint. Swipe sideways to go a level up or down. The Nest button switches between Cards and Lineage; there you also choose one wide column or two at once on the phone, and whether the other columns move on a tap only or as you scroll.',

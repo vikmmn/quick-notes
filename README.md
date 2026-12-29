@@ -124,6 +124,14 @@ It asks Google only for the files it makes (`drive.file`), never the rest of Dri
   the names Sticky and Card, and names with no room, step aside. Only on screen: nothing in the note, not in exports. The Tidy card has
   a switch for the shades (`PREF.tidy`).
 - Make a card (3.84), on the bar of picked things: an artboard round exactly what is picked.
+- (3.91) **Words with the lasso** (Select): a loop that stays inside one text takes the words in it (at least half of a word; Partly and
+  Fully count here too); round all of a card, or of a plain text, it takes the thing as before, and a drawing in the loop goes first. The
+  **Words** button makes every loop and tap take words, across cards. New, Adds and Takes out work on words as on things; while words are
+  picked, a tap on a word adds or takes it out. The row: Copy, Cut, All in one card, A card for each line, Widen (sentence, line, back to
+  the words), ••• (Collect, highlight, colour, the kind of new cards, whether the words leave the text or stay, the row by the words or below,
+  Delete). Held for a moment, the picked words can be pulled onto the page (a new card) or between the lines of any text. New cards go to
+  the first free place at the right and come up picked. Formatting, bullets and ticks go along; the gap left behind is closed. One undo step.
+  Nothing new in the note file: picks are only shown (CSS highlights) and end when the text changes. Locked texts can't be picked.
 - (3.87) **Shadow and Soft edge** (Select, shelf 2 of what is picked; for lines, shapes, fills, Text art, pictures and combined shapes):
   a shadow with colour, strength, softness, distance and direction, and a blur of the thing itself. While a shadow is on, handles on
   the thing do the same: a dot for where it falls, a smaller one on the ring for how soft. Saved on the thing as `fx`
