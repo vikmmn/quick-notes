@@ -2461,11 +2461,18 @@
           });
         });
       });
+      // (3.90, #299) locked text, paper and artboards: a padlock at the top right corner
+      var LK = []; abList().forEach(function (a) { if (a.lk && !a.tb) { var r = abR(a); LK.push({ id: 'a:' + a.id, x: r.x, y: r.y, w: r.w }); } }); if (BX && BX.lockList) BX.lockList().forEach(function (q) { LK.push({ id: 'b:' + q.id, x: q.x, y: q.y, w: q.w }); });
+      LK.forEach(function (q) {
+        h += '<button type="button" class="lk-sign" data-lkb="' + q.id + '" title="Locked: tap to unlock" aria-label="Locked: tap to unlock" style="left:' + (q.x + q.w + M - 24 * k).toFixed(1) + 'px;top:' + (q.y + M - 10 * k).toFixed(1) + 'px;transform:scale(' + k.toFixed(3) + ')">' +
+          '<svg viewBox="0 0 24 24" width="13" height="13" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round"><rect x="5" y="11" width="14" height="9" rx="2"/><path d="M8 11V8a4 4 0 0 1 8 0v3"/></svg></button>';
+      });
       lockHost.innerHTML = h;
     }
     lockHost.addEventListener('pointerdown', function (e) { if (e.target.closest('.lk-sign')) e.stopPropagation(); });
     lockHost.addEventListener('click', function (e) {
       var b = e.target.closest('.lk-sign'); if (!b) return;
+      if (b.dataset.lkb) { var lq = b.dataset.lkb; if (lq.charAt(0) === 'a') self.linLock(lq.slice(2), false); else BX.setLock([lq.slice(2)], false); render(); commit(); o.notice('Unlocked.'); return; } // (3.90)
       var g0 = null; layers.forEach(function (l) { l.items.forEach(function (it) { if (it.id === b.dataset.lki) g0 = it.g || null; }); });
       layers.forEach(function (l) { l.items.forEach(function (it, i) {
         if (it.id !== b.dataset.lki && !(g0 && it.g === g0)) return; // (3.43, #169) a group unlocks as a whole
@@ -3130,6 +3137,10 @@
     function abList() { var h = abHost(); return (h && h._ab) || []; }
     function abPut(list) { var h = abHost(); if (list.length) h._ab = list; else delete h._ab; }
     function abGet(id) { var l = abList(); for (var i = 0; i < l.length; i++) if (l[i].id === id) return l[i]; return null; }
+    // (3.90, #299) Locked: an artboard keeps `lk` in its own entry, paper on its text box (as plain text does). It can't be moved,
+    // sized, changed or deleted by itself; what lies on an artboard is free, and it goes along when what it lies on moves.
+    function abLk(a) { return !!a && !!(a.lk || a.tb && BX && BX.locked && BX.locked(a.tb)); }
+    function abLkSay(a) { o.notice('\u201c' + abNm(a) + '\u201d is locked: tap its lock to open it.'); }
     function abWith(a, ch) { var c = {}, k; for (k in a) if (has(a, k)) c[k] = a[k]; for (k in ch) { if (ch[k] == null) delete c[k]; else c[k] = ch[k]; } return c; }
     // (3.88, #300) How deep each artboard lies: 1 at the top of the page. Any nesting on the page at all: its levels are told apart.
     var abLvOf = null, abLvs = {}, abNest = false;
@@ -3312,7 +3323,7 @@
     // Moving: while the pen or finger moves, the lines only get a shift on screen (one attribute each) and text boxes follow;
     // the real positions are written once, when it lets go: one undo step.
     function abMoveStart(id, p) {
-      var m = abMembers(id); if (!m) return null;
+      var m = abMembers(id); if (!m) return null; if (abLk(abGet(id))) { abSel = id; drawUi(); abLkSay(abGet(id)); return null; }
       setSel(null); picEnd(); finishText();
       var map = {}, els = [];
       if (m.items.length) {
@@ -3368,7 +3379,7 @@
     }
     function abHandles(a) { var x0 = a.x, y0 = a.y, x1 = a.x + a.w, y1 = a.y + a.h, mx = (x0 + x1) / 2, my = (y0 + y1) / 2; return [['nw', x0, y0], ['ne', x1, y0], ['se', x1, y1], ['sw', x0, y1], ['n', mx, y0], ['e', x1, my], ['s', mx, y1], ['w', x0, my]]; }
     function abHandleAt(p) {
-      var a = abSel && abGet(abSel); if (!a) return null;
+      var a = abSel && abGet(abSel); if (!a || abLk(a)) return null;
       var hs = abHandles(abR(a)), R = 18 / Z();
       for (var i = 0; i < hs.length; i++) if (Math.hypot(p[0] - hs[i][1], p[1] - hs[i][2]) < R) return hs[i][0];
       return null;
@@ -3393,7 +3404,7 @@
         if (a.tb && !on) return; // (3.63) paper is its own edge
         var r = abLive(a, a.tb);
         h += '<rect class="ab-edge" x="' + (r.x + M) + '" y="' + (r.y + M) + '" width="' + r.w + '" height="' + r.h + '" fill="none" stroke="' + (on ? 'var(--accent)' : 'var(--muted, #888)') + '" stroke-width="' + ((on ? 1.8 : 1.2) * k) + '"/>';
-        if (on && !abMv) abHandles(r).forEach(function (q) {
+        if (on && !abMv && !abLk(a)) abHandles(r).forEach(function (q) {
           var s = q[0].length === 2 ? 12 * k : 9 * k;
           h += '<rect x="' + (q[1] + M - s / 2) + '" y="' + (q[2] + M - s / 2) + '" width="' + s + '" height="' + s + '" rx="' + 2 * k + '" fill="var(--surface)" stroke="var(--accent)" stroke-width="' + 1.6 * k + '"/>';
         });
@@ -3449,11 +3460,11 @@
       if (h !== abBgLast) { abBgEl.innerHTML = h; abBgLast = h; }
       var on = Object.keys(INKAB).length; if ((on || inkBx) && BX && BX.dark) { var bk = BX.list().filter(function (b) { return b.ab && INKAB[b.ab]; }).map(function (b) { return b.id; }); if (bk.join() !== inkBx) { inkBx = bk.join(); BX.dark(bk); } } // text boxes on one
     }
-    self.abPicked = function () { var a = abSel && abTool() ? abGet(abSel) : null; if (!a) return null; var r = abR(a); return { id: a.id, n: abNm(a), x: r.x, y: r.y, w: r.w, h: r.h, paper: a.st || '', bg: a.bg || null }; };
+    self.abPicked = function () { var a = abSel && abTool() ? abGet(abSel) : null; if (!a || abLk(a)) return null; var r = abR(a); return { id: a.id, n: abNm(a), x: r.x, y: r.y, w: r.w, h: r.h, paper: a.st || '', bg: a.bg || null }; };
     self.abSetBg = function (id, bg, live) { // live: a colour being dragged, not an undo step yet
       if (!abGet(id)) return; abPut(abList().map(function (a) { return a.id === id ? abWith(a, { bg: bgOk(bg) ? bg : null }) : a; })); if (inkSet()) render(); else drawUi(); if (!live) commit();
     };
-    self.abSetSize = function (id, w, h, grow) { // its top left corner stays; grow: what is on it grows or shrinks along (in proportion, as far as both sides allow)
+    self.abSetSize = function (id, w, h, grow, quiet) { // its top left corner stays; grow: what is on it grows or shrinks along (in proportion, as far as both sides allow)
       var a = abGet(id); if (!a || a.tb || !(w > 0) || !(h > 0)) return false;
       w = Math.max(10, Math.min(20000, r1(w))); h = Math.max(10, Math.min(20000, r1(h))); if (w === a.w && h === a.h) return false;
       var k = Math.min(w / a.w, h / a.h);
@@ -3467,6 +3478,7 @@
         abPut(abList().map(function (b) { return inn[b.id] && !b.tb ? abWith(b, { x: r1(a.x + (b.x - a.x) * k), y: r1(a.y + (b.y - a.y) * k), w: Math.max(1, r1(b.w * k)), h: Math.max(1, r1(b.h * k)) }) : b; })); abPaperSync();
       }
       abPut(abList().map(function (b) { return b.id === id ? abWith(b, { w: w, h: h }) : b; }));
+      if (quiet) return true; // (3.90) from Nest: what is on it stays its own, linDone draws and saves
       if (!grow) abReframe(id); // over things it takes them in, as when its corner is dragged
       if (sel) setSel(null); abSel = id; render(); commit(); return true;
     };
@@ -3486,10 +3498,11 @@
       if (abSel !== abSelWas && !drag) { abSelWas = abSel; if (tool === 'artboard' && o.artboard) setTimeout(function () { if (tool === 'artboard') o.artboard('pick', { id: abSel }); }, 0); }
       var a = abSel && abTool() && !drag && !abMv ? abGet(abSel) : null;
       if (!a) { if (!abBar.classList.contains('hidden')) abBar.classList.add('hidden'); return; }
-      if (!abBar.firstChild) abBar.innerHTML = '<button type="button" data-ab="name">Name</button><button type="button" data-ab="size">Size</button><button type="button" data-ab="bg"><i></i>Background</button><button type="button" data-ab="clip" aria-pressed="false" title="Show only what is inside its edge (the rest stays, hidden)">Clip contents</button><button type="button" data-ab="export">Export</button><button type="button" data-ab="del">Delete artboard</button><button type="button" data-ab="delall">Delete with contents</button>';
+      if (!abBar.firstChild) abBar.innerHTML = '<button type="button" data-ab="name">Name</button><button type="button" data-ab="size">Size</button><button type="button" data-ab="bg"><i></i>Background</button><button type="button" data-ab="clip" aria-pressed="false" title="Show only what is inside its edge (the rest stays, hidden)">Clip contents</button><button type="button" data-ab="lk" title="Locked: it can\'t be moved, sized, changed or deleted">Lock</button><button type="button" data-ab="export">Export</button><button type="button" data-ab="del">Delete artboard</button><button type="button" data-ab="delall">Delete with contents</button>';
       abBar.classList.remove('hidden');
       var cb = abBar.querySelector('[data-ab=clip]'), cp = String(!!a.cl); if (cb && cb.getAttribute('aria-pressed') !== cp) cb.setAttribute('aria-pressed', cp); // (3.65, #147)
       var dl = abBar.querySelector('[data-ab=del]'), dt = a.tb ? 'Delete ' + (PAPER_NM[a.st] || 'paper').toLowerCase() : 'Delete artboard'; if (dl.textContent !== dt) dl.textContent = dt; // (3.63) paper: its own text goes with it, what is on it stays
+      var lb = abBar.querySelector('[data-ab=lk]'), lt = abLk(a) ? 'Unlock' : 'Lock'; if (lb.textContent !== lt) lb.textContent = lt; abBar.classList.toggle('lkd', lt === 'Unlock'); // (3.90)
       abBar.classList.toggle('paper', !!a.tb); var bi = abBar.querySelector('[data-ab=bg] i'), bs = 'background:' + (bgOk(a.bg) ? bgCss(a.bg) : 'none'); if (bi._s !== bs) { bi.setAttribute('style', bs); bi._s = bs; } // (3.87)
       a = abR(a);
       var hst = o.uiHost || stage, W = hst.clientWidth, H = hst.clientHeight;
@@ -3505,6 +3518,7 @@
     abBar.addEventListener('click', function (e) {
       var b = e.target.closest('button'), a = abSel && abGet(abSel); if (!b || !a) return;
       var k = b.dataset.ab;
+      if (k === 'lk') { var was = abLk(a); self.linLock(a.id, !was); render(); commit(); o.notice(was ? 'Unlocked.' : 'Locked. Tap its lock to open it.'); return; } // (3.90)
       if (k === 'del' || k === 'delall') { self.abDelete(a.id, k === 'delall'); return; }
       if (k === 'clip') { abPut(abList().map(function (x) { return x.id === a.id ? abWith(x, { cl: a.cl ? null : 1 }) : x; })); render(); commit(); o.notice(a.cl ? 'Everything on it shows whole again.' : 'Clipped: only what is inside its edge shows. Drag things back in to see them.'); return; } // (3.65, #147)
       if (o.artboard) { var ar = abR(a); o.artboard(k, { id: a.id, n: abNm(a), x: ar.x, y: ar.y, w: ar.w, h: ar.h }, b); }
@@ -3644,7 +3658,7 @@
     self.abDragEnd = function (d) { var r = d ? abMoveEnd(d) : false; drawUi(); return r; };
     self.abDragCancel = function (d) { if (d) abMoveCancel(d); drawUi(); };
     // ---- (3.84) Lineage: what canvas.js asks of the artboards and drawings. None of these saves a step; linDone does, once.
-    self.linAbs = function () { var mp = abMap(); return abList().map(function (a) { var r = abR(a); return { id: a.id, n: a.n || '', nm: abNm(a), p: a.p && mp[a.p] ? a.p : null, tb: a.tb || null, st: a.st || '', r: { x: r.x, y: r.y, w: r.w, h: r.h } }; }); };
+    self.linAbs = function () { var mp = abMap(); return abList().map(function (a) { var r = abR(a); return { id: a.id, n: a.n || '', nm: abNm(a), p: a.p && mp[a.p] ? a.p : null, tb: a.tb || null, st: a.st || '', lk: abLk(a), r: { x: r.x, y: r.y, w: r.w, h: r.h } }; }); };
     self.linItems = function () { // every visible drawing item: the artboard it is in; card: a picture, video, sound or link standing on its own
       var mp = abMap(), out = [];
       layers.forEach(function (l) { if (l.vis === false) return; l.items.forEach(function (it) { out.push({ it: it, id: it.id, ab: it.ab && mp[it.ab] ? it.ab : null, card: it.t === 'i' && !it.g && !it.mi && !it.mh, lock: !!(l.lock || it.lk), r: itemBox(it) }); }); });
@@ -3685,6 +3699,43 @@
       var L = active(); if (!editable(L)) { o.notice('This layer is locked or hidden.'); return null; }
       var it = { id: uid('i'), t: 'i', src: spec.src, mk: spec.mk, x: r1(x), y: r1(y), w: r1(w), h: r1(h), r: 0, c: 'ink', o: 1 }; if (spec.ttl) it.ttl = spec.ttl; if (ab) it.ab = ab;
       L.items.push(it); abSeenI.add(it.id); return it.id;
+    };
+    // ---- (3.90, #299) A card's own settings, in Nest: the same changes as the bar of a picked thing makes, without picking it ----
+    self.linLock = function (id, on) { var a = abGet(id); if (!a) return; if (a.tb) BX.setLock([a.tb], on); else self.linSet(id, { lk: on ? 1 : null }); };
+    self.linAb = function (id) { var a = abGet(id); return a ? { bg: a.bg || null, cl: !!a.cl, w: a.w, h: a.h } : null; };
+    function linOne(it, f) { // f works on this one thing as if it was picked; the bar stays away
+      var keep = sel; sel = { items: [it], boxes: [], box: itemBox(it) }; try { f(); } finally { sel = keep; if (!sel) { bar.classList.add('hidden'); hideTip(); if (o.shelves) o.shelves.off(); } }
+    }
+    self.linItem = function (id, k, v, live) { // one picture, link, clip or note. live: a slider being dragged, saved at its end
+      var it = itemById(id), t; if (!it) return false;
+      if (/^(fxe|sd|sdc|sdo|sdb|sdf|sda)$/.test(k)) { linOne(it, function () { effSet(k, String(v), live); }); return true; }
+      if (/^(fliph|flipv|rot90|rot-90)$/.test(k)) { linOne(it, function () { quickXf(k); }); return true; }
+      if (k === 'paste') { var ok = false, L = o.look && o.look(); if (!L || L.t !== 'i') return false; linOne(it, function () { ok = lookPaste([it]); }); return ok; }
+      if (k === 'copy') { if (o.look) o.look(lookOf(it)); return true; }
+      t = own(it);
+      if (k === 'o') { t.o = Math.max(0.05, Math.min(1, v)); invalidate(t); relooked.add(t); if (live) { patch([t]); return true; } flushPatch(); }
+      else if (k === 'crop') setCrop(t, v.map(function (q) { return q < 1e-4 ? 0 : q; }));
+      else if (k === 'lk') { if (v) t.lk = 'es'; else delete t.lk; }
+      else if (k === 'size') { t.w = r1(v.w); t.h = r1(v.h); invalidate(t); }
+      else return false;
+      render(); if (k === 'size') return true; commit(); return true; // (a new size makes room first: linDone saves)
+    };
+    self.linEff = function (id) { var it = itemById(id), E = it && effOf(it) || { e: 0, s: null }, s = E.s; return it ? { o: it.o == null ? 1 : it.o, e: E.e || 0, s: s ? { c: s.c, o: s.o, b: s.b, f: Math.hypot(s.x, s.y), a: Math.round(((Math.hypot(s.x, s.y) > 0.01 ? Math.atan2(s.y, s.x) : effDir) * 180 / Math.PI + 360) % 360) } : null, plain: !(it.mk && it.mk !== 'pdf') } : null; };
+    self.linCrop = function (id) { var it = itemById(id), g = it && cropGeo(it); return it ? { u: imageUrl(it.src), W: g.W0, H: g.H0, c: g.c.slice() } : null; };
+    self.linClick = function (items, bids, ds) { // a button of the bar of picked things (order, to a new note, SVG file, how a link shows), for these
+      setSel(items, bids); if (!sel) return false; var b = document.createElement('button'); Object.keys(ds).forEach(function (k) { b.dataset[k] = ds[k]; }); bar.appendChild(b); b.click(); b.remove(); if (sel) setSel(null); return true;
+    };
+    self.linDup = function (q) { // copies of things and artboards with everything on them: { items, abs, box: old text box id -> new, dx, dy }; the ids of the new artboards
+      var ab = {}, idm = {}, g = {}, L = [], made = new Set();
+      q.abs.forEach(function (id) { ab[id] = uid('a'); });
+      abList().forEach(function (a) { if (!ab[a.id]) return; var c = abWith(a, { id: ab[a.id], x: r1(a.x + q.dx), y: r1(a.y + q.dy), lk: null }); if (a.p && ab[a.p]) c.p = ab[a.p]; if (a.tb) c.tb = q.box[a.tb]; L.push(c); });
+      if (L.length) abPut(abList().concat(L));
+      layers.forEach(function (l) { var add = []; l.items.forEach(function (it) {
+        if (q.items.indexOf(it) < 0) return; var c = JSON.parse(JSON.stringify(it)); c.id = idm[it.id] = uid(it.t); delete c.lk; if (c.ab && ab[c.ab]) c.ab = ab[c.ab]; if (c.g) c.g = g[c.g] || (g[c.g] = uid('g')); shiftItem(c, q.dx, q.dy); abSeenI.add(c.id); add.push(c); made.add(c);
+      }); if (add.length) l.items = l.items.concat(add); });
+      made.forEach(function (c) { if (c.mi && idm[c.mi]) c.mi = idm[c.mi]; if (xoOk(c)) { c.xo.ids = c.xo.ids.map(function (id) { return idm[id] || id; }); c.xo.k = 'xo' + Math.random().toString(36).slice(2, 9); } });
+      Object.keys(q.box).forEach(function (k) { abSeenB.add(q.box[k]); });
+      return { ab: ab, it: idm, g: g };
     };
     self.linDone = function () { setSel(null); abSel = null; render(); drawUi(); commit(); };
     // What is picked becomes a card of its own: an artboard round exactly those things, inside the artboard they were in.
@@ -5337,7 +5388,7 @@
           '<button type="button" data-act="back">Done</button>';
       } else if (mode === 'lock') { // two locks: can't be rubbed out, can't be selected (a small sign shows on each)
         var hasE = sel.items.length && sel.items.every(lockedE);
-        h = T('Lock') + '<button type="button" data-lk="e" aria-pressed="' + hasE + '">Can\'t be erased</button>' +
+        h = T('Lock') + (sel.items.length ? '<button type="button" data-lk="e" aria-pressed="' + hasE + '">Can\'t be erased</button>' : '') +
           '<button type="button" data-lk="s" title="It stops being selectable; tap its little sign to unlock it">Can\'t be selected</button><button type="button" data-act="back">Done</button>';
       } else if (mode === 'combine') { // (3.58) several cards into one
         h = T('Combine ' + sel.boxes.length + ' cards') + '<button type="button" data-act="cmb-keep" title="A new card beside them with all their text and recordings; these stay">New card beside</button><button type="button" data-act="cmb-move" title="One card in their place with all their text and recordings; these go">In their place</button><button type="button" data-act="back">Cancel</button>';
@@ -5387,7 +5438,7 @@
           (layers.length > 1 ? B('layer', 'Move to layer', '<path d="M12 3l9 5-9 5-9-5z"/><path d="M3 13l9 5 9-5"/>') : '') +
           (sel.items.length === 1 && /^(link|web|thumb)$/.test(sel.items[0].mk || '') ? B('webmodes', 'How this link shows: card, page in a window, or picture',
             sel.items[0].mk === 'link' ? '<rect x="3" y="4" width="18" height="16" rx="2"/><path d="M3 9h18"/>' : '<rect x="3" y="8" width="18" height="8" rx="2"/><path d="M7 12h6"/>') : '') +
-          (sel.items.length ? B('lock', 'Lock (can\'t be erased, can\'t be selected)', '<rect x="5" y="11" width="14" height="10" rx="2"/><path d="M8 11V7a4 4 0 0 1 8 0v4"/>') : '') +
+          (sel.items.length || sel.boxes.length ? B('lock', 'Lock (can\'t be erased, can\'t be selected)', '<rect x="5" y="11" width="14" height="10" rx="2"/><path d="M8 11V7a4 4 0 0 1 8 0v4"/>') : '') +
           (o.copyLink ? B('copylink', 'Copy a link to this part (paste it into another note: hold the Add button)', '<path d="M10 14a4 4 0 0 0 5.7 0l3-3a4 4 0 0 0-5.7-5.7l-1 1"/><path d="M14 10a4 4 0 0 0-5.7 0l-3 3a4 4 0 0 0 5.7 5.7l1-1"/>') : '') +
           (o.zoomTo ? B('zoom', 'Zoom to', '<circle cx="11" cy="11" r="6"/><path d="M20 20l-4.5-4.5M11 8v6M8 11h6"/>') : '') +
           ((sel.items.some(function (it) { return boxy(it) && it.r; }) || (sel.boxes.length && BX.turned(sel.boxes))) ? B('straight', 'Straighten', '<path d="M3 18h18"/><path d="M5 13l14-5" stroke-dasharray="2 2.5"/>') : '');
@@ -5549,6 +5600,7 @@
           var t = own(it), set = (t.lk || '').replace(b.dataset.lk, '');
           if (on) set += b.dataset.lk; if (set) t.lk = set.split('').sort().join(''); else delete t.lk;
         });
+        if (b.dataset.lk === 's' && sel.boxes.length) BX.setLock(sel.boxes, true); // (3.90) text and paper too
         commit(); drawLocks();
         if (b.dataset.lk === 's') { o.notice('Locked: it can\'t be selected now. Tap its little sign to unlock it.'); setSel(null); return; }
         renderBar('lock'); return;

@@ -6262,7 +6262,9 @@
     var w = b.dataset.tq;
     if (w === 'into' || w === 'eng') { vSetOpt(w === 'into' ? 'tinto' : 'teng', b.dataset.v); actCard('transcribe', ['Transcribe', transcribeCardHtml()]); return; }
     if (w !== 'clip') return;
-    var c = S.canvas.ink().clips().filter(function (x) { return x.id === b.dataset.id; })[0]; if (!c) return;
+    var c = S.canvas.ink().clips().filter(function (x) { return x.id === b.dataset.id; })[0]; if (c) tClip(c);
+  }
+  function tClip(c) { // this clip as cards
     if (V.on) { toast('Finish the voice note first.'); return; }
     var e = tEng(); if (VENG[e].key && !vKeys()[e]) { toast('No ' + VENG[e].name + ' key yet: add one in Settings › Voice notes.', null, null, 6000); return; }
     showOpts(false);
@@ -7302,6 +7304,7 @@
           (L.look === 'line' ? '<p style="margin-top:10px !important">Nest, Lineage: columns on the phone</p><div class="pick" style="margin:0">' + opt('lincols', '1', 'One wide', L.cols === '1', 'the next one shows at the edge; swipe sideways') + opt('lincols', '2', 'Two at once', L.cols !== '1', 'a card and what is under it') + '</div>' +
             '<p style="margin-top:10px !important">Nest, Lineage: when the other columns move</p><div class="pick" style="margin:0">' + opt('linfollow', 'tap', 'On a tap', L.follow !== 'scroll') + opt('linfollow', 'scroll', 'As I scroll', L.follow === 'scroll', 'the card that comes to the line is in hand') + '</div>' : '') +
           '<p style="margin-top:10px !important">Nest on the phone: its bar, with back, forward and the parents</p><div class="pick" style="margin:0">' + opt('linnav', 'top', 'On top', L.nav !== 'low') + opt('linnav', 'low', 'By the thumb', L.nav === 'low', 'above the buttons at the bottom') + '</div>' +
+          '<p style="margin-top:10px !important">Nest: where the settings of a card sit</p><div class="pick" style="margin:0">' + opt('linrow', 'card', 'By the card', L.row !== 'low', 'under the card in hand') + opt('linrow', 'low', 'Below', L.row === 'low', 'always at the bottom, near the thumb') + '</div>' + // (3.90, #299)
           '<p style="margin-top:10px !important">Nest: adding a card under another</p><div class="pick" style="margin:0">' +
           opt('linask', 'ask', 'Ask every time', L.ask !== 'def', 'Inside or Linked, and the kind of card') + opt('linask', 'def', 'Use my default, hold to ask', L.ask === 'def', 'a tap makes the last kind you used, a hold opens the choice; a card dropped on another moves there at once') + '</div>' +
           (L.ask === 'def' ? '<p style="margin-top:10px !important">Nest: my default</p><div class="pick" style="margin:0">' + opt('linhow', 'in', 'Inside', L.how !== 'ln', 'on the card') + opt('linhow', 'ln', 'Linked', L.how === 'ln', 'beside it, with a connector') + '</div>' : '');
@@ -7417,7 +7420,7 @@
       if (act === 'rings') { PREF.rings = b.dataset.v; savePref(); settingsSheet(); return; }
       if (act === 'osmenu') { PREF.osMenu = b.dataset.v; savePref(); settingsSheet(); return; } // (3.76, item 8)
       if (act === 'tablay') { PREF.tabLay = b.dataset.v; savePref(); renderTabs(); if (S.canvas && S.canvas.relayout) S.canvas.relayout(); settingsSheet(); return; } // (3.81, #292)
-      if (act === 'linlook' || act === 'lincols' || act === 'linfollow' || act === 'linnav' || act === 'linask' || act === 'linhow') { PREF.lineage = PREF.lineage || {}; PREF.lineage[act.slice(3)] = b.dataset.v; savePref(); if (S.canvas && S.canvas.linRedraw) S.canvas.linRedraw(); settingsSheet(); return; } // (3.84)
+      if (act === 'linlook' || act === 'lincols' || act === 'linfollow' || act === 'linnav' || act === 'linrow' || act === 'linask' || act === 'linhow') { PREF.lineage = PREF.lineage || {}; PREF.lineage[act.slice(3)] = b.dataset.v; savePref(); if (S.canvas && S.canvas.linRedraw) S.canvas.linRedraw(); settingsSheet(); return; } // (3.84)
       if (act === 'fs') { PREF.fs = b.dataset.v; savePref(); fsApply(); settingsSheet(); return; } // (3.76, item 9)
       if (act === 'pal') { PREF.palLay = b.dataset.v; S.palPop = false; savePref(); if (S.view === 'note') { showOpts(false); setTool(PREF.tool); updatePenQuick(); } settingsSheet(); return; } // (3.75, #282)
       if (act === 'tl') { PREF.tl = b.dataset.v; savePref(); applyLayout(); settingsSheet(); toast({ rail: 'Rail: tap a tool again for its settings.', wheel: 'Wheel: tap the middle for settings; drag the ring to move it; it shrinks to a dot while you draw.', pucks: 'Pucks: drag the left puck up/down for size, sideways for opacity; the right one is colour.', pen1: 'Pen first: tap the tool button for all the tools. Settings › Tool layout › Rings has three kinds to try.', ws: 'Workspaces: tap Write, Draw, Board, Talk or All on the left edge. Tap a tool again for its sub-tools.' }[PREF.tl], null, null, 5000); return; }
@@ -7475,10 +7478,184 @@
   $('settingsBtn').onclick = function () { closeDrawer(); setTimeout(settingsSheet, 250); };
   Drive.beforeLeave = function () { if (S.canvas) S.canvas.flush(); saveNow(); };
 
+  // ---------- Nest: a card's own settings (3.90, #299) ----------
+  // The row of the card in hand. On its left what this kind of card has, right of the line what every card has; the arrow opens
+  // all settings. canvas.js puts it in its place (`lnRowPut`) and does the changes (`S.canvas.linSet`); this is only what it shows.
+  // A new setting: a button in CRB, its kinds in CRK, its lines in crPart, what it does in `linSet`.
+  // On the device: PREF.linRow { kind: [buttons in the row, in order] }, only for kinds he arranged himself.
+  var CRI = {
+    let: '<path d="M3 19L8 6l5 13M4.800 15h6.400"/><path d="M15 19l3-8 3 8M16 16.500h4"/>', kind: '<rect x="3" y="3" width="12" height="12" rx="1.500"/><path d="M9 15v4a2 2 0 0 0 2 2h8a2 2 0 0 0 2-2v-8a2 2 0 0 0-2-2h-4"/>',
+    copy: '<path d="M4 3h9v5H4zM13 5h4v5h-8v3M7.500 13h3v7h-3z"/><path d="M15.500 17h6M18.500 14v6" stroke-width="1.700"/>', paste: '<path d="M4 3h9v5H4zM13 5h4v5h-8v3M7.500 13h3v7h-3z"/><path d="M15 17l2.200 2.200L21.500 15"/>',
+    dup: '<rect x="8" y="8" width="12" height="12" rx="2"/><path d="M16 8V5a1 1 0 0 0-1-1H5a1 1 0 0 0-1 1v10a1 1 0 0 0 1 1h3"/>', lock: '<rect x="5" y="11" width="14" height="10" rx="2"/><path d="M8 11V7a4 4 0 0 1 8 0v4"/>',
+    size: '<path d="M3 21V9M3 21h12"/><path d="M8 4h12v12H8z" stroke-dasharray="2.500 2"/>', crop: '<path d="M6 2v16h16M2 6h16v16"/>', fx: '<rect x="8" y="8" width="12.500" height="12.500" rx="2.500" fill="currentColor" fill-opacity=".35" stroke="none"/><rect x="3.500" y="3.500" width="12.500" height="12.500" rx="2"/>',
+    op: '<circle cx="12" cy="12" r="9"/><path d="M12 3a9 9 0 0 1 0 18z" fill="currentColor"/>', flip: '<path d="M15 4h5v5"/><path d="M20 9a8 8 0 1 0-2 7"/>', name: '<path d="M4 20l1-5L16 4l4 4L9 19z"/>', cl: '<rect x="6" y="6" width="12" height="12"/><path d="M6 2v2M6 20v2M18 2v2M18 20v2M2 6h2M20 6h2M2 18h2M20 18h2"/>',
+    play: '<path d="M7 4l13 8-13 8z" fill="currentColor"/>', rec: '<rect x="8" y="3" width="7" height="12" rx="3.500"/><path d="M5 11a6.500 6.500 0 0 0 13 0M11.500 18v3M19 3v5M16.500 5.500h5"/>', trans: '<path d="M4 6h16M4 11h16M4 16h9"/><path d="M17 14v6M14 17h6"/>',
+    open: '<path d="M14 4h6v6M20 4l-9 9M18 14v5a1 1 0 0 1-1 1H5a1 1 0 0 1-1-1V7a1 1 0 0 1 1-1h5"/>', web: '<rect x="3" y="4" width="18" height="16" rx="2"/><path d="M3 9h18"/>', addr: '<path d="M10 14a4 4 0 0 0 5.700 0l3-3a4 4 0 0 0-5.700-5.700l-1 1"/><path d="M14 10a4 4 0 0 0-5.700 0l-3 3a4 4 0 0 0 5.700 5.700l1-1"/>',
+    front: '<rect x="8" y="8" width="11" height="11" rx="1" fill="currentColor"/><path d="M5 15V5h10"/>', back: '<rect x="5" y="5" width="11" height="11" rx="1" fill="currentColor"/><path d="M19 9v10H9"/>', ctext: '<rect x="8" y="8" width="12" height="13" rx="2"/><path d="M16 8V5a1 1 0 0 0-1-1H5a1 1 0 0 0-1 1v11a1 1 0 0 0 1 1h3M11 12h6M11 16h4"/>', nn: '<path d="M6 3h8l4 4v14H6z"/><path d="M12 11v6M9 14h6"/>',
+    all: '<path d="M6 9l6 6 6-6"/>', up: '<path d="M6 15l6-6 6 6"/>', turn: '<path d="M15 4h5v5"/><path d="M20 9a8 8 0 1 0-2 7"/>', turnl: '<path d="M9 4H4v5"/><path d="M4 9a8 8 0 1 1 2 7"/>', exp: '<path d="M12 4v10M8 10l4 4 4-4"/><path d="M5 17v3h14v-3"/>'
+  };
+  var CRB = { // button: [name, 1 when it opens its lines]
+    col: ['Colour', 1], ink: ['Colour of the words', 1], let: ['Letters', 1], kind: ['Kind of card', 1], bg: ['Background', 1], size: ['Size', 1], name: ['Name'], cl: ['Clip contents'], exp: ['Export'], crop: ['Crop', 1], fx: ['Shadow, soft edge', 1], op: ['Opacity', 1], flip: ['Turn', 1],
+    play: ['Play'], rec: ['Add by voice'], trans: ['Write it as cards'], open: ['Open'], web: ['Shows as', 1], addr: ['Copy the address'], copy: ['Copy look'], paste: ['Paste look'], dup: ['Duplicate'], lock: ['Lock'], front: ['To the front'], back: ['To the back'], ctext: ['Copy text'], clink: ['Copy a link to this card'], nn: ['Copy to a new note']
+  };
+  CRI.clink = CRI.addr; CRI.col = CRI.bg = '<path d="M12 3s6 6.500 6 11a6 6 0 0 1-12 0c0-4.500 6-11 6-11z"/>'; CRI.ink = '<path d="M5 17L11.500 3 18 17M7.500 12h8"/><path d="M4 21h16" stroke-width="3"/>';
+  var CRK = { // kind: [what it is called, its own buttons, more it can have in the row]
+    sticky: ['a sticky', ['col', 'let', 'kind'], ['ink']], card: ['a card', ['col', 'let', 'kind'], ['ink']], sheet: ['a sheet', ['col', 'let', 'kind'], ['ink']], kraft: ['cardboard', ['col', 'let', 'kind'], ['ink']],
+    text: ['plain text', ['ink', 'let', 'kind'], []], voice: ['a voice card', ['play', 'rec', 'col', 'let'], ['kind', 'ink']], ab: ['an artboard', ['bg', 'size', 'name', 'cl'], ['kind', 'exp']],
+    pic: ['a picture', ['crop', 'fx', 'op', 'flip'], []], clip: ['a sound clip', ['play', 'trans', 'op'], []], file: ['a file', ['open', 'op'], []], link: ['a link', ['open', 'web', 'addr', 'op'], []], note: ['another note', ['open', 'addr', 'op'], []]
+  };
+  var CREV = ['copy', 'paste', 'dup', 'lock'], CR = { open: '', id: null, arr: null, look: null };
+  function crMore(q) { return ['size', 'front', 'back'].concat(q.ed ? ['ctext'] : [], ['clink'], q.k === 'ab' ? [] : ['nn']); }
+  function crRow(q) { var K = CRK[q.kind], own = PREF.linRow && PREF.linRow[q.kind], ok = K[1].concat(K[2], CREV, crMore(q)); return own ? own.filter(function (k) { return ok.indexOf(k) >= 0; }) : K[1].concat(CREV); }
+  function crSvg(k) { return '<svg viewBox="0 0 24 24" aria-hidden="true">' + CRI[k] + '</svg>'; }
+  function crMarks(ed) { // what every word of the card has: bold, italic, …; size, font and colour of its first words
+    var m = { n: 0 }, all = {}, f = null;
+    ed.state.doc.descendants(function (nd) {
+      if (!nd.isText) return; m.n++; var has = {}; nd.marks.forEach(function (x) { has[x.type.name] = 1; if (!f && x.type.name === 'textStyle') f = x.attrs; }); if (!f) f = {}; Object.keys(has).forEach(function (k) { all[k] = (all[k] || 0) + 1; });
+    });
+    ['bold', 'italic', 'underline'].forEach(function (k) { m[k] = m.n > 0 && all[k] === m.n; }); m.fs = fontSizeOf(ed, f || {}); m.own = !!(f && f.fontSize); m.ff = f && f.fontFamily || ''; m.c = f && f.color || ''; return m;
+  }
+  function crC(t, attr, on, ic) { return '<button type="button" class="cr-c" ' + attr + (on == null ? '' : ' aria-pressed="' + !!on + '"') + '>' + (ic ? crSvg(ic) : '') + (t ? '<span>' + t + '</span>' : '') + '</button>'; }
+  function crDot(c, attr, on, nm) { return '<button type="button" class="cr-d" ' + attr + ' aria-pressed="' + !!on + '" aria-label="' + nm + '" style="background:' + c + '"></button>'; }
+  function crAny(what, cur) { return '<button type="button" class="cr-d any" data-cany="' + what + '" aria-pressed="' + !!cur + '" aria-label="Any colour (opens Colours)" style="background:' + (cur || 'conic-gradient(red,yellow,lime,cyan,blue,magenta,red)') + '"></button>'; }
+  function crSl(k, min, max, v, nm) { return '<input type="range" data-csl="' + k + '" min="' + min + '" max="' + max + '" step="1" value="' + Math.round(v) + '" aria-label="' + nm + '">'; }
+  function crNum(k, v, nm) { return '<label class="cr-n">' + nm + '<input type="number" inputmode="numeric" data-cn="' + k + '" min="20" step="1" value="' + Math.round(v) + '"></label>'; }
+  function crPart(k, q) { // [name of the line, its buttons]; several lines for some
+    var m, c, B, any, on;
+    if (k === 'col') { on = (q.sc || q.base).toLowerCase(); c = q.kind === 'sticky' || q.st === 'sticky' ? STICKY_C : [q.base].concat(STICKY_C); return [['Colour', c.map(function (x) { return crDot(x, 'data-cs="sc" data-v="' + (x === q.base ? '' : x) + '"', on === x, 'Colour ' + x); }).join('') + crAny('sc', c.indexOf(on) < 0 && on)]]; }
+    if (k === 'bg') { B = ['#ffffff', '#fdf1dc', '#17324d']; c = q.ab.bg; any = c && (typeof c !== 'string' || B.indexOf(c) < 0); return [['Background', crC('None', 'data-cs="bg" data-v=""', !c) + B.map(function (x) { return crDot(x, 'data-cs="bg" data-v="' + x + '"', c === x, 'Background ' + x); }).join('') + crAny('bg', any && esc(typeof c === 'string' ? c : window.QNInk.grCss(c)))]]; }
+    if (k === 'let' || k === 'ink') m = crMarks(q.ed);
+    if (k === 'ink') { c = SWATCH.slice(0, 6); return [['Words', c.map(function (x) { return crDot(x === 'ink' ? 'var(--ink)' : x, 'data-ct="c" data-v="' + (x === 'ink' ? '' : x) + '"', x === 'ink' ? !m.c : m.c === x, x === 'ink' ? 'The usual colour' : 'Colour ' + x); }).join('') + crAny('ink', m.c && c.indexOf(m.c) < 0 && m.c)]]; }
+    if (k === 'let') return [['Letters', crC('A\u2212', 'data-ct="fs" data-v="-1" aria-label="Smaller"') + '<b class="cr-v">' + m.fs + '</b>' + crC('A+', 'data-ct="fs" data-v="1" aria-label="Bigger"') + crC('<b>B</b>', 'data-ct="bold" aria-label="Bold"', m.bold) + crC('<i style="font-family:Georgia,serif">I</i>', 'data-ct="italic" aria-label="Italic"', m.italic) + crC('<u>U</u>', 'data-ct="underline" aria-label="Underline"', m.underline) +
+      crC('<span style="font-family:' + esc(m.ff || 'var(--font)') + '">' + esc((allFonts().filter(function (x) { return x[0] === m.ff; })[0] || ['', 'Font'])[1].replace(' (standard)', '')) + '</span> \u25be', 'data-ct="ff" aria-label="Font"')]];
+    if (k === 'kind') { on = q.k === 'ab' ? 'ab' : q.k === 'text' ? 'text' : q.st; return [['Kind', PAPERS.concat([['ab', 'Artboard']], q.k === 'ab' ? [] : [['text', 'Text']]).map(function (x) { return crC(x[1], 'data-cs="kind" data-v="' + x[0] + '"', on === x[0]); }).join('')]]; }
+    if (k === 'size') {
+      c = [['Size', crNum('w', q.r.w, 'Width') + (q.k === 'text' ? '' : crNum('h', q.r.h, 'Height')) + (q.k === 'ab' || q.k === 'paper' ? crC('Turn', 'data-cturn', null, 'turn') : '')]];
+      if (q.k === 'ab') c = [['Ready sizes', ABSIZE.map(function (s) { return crC(s[0], 'data-cabs="' + s[1] + ',' + s[2] + '" title="' + s[1] + ' \u00d7 ' + s[2] + '"', Math.round(q.r.w) === s[1] && Math.round(q.r.h) === s[2]); }).join('')]].concat(c, [['On it', crC('Stays', 'data-cgrow="0" title="Only the frame changes"', !INKOPT.artboard.grow) + crC('Grows along', 'data-cgrow="1" title="Everything on it grows or shrinks with the frame"', !!INKOPT.artboard.grow)]]);
+      return c;
+    }
+    if (k === 'crop') return [['Crop', q.crop ? crC('Whole picture', 'data-cs="crop" data-v="all"') + crC('Cancel', 'data-cs="crop" data-v="no"') + crC('Done', 'data-cs="crop" data-v="ok"', true) : crC('Crop', 'data-cb="crop"', null, 'crop')]];
+    if (k === 'op') return [['Opacity', crSl('o', 5, 100, q.fx.o * 100, 'Opacity')]];
+    if (k === 'flip') return [['Turn', crC('Left', 'data-cs="rot-90"', null, 'turnl') + crC('Right', 'data-cs="rot90"', null, 'turn')]];
+    if (k === 'fx') { m = q.fx.s; c = [['Soft edge', crSl('fxe', 0, 60, q.fx.e, 'Soft edge')], ['Shadow', crC('Off', 'data-cs="sd" data-v="0"', !m) + crC('On', 'data-cs="sd" data-v="1"', !!m) + (m ? crAny('sdc', m.c) : '')]]; return m ? c.concat([['Strength', crSl('sdo', 5, 100, m.o * 100, 'Strength')], ['Softness', crSl('sdb', 0, 60, m.b, 'Softness')], ['Distance', crSl('sdf', 0, 80, m.f, 'Distance')], ['Direction', crSl('sda', 0, 359, m.a, 'Direction')]]) : c; }
+    if (k === 'web') return [['Shows as', [['link', 'Link card'], ['web', 'Page in a window'], ['thumb', 'Picture of it']].map(function (x) { return crC(x[1], 'data-cs="web" data-v="' + x[0] + '"', q.mk === x[0]); }).join('')]];
+    return [];
+  }
+  function crBtn(k) { return crC(CRB[k][0], 'data-cb="' + k + '"', null, k); }
+  function crAll(q) { // every setting: this kind's own, those of cards with words, those of every card
+    var K = CRK[q.kind], P = function (l) { return l.reduce(function (a, k) { return a.concat(crPart(k, q)); }, []); }, own = [], words = [], n = q.ed ? 'Every card with words' : '';
+    if (q.ed) { words = P((q.k === 'text' ? [] : ['ink']).concat(['let', 'kind'])); own = q.k === 'text' ? P(['ink']) : P(['col']); if (q.kind === 'voice') own.unshift(['Recording', crBtn('play') + crBtn('rec')]); }
+    if (q.k === 'ab') own = [['Name', crC(esc(q.nm.length > 24 ? q.nm.slice(0, 23) + '\u2026' : q.nm), 'data-cb="name"', null, 'name') + crBtn('exp')]].concat(P(['bg', 'size']), [['Contents', crC(CRB.cl[0], 'data-cb="cl"', q.ab.cl, 'cl')]], P(['kind']));
+    if (q.kind === 'pic') own = P(['crop', 'flip', 'op', 'fx']); if (q.kind === 'clip') own = [['Clip', crBtn('play') + crBtn('trans')]].concat(P(['op'])); if (q.kind === 'file') own = [['File', crBtn('open')]].concat(P(['op']));
+    if (q.kind === 'link') own = [['Link', crBtn('open') + crBtn('addr')]].concat(P(['web', 'op'])); if (q.kind === 'note') own = [['Note', crBtn('open') + crBtn('addr')]].concat(P(['op']));
+    var ev = [['Look', crBtn('copy') + crBtn('paste')]].concat(q.k === 'ab' ? [] : P(['size']), [['On the page', crBtn('front') + crBtn('back')], ['This card', crBtn('dup') + crC(q.lock ? 'Unlock' : 'Lock', 'data-cb="lock"', q.lock, 'lock')], ['Send', (q.ed ? crBtn('ctext') : '') + crC('Copy link', 'data-cb="clink"', null, 'clink') + (q.k === 'ab' ? '' : crBtn('nn') + crC('Move to a new note', 'data-cs="nn" data-v="nn-move"'))]]);
+    return '<h4>Only ' + K[0] + '<button type="button" data-carr="on">Arrange this row</button></h4>' + crLines(own) + (words.length ? '<h4>' + n + '</h4>' + crLines(words) : '') + '<h4>Every card</h4>' + crLines(ev);
+  }
+  function crLines(L) { return L.map(function (l) { return '<div class="cr-l" role="group" aria-label="' + l[0] + '"><span>' + l[0] + '</span><div>' + l[1] + '</div></div>'; }).join(''); }
+  function crArr(q) { // which buttons are in the row, and in which order
+    var row = crRow(q), K = CRK[q.kind], rest = K[1].concat(K[2], CREV, crMore(q)).filter(function (k, i, a) { return row.indexOf(k) < 0 && a.indexOf(k) === i; }), one = function (k) { return crC(CRB[k][0], 'data-ca="' + k + '"', CR.arr === k, k); };
+    return '<h4>In the row<button type="button" data-carr="off">Done</button></h4><p>For ' + K[0] + ', on this device. Tap one, then move it or take it out. What finds no room is behind the arrow.</p><div class="cr-l"><div>' + row.map(one).join('') + '</div></div>' +
+      '<div class="cr-l"><div>' + crC('\u2039 Earlier', 'data-cam="-1"' + (CR.arr ? '' : ' disabled')) + crC('Later \u203a', 'data-cam="1"' + (CR.arr ? '' : ' disabled')) + crC('Take out', 'data-cam="0"' + (CR.arr ? '' : ' disabled')) + crC('Reset', 'data-cam="r"') + '</div></div>' + (rest.length ? '<h4>Tap to put it in the row</h4><div class="cr-l"><div>' + rest.map(one).join('') + '</div></div>' : '');
+  }
+  function crIcon(k, q) { // a button of the row: colours show themselves
+    var on = CR.open === k || k === 'lock' && q.lock || k === 'cl' && q.ab && q.ab.cl, in1 = crSvg(k), nm = k === 'lock' && q.lock ? 'Unlock' : CRB[k][0], w = '', c;
+    if (k === 'col') in1 = '<i class="dt" style="background:' + esc(q.sc || q.base) + '"></i>';
+    if (k === 'ink') { c = crMarks(q.ed).c; in1 = '<i class="dt" style="background:' + esc(c || 'var(--ink)') + '"></i>'; }
+    if (k === 'bg') { c = q.ab.bg; in1 = '<i class="dt' + (c ? '' : ' no') + '" style="background:' + (c ? esc(typeof c === 'string' ? c : window.QNInk.grCss(c)) : 'none') + '"></i>'; }
+    if (k === 'play') { c = (q.au || []).reduce(function (a, x) { return a + Math.max(0, (x.e || 0) - (x.s || 0)); }, 0); w = c ? vClock(c) : 'Play'; }
+    if (k === 'open') w = 'Open';
+    return '<button type="button" class="cr-b' + (w ? ' w' : '') + (q.lock && !/^(lock|copy|dup|play|open|addr|ctext|clink|nn)$/.test(k) ? ' dim' : '') + '" data-cb="' + k + '"' + (CRB[k][1] ? ' aria-expanded="' + (CR.open === k) + '"' : '') + (on ? ' aria-pressed="true"' : '') + ' aria-label="' + nm + '" title="' + nm + '">' + in1 + (w ? '<span>' + w + '</span>' : '') + '</button>';
+  }
+  function crDraw(host, q) {
+    if (!q) return; CR.host = host; CR.q = q; if (CR.id !== q.id) { CR.id = q.id; CR.open = ''; CR.arr = null; }
+    if (q.crop) CR.open = 'crop'; else if (CR.open === 'crop') CR.open = '';
+    var room = q.w - 8 - 46, row = crRow(q), h = '', n = 0, own = CRK[q.kind][1].concat(CRK[q.kind][2]), was = null, k, wd;
+    for (var i = 0; i < row.length; i++) { k = row[i]; wd = k === 'open' ? 88 : k === 'play' ? 88 : 44; if (room < wd) break; var o = own.indexOf(k) >= 0; if (was === true && !o) { if (room < wd + 9) break; h += '<i class="cr-dv"></i>'; room -= 9; } was = o; h += crIcon(k, q); room -= wd; n++; }
+    h = '<div class="cr-row" role="toolbar" aria-label="Settings of this card">' + h + '<span class="cr-sp"></span><button type="button" class="cr-b" data-cb="all" aria-expanded="' + (CR.open === 'all') + '"' + (CR.open === 'all' || CR.open === 'arr' ? ' aria-pressed="true"' : '') + ' aria-label="All settings" title="All settings">' + crSvg(q.low ? 'up' : 'all') + '</button></div>';
+    var p = !CR.open ? '' : '<div class="cr-pan' + (CR.open === 'all' || CR.open === 'arr' ? ' big' : { op: 1, fx: 1 }[CR.open] ? '' : ' one') + '">' + (CR.open === 'all' ? crAll(q) : CR.open === 'arr' ? crArr(q) : crLines(crPart(CR.open, q))) + '</div>';
+    h = (q.low ? p + h : h + p) + (q.low ? '' : '<button type="button" class="lin-add b" data-ln="below" aria-label="Add a card below">+</button>');
+    host.classList.toggle('low', q.low); host.classList.toggle('slim', q.w < 330); host.classList.toggle('open', CR.open === 'all' || CR.open === 'arr'); host.style.width = q.low ? q.w + 'px' : '';
+    if (host._h !== h) { var sc = host.querySelector('.cr-pan'), y = sc ? sc.scrollTop : 0; host.innerHTML = h; host._h = h; if (y && (sc = host.querySelector('.cr-pan'))) sc.scrollTop = y; }
+    if (!host._on) { host._on = true; crWire(host); }
+  }
+  function crSee() { // what just opened under the card is on the screen
+    var h = CR.host, c = h && h.closest('.lin-col'), p = h && h.querySelector('.cr-pan');
+    if (p && !c) { var k = document.querySelector('.lin-c.hand'), q = k && k.closest('.lin-col'); if (!q) return; var kr = k.getBoundingClientRect(), qr = q.getBoundingClientRect(), hid = kr.bottom - p.getBoundingClientRect().top + 12; if (hid > 0) q.scrollTop += Math.min(hid, kr.top - qr.top - 80); return; } // at the bottom: the card stays in view above it
+    if (!c || !p) return; var r = c.getBoundingClientRect(), a = h.getBoundingClientRect(), b = p.getBoundingClientRect(), end = Math.min(r.bottom, innerHeight) - 96;
+    if (b.bottom > end) c.scrollTop += Math.min(b.bottom - end, a.top - r.top - 70);
+  }
+  function crSet(k, v, live) { if (S.canvas) S.canvas.linSet(k, v, live); }
+  function crText(f) { if (S.canvas) S.canvas.linText(f); }
+  function crRedo(open) { CR.open = open; S.canvas.linRowDraw(); if (open) crSee(); }
+  var CRFS = [8, 10, 12, 14, 15, 17, 19, 21, 24, 28, 32, 36, 40, 48, 56, 64, 80, 96, 120, 160];
+  function crPress(k, b) {
+    var q = CR.q;
+    if (k === 'all') return crRedo(CR.open === 'all' || CR.open === 'arr' ? '' : 'all');
+    if (CRB[k][1]) { if (q.lock) return crSet('kind', ''); if (k === 'crop') { if (q.crop) return crSet('crop', 'no'); CR.open = 'crop'; crSet('crop', 'on'); if (CR.open === 'crop' && !(S.canvas.linInfo() || {}).crop) CR.open = ''; return crSee(); } if (q.crop) crSet('crop', 'no'); return crRedo(CR.open === k ? '' : k); }
+    if (k === 'copy' || k === 'paste') return crSet('look', k); if (k === 'dup' || k === 'name' || k === 'rec' || k === 'trans' || k === 'ctext' || k === 'clink') return crSet(k);
+    if (k === 'lock') return crSet('lock', !q.lock); if (k === 'cl') return crSet('cl', !q.ab.cl); if (k === 'front' || k === 'back') return crSet('arr', k); if (k === 'nn') return crSet('nn', 'nn-copy');
+    if (k === 'exp') { S.canvas.exportArtboard(q.id); return; }
+    if (k === 'play') { if (q.au) { var pb = document.querySelector('.lin-c.hand [data-ln=play]'); if (pb) voicePlay(q.au, pb); return; } var pl = CR.host.querySelector('.cr-play') || CR.host.insertBefore(document.createElement('div'), CR.host.lastChild); if (!pl.className) { pl.className = 'cr-play'; pl.innerHTML = '<button type="button" class="hidden"></button>'; } voicePlay([{ f: refName(q.src), s: 0, e: 0 }], pl.firstChild); return; }
+    if (k === 'open') { if (q.kind === 'note') return canvasHooks.linOpen(q.src); if (q.kind === 'link') { window.open(q.src, '_blank', 'noopener'); return; } attachmentUrl(refName(q.src)).catch(function () { return null; }).then(function (u) { if (!u) { toast('That file isn\u2019t here yet (it may still be on its way from Drive).'); return; } var l = document.createElement('a'); l.href = u; l.target = '_blank'; l.rel = 'noopener'; if (q.kind === 'file' && q.mk === 'file') l.download = q.ttl || 'file'; document.body.appendChild(l); l.click(); l.remove(); }); return; }
+    if (k === 'addr') { var t = q.src, ok = function () { toast(q.kind === 'note' ? 'Link to that note copied.' : 'Address copied.'); }; if (q.kind === 'note') S.copiedLink = t; if (navigator.clipboard && navigator.clipboard.writeText) navigator.clipboard.writeText(t).then(ok, function () { toast('Couldn\u2019t copy it here.'); }); else toast('Couldn\u2019t copy it here.'); }
+  }
+  function crColour(b) { // any colour, from the Colours card
+    var w = b.dataset.cany, q = CR.q, cur = w === 'sc' ? q.sc || q.base : w === 'sdc' ? q.fx.s.c : w === 'ink' ? crMarks(q.ed).c || 'ink' : typeof q.ab.bg === 'string' ? q.ab.bg : q.ab.bg ? q.ab.bg.s[0][1] : '#ffffff', id = q.id;
+    if (q.lock) return crSet('kind', '');
+    colourPop(b, { k: 'cr:' + w, get: function () { return cur; }, set: function (c, done) {
+      if (!S.canvas || !(S.canvas.linInfo() || {}).id || S.canvas.linInfo().id !== id) return; cur = c;
+      if (w === 'ink') { if (done) crText(function (x) { (c && c !== 'ink' ? x.setColor(c) : x.unsetColor()).run(); }); return; }
+      crSet(w, c === 'ink' ? '#2b2723' : c, !done);
+    }, grad: w === 'bg' ? { get: function () { var a = (S.canvas.linInfo() || {}).ab; return a && a.bg && typeof a.bg === 'object' ? a.bg : null; }, set: function (g) { crSet('bg', g); } } : null });
+  }
+  function crWire(host) {
+    var held = 0, t = 0;
+    host.addEventListener('pointerdown', function (e) { if (e.target.closest('.lin-add')) return; e.stopPropagation(); clearTimeout(t); held = 0; var b = e.target.closest('.cr-b'); if (b && e.pointerType !== 'mouse') t = setTimeout(function () { held = Date.now(); toast(b.getAttribute('aria-label'), null, null, 1600); }, 520); }); // held: its name
+    ['pointerup', 'pointercancel', 'pointerleave'].forEach(function (k) { host.addEventListener(k, function () { clearTimeout(t); }); });
+    ['pointerup', 'pointercancel', 'touchend'].forEach(function (k) { host.addEventListener(k, function (e) { if (e.target.dataset.csl) setTimeout(function () { if (S.canvas && S.canvas.linStill) S.canvas.linStill(); }, 60); }); });
+    host.addEventListener('contextmenu', function (e) { if (e.target.tagName !== 'INPUT') e.preventDefault(); });
+    host.addEventListener('keydown', function (e) { if (e.target.dataset.cn) { e.stopPropagation(); if (e.key === 'Enter') e.target.blur(); } });
+    host.addEventListener('input', function (e) { var k = e.target.dataset.csl; if (k) crSet(k, k === 'o' ? +e.target.value / 100 : e.target.value, true); });
+    host.addEventListener('change', function (e) {
+      var k = e.target.dataset.csl, n = e.target.dataset.cn, v = +e.target.value; if (k) { crSet(k, k === 'o' ? v / 100 : e.target.value); return; }
+      if (n) { if (!(v > 0)) { CR.host._h = ''; S.canvas.linRowDraw(); return; } var z = { grow: !!INKOPT.artboard.grow }; z[n] = v; crSet('size', z); }
+    });
+    host.addEventListener('click', function (e) {
+      if (e.target.closest('.lin-add')) return; e.stopPropagation(); if (held && Date.now() - held < 900) { held = 0; return; } var b = e.target.closest('button'), d = b && b.dataset, q = CR.q; if (!b || b.disabled) return;
+      if (d.cb) return crPress(d.cb, b); if (d.cany) return crColour(b);
+      if (d.cs) return crSet(d.cs, d.cs === 'crop' ? d.v : d.v === '' ? null : d.v);
+      if (d.ct) {
+        if (d.ct === 'ff') { if (q.lock) return crSet('kind', ''); popAt(b, allFonts().map(function (f) { return '<button data-v="' + esc(f[0]) + '" style="font-family:' + esc(f[2]) + ';font-size:16px">' + f[1] + '</button>'; }).join(''), function (p) { $('pop').classList.add('hidden'); crText(function (c) { (p.dataset.v ? c.setFontFamily(p.dataset.v) : c.unsetFontFamily()).run(); }); }); return; }
+        var m = crMarks(q.ed);
+        crText(function (c) {
+          if (d.ct === 'c') (d.v ? c.setColor(d.v) : c.unsetColor()).run();
+          else if (d.ct === 'fs') { var L = d.v > 0 ? CRFS.filter(function (x) { return x > m.fs; }) : CRFS.filter(function (x) { return x < m.fs; }).reverse(), v = L.length ? L[0] : m.fs; (v === 17 ? c.unsetFontSize() : c.setFontSize(v + 'px')).run(); }
+          else { var N = { bold: 'Bold', italic: 'Italic', underline: 'Underline' }[d.ct]; c[(m[d.ct] ? 'unset' : 'set') + N]().run(); }
+        }); return;
+      }
+      if (b.hasAttribute('data-cturn')) return crSet('size', { w: q.r.h, h: q.r.w });
+      if (d.cabs) { var z = d.cabs.split(','); return crSet('size', { w: +z[0], h: +z[1], grow: !!INKOPT.artboard.grow }); }
+      if (d.cgrow != null) { INKOPT.artboard.grow = d.cgrow === '1'; savePref(); return S.canvas.linRowDraw(); }
+      if (d.carr) { CR.arr = null; return crRedo(d.carr === 'on' ? 'arr' : 'all'); }
+      if (d.ca || d.cam) {
+        var row = crRow(q), i = row.indexOf(d.ca || CR.arr);
+        if (d.ca) { if (i < 0) row.push(d.ca); CR.arr = CR.arr === d.ca && i >= 0 ? null : d.ca; } else if (d.cam === 'r') { CR.arr = null; row = null; }
+        else if (i >= 0) { row.splice(i, 1); if (d.cam === '0') CR.arr = null; else row.splice(Math.max(0, Math.min(row.length, i + +d.cam)), 0, CR.arr); }
+        PREF.linRow = PREF.linRow || {}; if (row) PREF.linRow[q.kind] = row; else delete PREF.linRow[q.kind]; savePref(); S.canvas.linRowDraw();
+      }
+    });
+  }
+  canvasHooks.linRow = crDraw;
+  canvasHooks.linRowShut = function (ask) { if (!CR.open || !CR.host || !CR.host.isConnected) return false; if (!ask) crRedo(''); return true; };
+  canvasHooks.linLook = function (L) { if (L) CR.look = L; return CR.look; };
+  canvasHooks.linTrans = function (id) { var c = S.canvas && S.canvas.ink().clips().filter(function (x) { return x.id === id; })[0]; if (c) tClip(c); };
+
   // ---------- What's new: a few illustrated slides, once after each update (and a short tour on first use) ----------
   var A = 'var(--accent)', Y = '#f2c94c', INKC = 'var(--ink)', MUT = 'var(--muted)', SOFT = 'var(--accent-soft)', SURF = 'var(--surface)', RULE = 'var(--rule)';
   function art(inner) { return '<svg viewBox="0 0 240 140" class="wn-art" aria-hidden="true">' + inner + '</svg>'; }
   var SLIDES = [
+    { t: 'In Nest, every card has its own settings', d: 'The card in hand has a row of buttons under it. First what only this kind has: a sticky its colour, letters and kind, a picture Crop, Shadow and Turn, an artboard its background and size, a voice card Play and Add by voice, a link how it shows. Then what every card has: Copy look, Paste look, Duplicate, Lock. The arrow opens everything, and Arrange this row puts your favourites first. The Nest button moves the row to the bottom, near your thumb. New on the page too: a colour on any paper, and Lock for text, paper and artboards; tap the padlock to open it.',
+      a: art('<rect x="40" y="10" width="160" height="50" rx="6" fill="#ffd3a0" stroke="' + A + '" stroke-width="3"/><path d="M54 27h86M54 41h60" stroke="#2b2723" stroke-width="4" stroke-linecap="round"/><rect x="40" y="68" width="160" height="26" rx="9" fill="' + SURF + '" stroke="' + INKC + '" stroke-width="2"/><circle cx="56" cy="81" r="7" fill="#ffd3a0" stroke="' + MUT + '" stroke-width="1.500"/><path d="M74 87l5-12 5 12M76 83h6" fill="none" stroke="' + INKC + '" stroke-width="2"/><path d="M96 73v16" stroke="' + RULE + '" stroke-width="2"/><rect x="106" y="75" width="9" height="9" rx="2" fill="none" stroke="' + INKC + '" stroke-width="2"/><rect x="110" y="79" width="9" height="9" rx="2" fill="' + SURF + '" stroke="' + INKC + '" stroke-width="2"/><rect x="134" y="80" width="12" height="9" rx="2" fill="none" stroke="' + INKC + '" stroke-width="2"/><path d="M136.500 80v-3a3.500 3.500 0 0 1 7 0v3" fill="none" stroke="' + INKC + '" stroke-width="2"/><path d="M180 79l5 5 5-5" fill="none" stroke="' + A + '" stroke-width="3" stroke-linecap="round"/><rect x="40" y="102" width="160" height="28" rx="9" fill="' + SURF + '" stroke="' + RULE + '" stroke-width="2"/><circle cx="58" cy="116" r="8" fill="' + Y + '"/><circle cx="82" cy="116" r="8" fill="#ffc2d1"/><circle cx="106" cy="116" r="8" fill="#bfe3ff"/><circle cx="130" cy="116" r="8" fill="#c8efb0"/><circle cx="154" cy="116" r="8" fill="#ffd3a0" stroke="' + A + '" stroke-width="3"/><circle cx="178" cy="116" r="8" fill="#ddd0ff"/>') },
     { t: 'Nest has a second look: Lineage', d: 'Every level of the note is a column. Tap a card: its parents and what is under it come beside it on one line, other branches get faint. Swipe sideways to go a level up or down. The Nest button switches between Cards and Lineage; there you also choose one wide column or two at once on the phone, and whether the other columns move on a tap only or as you scroll.',
       a: art('<rect x="14" y="56" width="62" height="30" rx="6" fill="' + SURF + '" stroke="' + INKC + '" stroke-width="2"/><path d="M22 71h34" stroke="' + MUT + '" stroke-width="4" stroke-linecap="round"/><g opacity=".45"><rect x="14" y="14" width="62" height="32" rx="6" fill="' + SURF + '" stroke="' + MUT + '" stroke-width="2"/><rect x="14" y="96" width="62" height="32" rx="6" fill="' + SURF + '" stroke="' + MUT + '" stroke-width="2"/></g><rect x="89" y="14" width="62" height="32" rx="6" fill="' + SURF + '" stroke="' + MUT + '" stroke-width="2"/><rect x="89" y="56" width="62" height="44" rx="6" fill="' + SOFT + '" stroke="' + A + '" stroke-width="3"/><path d="M98 70h42M98 81h28" stroke="' + INKC + '" stroke-width="4" stroke-linecap="round"/><rect x="89" y="110" width="62" height="18" rx="6" fill="' + SURF + '" stroke="' + MUT + '" stroke-width="2"/><rect x="164" y="56" width="62" height="24" rx="4" fill="' + Y + '"/><rect x="164" y="88" width="62" height="24" rx="4" fill="' + Y + '"/><rect x="164" y="14" width="62" height="32" rx="4" fill="' + Y + '" opacity=".35"/>') },
     { t: 'Tidy the page, and a map you can read', d: 'The new button beside ••• puts a cluttered page in order. Boxes: everything side by side inside its artboard. Columns: each big artboard a column, top to bottom. Cards stay as they are, artboards fit what is in them, and Undo brings it all back. Each level has its own shade and size of name. In Nest, the map on the full screen now shows where a card is and what it says while you move over it; switch to Columns to go level by level.',
