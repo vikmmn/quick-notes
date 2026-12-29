@@ -84,6 +84,15 @@ It asks Google only for the files it makes (`drive.file`), never the rest of Dri
   to go up and down a level. A drawing tool opens the card on the page with that tool; the Lineage button brings you back.
   Two looks: Cards (three columns on a tablet) and Slide. A note left in Lineage opens in it on that device.
 - Make a card (3.84), on the bar of picked things: an artboard round exactly what is picked.
+- (3.85) **Mirror** (Guides, Pen, Vector): a line on the page; what is drawn with Pen, Vector or Fill on one side is also drawn on the
+  other (or on all four sides), in the same undo step, as ordinary lines, shapes and fills. Its lower handle moves it, the round one
+  turns it (it catches every 15 degrees). Something that is its own mirror image gets no copy. Not saved with the note. **Round** and
+  **From the middle** (Vector, with a shape chosen): as wide as high; from the centre outwards. While the pen draws a shape, one finger
+  on the page does the first, two do both; on a keyboard Shift and Alt. The size shows while a shape is drawn. **Corners of several
+  shapes**: Select shows dots in the corners of picked rectangles, polygons and stars (up to 12); dragging one, or the number on shelf 4,
+  sets the corner size of all of them. The row of a picked shape has a Fill button beside the line's colour. **New text** is as wide as
+  its words up to 320, then wraps; a width set by hand stays, older boxes too. On a page with an artboard, a double tap below the first
+  text starts new text there.
 - Scroll mode (3.45, in place of Linear mode): the free canvas with zoom, turning and everything else, but one finger
   (and the mouse wheel) moves the page only straight up and down or straight across the screen, whichever way the move
   starts, even on a turned page. Two fingers still zoom, turn and move freely. The Scroll / Free / Lineage button next to Map
