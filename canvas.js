@@ -347,11 +347,12 @@
         if (b.st) { e.el.dataset.st = b.st; e.el.style.setProperty('--qn-mh', (b.h || PAPER[b.st].h) + 'px'); if (b.sc) e.el.style.setProperty('--qn-sc', b.sc); else e.el.style.removeProperty('--qn-sc'); }
         else if (e.el.dataset.st) { delete e.el.dataset.st; e.el.style.removeProperty('--qn-mh'); e.el.style.removeProperty('--qn-sc'); }
       });
+      drawLinks();
       var c = contentRight();
       var W = Math.max(hostWH()[0], c.r + 2 * M + 160);
       var H = Math.max(hostWH()[1], c.b + 2 * M + 200);
       stage.style.width = W + 'px'; stage.style.height = H + 'px';
-      drawLinks(); // (3.84) once the page has its size: before it, on opening, the connectors were drawn 0 px wide, so none showed
+      if (lnk && lnk.getAttribute('width') !== String(W)) { lnk.setAttribute('width', W); lnk.setAttribute('height', H); } // (3.84) drawn above before the page had its size: on opening the connectors were 0 px wide, so none showed
       placeHead();
       if (svg.getAttribute('width') !== String(W)) svg.setAttribute('width', W); if (svg.getAttribute('height') !== String(H)) svg.setAttribute('height', H); eng.size(W, H); // (3.48.0, #175) only when changed
       drawSelection(); mapChanged(); lnSoon();
