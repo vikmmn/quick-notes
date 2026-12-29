@@ -94,6 +94,23 @@ It asks Google only for the files it makes (`drive.file`), never the rest of Dri
     tool opens the card on the page with that tool; the Nest button brings you back. Two looks: Cards (three columns on a tablet) and
     Slide. A note left in Nest opens in it on that device.
 - Make a card (3.84), on the bar of picked things: an artboard round exactly what is picked.
+- (3.87) **Shadow and Soft edge** (Select, shelf 2 of what is picked; for lines, shapes, fills, Text art, pictures and combined shapes):
+  a shadow with colour, strength, softness, distance and direction, and a blur of the thing itself. While a shadow is on, handles on
+  the thing do the same: a dot for where it falls, a smaller one on the ring for how soft. Saved on the thing as `fx`
+  (`{ e, s: { x, y, b, c, o } }`); versions from 3.46 on keep it and draw the thing without it. Lines, shapes and plain fills get
+  theirs as a small kept picture (moving is as fast as before), the rest as an SVG filter. In ink.js: "Soft edge and shadow".
+- (3.87) **My gradients**, under Fill (Vector shelf 4, shelf 2 of what is picked) and in the Colours card of a fill, a stroke or an
+  artboard's background: tap to use, + keeps the one in hand, hold to remove. On the device (`PREF.grads`), like the palettes.
+- (3.87) **Copy look / Paste look** (the brushes in the row of what is picked): fill, gradient, pattern, line, shadow and soft edge. After
+  Copy look a strip stays: each thing tapped takes the look, until Done. Kept while the app is open, also in another note.
+- (3.87) **Artboard size and background**: Size and Background in its bar, or shelf 2 of the Artboard tool. Ready sizes (with none
+  picked, tap the page to put one there), exact width and height, Turn; what is on it stays or grows along. The background is a
+  colour or a gradient, under everything; saved as `bg` on the artboard (older versions keep it and don't show it). On such an
+  artboard ink stays dark in the grey look.
+- (3.87) **Guide lines** (Guides): rulers along the top and left edge to drag lines out of (drag back to take away), counting from the
+  artboard in view; or + Upright / + Level line. With the Guides tool a tap picks one: drag it, type its place, lock it, remove it.
+  Shapes, nodes, artboards and moved things snap to them while Lines follow the guides is on. Saved with the note (`gl` next to
+  the layers in the drawing file; versions from 3.46 on keep it), merged line by line. Rulers are put away on a turned page.
 - (3.85) **Mirror** (Guides, Pen, Vector): a line on the page; what is drawn with Pen, Vector or Fill on one side is also drawn on the
   other (or on all four sides), in the same undo step, as ordinary lines, shapes and fills. Its lower handle moves it, the round one
   turns it (it catches every 15 degrees). Something that is its own mirror image gets no copy. Not saved with the note. **Round** and

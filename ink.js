@@ -134,7 +134,7 @@
   function validAb(a) { return !!a && typeof a === 'object' && !Array.isArray(a) && typeof a.id === 'string' && a.id && [a.x, a.y, a.w, a.h].every(function (v) { return typeof v === 'number' && isFinite(v); }) && a.w > 0 && a.h > 0; }
   function abFrom(list, into) { (Array.isArray(list) ? list : []).forEach(function (a) { if (validAb(a) && !into.some(function (b) { return b.id === a.id; })) into.push(a); }); return into; }
   // Every key this version puts on an item. pc and cva stay on this device (they are not written to Drive); the rest is what toJSON writes.
-  var ITEM_KEYS = { id: 1, t: 1, c: 1, L: 1, cs: 1, pt: 1, o: 1, g: 1, co: 1, lk: 1, d: 1, ps: 1, pd: 1, pr: 1, pc: 1, op: 1, k: 1, src: 1, x: 1, y: 1, w: 1, h: 1, r: 1, cp: 1, mk: 1, ttl: 1, pg: 1, of: 1, txt: 1, fs: 1, font: 1, b: 1, s: 1, f: 1, st: 1, th: 1, cv: 1, cva: 1, p: 1, dk: 1, ab: 1, mi: 1, mh: 1, vs: 1, sh: 1, sp: 1, tp: 1, tl: 1, xo: 1 };
+  var ITEM_KEYS = { id: 1, t: 1, c: 1, L: 1, cs: 1, pt: 1, o: 1, g: 1, co: 1, lk: 1, d: 1, ps: 1, pd: 1, pr: 1, pc: 1, op: 1, k: 1, src: 1, x: 1, y: 1, w: 1, h: 1, r: 1, cp: 1, mk: 1, ttl: 1, pg: 1, of: 1, txt: 1, fs: 1, font: 1, b: 1, s: 1, f: 1, st: 1, th: 1, cv: 1, cva: 1, p: 1, dk: 1, ab: 1, mi: 1, mh: 1, vs: 1, sh: 1, sp: 1, tp: 1, tl: 1, xo: 1, fx: 1 };
   function has(o, k) { return Object.prototype.hasOwnProperty.call(o, k); }
   function setKey(o, k, v) { Object.defineProperty(o, k, { value: v, writable: true, enumerable: true, configurable: true }); } // also safe for a key named __proto__
   function unknownType(it) { return !!it && typeof it === 'object' && !Array.isArray(it) && ((it.t != null && !has(KNOWN_T, it.t)) || (it.t === 'b' && Array.isArray(it.k) && it.k.some(unknownType))); }
@@ -232,6 +232,7 @@
           var shv = shOf(it); if (shv) x.sh = shSave(shv);
           var spv = spSave(it); if (spv) x.sp = spv; // (3.68) a compound path's other outlines (holes, pieces), with the three nodes they follow
         }
+        if (it.fx && typeof it.fx === 'object') x.fx = shSave(it.fx); // (3.87) soft edge and shadow: after the known fields, where 3.46 to 3.86 write it back unchanged
         for (var uk in it) if (has(it, uk) && !has(ITEM_KEYS, uk) && !has(x, uk)) setKey(x, uk, it[uk]); // (3.46) fields from a newer version, unchanged
         return x;
     }
@@ -299,7 +300,8 @@
     return out + d.slice(st);
   }
   var staleItems = new WeakSet(); // changed in place since last drawn (3.38: a redraw makes these afresh)
-  function invalidate(it) { vecC.delete(it); tpC.delete(it); abSrc.delete(it); cache.delete(it); boxCache.delete(it); staleItems.add(it); inkJSON.delete(it); thumbOk.delete(it); svgC.delete(it); }
+  function invalidate(it) { vecC.delete(it); tpC.delete(it); abSrc.delete(it); cache.delete(it); boxCache.delete(it); staleItems.add(it); inkJSON.delete(it); thumbOk.delete(it); svgC.delete(it); EFFK.delete(it); }
+  var EFFK; // (3.87) see "Soft edge and shadow"
   // (3.48.0, #175) Each line's page markup is kept too (same rule as the saved text below): opening a note again, adding a
   // layer or any full redraw no longer works out every line's outline markup again (fading lines were the slowest).
   var svgC = new WeakMap();
@@ -920,6 +922,81 @@
     var im = new Image(); im.onload = function () { if (IMG.ready) IMG.ready(); }; im.src = url;
     return url;
   }
+  // ---- (3.87) Soft edge and shadow: a thing's own effects, it.fx = { e: soft edge (how far it is blurred, page units),
+  // s: { x, y: where the shadow falls, b: how soft, c: its colour, o: its strength } }. Older versions keep fx untouched and
+  // draw the thing without it. ----
+  // Lines, shapes and plain fills get theirs as a small picture, made on a canvas and kept: a blur has no fine detail, so the
+  // picture is a fraction of the size of what it covers, and moving the thing or the page only moves it (a filter would be
+  // worked out again at each redraw, too slow on an older tablet). Everything else (pictures, Text art, combined shapes, home-made
+  // tips, patterns) uses an SVG filter.
+  function effOf(it) {
+    var f = it && it.fx; if (!f || typeof f !== 'object' || (it.t === 'i' && it.mk && it.mk !== 'pdf')) return null;
+    var e = +f.e > 0 ? Math.min(100, +f.e) : 0, s = f.s && typeof f.s === 'object' ? { x: +f.s.x || 0, y: +f.s.y || 0, b: Math.max(0, Math.min(200, +f.s.b || 0)), c: typeof f.s.c === 'string' && /^#[0-9a-f]{3,8}$/i.test(f.s.c) ? f.s.c : '#000000', o: f.s.o == null || !isFinite(+f.s.o) ? 0.35 : Math.max(0, Math.min(1, +f.s.o)) } : null;
+    return e || s ? { e: e, s: s } : null;
+  }
+  function effPic(it, E) { return ((it.t === 's' && !(it.cs && DEFS[it.cs])) || (it.t === 'f' && !(it.pt && DEFS[it.pt] && E.e))) && !it.dk && typeof document !== 'undefined'; }
+  function effBox(it) { // what it covers with its effects
+    var b = itemBox(it), E = b && effOf(it); if (!E) return b;
+    var p = E.e * 2.6, x0 = b.x - p, y0 = b.y - p, x1 = b.x + b.w + p, y1 = b.y + b.h + p;
+    if (E.s) { var q = Math.hypot(E.s.b, E.e) * 2.6; x0 = Math.min(x0, b.x + E.s.x - q); y0 = Math.min(y0, b.y + E.s.y - q); x1 = Math.max(x1, b.x + b.w + E.s.x + q); y1 = Math.max(y1, b.y + b.h + E.s.y + q); }
+    return { x: x0, y: y0, w: x1 - x0, h: y1 - y0 };
+  }
+  var EFFC = new Map(), EFFV = false, EFFLOW = {}; EFFK = new WeakMap(); // the pictures made (the last 160 used), by what they show; a thing not being changed keeps its key
+  function effHash(it, b) { // what it looks like, wherever it is
+    var h = 2166136261, n = 0, mix = function (v) { h = Math.imul(h ^ (Math.round(v * 8) | 0), 16777619); n++; };
+    var ring = function (P) { for (var i = 0; i < P.length; i++) { mix(P[i][0] - b.x); mix(P[i][1] - b.y); if (P[i][2] != null) mix(P[i][2] * 40); } mix(-7); };
+    if (it.t === 'f') it.d.forEach(ring); else { ring(it.p); (it.sp && spOf(it) || []).forEach(function (q) { ring(q.p); }); }
+    return (h >>> 0).toString(36) + '.' + n + '|' + [it.t, it.b, it.s, it.o, it.co, it.f, it.st, it.th, it.cv && it.cv.cl, it.vs ? JSON.stringify(it.vs) : ''].join();
+  }
+  function effDraw(c, it, solid) {
+    if (vsOf(it)) { vecCanvas(c, it, solid(it.c), solid(it.vs.fc), it.co || 1, solid); return; }
+    var d = itemD(it); if (!d) return;
+    c.globalAlpha = (it.o == null ? 1 : it.o) * (it.co || 1); c.fillStyle = solid(it.c); c.fill(new Path2D(d), it.t === 'f' ? 'evenodd' : 'nonzero');
+  }
+  function effMake(it, sg, col, live) { // sg: how soft; col: a shadow of this colour (null: the thing itself, blurred). { cv, x, y, w, h: its place, from the thing's own corner }
+    var b = itemBox(it), base = live ? effHash(it, b) : EFFK.get(it); if (!base) EFFK.set(it, base = effHash(it, b));
+    var ink = col ? '' : inkOwn(it) ? INKD : inkColour(), key = base + '|' + sg.toFixed(2) + '|' + (col || ink + it.c), got = EFFC.get(key) || (live && EFFC.get(key + '~'));
+    if (got) { if (got.low) { key += '~'; EFFLOW[it.id] = 1; } EFFC.delete(key); EFFC.set(key, got); return got; }
+    var pad = Math.ceil(sg * 2.6) + 1, W = b.w + 2 * pad, H = b.h + 2 * pad, q = Math.min(2, Math.max(0.05, 3 / Math.max(0.5, sg)), (live ? 420 : 1100) / Math.max(W, H));
+    var w = Math.max(2, Math.ceil(W * q)), h = Math.max(2, Math.ceil(H * q)), mk = function (x, y) { var a = document.createElement('canvas'); a.width = x; a.height = y; return a; };
+    var A = mk(w, h), a = A.getContext('2d'); a.setTransform(q, 0, 0, q, (pad - b.x) * q, (pad - b.y) * q);
+    var solid = function (v) { return v && v !== 'ink' ? v : col ? '#000' : ink; }; effDraw(a, it, solid);
+    var B = mk(w, h), g = B.getContext('2d');
+    if (col) { // the shadow alone: the thing is drawn beside the picture, only its shadow falls in it
+      g.shadowColor = col; g.shadowBlur = 2 * sg * q; g.shadowOffsetX = w * 2; g.drawImage(A, -w * 2, 0);
+    } else if ('filter' in g) { g.filter = 'blur(' + (sg * q).toFixed(2) + 'px)'; g.drawImage(A, 0, 0); }
+    else { var k = Math.max(1, sg * q * 1.6), T = mk(Math.max(1, Math.round(w / k)), Math.max(1, Math.round(h / k))), t = T.getContext('2d'); t.drawImage(A, 0, 0, T.width, T.height); g.imageSmoothingQuality = 'high'; g.drawImage(T, 0, 0, w, h); } // (a browser without canvas filters)
+    var r = { cv: B, x: -pad, y: -pad, w: w / q, h: h / q, url: '', low: live && Math.max(W, H) * Math.min(2, 3 / Math.max(0.5, sg)) > 440 };
+    if (r.low) { key += '~'; EFFLOW[it.id] = 1; } // (while it is being changed: a rougher picture, made again when that is done)
+    EFFC.set(key, r); if (EFFC.size > 160) EFFC.delete(EFFC.keys().next().value);
+    return r;
+  }
+  function effParts(it, E, live) { // { sh: its shadow's picture, me: the thing itself with a soft edge }
+    return { sh: E.s && E.s.o > 0 ? effMake(it, Math.max(0.4, Math.hypot(E.s.b, E.e)), E.s.c, live) : null, me: E.e ? effMake(it, E.e, null, live) : null };
+  }
+  function effFilter(it, E, id) { // the same as an SVG filter
+    var b = effBox(it), f = function (v) { return (+v).toFixed(2); }, h = '<filter id="' + id + '" filterUnits="userSpaceOnUse" color-interpolation-filters="sRGB" x="' + f(b.x - 2) + '" y="' + f(b.y - 2) + '" width="' + f(b.w + 4) + '" height="' + f(b.h + 4) + '">';
+    if (E.e) h += '<feGaussianBlur in="SourceGraphic" stdDeviation="' + f(E.e) + '" result="me"/>';
+    if (E.s) h += '<feGaussianBlur in="' + (E.e ? 'me' : 'SourceGraphic') + '" stdDeviation="' + f(E.s.b) + '"/><feOffset dx="' + f(E.s.x) + '" dy="' + f(E.s.y) + '" result="off"/><feFlood flood-color="' + E.s.c + '" flood-opacity="' + E.s.o + '"/><feComposite in2="off" operator="in"/><feMerge><feMergeNode/><feMergeNode in="' + (E.e ? 'me' : 'SourceGraphic') + '"/></feMerge>';
+    return h + '</filter>';
+  }
+  function effWrap(it, s, vector) { // the markup of a thing (s) with its effects; vector: always the filter (an SVG to use elsewhere)
+    var E = effOf(it); if (!E) return s;
+    if (vector || EFFV || !effPic(it, E)) return '<g data-i="' + it.id + '" filter="url(#fx-' + it.id + ')"><defs>' + effFilter(it, E, 'fx-' + it.id) + '</defs>' + bare(s) + '</g>';
+    var b = itemBox(it), live = false; for (var i = 0; i < inkLive.length; i++) if (inkLive[i](it)) live = true;
+    var P; try { P = effParts(it, E, live); } catch (e) { return s; }
+    var img = function (p, dx, dy, o) { if (!p.url) p.url = p.cv.toDataURL(); return '<image href="' + p.url + '" x="' + (b.x + p.x + dx).toFixed(2) + '" y="' + (b.y + p.y + dy).toFixed(2) + '" width="' + p.w.toFixed(2) + '" height="' + p.h.toFixed(2) + '" preserveAspectRatio="none"' + (o < 1 ? ' opacity="' + o + '"' : '') + '/>'; };
+    return '<g data-i="' + it.id + '">' + (P.sh ? img(P.sh, E.s.x, E.s.y, E.s.o) : '') + (P.me ? img(P.me, 0, 0, 1) : bare(s)) + '</g>';
+  }
+  function effCanvas(c, it, al) { // on a canvas (c already in page units): draws the shadow, and the thing itself when its edge is soft (then true: nothing more to draw)
+    var E = effOf(it); if (!E || !effPic(it, E)) return false;
+    var b = itemBox(it), P = effParts(it, E, false);
+    if (P.sh) { c.globalAlpha = al * E.s.o; c.drawImage(P.sh.cv, b.x + P.sh.x + E.s.x, b.y + P.sh.y + E.s.y, P.sh.w, P.sh.h); }
+    if (P.me) { c.globalAlpha = al; c.drawImage(P.me.cv, b.x + P.me.x, b.y + P.me.y, P.me.w, P.me.h); }
+    return !!P.me;
+  }
+  function effScale(fx, k) { var n = JSON.parse(JSON.stringify(fx)), r = function (v) { return Math.round(v * k * 100) / 100; }; if (n.e) n.e = r(n.e); if (n.s) ['x', 'y', 'b'].forEach(function (q) { if (n.s[q]) n.s[q] = r(n.s[q]); }); return n; }
+
   // (3.65, #147/#148) Masks and clipping artboards: an item inside a mask, or on an artboard that clips, is drawn inside a group
   // with an SVG clip path named after the shape (qmk-<shape id>) or the artboard (qab-<artboard id>). The clip paths are
   // written in one place (clipDefs: the engine's own small svg, or the defs of a copy made with markup), so moving or
@@ -933,7 +1010,8 @@
   }
   function itemSvg(it, plain) {
     if (it.mh && CLIPSH[it.id]) return '<g data-i="' + it.id + '"></g>'; // only clips: not drawn
-    var s = itemSvg1(it, plain), ab = it.ab && CLIPAB[it.ab];
+    var s = itemSvg1(it, plain), ab = it.ab && CLIPAB[it.ab]; if (it.fx) s = effWrap(it, s);
+    if (it.ab && INKAB[it.ab]) s = '<g data-i="' + it.id + '" style="--ink:' + INKD + '">' + bare(s) + '</g>'; // (3.87)
     if (!ab && !(it.mi && CLIPSH[it.mi])) return s;
     var inner = bare(s);
     if (ab && it.mi && CLIPSH[it.mi]) inner = '<g clip-path="url(#qmk-' + it.mi + ')">' + inner + '</g>';
@@ -1176,6 +1254,9 @@
     var st = grStops(g).map(function (q) { return '<stop offset="' + q.t.toFixed(3) + '" style="stop-color:' + colorOf(q.c) + (q.o !== 1 ? ';stop-opacity:' + q.o : '') + '"/>'; }).join('');
     return g.k === 'r' ? '<radialGradient id="' + id + '" gradientUnits="userSpaceOnUse" cx="' + f(G[0]) + '" cy="' + f(G[1]) + '" r="' + f(G[2]) + '">' + st + '</radialGradient>'
       : '<linearGradient id="' + id + '" gradientUnits="userSpaceOnUse" x1="' + f(G[0]) + '" y1="' + f(G[1]) + '" x2="' + f(G[2]) + '" y2="' + f(G[3]) + '">' + st + '</linearGradient>';
+  }
+  function grCss(g) { // (3.87) the same gradient as a CSS background
+    var st = grStops(g).map(function (q) { return grRgba(colorOf(q.c), q.o) + ' ' + Math.round(q.t * 1000) / 10 + '%'; }).join(','); return g.k === 'r' ? 'radial-gradient(circle farthest-corner,' + st + ')' : 'linear-gradient(' + ((+g.a || 0) + 90) + 'deg,' + st + ')';
   }
   function grRgba(c, o) { // a colour the canvas can take, with its opacity
     if (o >= 1) return c;
@@ -1594,14 +1675,34 @@
     });
     return '<defs>' + masks + '</defs>';
   }
+  // On an artboard with a background of its own, ink is dark in the grey look too (its colour doesn't change with the look, as
+  // paper's doesn't): INKAB, those artboards and the ones inside them; empty in the light look.
+  var INKAB = {}, INKD = '#1b1b1f';
+  function inkAbs(layers) {
+    var L = abBgList(layers), m = {}, all = [], more = true; if (!L.length) return m;
+    var c = /^#?([0-9a-f]{2})([0-9a-f]{2})([0-9a-f]{2})/i.exec(inkColour()); if (!c || parseInt(c[1], 16) + parseInt(c[2], 16) + parseInt(c[3], 16) < 400) return m;
+    layers.forEach(function (l) { if (l && l._ab) abFrom(l._ab, all); }); L.forEach(function (a) { m[a.id] = 1; });
+    while (more) { more = false; all.forEach(function (a) { if (!m[a.id] && a.p && m[a.p]) { m[a.id] = 1; more = true; } }); } return m;
+  }
+  function inkOwn(it) { return !!it.ab && !!INKAB[it.ab]; }
+  function bgOk(b) { return grOk(b) || (typeof b === 'string' && /^(ink|#[0-9a-f]{3,8})$/i.test(b)); } // (3.87) an artboard's background
+  function bgCss(b) { return grOk(b) ? grCss(b) : colorOf(b); }
+  function abBgList(layers) { var L = []; layers.forEach(function (l) { if (l && l._ab) abFrom(l._ab, L); }); return L.filter(function (a) { return !a.tb && bgOk(a.bg); }).sort(function (a, b) { return b.w * b.h - a.w * a.h; }); }
+  function bgSvg(layers) {
+    return abBgList(layers).map(function (a) {
+      var r = '<rect x="' + r1(a.x) + '" y="' + r1(a.y) + '" width="' + r1(a.w) + '" height="' + r1(a.h) + '" fill="', g = grOk(a.bg), id = 'abg-' + a.id;
+      return (g ? '<defs>' + grSvg(id, bgBox(a), a.bg) + '</defs>' : '') + r + (g ? 'url(#' + id + ')' : colorOf(a.bg)) + '"/>';
+    }).join('');
+  }
+  function bgBox(a) { return { p: [[a.x, a.y], [a.x + a.w, a.y], [a.x + a.w, a.y + a.h], [a.x, a.y + a.h]] }; } // its corners, as an outline a gradient can lie in
   function markup(layers, prefix, dx, dy, plain) {
     // (3.65) masks and clipping artboards in the copy: its own clip paths, inside the moved group (they are in page units)
-    var cd = clipDefs(layers), keepA = CLIPAB, keepS = CLIPSH; CLIPAB = cd.ab; CLIPSH = cd.sh;
+    var cd = clipDefs(layers), keepA = CLIPAB, keepS = CLIPSH, keepI = INKAB; CLIPAB = cd.ab; CLIPSH = cd.sh; INKAB = inkAbs(layers);
     var out;
     try {
-      out = defsSvg(layers, prefix) + '<g transform="translate(' + dx + ' ' + dy + ')">' + (cd.svg ? '<defs>' + cd.svg + '</defs>' : '') +
+      out = defsSvg(layers, prefix) + '<g transform="translate(' + dx + ' ' + dy + ')">' + (cd.svg ? '<defs>' + cd.svg + '</defs>' : '') + bgSvg(layers) +
         layers.map(function (l, i) { return layerSvg(l, layers[i - 1], prefix, plain); }).join('') + '</g>';
-    } finally { CLIPAB = keepA; CLIPSH = keepS; }
+    } finally { CLIPAB = keepA; CLIPSH = keepS; INKAB = keepI; }
     // (3.38) Every pattern, tip, fade and shape inside gets this copy's own name. They had the same names as on the
     // page itself, so a note's patterned fills could point at the copy in its (hidden) card in the list and show
     // nothing: fills "gone" after leaving a note and opening it again (#95, 24 Nov).
@@ -2513,10 +2614,16 @@
         }); });
         clipAbKey = key;
       }
-      CLIPAB = c.ab; CLIPSH = c.sh; clipAny = !!c.svg;
+      CLIPAB = c.ab; CLIPSH = c.sh; clipAny = !!c.svg; inkSet();
       var h = c.svg ? '<defs>' + c.svg + '</defs>' : '';
       if (h !== clipLast) { clipEl.innerHTML = h; clipLast = h; }
     }
+    function inkSet() { // (3.87) which artboards keep their ink dark now: what is on one that starts or stops is drawn afresh; gives back whether any did
+      var n = inkAbs(layers), was = INKAB, k = Object.keys(n).sort().join(), ch = k !== inkSetK; inkSetK = k; INKAB = n; if (!ch) return false;
+      layers.forEach(function (l) { l.items.forEach(function (it) { if (it.ab && !was[it.ab] !== !n[it.ab]) staleItems.add(it); }); });
+      return true;
+    }
+    var inkSetK = '', inkBx = '';
     function itemById(id) { for (var i = 0; i < layers.length; i++) { var its = layers[i].items; for (var j = 0; j < its.length; j++) if (its[j].id === id) return its[j]; } return null; }
     var maskP2 = new WeakMap();
     function maskHas(s, x, y) { // is this point inside the area the shape clips to?
@@ -2565,7 +2672,7 @@
       })();
     }
     function renderPage() {
-      buildGen++;
+      buildGen++; inkBx = '~'; // (3.87) text boxes may have been made afresh
       picEnd(); PIC.no = false;
       cancelAnimationFrame(raf); raf = 0; pending = [];
       updateClips();
@@ -2654,7 +2761,10 @@
       if (sel) { var k = sel.items.indexOf(it); if (k > -1) sel.items[k] = c; }
       return c;
     }
-    function commit(kind) { picEnd(); resolveAnchors(); o.changed(kind || 'ink'); owned = new WeakSet(); }
+    function commit(kind) { picEnd(); resolveAnchors(); o.changed(kind || 'ink'); owned = new WeakSet(); for (var lo in EFFLOW) { effFine(); break; } }
+    function effFine() { // (3.87) things changed just now whose soft edge or shadow was drawn roughly meanwhile
+      var L = []; Object.keys(EFFLOW).forEach(function (id) { var it = itemById(id); if (it) { EFFK.delete(it); L.push(it); } }); EFFLOW = {}; if (L.length) patchSoon(L);
+    }
     function done(kind) { render(); commit(kind); }
     function layerOf(it) { for (var i = 0; i < layers.length; i++) if (layers[i].items.indexOf(it) > -1) return layers[i]; return null; }
     // (3.72) A part of a live shape (Combine shapes › Keep parts) is edited where it is, without releasing the shape: own() copies
@@ -2837,20 +2947,21 @@
       var d = itemD(it); if (!d) return null; var P = picPathC.get(it); if (!P) { P = new Path2D(d); picPathC.set(it, P); } return P; }
     var picPathC = new WeakMap();
     function picDraw(ctx, m, R) { // false: something here can't be shown as a picture
-      var x0 = R.x, y0 = R.y, x1 = R.x + R.w, y1 = R.y + R.h, inkC = inkColor('ink');
+      var x0 = R.x, y0 = R.y, x1 = R.x + R.w, y1 = R.y + R.h, inkC = inkColor('ink'), ink0 = inkC;
       for (var li = 0; li < layers.length; li++) {
         var l = layers[li]; if (!l.vis || !l.items.length) continue;
         if (l.clip && li > 0) return false;
         var lop = l.op == null ? 1 : l.op, lb = l.blend && l.blend !== 'normal' ? l.blend : '';
         for (var i = 0; i < l.items.length; i++) {
-          var it = l.items[i], bx = itemBox(it);
+          var it = l.items[i], bx = it.fx ? effBox(it) : itemBox(it);
           if (!bx || bx.x > x1 || bx.y > y1 || bx.x + bx.w < x0 || bx.y + bx.h < y0) continue;
           if (it.t === 'x' || it.t === 'b' || (it.t === 'i' && it.mk && it.mk !== 'pdf')) return false;
           if ((it.mi && CLIPSH[it.mi]) || (it.mh && CLIPSH[it.id]) || (it.ab && CLIPAB[it.ab])) return false; // (3.65) masks and clipping artboards: drawn as the page
-          ctx.setTransform(m[0], m[1], m[2], m[3], m[4], m[5]);
+          inkC = inkOwn(it) ? INKD : ink0; ctx.setTransform(m[0], m[1], m[2], m[3], m[4], m[5]);
           ctx.globalAlpha = (it.o == null ? 1 : it.o) * (it.co || 1) * lop;
           var B = BRUSH[it.b] || {};
           ctx.globalCompositeOperation = B.blend || lb || 'source-over';
+          if (it.fx && effOf(it)) { if (!effPic(it, effOf(it))) return false; if (effCanvas(ctx, it, lop)) continue; ctx.globalAlpha = (it.o == null ? 1 : it.o) * (it.co || 1) * lop; } // (3.87)
           if (it.t === 'i') {
             var u = imageUrl(it.src), im = u && picImage(u); if (!im) continue;
             ctx.translate(it.x, it.y); if (it.r) ctx.rotate(it.r); ctx.drawImage(im, 0, 0, it.w, it.h); continue;
@@ -2979,7 +3090,8 @@
           h += '<path d="' + maskGeo(ms) + '" transform="translate(' + M + ' ' + M + ')" fill="none" stroke="var(--accent)" stroke-opacity=".75" stroke-width="' + 1.2 * k + '" stroke-dasharray="' + 2 * k + ' ' + 3 * k + '"/>';
         });
       }
-      if (sel && sel.box) h += rcSvg(); // (3.85) corner dots
+      if (sel && sel.box) h += rcSvg() + effSvg(); // (3.85) corner dots, (3.87) the shadow's handles
+      h = glSvg() + h; // (3.87) guide lines, under the rest
       if (G && G.mirror()) h += mirGhost(); // (3.85)
       if (tool === 'curve') h += curveUi();
       if (tool === 'vector') h += vectorUi(); // (3.64)
@@ -2989,7 +3101,7 @@
       h = abSvg() + h; // (3.52, #145) artboard edges under the rest of the overlay
       fillPreview(fillLp);
       if (h !== uiLast) { ui.innerHTML = h; uiLast = h; } // (3.44.4, #175) unchanged: not written again (this runs on every frame the view moves)
-      placeBar(); abLabels(); abPlaceBar(); placeNodeBar(); mirPlace();
+      placeBar(); abLabels(); abBgs(); abPlaceBar(); placeNodeBar(); mirPlace(); glPlace();
     }
     // (3.48.0, #175) Only when the size really changes: setting the same width again still made the browser lay out every
     // line of the page at the next measurement (after each layer tap, stroke or undo on a busy page).
@@ -3080,7 +3192,7 @@
           var c = {}, k; for (k in it) if (has(it, k)) c[k] = it[k]; if (v) c.ab = v; else delete c.ab;
           l.items[i] = c;
           if (!map) { map = {}; Array.prototype.forEach.call(stage.querySelectorAll('svg.ink-layer g[data-l] > [data-i]'), function (nd) { map[nd.getAttribute('data-i')] = nd; }); }
-          var nd = map[it.id]; if (nd && nodeItem.get(nd) === it && !CLIPAB[it.ab] === !CLIPAB[v]) nodeItem.set(nd, c); // (3.65) onto or off a clipping artboard: drawn afresh
+          var nd = map[it.id]; if (nd && nodeItem.get(nd) === it && !CLIPAB[it.ab] === !CLIPAB[v] && !INKAB[it.ab] === !INKAB[v]) nodeItem.set(nd, c); // (3.65) onto or off a clipping artboard: drawn afresh
           var q = cache.get(it); if (q) cache.set(c, q); q = boxCache.get(it); if (q) boxCache.set(c, q); q = svgC.get(it); if (q) svgC.set(c, q); q = abSrc.get(it); if (q) abSrc.set(c, q);
           if (thumbOk.has(it)) thumbOk.add(c);
           if (sel) { var si = sel.items.indexOf(it); if (si > -1) sel.items[si] = c; }
@@ -3309,21 +3421,67 @@
       });
       Object.keys(have).forEach(function (id) { if (!(abLab && abLab.el === have[id])) have[id].remove(); });
     }
+    // ---- (3.87) An artboard's own background (`bg`: a colour, or a gradient as on a path), its exact size ----
+    // Backgrounds lie under everything on the page, bigger artboards first. Older versions keep `bg` and don't show it.
+    var abBgEl = document.createElement('div'); abBgEl.className = 'ab-bgs'; stage.insertBefore(abBgEl, stage.firstChild);
+    var abBgLast = '';
+    function abBgs() {
+      var L = abBgList(layers).map(function (a) { var r = abLive(a); return { r: r, bg: a.bg }; }); // (moved or sized just now: where it is drawn)
+      var h = L.map(function (q) { return '<div style="left:' + (q.r.x + M).toFixed(1) + 'px;top:' + (q.r.y + M).toFixed(1) + 'px;width:' + q.r.w.toFixed(1) + 'px;height:' + q.r.h.toFixed(1) + 'px;background:' + bgCss(q.bg) + '"></div>'; }).join('');
+      if (h !== abBgLast) { abBgEl.innerHTML = h; abBgLast = h; }
+      var on = Object.keys(INKAB).length; if ((on || inkBx) && BX && BX.dark) { var bk = BX.list().filter(function (b) { return b.ab && INKAB[b.ab]; }).map(function (b) { return b.id; }); if (bk.join() !== inkBx) { inkBx = bk.join(); BX.dark(bk); } } // text boxes on one
+    }
+    self.abPicked = function () { var a = abSel && abTool() ? abGet(abSel) : null; if (!a) return null; var r = abR(a); return { id: a.id, n: abNm(a), x: r.x, y: r.y, w: r.w, h: r.h, paper: a.st || '', bg: a.bg || null }; };
+    self.abSetBg = function (id, bg, live) { // live: a colour being dragged, not an undo step yet
+      if (!abGet(id)) return; abPut(abList().map(function (a) { return a.id === id ? abWith(a, { bg: bgOk(bg) ? bg : null }) : a; })); if (inkSet()) render(); else drawUi(); if (!live) commit();
+    };
+    self.abSetSize = function (id, w, h, grow) { // its top left corner stays; grow: what is on it grows or shrinks along (in proportion, as far as both sides allow)
+      var a = abGet(id); if (!a || a.tb || !(w > 0) || !(h > 0)) return false;
+      w = Math.max(10, Math.min(20000, r1(w))); h = Math.max(10, Math.min(20000, r1(h))); if (w === a.w && h === a.h) return false;
+      var k = Math.min(w / a.w, h / a.h);
+      if (grow && Math.abs(k - 1) > 1e-6) {
+        var m = abMembers(id), keep = sel, kd = drag, inn = {}; m.abs.forEach(function (x) { if (x !== id) inn[x] = 1; });
+        if (m.items.length || m.boxes.length) {
+          sel = { items: m.items.slice(), boxes: m.boxes.slice(), box: { x: a.x, y: a.y, w: a.w, h: a.h } };
+          try { startTransform('scale', [a.x + a.w, a.y + a.h]); drag.tl = [a.x, a.y]; applyTransform([a.x + a.w * k, a.y + a.h * k]); } finally { drag = kd; sel = keep; }
+          flushPatch(); // (after the pick is back as it was: the overlay is drawn with it)
+        }
+        abPut(abList().map(function (b) { return inn[b.id] && !b.tb ? abWith(b, { x: r1(a.x + (b.x - a.x) * k), y: r1(a.y + (b.y - a.y) * k), w: Math.max(1, r1(b.w * k)), h: Math.max(1, r1(b.h * k)) }) : b; })); abPaperSync();
+      }
+      abPut(abList().map(function (b) { return b.id === id ? abWith(b, { w: w, h: h }) : b; }));
+      if (!grow) abReframe(id); // over things it takes them in, as when its corner is dragged
+      if (sel) setSel(null); abSel = id; render(); commit(); return true;
+    };
+    var abNext = null; // a ready size chosen with no artboard picked: the next tap puts one there
+    self.abArm = function (s) { abNext = s || null; }; self.abArmed = function () { return abNext; };
+    var abSelWas = null, abRail = null, abRailAt = 0;
+    function abSides(W) { // (3.87) how far the bar may go left and right: clear of the tool rail
+      var now = performance.now(); if (abRail && now - abRailAt < 400) return abRail; abRailAt = now;
+      var e = document.querySelector('#tools:not(.hidden) .tool-row'), r = e && e.getBoundingClientRect(), hr = (o.uiHost || stage).getBoundingClientRect(); abRail = [8, W - 8];
+      if (r && r.width && r.height > r.width) { if (r.left - hr.left > W / 2) abRail[1] = r.left - hr.left - 6; else abRail[0] = r.right - hr.left + 6; }
+      abRail[2] = abRail[0]; abRail[3] = abRail[1]; var s0 = document.querySelector('#tools.opts #penOpts .shelf[data-sh="0"]'), sr = s0 && s0.getBoundingClientRect(); // [2], [3]: clear of the tool's first shelf too
+      if (sr && sr.width && sr.width < W / 3) { if (sr.left - hr.left > W / 2) abRail[3] = Math.min(abRail[3], sr.left - hr.left - 6); else abRail[2] = Math.max(abRail[2], sr.right - hr.left + 6); }
+      return abRail;
+    }
     function abPlaceBar() {
       if (!abBar) return;
+      if (abSel !== abSelWas && !drag) { abSelWas = abSel; if (tool === 'artboard' && o.artboard) setTimeout(function () { if (tool === 'artboard') o.artboard('pick', { id: abSel }); }, 0); }
       var a = abSel && abTool() && !drag && !abMv ? abGet(abSel) : null;
       if (!a) { if (!abBar.classList.contains('hidden')) abBar.classList.add('hidden'); return; }
-      if (!abBar.firstChild) abBar.innerHTML = '<button type="button" data-ab="name">Name</button><button type="button" data-ab="clip" aria-pressed="false" title="Show only what is inside its edge (the rest stays, hidden)">Clip contents</button><button type="button" data-ab="export">Export</button><button type="button" data-ab="del">Delete artboard</button><button type="button" data-ab="delall">Delete with contents</button>';
+      if (!abBar.firstChild) abBar.innerHTML = '<button type="button" data-ab="name">Name</button><button type="button" data-ab="size">Size</button><button type="button" data-ab="bg"><i></i>Background</button><button type="button" data-ab="clip" aria-pressed="false" title="Show only what is inside its edge (the rest stays, hidden)">Clip contents</button><button type="button" data-ab="export">Export</button><button type="button" data-ab="del">Delete artboard</button><button type="button" data-ab="delall">Delete with contents</button>';
       abBar.classList.remove('hidden');
       var cb = abBar.querySelector('[data-ab=clip]'), cp = String(!!a.cl); if (cb && cb.getAttribute('aria-pressed') !== cp) cb.setAttribute('aria-pressed', cp); // (3.65, #147)
       var dl = abBar.querySelector('[data-ab=del]'), dt = a.tb ? 'Delete ' + (PAPER_NM[a.st] || 'paper').toLowerCase() : 'Delete artboard'; if (dl.textContent !== dt) dl.textContent = dt; // (3.63) paper: its own text goes with it, what is on it stays
+      abBar.classList.toggle('paper', !!a.tb); var bi = abBar.querySelector('[data-ab=bg] i'), bs = 'background:' + (bgOk(a.bg) ? bgCss(a.bg) : 'none'); if (bi._s !== bs) { bi.setAttribute('style', bs); bi._s = bs; } // (3.87)
       a = abR(a);
       var hst = o.uiHost || stage, W = hst.clientWidth, H = hst.clientHeight;
       var cs = [o.toScreen(a.x, a.y), o.toScreen(a.x + a.w, a.y), o.toScreen(a.x + a.w, a.y + a.h), o.toScreen(a.x, a.y + a.h)];
       var xs = cs.map(function (q) { return q[0]; }), ys = cs.map(function (q) { return q[1]; });
+      var sd = abSides(W), mw = Math.min(520, sd[1] - sd[0]) + 'px'; if (abBar.style.maxWidth !== mw) abBar.style.maxWidth = mw;
       var bw = abBar.offsetWidth, bh = abBar.offsetHeight, x = (Math.min.apply(null, xs) + Math.max.apply(null, xs)) / 2 - bw / 2, y = Math.max.apply(null, ys) + 14;
       if (y + bh > H - 8) y = Math.min.apply(null, ys) - bh - 40;
-      abBar.style.left = Math.max(8, Math.min(W - bw - 8, x)) + 'px'; abBar.style.top = Math.max(8, Math.min(H - bh - 8, y)) + 'px';
+      if (y < 58) y = H - bh - 84; // (3.87) taller than the screen: at the bottom, not under the buttons at the top
+      abBar.style.left = Math.max(sd[0], Math.min(sd[1] - bw, x)) + 'px'; abBar.style.top = Math.max(8, Math.min(H - bh - 8, y)) + 'px';
     }
     abBar.addEventListener('pointerdown', function (e) { e.stopPropagation(); });
     abBar.addEventListener('click', function (e) {
@@ -3331,7 +3489,7 @@
       var k = b.dataset.ab;
       if (k === 'del' || k === 'delall') { self.abDelete(a.id, k === 'delall'); return; }
       if (k === 'clip') { abPut(abList().map(function (x) { return x.id === a.id ? abWith(x, { cl: a.cl ? null : 1 }) : x; })); render(); commit(); o.notice(a.cl ? 'Everything on it shows whole again.' : 'Clipped: only what is inside its edge shows. Drag things back in to see them.'); return; } // (3.65, #147)
-      if (o.artboard) { var ar = abR(a); o.artboard(k, { id: a.id, n: abNm(a), x: ar.x, y: ar.y, w: ar.w, h: ar.h }); }
+      if (o.artboard) { var ar = abR(a); o.artboard(k, { id: a.id, n: abNm(a), x: ar.x, y: ar.y, w: ar.w, h: ar.h }, b); }
     });
     // The name label: with the Artboard, Paper and Select tools, a drag moves it at once (3.77, #264); with any other tool, hold it still a moment, then drag.
     // A tap picks it (and switches to the Artboard tool, for its handles and bar).
@@ -3364,13 +3522,14 @@
       var ed = abEdgeAt(p);
       if (ed) { drag = { abPend: ed.id, start: p }; return true; }
       // A finger that moves the page (a pen is in use) moves it here too, except on an artboard's outline or handles.
-      if (ev && ev.pointerType === 'touch' && o.fingerScrolls && o.fingerScrolls()) return false;
+      if (ev && ev.pointerType === 'touch' && o.fingerScrolls && o.fingerScrolls() && !abNext) return false; // (3.87: a ready size waits for a tap, a finger's too)
       drag = { abNew: p, cur: p, far: false }; return true;
     }
     function abMove(p) {
       var d = drag;
       if (d.abPend) { if (Math.hypot(p[0] - d.start[0], p[1] - d.start[1]) > 4 / Z()) { var st = d.start, id = d.abPend, fromSel = d.fromSel; drag = abMoveStart(id, st); if (drag) { drag.fromSel = fromSel; abMoveTo(drag, p); } } return true; }
       if (d.abMove) { abMoveTo(d, p); return true; }
+      if (d.abSize || d.abNew) p = glPull(p); // (3.87)
       if (d.abSize) { d.cur = p; var sa = abGet(d.abSize); if (sa && sa.tb) { var sr = abSized(d); BX.place(sa.tb, sr.x, sr.y, sr.w, sr.h); } drawUi(); return true; } // (3.63) paper follows as it is sized
       if (d.abNew) { d.cur = p; if (!d.far && Math.hypot(p[0] - d.abNew[0], p[1] - d.abNew[1]) > 6 / Z()) d.far = true; drawUi(); return true; }
       return false;
@@ -3396,12 +3555,14 @@
         if (d.far) {
           var x0 = Math.min(d.abNew[0], d.cur[0]), y0 = Math.min(d.abNew[1], d.cur[1]), w = Math.abs(d.cur[0] - d.abNew[0]), h = Math.abs(d.cur[1] - d.abNew[1]);
           if (w > 12 / Z() && h > 12 / Z()) { var na = { id: uid('a'), n: abName(), x: r1(x0), y: r1(y0), w: Math.max(0.1, r1(w)), h: Math.max(0.1, r1(h)), v: 2 }; abPut(abList().concat([na])); abReframe(na.id); abSel = na.id; commit(); } // (3.63) framing takes in what lies inside
+        } else if (abNext) { // (3.87) a ready size: its top left corner where you tap
+          var nx = abNext, an = { id: uid('a'), n: abName(), x: r1(d.abNew[0]), y: r1(d.abNew[1]), w: nx[0], h: nx[1], v: 2 }; abNext = null; abPut(abList().concat([an])); abReframe(an.id); abSel = an.id; commit(); if (o.artboard) o.artboard('made', { id: an.id });
         } else { var ins = abInside(d.abNew); abSel = ins ? ins.id : null; }
         drawUi(); return true;
       }
       return false;
     }
-    self.artboards = function () { return abList().map(function (a) { var r = abR(a); return { id: a.id, n: abNm(a), x: r.x, y: r.y, w: r.w, h: r.h, paper: a.st || '', named: !!a.n }; }); };
+    self.artboards = function () { return abList().map(function (a) { var r = abR(a); return { id: a.id, n: abNm(a), x: r.x, y: r.y, w: r.w, h: r.h, paper: a.st || '', named: !!a.n, bg: bgOk(a.bg) ? a.bg : null }; }); };
     self.abSelect = function (id) { abSel = abGet(id) ? id : null; drawUi(); };
     self.abRename = function (id, n) { n = String(n || '').replace(/\s+/g, ' ').trim().slice(0, 60); if (!n || !abGet(id)) return; abPut(abList().map(function (a) { return a.id === id ? abWith(a, { n: n }) : a; })); drawUi(); commit(); };
     self.abDelete = function (id, all, quiet, hold) { // hold (3.86): one of several, linDone draws and saves once
@@ -3566,6 +3727,115 @@
     }
     // ---- Mirror (3.85): with the mirror line on (guides.js), what is drawn gets its copies on the other side (or the other three)
     // in the same undo step. The copies are ordinary lines, shapes and fills. A thing that is its own mirror image gets none.
+    // ---- (3.87) Guide lines: upright and level lines across the page to line things up with ----
+    // They are kept with the note: `gl` next to the layers in the drawing file, [{ id, a: 'x' upright | 'y' level, p: where, l: 1 locked }]
+    // (in memory in _xt, where every version since 3.46 keeps what it does not know, so older ones never lose them). They come from
+    // the rulers along the page's edges (dragged out, dragged back to take away) or from Guides (two buttons). They move only with the
+    // Guides tool, so they are never in the way of drawing; things snap to them (Lines follow the guides, or Snapping › Guides).
+    var glSel = null, glDrag = null, GLK = 'qn-gl';
+    function glHost() { for (var i = 0; i < layers.length; i++) if (layers[i]._xt) return layers[i]; return layers[0]; }
+    function glList() { var h = glHost(), x = h && h._xt && h._xt.gl; return Array.isArray(x) ? x.filter(function (g) { return g && g.id && (g.a === 'x' || g.a === 'y') && isFinite(+g.p); }) : []; }
+    function glPut(list) { var h = glHost(), x = {}, k; if (!h) return; for (k in h._xt || {}) if (has(h._xt, k) && k !== 'gl') setKey(x, k, h._xt[k]); if (list.length) x.gl = list; if (Object.keys(x).length) h._xt = x; else delete h._xt; }
+    function glGet(id) { return glList().filter(function (g) { return g.id === id; })[0] || null; }
+    function glSet(id, ch) { glPut(glList().map(function (g) { if (g.id !== id) return g; var c = Object.assign({}, g, ch); if (!c.l) delete c.l; return c; })); }
+    function glZero() { // where the rulers count from: the artboard picked, else the one in the middle of the screen, else the page's own corner
+      var a = abSel && abGet(abSel), c = o.center ? o.center() : [0, 0]; a = a && !a.tb ? a : null;
+      if (!a) abList().forEach(function (b) { if (!b.tb && c[0] >= b.x && c[0] <= b.x + b.w && c[1] >= b.y && c[1] <= b.y + b.h && (!a || b.w * b.h > a.w * a.h)) a = b; }); // (the outermost)
+      return a ? [a.x, a.y] : [0, 0];
+    }
+    function glCatch(a, v) { // a line being dragged catches the edges and middles of artboards and things near it, else whole numbers
+      var t = 6 / Z(), best = null, z = glDrag ? glDrag.z[a === 'x' ? 0 : 1] : 0, tr = function (q) { var d = Math.abs(q - v); if (d < t && (!best || d < best.d)) best = { d: d, v: q }; };
+      var box = function (b) { if (!b) return; var s = a === 'x' ? b.x : b.y, w = a === 'x' ? b.w : b.h; tr(s); tr(s + w / 2); tr(s + w); };
+      abList().forEach(function (b) { box(abR(b)); });
+      if (!glDrag || !glDrag.near) { var L = []; layers.forEach(function (l) { if (l.vis) l.items.forEach(function (it) { if (L.length < 400 && (it.t === 'i' || it.t === 'f' || it.t === 'b' || it.cv)) L.push(it.t === 's' && it.p && (it.vs && it.vs.n) ? geoBox([it]) : itemBox(it)); }); }); if (glDrag) glDrag.near = L; }
+      if (glDrag) glDrag.near.forEach(box);
+      return best ? r1(best.v) : r1(z + Math.round(v - z));
+    }
+    function glOn() { return glList().length > 0 && !(opt.guide && opt.guide.snap === false && !(snapOn() && snapK('gd'))); }
+    function glNear(a, v, t) { var b = null; glList().forEach(function (g) { if (g.a !== a) return; var d = Math.abs(g.p - v); if (d < t && (!b || d < b.d)) b = { v: g.p, d: d, id: g.id }; }); return b; }
+    var glHit = null; // the lines something snapped to just now: they show in the accent colour
+    function glPull(p) { // a point near a guide line lands on it
+      glHit = null; if (!glOn()) return p; var t = 9 / Z(), x = glNear('x', p[0], t), y = glNear('y', p[1], t); if (!x && !y) return p;
+      glHit = {}; if (x) glHit[x.id] = 1; if (y) glHit[y.id] = 1; var q = p.slice(); if (x) q[0] = x.v; if (y) q[1] = y.v; return q;
+    }
+    function glAt(p) { var t = 13 / Z(), b = null; glList().forEach(function (g) { var d = Math.abs((g.a === 'x' ? p[0] : p[1]) - g.p); if (d < t && (!b || d < b.d || (d === b.d && g.id === glSel))) b = { d: d, id: g.id }; }); return b && b.id; }
+    function glMove(p, cx, cy) { var d = glDrag, g = glGet(d.id); if (!g) return; d.far = true; d.off = glOver(cx, cy); glSet(d.id, { p: glCatch(d.a, d.a === 'x' ? p[0] : p[1]) }); drawUi(); }
+    function glEnd() { var d = glDrag; glDrag = null; if (!d) return; if (d.off) { glPut(glList().filter(function (g) { return g.id !== d.id; })); if (glSel === d.id) glSel = null; } if (d.off ? !d.fresh : d.far) commit(); drawUi(); if (o.mirrorInfo) o.mirrorInfo(); }
+    function glSvg() {
+      var L = glList(); if (!L.length) return ''; var k = 1 / Z(), B = 60000, h = '', c = null;
+      L.forEach(function (g) {
+        var on = (tool === 'guide' && g.id === glSel) || (glDrag && glDrag.id === g.id) || (drag && glHit && glHit[g.id]), q = (g.p + M).toFixed(2), col = on ? 'var(--accent)' : 'var(--gl, #1a8fb8)', w = ((on ? 2 : 1.1) * k).toFixed(3);
+        h += g.a === 'x' ? '<line x1="' + q + '" y1="' + -B + '" x2="' + q + '" y2="' + B + '" stroke="' + col + '" stroke-width="' + w + '"/>' : '<line x1="' + -B + '" y1="' + q + '" x2="' + B + '" y2="' + q + '" stroke="' + col + '" stroke-width="' + w + '"/>';
+        if (tool === 'guide' && g.id === glSel && !glDrag) { c = glFoot(g); h += '<g transform="translate(' + (c[0] + M).toFixed(2) + ' ' + (c[1] + M).toFixed(2) + ') scale(' + k + ')' + (g.a === 'x' ? '' : ' rotate(90)') + '"><rect x="-13" y="-19" width="26" height="38" rx="13" fill="var(--surface)" stroke="var(--accent)" stroke-width="2.4"/>' + (g.l ? '<path d="M-5 0h10v7h-10zM-3 0v-3a3 3 0 0 1 6 0v3" fill="none" stroke="var(--accent)" stroke-width="1.8" stroke-linejoin="round"/>' : '<path d="M-3.500 -4l-4 4 4 4M3.500 -4l4 4-4 4" fill="none" stroke="var(--accent)" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/>') + '</g>'; }
+      });
+      if (glDrag) { var G0 = glGet(glDrag.id); if (G0 && glDrag.at) h += tagSvg(glDrag.off ? 'Let go: it goes away' : String(Math.round((G0.p - glDrag.z[G0.a === 'x' ? 0 : 1]) * 10) / 10), glDrag.at, -30); }
+      return h;
+    }
+    function glFoot(g) { var c = o.center ? o.center() : [200, 200]; return g.a === 'x' ? [g.p, c[1]] : [c[0], g.p]; } // its handle: on the line, in the middle of the screen
+    // The small bar beside the line picked in Guides: its exact place, lock, remove.
+    var glBar = document.createElement('div'); glBar.className = 'abbar glbar hidden'; (o.uiHost || stage).appendChild(glBar);
+    glBar.innerHTML = '<label><small></small><input type="number" step="1" inputmode="decimal"></label><button type="button" data-g="l" aria-label="Lock it in place" title="Lock it in place"><svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round"><rect x="5" y="11" width="14" height="9" rx="2"/><path d="M8 11V8a4 4 0 0 1 8 0v3"/></svg></button><button type="button" data-g="x" aria-label="Remove this guide line" title="Remove this guide line"><svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M5 7h14M10 7V4.500h4V7M7 7l1 13h8l1-13"/></svg></button>';
+    glBar.addEventListener('pointerdown', function (e) { e.stopPropagation(); });
+    glBar.addEventListener('click', function (e) { var b = e.target.closest('button'), g = glSel && glGet(glSel); if (!b || !g) return; if (b.dataset.g === 'l') glSet(g.id, { l: g.l ? 0 : 1 }); else { glPut(glList().filter(function (x) { return x.id !== g.id; })); glSel = null; } commit(); drawUi(); });
+    var glIn = glBar.querySelector('input');
+    glIn.addEventListener('focus', function () { setTimeout(function () { glIn.select(); }, 0); });
+    glIn.addEventListener('keydown', function (e) { e.stopPropagation(); if (e.key === 'Enter') glIn.blur(); });
+    glIn.addEventListener('change', function () { var g = glSel && glGet(glSel), v = parseFloat(glIn.value); if (!g || !isFinite(v) || g.l) return drawUi(); glSet(g.id, { p: r1(v + glZero()[g.a === 'x' ? 0 : 1]) }); commit(); drawUi(); });
+    function glPlace() {
+      var g = tool === 'guide' && glSel && !glDrag && !drag ? glGet(glSel) : null; if (glBar.classList.contains('hidden') !== !g) glBar.classList.toggle('hidden', !g);
+      if (g) {
+        var ax = g.a === 'x', nm = ax ? 'From left' : 'From top', v = String(Math.round((g.p - glZero()[ax ? 0 : 1]) * 10) / 10), lk = glBar.querySelector('[data-g=l]'); if (glBar.querySelector('small').textContent !== nm) glBar.querySelector('small').textContent = nm;
+        if (document.activeElement !== glIn && glIn.value !== v) glIn.value = v; glIn.disabled = !!g.l; if (lk.getAttribute('aria-pressed') !== String(!!g.l)) lk.setAttribute('aria-pressed', String(!!g.l));
+        var f = glFoot(g), s = o.toScreen(f[0], f[1]), hst = o.uiHost || stage, W = hst.clientWidth, H = hst.clientHeight, sd = abSides(W).slice(2), bw = glBar.offsetWidth, bh = glBar.offsetHeight, x = ax ? s[0] + 22 : s[0] - bw / 2, y = ax ? s[1] - bh / 2 : s[1] + 26;
+        if (ax && x + bw > sd[1]) x = s[0] - 22 - bw; if (y + bh > H - 90) y = s[1] - 26 - bh;
+        glBar.style.left = Math.round(Math.max(sd[0], Math.min(sd[1] - bw, x))) + 'px'; glBar.style.top = Math.round(Math.max(64, y)) + 'px';
+      }
+      rulDraw();
+    }
+    // The rulers: two strips along the top and the left edge, drawn again only when the page moved. Put away on a turned page.
+    var rulEl = null, rulKey = '', rulTop = 0, rulAt = 0, RW = 22;
+    function rulOn() { return !!(opt.guide && opt.guide.rul) && o.toScreen && o.center && Math.abs(Math.sin(o.center()[2] || 0)) < 0.002 && Math.cos(o.center()[2] || 0) > 0; }
+    function rulMake() {
+      rulEl = [0, 1].map(function (i) {
+        var c = document.createElement('canvas'); c.className = 'qn-ruler'; c.setAttribute('aria-label', i ? 'Ruler: drag right for an upright guide line' : 'Ruler: drag down for a level guide line'); (o.uiHost || stage).appendChild(c); var pd = null;
+        c.addEventListener('pointerdown', function (e) { e.preventDefault(); e.stopPropagation(); if (glDrag || e.button) return; try { c.setPointerCapture(e.pointerId); } catch (x) {} pd = { id: e.pointerId, x: e.clientX, y: e.clientY }; });
+        c.addEventListener('pointermove', function (e) {
+          if (!pd || e.pointerId !== pd.id) return; e.stopPropagation(); if (!glDrag) { if (Math.hypot(e.clientX - pd.x, e.clientY - pd.y) < 5) return; glNew(i ? 'x' : 'y'); }
+          var p = o.toPage(e.clientX, e.clientY); glDrag.at = p; glMove(p, e.clientX, e.clientY);
+        });
+        ['pointerup', 'pointercancel'].forEach(function (n) { c.addEventListener(n, function (e) { if (!pd || e.pointerId !== pd.id) return; e.stopPropagation(); pd = null; if (glDrag && n === 'pointercancel') glDrag.off = true; glEnd(); }); });
+        return c;
+      });
+    }
+    function glNew(a) { var g = { id: uid('g'), a: a, p: 0 }; glPut(glList().concat([g])); glSel = g.id; glDrag = { id: g.id, a: a, z: glZero(), fresh: true, far: false, off: false, at: null }; return g; }
+    function glOver(cx, cy) { if (!rulOn() || cx == null) return false; var r = (o.uiHost || stage).getBoundingClientRect(); return cx - r.left < RW || cy - r.top < rulTop + RW; }
+    function rulDraw() {
+      var on = rulOn(); if (!on) { if (rulEl && rulKey) { rulKey = ''; rulEl.forEach(function (c) { c.style.display = 'none'; }); } return; }
+      if (!rulEl) rulMake();
+      var hst = o.uiHost || stage, W = hst.clientWidth, H = hst.clientHeight, now = performance.now(), z = Z(), g0 = glZero(), s0 = o.toScreen(g0[0], g0[1]);
+      if (!rulKey || now - rulAt > 500) { rulAt = now; var tb = document.querySelector('#topChrome'), tr = tb && tb.getBoundingClientRect(); rulTop = tr && tr.height && tr.bottom > 0 ? Math.max(0, Math.round(tr.bottom - hst.getBoundingClientRect().top)) : 0; }
+      var key = [W, H, rulTop, z.toFixed(4), s0[0].toFixed(1), s0[1].toFixed(1), document.documentElement.dataset.shade || ''].join(); if (key === rulKey) return; rulKey = key;
+      var dpr = Math.min(2, window.devicePixelRatio || 1), cs = getComputedStyle(stage), v = function (n, d) { return cs.getPropertyValue(n).trim() || d; }, bg = v('--surface', '#fff'), ink = v('--muted', '#777'), rl = v('--rule', '#ccc');
+      var step = 1, m = 0; while (step * z < 56) step = [1, 2, 5][++m % 3] * Math.pow(10, Math.floor(m / 3)); var sub = step * z / 10 >= 4 ? 10 : step * z / 5 >= 4 ? 5 : 2; if (m % 3 === 1 && sub === 5) sub = 4;
+      rulEl.forEach(function (c, i) {
+        var w = i ? RW : W, h = i ? H - rulTop : RW, x = c.getContext('2d'); c.style.display = ''; c.style.left = '0'; c.style.top = rulTop + 'px'; c.style.width = w + 'px'; c.style.height = h + 'px';
+        if (c.width !== Math.round(w * dpr) || c.height !== Math.round(h * dpr)) { c.width = Math.round(w * dpr); c.height = Math.round(h * dpr); }
+        x.setTransform(dpr, 0, 0, dpr, 0, 0); x.fillStyle = bg; x.fillRect(0, 0, w, h); x.fillStyle = x.strokeStyle = ink; x.lineWidth = 1; x.font = '9px sans-serif'; x.beginPath();
+        var off = i ? s0[1] - rulTop : s0[0], n = i ? h : w, a = Math.ceil((RW - off) / z / step * sub), e = Math.floor((n - off) / z / step * sub);
+        for (var q = a; q <= e; q++) {
+          var at = Math.round(off + q * step / sub * z) + 0.5, big = q % sub === 0, t = big ? 11 : q % (sub / 2) === 0 ? 7 : 4;
+          if (i) { x.moveTo(RW, at); x.lineTo(RW - t, at); } else { x.moveTo(at, RW); x.lineTo(at, RW - t); }
+          if (big) { var lab = String(Math.round(q / sub * step)); if (i) { x.save(); x.translate(8, at + 3); x.rotate(Math.PI / 2); x.fillText(lab, 0, 0); x.restore(); } else x.fillText(lab, at + 3, 9); }
+        }
+        x.stroke(); x.strokeStyle = rl; x.beginPath(); if (i) { x.moveTo(RW - 0.5, RW); x.lineTo(RW - 0.5, h); x.clearRect(0, 0, RW, 0); } else { x.moveTo(0, RW - 0.5); x.lineTo(w, RW - 0.5); } x.stroke();
+      });
+    }
+    self.glAdd = function (a) { // Guides: a new line in the middle of the screen (beside one that is there already)
+      var c = o.center ? o.center() : [200, 200], v = Math.round(a === 'x' ? c[0] : c[1]), t = 24 / Z(); while (glNear(a, v, 2 / Z())) v += Math.round(t) || 1;
+      var g = { id: uid('g'), a: a, p: r1(v) }; glPut(glList().concat([g])); glSel = g.id; commit(); drawUi();
+    };
+    self.glCount = function () { return glList().length; };
+
     var MIRT = { pen: 1, curve: 1, vector: 1, fill: 1 }, mirBarOn = false;
     function matPt(m, q) { return [m[0] * q[0] + m[2] * q[1] + m[4], m[1] * q[0] + m[3] * q[1] + m[5]]; }
     function mirItem(src, m) {
@@ -3874,8 +4144,8 @@
     }
     function snapGrid() { var g = o.grid ? o.grid() : null; return g && g.w > 1 && g.h > 1 ? g : null; }
     function snapPt(d, p) { // p (page units) moved onto something near, for this drag d; snapHit tells the overlay what
-      snapHit = null;
-      if (!snapOn() || !d) return p;
+      snapHit = null; glHit = null;
+      if (!snapOn() || !d) return d ? glPull(p) : p; // (3.87) guide lines catch without Snapping too
       if (!d.snapT) d.snapT = snapBegin(d.snapSkip, d.snapPts);
       var T = d.snapT, tol = 10 / Z(), best = null;
       var cand = function (q, kind, dd) { var dist = dd != null ? dd : Math.hypot(q[0] - p[0], q[1] - p[1]); if (dist < tol && (!best || dist < best.d - 1e-9)) best = { q: [q[0], q[1]], d: dist, k: kind }; };
@@ -3903,6 +4173,7 @@
         if (Math.abs(gx - p[0]) < tol && (!ax || Math.abs(gx - p[0]) < ax.d)) ax = { v: gx, d: Math.abs(gx - p[0]), k: 'g' };
         if (Math.abs(gy - p[1]) < tol && (!ay || Math.abs(gy - p[1]) < ay.d)) ay = { v: gy, d: Math.abs(gy - p[1]), k: 'g' };
       }
+      if (glOn()) { var gx1 = glNear('x', p[0], tol), gy1 = glNear('y', p[1], tol); glHit = {}; if (gx1 && (!ax || gx1.d <= ax.d)) { ax = { v: gx1.v, d: gx1.d, k: 'gl' }; glHit[gx1.id] = 1; } if (gy1 && (!ay || gy1.d <= ay.d)) { ay = { v: gy1.v, d: gy1.d, k: 'gl' }; glHit[gy1.id] = 1; } } // (3.87)
       if (!ax && !ay) return p;
       var out = [ax ? ax.v : p[0], ay ? ay.v : p[1]];
       if (ax && ax.q) lines.push([ax.q[0], ax.q[1], out[0], out[1]]);
@@ -3912,10 +4183,11 @@
     }
     function snapMove(d, p) { // Select's move: the moved box's left, middle and right (top, middle, bottom) line up with others'
       snapHit = null;
-      if (!snapOn() || !d || !d.b) return p;
+      glHit = null; var gls = !!d && glOn(); // (3.87)
+      if ((!snapOn() && !gls) || !d || !d.b) return p;
       if (!d.snapT) {
         var skip = {}; sel.items.forEach(function (it) { skip[it.id] = 1; }); sel.boxes.forEach(function (id) { skip['box:' + id] = 1; });
-        d.snapT = snapBegin(skip); d.snapB = geoBox(sel.items, sel.boxes) || d.b;
+        d.snapT = snapOn() ? snapBegin(skip) : { bx: [], pts: [], items: [], cen: [] }; d.snapB = geoBox(sel.items, sel.boxes) || d.b;
       }
       var T = d.snapT, tol = 10 / Z(), B = d.snapB, dx = p[0] - d.start[0], dy = p[1] - d.start[1];
       var mx = [B.x + dx, B.x + B.w / 2 + dx, B.x + B.w + dx], my = [B.y + dy, B.y + B.h / 2 + dy, B.y + B.h + dy];
@@ -3923,7 +4195,8 @@
       if (snapK('e')) T.bx.forEach(function (r) { tx.push({ v: r.x, r: r }, { v: r.x + r.w, r: r }); ty.push({ v: r.y, r: r }, { v: r.y + r.h, r: r }); });
       if (snapK('c')) T.bx.forEach(function (r) { tx.push({ v: r.x + r.w / 2, r: r }); ty.push({ v: r.y + r.h / 2, r: r }); });
       if (snapK('n')) T.pts.forEach(function (q) { tx.push({ v: q[0], q: q }); ty.push({ v: q[1], q: q }); });
-      var gr = snapK('g') ? snapGrid() : null;
+      if (gls) glList().forEach(function (g) { (g.a === 'x' ? tx : ty).push({ v: g.p, gl: g.id }); });
+      var gr = snapOn() && snapK('g') ? snapGrid() : null;
       var pick = function (vals, ts, step) {
         var b = null;
         vals.forEach(function (v, i) {
@@ -3936,8 +4209,9 @@
       if (!bx && !by) return p;
       var cx = bx ? bx.c : 0, cy = by ? by.c : 0, lines = [];
       var nb = { x: B.x + dx + cx, y: B.y + dy + cy, w: B.w, h: B.h };
-      if (bx && bx.t) { var X = mx[bx.i] + cx, ot = bx.t.r || { y: bx.t.q[1], h: 0 }; lines.push([X, Math.min(nb.y, ot.y), X, Math.max(nb.y + nb.h, ot.y + ot.h)]); }
-      if (by && by.t) { var Y = my[by.i] + cy, ou = by.t.r || { x: by.t.q[0], w: 0 }; lines.push([Math.min(nb.x, ou.x), Y, Math.max(nb.x + nb.w, ou.x + ou.w), Y]); }
+      if ((bx && bx.t && bx.t.gl) || (by && by.t && by.t.gl)) { glHit = {}; if (bx && bx.t && bx.t.gl) glHit[bx.t.gl] = 1; if (by && by.t && by.t.gl) glHit[by.t.gl] = 1; }
+      if (bx && bx.t && !bx.t.gl) { var X = mx[bx.i] + cx, ot = bx.t.r || { y: bx.t.q[1], h: 0 }; lines.push([X, Math.min(nb.y, ot.y), X, Math.max(nb.y + nb.h, ot.y + ot.h)]); }
+      if (by && by.t && !by.t.gl) { var Y = my[by.i] + cy, ou = by.t.r || { x: by.t.q[0], w: 0 }; lines.push([Math.min(nb.x, ou.x), Y, Math.max(nb.x + nb.w, ou.x + ou.w), Y]); }
       snapHit = { lines: lines, k: 'a' };
       return [p[0] + cx, p[1] + cy];
     }
@@ -4490,6 +4764,10 @@
       if (k === 'c') { t.c = v; return true; }
       if (k === 'sw') { var wv = +v; if (!(wv > 0)) return false; t.s = Math.max(0.02, wv / (BRUSH[t.b] || BRUSH.pen).size); return true; }
       if (k === 'o') { t.o = Math.max(0.05, Math.min(1, +v / 100)); return true; }
+      if (k === 'fgu' || k === 'sgu') { // (3.87) a whole gradient at once (one that was kept)
+        if (!grOk(v)) return false; var vu = t.vs || {}, gu = JSON.parse(JSON.stringify(v)); if (k === 'fgu') { vu.fg = gu; vu.fc = gu.s[0][1]; } else { vu.sg = gu; delete vu.n; t.c = gu.s[0][1]; }
+        t.vs = vu; return true;
+      }
       if (k === 'look') { if (v === 'brush') { if (t.sh) return false; delete t.vs; } else if (!t.vs) t.vs = {}; return true; }
       var vs = t.vs || {};
       var gm = /^([fs])g(k|0|1|m|mt|a|x|e)$/.exec(k); // (3.69) gradients: f fill, s stroke
@@ -4575,6 +4853,7 @@
       var live = phase === 'input';
       if (k === 'xl') { xfUser = !xfOn(); if (where === 'sel' && sel) renderBar(sel.bm); else vInfo(); return true; }
       if (k === 'x' || k === 'y' || k === 'w' || k === 'h' || k === 'a') { if (live) return true; vXf(where, k, +v); return true; }
+      if (/^(fxe|sd|sd[cobfa])$/.test(k) && where === 'sel') return effSet(k, v, live); // (3.87)
       var list = vTargets(where);
       if (list === null) { // the settings for new ones
         var f = vFake(), t0 = vTpl(), nt = JSON.parse(JSON.stringify(t0));
@@ -4600,6 +4879,68 @@
       if (!live) { flushPatch(); commit(); if (sel) refreshBox(); if (where === 'sel' && sel) renderBar(sel.bm); else vInfo(); }
       drawUi(); return true;
     };
+    // (3.87) Soft edge and shadow of what is picked: fxe the soft edge, sd a shadow on or off, sdc its colour, sdo strength, sdb
+    // softness, sdf how far it falls, sda which way (0 right, 90 down).
+    function effItems() { return sel ? sel.items.filter(function (it) { return !(it.t === 'i' && it.mk && it.mk !== 'pdf'); }) : []; }
+    function effKey(t, k, v) {
+      var fx = t.fx && typeof t.fx === 'object' ? JSON.parse(JSON.stringify(t.fx)) : {}, s = fx.s && typeof fx.s === 'object' ? fx.s : null, n = Math.round(+v * 10) / 10;
+      if (k === 'fxe') { if (!isFinite(n)) return false; if (n > 0) fx.e = n; else delete fx.e; }
+      else if (k === 'sd') { if (v === '0') { if (!s) return false; effLast = s; delete fx.s; } else if (!s) fx.s = JSON.parse(JSON.stringify(effLast)); else return false; }
+      else { if (!s) return false;
+        if (k === 'sdc') s.c = v === 'ink' ? '#000000' : v; else if (k === 'sdo') s.o = Math.max(0.05, Math.min(1, n / 100)); else if (k === 'sdb') s.b = Math.max(0, n);
+        else { var r = Math.hypot(+s.x || 0, +s.y || 0), a = r > 0.01 ? Math.atan2(s.y, s.x) : effDir; if (k === 'sdf') r = Math.max(0, n); else a = n * Math.PI / 180; effDir = a; s.x = Math.round(Math.cos(a) * r * 100) / 100; s.y = Math.round(Math.sin(a) * r * 100) / 100; }
+      }
+      if (fx.e || fx.s) t.fx = fx; else delete t.fx; return true;
+    }
+    var effLast = { x: 0, y: 8, b: 12, c: '#000000', o: 0.35 }, effDir = Math.PI / 2;
+    function effSet(k, v, live) {
+      var any = []; effItems().forEach(function (it) {
+        if (k !== 'fxe' && k !== 'sd' && !(it.fx && it.fx.s)) return;
+        if (k === 'sd' && v === '1' && it.fx && it.fx.s) return;
+        var t = own(it); if (effKey(t, k, v)) { invalidate(t); relooked.add(t); any.push(t); }
+      });
+      if (!any.length) return false;
+      patch(any); if (!live) { flushPatch(); commit(); refreshBox(); renderBar(sel.bm); } return true;
+    }
+    self.gradOf = function (where, stroke) { // (3.87) the gradient in hand, to keep it: of what is picked, or of the path being edited, or for new ones; null: a plain colour
+      var L = vTargets(where), it = L === null ? vFake() : L.filter(isVec).filter(function (x) { return x.vs && grOk(stroke ? x.vs.sg : x.vs.fg); })[0], g = it && it.vs && (stroke ? it.vs.sg : it.vs.fg); return grOk(g) ? JSON.parse(JSON.stringify(g)) : null;
+    };
+    function effPanel() {
+      var L = effItems(), it = L.filter(function (x) { return effOf(x); })[0] || L[0]; if (!it) return '';
+      var E = effOf(it) || { e: 0, s: null }, s = E.s, a = s ? Math.round(((Math.hypot(s.x, s.y) > 0.01 ? Math.atan2(s.y, s.x) : effDir) * 180 / Math.PI + 360) % 360) : 0;
+      var SL = function (label, k, min, max, val) { return '<label class="oslider">' + label + '<input type="range" data-vk="' + k + '" min="' + min + '" max="' + max + '" step="1" value="' + Math.min(max, Math.round(val)) + '"></label>'; };
+      var BB = function (v, label, on) { return '<button type="button" class="ochip" data-vk="sd" data-vv="' + v + '" aria-pressed="' + !!on + '">' + label + '</button>'; };
+      return '<div class="vrow">' + SL('Soft edge', 'fxe', 0, 60, E.e) + '</div><div class="vrow"><span class="olab2">Shadow</span>' + BB('0', 'No shadow', !s) + BB('1', 'Shadow', !!s) +
+        (s ? '<button type="button" class="swatch custom" data-anyv data-anyc="sdc" data-cur="' + s.c + '" aria-label="Shadow colour" style="background:' + s.c + '"></button>' + SL('Strength', 'sdo', 5, 100, s.o * 100) + '</div><div class="vrow">' + SL('Soft', 'sdb', 0, 60, s.b) + SL('Distance', 'sdf', 0, 80, Math.hypot(s.x, s.y)) + SL('Direction', 'sda', 0, 359, a) : '') + '</div>';
+    }
+    // Its handles on the page: from the middle of what is picked a line to the dot where the shadow falls, and a ring round the
+    // dot, wider when the shadow is softer.
+    function effDots() {
+      if (!sel || !sel.box || sel.crop || sel.warp || tool !== 'lasso' || (drag && !drag.fxh)) return null;
+      var k = 1 / Z(), it = sel.items.filter(function (x) { var E = effOf(x); return E && E.s && !lockedS(x); })[0]; if (!it) return null;
+      var b = itemBox(it); if (Math.min(b.w, b.h) < 88 * k) return null; // too small on the screen: the sliders do it
+      var s = effOf(it).s, c = [b.x + b.w / 2, b.y + b.h / 2], q = [c[0] + s.x, c[1] + s.y], r = 19 * k + s.b; return { it: it, c: c, q: q, r: r, h: [q[0] + r, q[1]], s: s };
+    }
+    function effSvg() {
+      var D = effDots(); if (!D) return ''; var k = 1 / Z(), p = function (v) { return (v[0] + M).toFixed(2) + ' ' + (v[1] + M).toFixed(2); };
+      var ring = function (col, w, da) { return '<circle cx="' + (D.q[0] + M) + '" cy="' + (D.q[1] + M) + '" r="' + D.r + '" fill="none" stroke="' + col + '" stroke-width="' + w * k + '"' + (da ? ' stroke-dasharray="' + 5 * k + ' ' + 4 * k + '"' : '') + '/>'; };
+      var dot = function (c, r, w) { return '<circle cx="' + (c[0] + M) + '" cy="' + (c[1] + M) + '" r="' + r * k + '" fill="var(--surface)" stroke="var(--accent)" stroke-width="' + w * k + '"/>'; };
+      return '<g data-fxh>' + ring('var(--surface)', 3.4) + ring('var(--accent)', 1.6, 1) + '<path d="M' + p(D.c) + 'L' + p(D.q) + '" stroke="var(--surface)" stroke-width="' + 4.4 * k + '"/><path d="M' + p(D.c) + 'L' + p(D.q) + '" stroke="var(--accent)" stroke-width="' + 2 * k + '"/><circle cx="' + (D.c[0] + M) + '" cy="' + (D.c[1] + M) + '" r="' + 4 * k + '" fill="var(--accent)" stroke="var(--surface)" stroke-width="' + 1.4 * k + '"/>' +
+        dot(D.q, 9, 2.2) + dot(D.h, 6.500, 2) + '</g>' + (drag && drag.fxh && drag.far ? tagSvg(drag.fxh === 'b' ? 'Soft ' + Math.round(D.s.b) : Math.round(Math.hypot(D.s.x, D.s.y)) + ' · ' + Math.round((Math.atan2(D.s.y, D.s.x) * 180 / Math.PI + 360) % 360) + '°', drag.cur, -34) : '');
+    }
+    function effAt(p) { var D = effDots(), k = 1 / Z(); if (!D) return null; if (Math.hypot(p[0] - D.h[0], p[1] - D.h[1]) < 15 * k) return 'b'; return Math.hypot(p[0] - D.q[0], p[1] - D.q[1]) < 15 * k ? 'at' : null; }
+    function effStart(h, p) { var s = effDots().s; drag = { fxh: h, start: p, cur: p, far: false, v0: [s.x, s.y, s.b] }; drawUi(); }
+    function effMove(p) {
+      var d = drag, k = 1 / Z(), dx = p[0] - d.start[0], dy = p[1] - d.start[1]; d.cur = p; if (!d.far && Math.hypot(dx, dy) < 3 * k) return; d.far = true;
+      var any = []; effItems().forEach(function (it) {
+        if (!it.fx || !it.fx.s || lockedS(it)) return; var t = own(it), fx = JSON.parse(JSON.stringify(t.fx)), s = fx.s;
+        if (d.fxh === 'b') s.b = Math.round(Math.max(0, Math.min(100, d.v0[2] + dx)) * 10) / 10;
+        else { s.x = Math.round((d.v0[0] + dx) * 10) / 10; s.y = Math.round((d.v0[1] + dy) * 10) / 10; if (Math.abs(s.x) < 3 * k) s.x = 0; if (Math.abs(s.y) < 3 * k) s.y = 0; } // straight down, up or sideways is easy to hit
+        t.fx = fx; invalidate(t); relooked.add(t); any.push(t);
+      });
+      patch(any); drawUi();
+    }
+    function effEnd(d) { if (d.far) { flushPatch(); commit(); if (sel) renderBar(sel.bm); } drawUi(); }
     // The card's and the bar's parts: 'shape' (a live shape's settings), 'style' (stroke and fill), 'xf' (exact place and size).
     self.vecPanel = function (part, where) {
       var list = vTargets(where), it, fake = false;
@@ -4663,6 +5004,7 @@
           else if (pk !== 'none') hs += row(R('Start', 'p0', 0, 100, Math.round(vs.pp[0] * 100)) + R('Middle', 'p1', 0, 100, Math.round(vs.pp[1] * 100)) + R('End', 'p2', 0, 100, Math.round(vs.pp[2] * 100)));
           hs += row(L2('Fill') + GK('f', !vs.fc ? 'none' : fgg ? fgg.k : 's', true)) + (fgg ? GR('f', fgg) : row(cols('fc', vs.fc || '')));
           if (vs.fc) hs += row(R('Fill opacity', 'fo', 5, 100, Math.round((vs.fo == null ? 1 : vs.fo) * 100)));
+          if (o.gradRow) hs += row(L2('My gradients') + o.gradRow(fgg)); // (3.87)
         } else hs += row('<span class="olab2">Exact gives ends, corners, dashes, width along the path and a fill.</span>');
         return hs;
       }
@@ -4695,7 +5037,11 @@
       return b;
     }
     function setSel(items, bids, raw) { if (o.linPicked) setTimeout(function () { o.linPicked(!!(sel && (sel.items.length || sel.boxes.length))); }, 0); // (3.84)
-      items = (items || []).filter(function (it) { return !lockedS(it); }); bids = BX ? (bids || []) : [];
+      // (3.87) A thing that joined an artboard a moment ago (new, pasted, duplicated, combined) is a new copy on its layer: the pick
+      // takes that one. It held the old copy, so what was done next (a move, a colour) showed but was never saved.
+      if (items && items.length && !raw) { var inL = new Set(); layers.forEach(function (l) { l.items.forEach(function (it) { inL.add(it); }); }); items = items.map(function (it) { return inL.has(it) ? it : itemById(it.id) || it; }); }
+      items = items || [];
+      items = items.filter(function (it) { return !lockedS(it); }); bids = BX ? (bids || []) : [];
       if (!items.length && !bids.length) { sel = null; bar.classList.add('hidden'); hideTip(); if (o.shelves) o.shelves.off(); drawUi(); return; }
       // A collective (items grouped across layers, text boxes too) comes along as one.
       var gs = {}, any = false; items.forEach(function (it) { if (it.g) { gs[it.g] = 1; any = true; } });
@@ -4748,13 +5094,13 @@
       if (bar.classList.contains('pkbar')) { bar.classList.remove('pkbar', 'shv', 'edit'); bar.classList.add('inkbar'); barPos = null; if (o.shelves) o.shelves.off(true); }
       if (mode === 'color') sel.lw0 = sel.lw1 = null;
       var h = barHtml(mode);
-      bar.classList.toggle('vtall', mode === 'vstyle' || mode === 'vshape' || mode === 'xf'); // (3.66) a long part scrolls instead of running off the screen
+      bar.classList.toggle('vtall', mode === 'fx' || mode === 'vstyle' || mode === 'vshape' || mode === 'xf'); // (3.66) a long part scrolls instead of running off the screen
       bar.innerHTML = h; bar.classList.remove('hidden'); placeBar();
     }
     // (3.80) The bar as shelves (app.js, "The shelves of what is picked"): its buttons and what they do stay here; the
     // shelves only decide where each one sits.
     function pkOn() { return !!(o.shelves && o.toScreen && o.shelves.on()); }
-    var PKSUB = { color: 1, vstyle: 1, vshape: 1, xf: 1, align: 1, arrange: 1, flip: 1, offset: 1, bool: 1, cop: 1, newnote: 1, layer: 1, webmodes: 'webmode', lock: 1, tpath: 1, combine: 1, mask: 1 };
+    var PKSUB = { fx: 1, color: 1, vstyle: 1, vshape: 1, xf: 1, align: 1, arrange: 1, flip: 1, offset: 1, bool: 1, cop: 1, newnote: 1, layer: 1, webmodes: 'webmode', lock: 1, tpath: 1, combine: 1, mask: 1 };
     function barParts() { // the bar's own buttons, and what each of its smaller bars holds in the place of the button that opened it
       var d = document.createElement('div'), out = []; d.innerHTML = barHtml(sel.pp ? 'part' : undefined);
       [].slice.call(d.querySelectorAll('[data-act]')).forEach(function (b) {
@@ -4779,6 +5125,53 @@
       var paint = function (it) { it.c = c; if (it.pt) it.pc = c; if (it.t === 'b') it.k.forEach(function (p) { if (p.t !== 'i') paint(p); }); };
       sel.items.slice().forEach(function (it) { var t = own(it); paint(t); invalidate(t); });
       if (end) { done(); renderBar('color'); } else patchSoon(sel.items);
+    }
+    // ---- (3.87) Copy look, Paste look: a thing's colours, line, fill, gradient, pattern, shadow and soft edge on other things ----
+    // The look copied is kept by the app (o.look), so it goes from note to note. After Copy look a strip stays at the bottom: each
+    // thing tapped takes the look, until Done (or another tool).
+    var BRUSHI = '<path d="M4 20c3.500 0 5-1.500 5-4a3 3 0 0 0-5-2c-1.500 1.500 0 4-1.500 5.500z"/><path d="M9 14L19 4M7 11.500l3 3"/>', lookOn = false;
+    var lookBar = document.createElement('div'); lookBar.className = 'abbar lookbar hidden'; (o.uiHost || stage).appendChild(lookBar);
+    lookBar.addEventListener('pointerdown', function (e) { e.stopPropagation(); });
+    lookBar.addEventListener('click', function (e) { if (e.target.closest('button')) lookStrip(false); });
+    var LOOKK = ['c', 'o', 's', 'b', 'st', 'th', 'cs', 'vs', 'pt', 'ps', 'pd', 'pr', 'pc', 'fs', 'font', 'fx'];
+    function lookOf(it) {
+      var src = it; if (it.t === 'b') src = Object.assign({}, it.k.filter(function (p) { return p.t === 's' || p.t === 'f'; })[0] || it, { fx: it.fx });
+      var L = { t: src.t }; LOOKK.forEach(function (k) { if (src[k] != null) L[k] = JSON.parse(JSON.stringify(src[k])); }); return L;
+    }
+    function lookMain(L) { return L.t === 's' && L.vs && L.vs.fc ? L.vs.fc : L.c || 'ink'; }
+    function lookTo(t, L) { // t: a thing's own copy
+      var put = function (k) { if (L[k] != null) t[k] = JSON.parse(JSON.stringify(L[k])); else delete t[k]; }, vec = isVec(t);
+      if (!(t.t === 'i' && t.mk && t.mk !== 'pdf')) put('fx');
+      if (t.t === 'i') { if (L.t === 'i') put('o'); return; }
+      if (L.t === 'i') return; // a picture has no colours to give
+      if (t.t === 'b') { var paint = function (p) { p.c = lookMain(L); if (p.pt) p.pc = p.c; if (p.t === 's' && p.vs && p.vs.fc) { p.vs = JSON.parse(JSON.stringify(p.vs)); p.vs.fc = p.c; delete p.vs.fg; } if (p.t === 'b') p.k.forEach(function (q) { if (q.t !== 'i') paint(q); }); }; paint(t); return; }
+      if (t.t === 'x') { t.c = lookMain(L); if (L.t === 'x') { put('fs'); put('font'); put('o'); } return; }
+      if (t.t === 'f') { t.c = lookMain(L); if (L.t === 'f') ['o', 'pt', 'ps', 'pd', 'pr', 'pc'].forEach(put); else { delete t.pt; delete t.pc; var fo = L.vs && L.vs.fc ? L.vs.fo : L.o; if (fo != null) t.o = fo; else delete t.o; } return; }
+      if (L.t === 's') {
+        var w = widthOf(L); put('c'); put('o');
+        if (vec) { if (L.vs) { t.vs = JSON.parse(JSON.stringify(L.vs)); delete t.cs; } else if (!t.sh) { delete t.vs; t.b = L.b; put('cs'); put('st'); } else if (t.vs) { delete t.vs.sg; delete t.vs.n; } }
+        else if (!L.vs) { t.b = L.b; put('cs'); }
+        t.s = Math.round(w / (BRUSH[t.b] || BRUSH.pen).size * 1000) / 1000; return;
+      }
+      if (vec && (t.sh || (t.vs && t.vs.fc))) { var vs = JSON.parse(JSON.stringify(t.vs || {})); vs.fc = lookMain(L); delete vs.fg; if (L.t === 'f' && L.o != null && L.o < 1) vs.fo = L.o; else delete vs.fo; t.vs = vs; } else t.c = lookMain(L); // a fill's or a text's look on a shape: its colour
+    }
+    function lookCopy() {
+      var it = sel && effItems()[0]; if (!it) return; if (o.look) o.look(lookOf(it)); lookStrip(true); setSel(null);
+    }
+    function lookPaste(items) {
+      var L = o.look && o.look(), any = []; if (!L) return false;
+      items.forEach(function (it) { if (lockedS(it)) return; var l = layerOf(it); if (l ? !editable(l) : !partPath(it)) return; var t = own(it); lookTo(t, L); if (t.cv && !vsOf(t) && t.b) { try { cvApply(t); } catch (e) {} } invalidate(t); relooked.add(t); any.push(t); });
+      if (!any.length) return false;
+      render(); commit(); if (sel) { refreshBox(); renderBar(sel.bm); } return true;
+    }
+    function lookStrip(on) {
+      lookOn = !!on && !!(o.look && o.look()); lookBar.classList.toggle('hidden', !lookOn); if (!lookOn) return;
+      var L = o.look(), fc = L.t === 's' && L.vs ? L.vs.fc : L.t === 'f' ? L.c : '', bg = fc && L.vs && grOk(L.vs.fg) ? grCss(L.vs.fg) : fc ? colorOf(fc) : 'none', line = L.t === 'f' || (L.vs && L.vs.n) ? 'none' : L.vs && grOk(L.vs.sg) ? L.vs.sg.s[0][1] : L.c;
+      lookBar.innerHTML = '<i style="background:' + bg + ';border:' + (line === 'none' || L.t === 'i' ? '0' : Math.max(1.5, Math.min(5, widthOf(L.t === 's' ? L : { s: 1 }) * 0.8)).toFixed(1) + 'px solid ' + colorOf(line)) + (L.fx && L.fx.s ? ';box-shadow:0 3px 6px ' + grRgba(effOf({ fx: L.fx }).s.c, 0.5) : '') + '"></i><span>Tap things to give them this look</span><button type="button">Done</button>';
+    }
+    function lookTap(p) {
+      var h = pickAt(p); if (!h) return; if (!h.it) { o.notice('Text boxes and paper keep their own look.'); return; }
+      if (sel) setSel(null); lookPaste([h.it]);
     }
     function barHtml(mode) {
       var g0 = sel.items.length ? sel.items[0].g : sel.boxes.length ? BX.groupOf(sel.boxes[0]) : null;
@@ -4875,6 +5268,8 @@
         var vsh = mode === 'vshape' && sel.items.length === 1 ? shOf(sel.items[0]) : mode === 'vshape' ? { k: 'many' } : null;
         h = '<div class="vrow">' + T(mode === 'vstyle' ? 'Stroke and fill' : mode === 'xf' ? 'Size and place' : (vsh || {}).k === 'many' ? 'Corners' : SHAPE_N[(vsh || {}).k] || 'Shape') + '</div>' +
           self.vecPanel(mode === 'vstyle' ? 'style' : mode === 'xf' ? 'xf' : 'shape', 'sel') + '<button type="button" data-act="back">Done</button>';
+      } else if (mode === 'fx') { // (3.87)
+        h = '<div class="vrow">' + T('Soft edge, shadow') + '</div>' + effPanel() + '<button type="button" data-act="back">Done</button>';
       } else if (mode === 'tpath') { // (3.69) text on a path
         var tps = sel.items.filter(tpOk), t0 = tps[0];
         var TB = function (a, label, on, tip) { return '<button type="button" class="mkt" data-act="' + a + '"' + (on != null ? ' aria-pressed="' + !!on + '"' : '') + (tip ? ' title="' + tip + '"' : '') + '>' + label + '</button>'; };
@@ -4922,6 +5317,7 @@
         // Symbols; the name shows when the pen hovers over one, or on a long press.
         var B = function (act, name, d) { return '<button type="button" class="ib" data-act="' + act + '" data-tip="' + name + '" aria-label="' + name + '"><svg viewBox="0 0 24 24" width="21" height="21" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">' + d + '</svg></button>'; };
         h = B('dup', 'Duplicate', '<rect x="8" y="8" width="12" height="12" rx="2"/><path d="M16 8V5a1 1 0 0 0-1-1H5a1 1 0 0 0-1 1v10a1 1 0 0 0 1 1h3"/>') +
+          (effItems().length ? B('lookcopy', 'Copy look (fill, line, shadow, soft edge)', BRUSHI + '<path d="M15.500 16h6M18.500 13v6" stroke-width="1.700"/>') + (o.look && o.look() ? B('lookpaste', 'Paste look', BRUSHI + '<path d="M15 17l2.200 2.200L21.500 15"/>') : '') : '') + // (3.87)
           B('del', 'Delete', '<path d="M4 7h16M10 11v6M14 11v6M6 7l1 13h10l1-13M9 7V4h6v3"/>') +
           (grouped ? B('ungroup', 'Break collective (back to separate things)', '<path d="M2 8V2h6M16 2h6v6M22 16v6h-6M8 22H2v-6"/><circle cx="8.5" cy="8.5" r="3"/><rect x="13" y="13" width="6" height="6" rx="1"/>') +
               B('cop', 'Collective opacity', '<circle cx="12" cy="12" r="9"/><path d="M12 3a9 9 0 0 1 0 18z" fill="currentColor"/>')
@@ -4929,6 +5325,7 @@
           (sel.items.length || count > 1 || !BX.isPaper(sel.boxes[0]) ? B('mkcard', 'Make a card (an artboard round what is picked; Nest shows it as a card)', '<path d="M7 3v18M17 3v18M3 7h18M3 17h18"/><path d="M12 9.5v5M9.500 12h5"/>') : '') + // (3.84)
           (inkSel ? B('color', sel.items.every(function (it) { return it.t === 'i'; }) ? 'Opacity' : 'Colour, opacity, line width', '<path d="M12 3s6 6.5 6 11a6 6 0 0 1-12 0c0-4.5 6-11 6-11z"/>') : '') +
           (sel.items.some(isVec) ? B('vstyle', 'Stroke and fill (width, ends, corners, dashes, width along the path, fill)', '<rect x="4" y="4" width="16" height="16" rx="3" fill="currentColor" fill-opacity=".25" stroke-width="3"/>') : '') + // (3.66)
+          (effItems().length ? B('fx', 'Soft edge and shadow', '<rect x="8" y="8" width="12.500" height="12.500" rx="2.500" fill="currentColor" fill-opacity=".35" stroke="none"/><rect x="3.500" y="3.500" width="12.500" height="12.500" rx="2"/>') : '') + // (3.87)
           (sel.items.length > 1 && rcItems().length ? B('vshape', 'Corners of the picked shapes', '<path d="M4 20V11a7 7 0 0 1 7-7h9"/>') : '') + // (3.85) one corner size for all of them
           (sel.items.length === 1 && !sel.boxes.length && shOf(sel.items[0]) ? B('vshape', SHAPE_N[shOf(sel.items[0]).k] + ' settings (corners, sides, points, arc)', '<path d="M12 3l2.6 5.6 6 .7-4.5 4.1 1.2 6L12 16.4 6.7 19.4l1.2-6L3.4 9.3l6-.7z"/>') : '') +
           B('xf', 'Size and place (exact X, Y, width, height, angle)', '<path d="M3 21V9M3 21h12"/><path d="M8 4h12v12H8z" stroke-dasharray="2.5 2"/><path d="M6 12l-3-3-3 3" transform="translate(3 0)"/>') +
@@ -5109,6 +5506,9 @@
       var b = e.target.closest('button'); if (!b || !sel) return;
       var act = b.dataset.act;
       if (b.dataset.anyc && o.pickColour) { var ak = b.dataset.anyc, ac = b.dataset.cur || ''; o.pickColour(b, { k: 'sel:' + ak, get: function () { return ac; }, set: function (c, done) { ac = c; self.vecSet(ak, c, 'sel', done ? 'change' : 'input'); } }); return; } // (3.79)
+      if ((b.dataset.gr || b.hasAttribute('data-gradd')) && o.gradTap) { o.gradTap(b, 'sel'); return; } // (3.87)
+      if (act === 'lookcopy') { lookCopy(); return; }
+      if (act === 'lookpaste') { lookPaste(sel.items.slice()); return; }
       if (b.dataset.vk) { self.vecSet(b.dataset.vk, b.dataset.vv, 'sel', 'change'); return; } // (3.66) Stroke and fill, Shape, Size and place
       if (act && act.indexOf('offj-') === 0) { offSt.j = act.slice(5); offKeep(); renderBar('offset'); offPreviewSoon(); return; } // (3.69)
       if (act === 'offmake') { offsetMake(); return; }
@@ -5201,7 +5601,7 @@
       if (act === 'zoom') { o.zoomTo(sel.box); return; }
       if (act === 'copylink') { o.copyLink(sel.box); return; }
       if (act === 'cropreset') { setCrop(own(sel.items[0]), [0, 0, 0, 0]); commit(); return renderBar('crop'); }
-      if (act === 'color' || act === 'crop' || act === 'layer' || act === 'cop' || act === 'arrange' || act === 'flip' || act === 'align' || act === 'bool' || act === 'newnote' || act === 'lock' || act === 'mask' || act === 'vstyle' || act === 'vshape' || act === 'xf') return renderBar(act);
+      if (act === 'fx' || act === 'color' || act === 'crop' || act === 'layer' || act === 'cop' || act === 'arrange' || act === 'flip' || act === 'align' || act === 'bool' || act === 'newnote' || act === 'lock' || act === 'mask' || act === 'vstyle' || act === 'vshape' || act === 'xf') return renderBar(act);
       if (act === 'offset') { renderBar('offset'); offPreviewSoon(); return; } // (3.69)
       if (act === 'tpath') return renderBar('tpath');
       if (act === 'svgout') { self.exportSvg('sel', o.noteTitle ? o.noteTitle() : 'Drawing'); return; }
@@ -5406,6 +5806,7 @@
         var c = JSON.parse(JSON.stringify(p.it)); if (p.l !== home) c.L = p.l.id; delete c.g; delete c.co; delete c.mi; delete c.mh; return c;
       }) };
       if (sameG && g0) shape.g = g0;
+      if (parts[0].it.fx) shape.fx = JSON.parse(JSON.stringify(parts[0].it.fx)); // (3.87) the bottom part's soft edge and shadow, round the whole
       parts.slice().reverse().forEach(function (p) { p.l.items.splice(p.l.items.indexOf(p.it), 1); });
       home.items.splice(Math.min(at, home.items.length), 0, shape);
       render(); commit(); setSel([shape], sel.boxes.slice()); renderBar('bool');
@@ -5439,7 +5840,7 @@
       var it = { id: uid('s'), t: 's', b: look.b, c: look.c, s: look.s, o: look.o, f: 1, th: 0, st: 0, cv: gc.cv, p: [], vs: look.vs };
       if (look.cs) it.cs = look.cs;
       var sp = spMake(gc.cv, gc.holes); if (sp) it.sp = sp;
-      var src = one || base;
+      var src = one || base; if (src.fx) it.fx = JSON.parse(JSON.stringify(src.fx)); // (3.87)
       if (src.mi) it.mi = src.mi; // stays inside the mask the bottom part was in
       var g0 = one ? one.g : parts[0].it.g; if (g0 && (one || parts.every(function (p) { return p.it.g === g0; }))) it.g = g0;
       cvApply(it);
@@ -5545,8 +5946,10 @@
         : layers.filter(function (l) { return l.vis && l.items.length; });
       var list = []; src.forEach(function (l) { list = list.concat(l.items); });
       var bb = unionBox(list); if (!bb) return null;
+      list.forEach(function (it) { if (!it.fx) return; var q = effBox(it), x1 = Math.max(bb.x + bb.w, q.x + q.w), y1 = Math.max(bb.y + bb.h, q.y + q.h); bb.x = Math.min(bb.x, q.x); bb.y = Math.min(bb.y, q.y); bb.w = x1 - bb.x; bb.h = y1 - bb.y; }); // (3.87)
       var m = 8, W = Math.ceil(bb.w + 2 * m), H = Math.ceil(bb.h + 2 * m);
-      var body = markup(src, 'qx-', (m - bb.x).toFixed(1), (m - bb.y).toFixed(1), false).replace(/ data-[a-z]+="[^"]*"/g, '');
+      EFFV = true; var body; try { body = markup(src, 'qx-', (m - bb.x).toFixed(1), (m - bb.y).toFixed(1), false); } finally { EFFV = false; }
+      body = body.replace(/ data-[a-z]+="[^"]*"/g, '');
       var cs = getComputedStyle(stage), vars = {};
       body = body.replace(/var\((--[\w-]+)\)/g, function (m0, n) { if (!(n in vars)) vars[n] = (cs.getPropertyValue(n) || '').trim() || '#000000'; return vars[n]; });
       return '<?xml version="1.0" encoding="UTF-8"?>\n<svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink" width="' + W + '" height="' + H + '" viewBox="0 0 ' + W + ' ' + H + '">' + body + '</svg>\n';
@@ -6072,6 +6475,7 @@
         else { it.p = src.p.map(function (q) { var m = map(q); var o2 = [m[0], m[1], q[2]]; if (q[3] != null) o2.push(q[3]); return o2; }); if (d.kind === 'scale') it.s = src.s * s; }
         if (it.t === 's' && src.vs && d.kind !== 'move') grFollow(it, src, map); // (3.69) a linear gradient turns and mirrors with it
         if (it.t === 'x' && tpOk(src)) { var tk = JSON.parse(JSON.stringify(src.tp.k)); xf(tk, src.tp.k); it.tp = Object.assign({}, src.tp, { k: tk }); } // (3.69) its path goes along
+        if (src.fx && d.kind === 'scale') it.fx = effScale(src.fx, s); // (3.87) a soft edge and a shadow grow with it
         invalidate(it);
       };
       sel.items.forEach(function (it, i) { xf(it, d.orig[i]); });
@@ -6178,7 +6582,12 @@
         if (mirBarOn) { mirBarOn = false; mirPlace(); }
       }
       if (tool === 'guide') { // a guide: move it, turn it with its knob, size it with its corner
-        var gh = G && (G.hit(p, 18 / Z()) || G.mirrorHit(p, 1 / Z(), true)); if (!gh) return false;
+        var gh = G && (G.hit(p, 18 / Z()) || G.mirrorHit(p, 1 / Z(), true));
+        if (!gh) { // (3.87) a guide line: a tap picks it, a drag moves it
+          var gi = glSel && glGet(glSel), gf = gi && glFoot(gi), ga = gf && Math.hypot(p[0] - gf[0], p[1] - gf[1]) < 24 / Z() ? glSel : glAt(p);
+          if (!ga) { if (glSel) { glSel = null; drawUi(); } return false; }
+          glSel = ga; var gg = glGet(ga); drag = { gline: ga, start: p, sx: ev && ev.clientX, sy: ev && ev.clientY }; if (!gg.l) drag.go = { id: ga, a: gg.a, z: glZero(), far: false, off: false, at: p, d0: gg.p - (gg.a === 'x' ? p[0] : p[1]) }; drawUi(); return true;
+        }
         drag = { guide: gh }; drawUi(); return true;
       }
       if (tool === 'lasso') {
@@ -6187,6 +6596,7 @@
           var abh = abHandleAt(p); if (abh) { var aa0 = abR(abGet(abSel)); drag = { abSize: abSel, h: abh, a0: { x: aa0.x, y: aa0.y, w: aa0.w, h: aa0.h }, start: p, cur: null }; return true; }
           abSel = null; drawUi();
         }
+        var fxa = effAt(p); if (fxa) { effStart(fxa, p); return true; } // (3.87) the shadow's handles
         var rch = rcAt(p); if (rch) { rcStart(rch, p); return true; } // (3.85) a corner dot
         var hnd = handleAt(p);
         // Tap (3.21.1): a quick tap picks just that thing (or, on empty space, picks nothing); tap and hold adds it to
@@ -6284,6 +6694,11 @@
       if (drag.vec) { if (drag.vec === 'shape' && ev) { drag.shift = !!ev.shiftKey; drag.alt = !!ev.altKey; } vectorMove(p); return; }
       if (drag.guide) { G.drag(drag.guide, p); drawUi(); return; }
       if (drag.rc) { rcMove(p); return; }
+      if (drag.fxh) { effMove(p); return; }
+      if (drag.gline) { // (3.87)
+        if (!drag.go || (!glDrag && Math.hypot(p[0] - drag.start[0], p[1] - drag.start[1]) < 4 / Z())) return;
+        glDrag = drag.go; glDrag.at = p; var dq = glDrag.d0; glMove(glDrag.a === 'x' ? [p[0] + dq, p[1]] : [p[0], p[1] + dq], ev && ev.clientX, ev && ev.clientY); return;
+      }
       if (drag.crop) { moveCrop(p); return; }
       if (drag.kind) { if (Math.hypot(p[0] - drag.start[0], p[1] - drag.start[1]) > 6 / Z()) { drag.far = true; clearTimeout(drag.holdT); } if (drag.far) applyTransform(p); return; }
       if (drag.pick) { if (Math.hypot(p[0] - drag.pick[0], p[1] - drag.pick[1]) > 6 / Z()) { drag.far = true; clearTimeout(drag.holdT); } return; }
@@ -6436,11 +6851,17 @@
       if (d.vec) { vectorUp(d, p); return; }
       if (d.guide) { G.end(); drawUi(); return; }
       if (d.rc) { rcEnd(d); return; }
+      if (d.fxh) { effEnd(d); return; }
+      if (d.gline) { glEnd(); drawUi(); return; } // (3.87)
       if (d.lock) { G.highlight(null); drawUi(); }
       if (d.hold) clearTimeout(d.hold.t);
       if (d.fhold) clearTimeout(d.fhold.t);
       clearTimeout(d.holdT);
       if (d.held) return; // tap and hold: already added or taken away
+      if (lookOn && tool === 'lasso' && !d.far) { // (3.87) Copy look: a tap gives the thing the look
+        var lq = d.pick || (d.kind === 'move' ? d.start : null) || (d.lasso && !d.fillShape && d.lasso.every(function (q) { return Math.hypot(q[0] - d.lasso[0][0], q[1] - d.lasso[0][1]) < 7 / Z(); }) ? d.lasso[0] : null);
+        if (lq) { drawUi(); lookTap(lq); return; }
+      }
       if (d.crop) { if (d.far) { refreshBox(); commit(); } drawUi(); return; }
       if (d.kind && !d.far && (opt.lasso.how === 'tap' || opt.lasso.how === 'both') && d.kind === 'move') { if (d.held) return; tapPick(d.start); return; } // a quick tap: just that
       if (d.kind === 'move' && !d.far && (opt.lasso.op || 'new') !== 'new') { var th = pickAt(d.start); if (th) combineSel({ items: sel ? sel.items.slice() : [], boxes: sel ? sel.boxes.slice() : [] }, th.it ? [th.it] : [], th.box ? [th.box] : []); return; } // (3.83.1) Adds / Takes away: a tap inside the dashed box adds (or takes away) the thing there, as outside it
@@ -6508,6 +6929,8 @@
       if (drag && drag.abMove) { abMoveCancel(drag); drag = null; drawUi(); return; }
       if (drag && (drag.abPend || drag.abSize || drag.abNew)) { drag = null; drawUi(); return; }
       if (drag && drag.rc) { var dr = drag; drag = null; rcEnd(dr); return; }
+      if (drag && drag.gline) { drag = null; glEnd(); drawUi(); return; }
+      if (drag && drag.fxh) { var dx9 = drag; drag = null; effEnd(dx9); return; }
       if (drag && drag.curve) { var dc = drag; drag = null; flushPatch(); if (dc.curve === 'pt' && dc.far) commit(); drawUi(); return; }
       if (drag && drag.stroke) { cancelAnimationFrame(liveRaf); liveRaf = 0; clearLive(); dropLiveSvg(drag); }
       if (drag && (drag.kind || drag.crop || drag.nudge || drag.erase) && drag.any !== false) { drag = null; cursor = null; flushPatch(); commit(); return; }
@@ -6605,7 +7028,7 @@
     // least. Masks, clipping artboards and clipping layers count. st.miss: pictures that are not loaded yet.
     self.mapPaint = function (ctx, m, R, st) {
       var k = Math.hypot(m[0], m[1]), x1 = R.x + R.w, y1 = R.y + R.h, ids = null, css = getComputedStyle(svg), cv1 = null, cv2 = null;
-      var v = function (n, d) { return css.getPropertyValue(n).trim() || d; }, inkC = v('--ink', '#202124'), surf = v('--surface', '#fff'), rule = v('--rule', '#ccc');
+      var v = function (n, d) { return css.getPropertyValue(n).trim() || d; }, inkC = v('--ink', '#202124'), ink0 = inkC, surf = v('--surface', '#fff'), rule = v('--rule', '#ccc');
       var solid = function (c) { return c && c !== 'ink' ? c : inkC; };
       function shapeOf(id) { if (!ids) { ids = {}; layers.forEach(function (l) { l.items.forEach(function (it) { if (it.mh || CLIPSH[it.id]) ids[it.id] = it; }); }); } return ids[id]; }
       function clipTo(c, it) {
@@ -6619,7 +7042,8 @@
         if (label && 16 * k > 4) { c.fillStyle = inkC; c.font = '16px sans-serif'; c.fillText(label, 14, Math.min(30, it.h / 2 + 6), Math.max(10, it.w - 20)); }
       }
       function one(c, it, al) {
-        var a = (it.o == null ? 1 : it.o) * (it.co || 1) * al, i;
+        var a = (it.o == null ? 1 : it.o) * (it.co || 1) * al, i, ef = it.fx && effOf(it);
+        if (ef) { if (effPic(it, ef)) { if (effCanvas(c, it, al)) return; } else if ('filter' in c) c.filter = (ef.e ? 'blur(' + (ef.e * k).toFixed(2) + 'px) ' : '') + (ef.s ? 'drop-shadow(' + (ef.s.x * k).toFixed(2) + 'px ' + (ef.s.y * k).toFixed(2) + 'px ' + (ef.s.b * k).toFixed(2) + 'px ' + grRgba(ef.s.c, ef.s.o) + ')' : ''); } // (3.87)
         c.globalAlpha = a;
         if (it.t === 'i') {
           c.translate(it.x, it.y); if (it.r) c.rotate(it.r);
@@ -6665,14 +7089,16 @@
       }
       function item(c, it, al, lb) {
         if (it.mh && CLIPSH[it.id] || st.only && !st.only.has(it)) return; // (3.84) only: the picture on a Lineage card
-        var b = itemBox(it); if (!b || b.x > x1 || b.y > y1 || b.x + b.w < R.x || b.y + b.h < R.y) return;
+        var b = it.fx ? effBox(it) : itemBox(it); if (!b || b.x > x1 || b.y > y1 || b.x + b.w < R.x || b.y + b.h < R.y) return;
+        inkC = inkOwn(it) ? INKD : ink0; // (3.87)
         c.save(); c.setTransform(m[0], m[1], m[2], m[3], m[4], m[5]);
         try { if (it.mi || it.ab) clipTo(c, it); if (lb) c.globalCompositeOperation = lb; one(c, it, al); } catch (e) {}
         c.restore();
       }
-      var li = 0, i = 0;
+      var li = 0, i = 0, bgs = !st.only;
       return function (ms) {
         var t0 = performance.now(), n = 0;
+        if (bgs) { bgs = false; ctx.save(); ctx.setTransform(m[0], m[1], m[2], m[3], m[4], m[5]); abBgList(layers).forEach(function (a) { ctx.fillStyle = grOk(a.bg) ? grCanvas(ctx, bgBox(a), a.bg, solid) || '#fff' : solid(a.bg); ctx.fillRect(a.x, a.y, a.w, a.h); }); ctx.restore(); } // (3.87)
         for (; li < layers.length; li++, i = 0) {
           var l = layers[li]; if (!l || !l.vis) continue;
           var op = l.op == null ? 1 : l.op, lb = l.blend && l.blend !== 'normal' ? l.blend : '';
@@ -6691,7 +7117,7 @@
     self.setTool = function (t) {
       if (t !== 'text') finishText(); if (t !== 'curve' && t !== 'vector' && cedit) curveEnd(); if (t !== 'vector' && vedit) vEnd(); if (t === 'curve' && tool === 'vector' && cedit && (cedit.picks || []).length > 1) cedit.picks = []; // (3.67) the Vector tool edits curves too
       if (t === 'nudge' && tool !== 'nudge') { nudgeSel = null; if (sel && sel.items.length) { nudgeSel = {}; sel.items.forEach(function (it) { nudgeSel[it.id] = 1; }); } }
-      tool = t; if (t !== 'lasso') setSel(null); if (t !== 'artboard' && t !== 'lasso') abSel = null; cursor = null; drawUi();
+      tool = t; if (t !== 'lasso') { setSel(null); if (lookOn) lookStrip(false); } if (t !== 'artboard' && t !== 'lasso') abSel = null; if (t !== 'artboard') abNext = null; cursor = null; drawUi();
     };
     self.tool = function () { return tool; };
     // Guides (3.24): put one on the page (or take it away), ask which are there, clear them all.
@@ -6699,7 +7125,7 @@
     self.guideHas = function (k) { return !!G && G.has(k); };
     self.guideKinds = function () { return G ? G.kinds().map(function (k) { return [k, G.label(k)]; }) : []; };
     self.guideDirKinds = function () { return G && G.dirKinds ? G.dirKinds().map(function (k) { return [k, G.label(k)]; }) : []; };
-    self.guideClear = function () { if (G) { G.clear(); drawUi(); } };
+    self.guideClear = function () { var L = glList(), keep = L.filter(function (g) { return g.l; }); if (keep.length < L.length) { glPut(keep); glSel = null; commit(); } if (G) G.clear(); drawUi(); }; // (3.87) guide lines too, but the locked ones
     self.opts = function (k, v) {
       // A setting the app has taken away (no home-made tip any more: plain) goes here too; before 3.18 it stayed.
       if (v) { Object.keys(opt[k]).forEach(function (key) { if (!(key in v)) delete opt[k][key]; }); Object.assign(opt[k], v); }
@@ -6813,7 +7239,7 @@
       if (any) { soon(); if (sel) { refreshBox(); drawUi(); } }
     }
     if (document.fonts && document.fonts.addEventListener) document.fonts.addEventListener('loadingdone', onFonts);
-    self.destroy = function () { clearTimeout(movT); if (o.shelves) o.shelves.off(); abHostEl.remove(); abBar.remove(); mirBar.remove(); nodeBar.remove(); var li = inkLive.indexOf(ownedNow); if (li > -1) inkLive.splice(li, 1); if (document.fonts && document.fonts.removeEventListener) document.fonts.removeEventListener('loadingdone', onFonts); };
+    self.destroy = function () { clearTimeout(movT); if (o.shelves) o.shelves.off(); abHostEl.remove(); abBar.remove(); abBgEl.remove(); glBar.remove(); if (rulEl) rulEl.forEach(function (c) { c.remove(); }); mirBar.remove(); lookBar.remove(); nodeBar.remove(); var li = inkLive.indexOf(ownedNow); if (li > -1) inkLive.splice(li, 1); if (document.fonts && document.fonts.removeEventListener) document.fonts.removeEventListener('loadingdone', onFonts); };
     self.bounds = function () {
       var all = []; layers.forEach(function (l) { all = all.concat(l.items); });
       var b = unionBox(all), r = b ? { r: b.x + b.w, b: b.y + b.h } : { r: 0, b: 0 };
@@ -6978,6 +7404,6 @@
     return { layers: lmap, groups: gmap };
   }
   function boundsOf(layers) { var all = []; layers.forEach(function (l) { all = all.concat(l.items); }); return unionBox(all); }
-  window.QNInk = { warm: function (it) { if (it.t === 'b') it.k.forEach(window.QNInk.warm); else itemD(it); }, inkText: inkText, inkPieces: inkPieces, recognize: recognize, pictureAuto: pictureAuto, Engine: Engine, addDefs: addDefs, defs: DEFS, itemSvg: function (it) { return itemSvg(it); }, patternDef: patternDef, widthOf: widthOf, shiftAll: shiftAll, freshIds: freshIds, boundsOf: boundsOf, svgFor: function (layers, prefix, dx, dy, plain) { return markup(layers, prefix, dx, dy, plain); }, normalize: normalize, hasInk: hasInk, toJSON: toJSON, thumb: thumb, BRUSH: BRUSH, BLENDS: BLENDS, newLayer: newLayer,
+  window.QNInk = { grCss: grCss, grOk: grOk, bgCss: bgCss, warm: function (it) { if (it.t === 'b') it.k.forEach(window.QNInk.warm); else itemD(it); }, inkText: inkText, inkPieces: inkPieces, recognize: recognize, pictureAuto: pictureAuto, Engine: Engine, addDefs: addDefs, defs: DEFS, itemSvg: function (it) { return itemSvg(it); }, patternDef: patternDef, widthOf: widthOf, shiftAll: shiftAll, freshIds: freshIds, boundsOf: boundsOf, svgFor: function (layers, prefix, dx, dy, plain) { return markup(layers, prefix, dx, dy, plain); }, normalize: normalize, hasInk: hasInk, toJSON: toJSON, thumb: thumb, BRUSH: BRUSH, BLENDS: BLENDS, newLayer: newLayer,
     _test: { slice: slice, pullHold: pullHold, pullSolid: pullSolid, pullTo: pullTo, pullW: pullW, smooth: smooth, wRel: wRel, wTake: wTake, widthRub: widthRub, widthShape: widthShape, outline: outline, floodOutline: floodOutline, trace: trace, hits: hits, inPoly: inPoly } };
 })();

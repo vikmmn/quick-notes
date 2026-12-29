@@ -134,6 +134,9 @@
     // (3.52, #145) Artboards (kept on a layer as _ab) one by one by id: added, moved, resized, renamed or deleted on either side
     // stays; one changed on both sides takes each field from the side that changed it (both changed the same field: the newer).
     if (a._ab || b._ab || (o && o._ab)) { var ab = mergeById(o && o._ab, a._ab, b._ab, function (oa, aa, ba) { return mergeFields(oa, aa, ba, ctx); }, ctx); if (ab.length) r._ab = ab; }
+    // (3.87) Guide lines (gl, among the drawing's other keys) one by one by id too: a line added on one side and one moved on the other both stay.
+    var gl = function (x) { return x && x._xt && Array.isArray(x._xt.gl) ? x._xt.gl : null; };
+    if (gl(a) || gl(b)) { var gs = mergeById(gl(o) || [], gl(a) || [], gl(b) || [], function (oa, aa, ba) { return mergeFields(oa, aa, ba, ctx); }, ctx); r._xt = Object.assign({}, r._xt); if (gs.length) r._xt.gl = gs; else delete r._xt.gl; if (!Object.keys(r._xt).length) delete r._xt; }
     return r;
   }
   function mergeSet(o, a, b) { // labels: what each side added or removed

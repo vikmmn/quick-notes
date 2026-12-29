@@ -205,7 +205,7 @@
       fingerScrolls: function () { return !fingerDraws(); },
       labelNow: function () { return !!(hooks.paperOn && hooks.paperOn()); }, // (3.77, #264) the Paper tool is in use (it works on the page as Text)
       labelDown: function (ev, a) { if (tool !== 'link' || !a) return false; linkStart(ev, a.tb || a.id); return true; }, // (3.63, #238) Connect from an artboard's name label
-      artboard: function (k, a) { if (k === 'export') self.exportArtboard(a.id); else if (hooks.artboard) hooks.artboard(k, a); },
+      artboard: function (k, a, b) { if (k === 'export') self.exportArtboard(a.id); else { if (k === 'made') self.goArtboard(a.id); if (hooks.artboard) hooks.artboard(k, a, b); } },
       changed: function () { changed('ink'); },
       notice: function (t) { if (hooks.notice) hooks.notice(t); },
       textLook: function (t) { if (hooks.textLook) hooks.textLook(t); },
@@ -217,6 +217,7 @@
       toTool: function (t) { if (hooks.autoTool) hooks.autoTool(t); else self.setTool(t); },
       toNewNote: hooks.toNewNote ? function (d, move) { return hooks.toNewNote(d, move); } : null,
       copyLink: hooks.copyLink ? function (b) { return hooks.copyLink(b); } : null,
+      gradRow: hooks.gradRow ? function (g) { return hooks.gradRow(g); } : null, gradTap: hooks.gradTap ? function (b, w) { hooks.gradTap(b, w); } : null, look: hooks.look ? function (L) { return hooks.look(L); } : null, // (3.87) gradients that are kept; the look copied
       pickColour: hooks.pickColour ? function (btn, T) { hooks.pickColour(btn, T); } : null, // (3.79) the Colours card for a path's stroke or fill
       shelves: hooks.shelves || null, // (3.80) the selection bar as shelves
       newPattern: hooks.newPattern ? function () { hooks.newPattern(); } : null,
@@ -245,7 +246,7 @@
       if (!b || a.boxes !== b.boxes || a.links !== b.links || a.ink.length !== b.ink.length) return false;
       for (var i = 0; i < a.ink.length; i++) {
         var x = a.ink[i], y = b.ink[i];
-        if (x.id !== y.id || x.name !== y.name || x.gid !== y.gid || x.gname !== y.gname || x.vis !== y.vis || x.lock !== y.lock || x.op !== y.op || x.blend !== y.blend || x.clip !== y.clip || x._ab !== y._ab || x.items.length !== y.items.length) return false; // (3.52) _ab: artboards (a new list on each change)
+        if (x.id !== y.id || x.name !== y.name || x.gid !== y.gid || x.gname !== y.gname || x.vis !== y.vis || x.lock !== y.lock || x.op !== y.op || x.blend !== y.blend || x.clip !== y.clip || x._ab !== y._ab || x._xt !== y._xt || x.items.length !== y.items.length) return false; // (3.52) _ab: artboards (a new list on each change)
         for (var j = 0; j < x.items.length; j++) if (x.items[j] !== y.items[j]) return false;
       }
       return true;
@@ -489,6 +490,7 @@
         list: function () { return boxes.map(function (b) { return { id: b.id, l: b.l || null, z: b.z, zp: zPos[b.id], zt: zTie[b.id], ab: b.ab || null, g: b.g || null }; }); },
         // (3.63, #238) Paper on the page (each is an artboard with a paper look), and which artboard a text box belongs to.
         papers: function () { return boxes.filter(function (b) { return b.st; }).map(function (b) { var e = editors[b.id]; return { id: b.id, x: b.x, y: b.y, w: b.w || (e ? e.el.offsetWidth : PAPER[b.st].w), h: b.h || PAPER[b.st].h, st: b.st, sc: b.sc || '' }; }); },
+        dark: function (ids) { boxes.forEach(function (b) { var e = editors[b.id]; if (e) e.el.classList.toggle('on-bg', ids.indexOf(b.id) > -1); }); }, // (3.87) on an artboard with its own background: dark ink in the grey look too
         setAb: function (id, ab) { var b = byId(id); if (!b) return; if (ab && !b.st) b.ab = ab; else delete b.ab; },
         // (3.63, #239) Turning a text box (paper stays straight: it is an artboard).
         turn: function (id, r) { var b = byId(id), e = editors[id]; if (!b || b.st) return; r = Math.atan2(Math.sin(r), Math.cos(r)); if (Math.abs(r) < 0.002) delete b.r; else b.r = Math.round(r * 1000) / 1000; if (e) e.el.style.transform = b.r ? 'rotate(' + b.r + 'rad)' : ''; },
@@ -1897,7 +1899,7 @@
     function lnPic(n, w, h, region) {
       var box = region || eng.linBounds(n.pic); if (!box || !n.pic.length && !region) return null;
       var s = Math.min(w / Math.max(1, box.w), h / Math.max(1, box.h), region ? 3 : 1.6), pw = Math.max(2, Math.ceil(box.w * s)), ph = Math.max(2, Math.ceil(box.h * s)), key = n.id + (region ? '|r' : '') + '|' + pw + 'x' + ph;
-      var c0 = getComputedStyle(LN.el).getPropertyValue('--ink').trim(), old = lnPics[key];
+      var c0 = getComputedStyle(LN.el).getPropertyValue('--ink').trim() + eng.artboards().map(function (a) { return a.bg ? a.id + JSON.stringify(a.bg) : ''; }).join(''), old = lnPics[key];
       if (old && !old.cv.isConnected && old.ink === c0 && old.n === n.pic.length && old.bx === [box.x, box.y].join() && n.pic.every(function (it, i) { return old.items[i] === it; })) return old.cv;
       var cv = document.createElement('canvas'), d = Math.min(2, window.devicePixelRatio || 1), k = s * d, st = { only: new Set(n.pic) };
       cv.width = Math.ceil(pw * d); cv.height = Math.ceil(ph * d); cv.style.width = pw + 'px'; cv.style.height = ph + 'px'; cv.className = 'lin-cv';
@@ -1927,7 +1929,8 @@
         [].forEach.call(c.querySelectorAll('.grip, .resize, .au-play'), function (x) { x.remove(); }); var pm = c.querySelector('.ProseMirror'); if (pm) lnClean(pm);
         c.removeAttribute('data-id'); c.classList.remove('selected', 'focused'); c.style.zIndex = ''; c.style.left = (q.r.x - R.x) + 'px'; c.style.top = (q.r.y - R.y) + 'px'; c.style.width = q.r.w + 'px'; p.appendChild(c);
       }
-      abs.forEach(function (q) { if (q.tb) { if (q.b) put(q); return; } var f = el('div', 'lin-fr', p); f.style.cssText = 'left:' + (q.r.x - R.x) + 'px;top:' + (q.r.y - R.y) + 'px;width:' + q.r.w + 'px;height:' + q.r.h + 'px'; f.dataset.nm = q.nm; });
+      var bgs = {}; eng.artboards().forEach(function (a) { if (a.bg) bgs[a.id] = window.QNInk.bgCss(a.bg); }); if (bgs[n.id]) d.style.background = bgs[n.id]; // (3.87)
+      abs.forEach(function (q) { if (q.tb) { if (q.b) put(q); return; } var f = el('div', 'lin-fr', p); f.style.cssText = 'left:' + (q.r.x - R.x) + 'px;top:' + (q.r.y - R.y) + 'px;width:' + q.r.w + 'px;height:' + q.r.h + 'px' + (bgs[q.id] ? ';background:' + bgs[q.id] : ''); f.dataset.nm = q.nm; });
       var cv = n.pic.length && lnPic(n, R.w * s, R.h * s, R); if (cv) { cv.classList.add('over'); d.appendChild(cv); }
       if (txt.length) { var p2 = p; p = el('div', 'lin-pg', d); p.style.cssText = p2.style.cssText; txt.forEach(put); }
       return d;
@@ -1946,7 +1949,7 @@
       if (n.b) c.appendChild(lnWords(n));
       if (nt) { if (nt.html) { var nq = el('div', 'lin-note' + (nt.words ? ' ed' : ''), c); nq.innerHTML = nt.html; } }
       else if (o.slide && n.k === 'ab') { el('div', 'lin-pic', c).appendChild(lnPage(n, o.w, o.h)); }
-      else if (n.pic.length) { var pics = n.k === 'item' ? n.pic : n.pic.filter(function (it) { return !/^qn:/.test(it.src || ''); }), pc = pics.length && lnPic(pics.length === n.pic.length ? n : { id: n.id + '|n', pic: pics }, o.slide ? o.w : Math.min(o.w || 260, 300), o.slide ? o.h : n.k === 'item' ? 190 : 120); if (pc) el('div', 'lin-pic', c).appendChild(pc); }
+      else if (n.pic.length) { var pics = n.k === 'item' ? n.pic : n.pic.filter(function (it) { return !/^qn:/.test(it.src || ''); }), pc = pics.length && lnPic(pics.length === n.pic.length ? n : { id: n.id + '|n', pic: pics }, o.slide ? o.w : Math.min(o.w || 260, 300), o.slide ? o.h : n.k === 'item' ? 190 : 120); if (pc && n.k === 'ab') { var abg = eng.artboards().filter(function (a) { return a.id === n.id; })[0]; pc.style.background = abg && abg.bg ? window.QNInk.bgCss(abg.bg) : ''; } if (pc) el('div', 'lin-pic', c).appendChild(pc); }
       var ft = '', cnt = lnCount(id), also = T.ups[id].filter(function (u) { return u.id !== lnPar(path); });
       if (rel.how) ft += '<span class="lin-mk">' + lnSvg(LNI[rel.how], 15) + (rel.how === 'in' ? 'Inside' : 'Linked') + '</span>';
       if (LN.fresh === id) ft += '<span class="lin-mk new">New</span>';
@@ -2891,6 +2894,7 @@
         var ch = abS.filter(function (a, n) { return a !== abP[n]; })[0], was = abP.filter(function (a) { return ch && a.id === ch.id; })[0];
         if (ch && was && ch.n !== was.n) return 'Artboard renamed';
         if (ch && was && (ch.w !== was.w || ch.h !== was.h)) return 'Artboard resized';
+        if (ch && was && JSON.stringify(ch.bg) !== JSON.stringify(was.bg)) return 'Artboard background'; // (3.87)
         return 'Artboard moved';
       }
       var before = new Set(), after = new Set(), add = [], del = [], same = 0;
@@ -2906,6 +2910,7 @@
           if (tool === 'curve') return 'Curve edited';
           if (tool === 'vector') return 'Path edited';
           var o = ids[mod[0].id], m = mod[0];
+          if (JSON.stringify(m.fx) !== JSON.stringify(o.fx) && m.c === o.c) return 'Soft edge, shadow'; // (3.87)
           if (m.c !== o.c) return 'Colour';
           if (m.o !== o.o) return 'Opacity';
           if (m.t === 'x' && m.txt !== o.txt) return 'Text art edited';
@@ -2917,6 +2922,7 @@
         if (add.some(function (it) { return it.t === 'b'; })) return 'Shapes combined';
         return add.length === 1 && del.length > 1 ? 'Joined' : 'Change';
       }
+      for (var gi = 0; gi < s.ink.length; gi++) if (JSON.stringify((s.ink[gi]._xt || {}).gl) !== JSON.stringify((p.ink[gi]._xt || {}).gl)) return 'Guide lines'; // (3.87)
       if (s.links !== p.links) return 'Connector';
       if (s.boxes !== p.boxes) {
         var A = JSON.parse(s.boxes), B = JSON.parse(p.boxes);
