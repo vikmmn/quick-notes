@@ -802,7 +802,10 @@ try { (function () { var p = JSON.parse(localStorage.getItem('qn-pen') || '{}'),
   body.view-only :is(#topChrome, #tools, .tlx, #menuFab, #viewCtl, #viewMenu, #tabList, #toolQuick, #penQuick, #fmtBar, #layersPanel, #histPanel, #noteMenu, #pop, #pickBar, #collectBar, #importBar, #conflict, .shelf, .shpop, .pal-pop, .tl-wheel, .tl-puck, .tl-corner, .tl-radial, .tl-wspop, .tl-colpop, .inkbar, .pkbar, .selbar, .linkbar, .qn-modebtn, .qn-scrollbtn, .qn-linpill, .lin, .lin-menu, .qn-map, .ink-ui, .mirbar, .lookbar, .abcard, .qn-ruler, .glbar, .txt-menu, .inktip),
   body.view-only :is(#topChrome, #tools, .tlx, #viewCtl, #fmtBar, #layersPanel, #histPanel, .shelf, .qn-map) * { visibility: hidden !important; pointer-events: none !important; }
   body.view-only #noteHead :is(input, button, a) { pointer-events: none; }
-  #voExit { position: fixed; z-index: 34; left: 50%; transform: translateX(-50%); bottom: calc(22px + env(safe-area-inset-bottom)); display: flex; align-items: center; gap: 8px; min-height: 46px; padding: 0 18px 0 14px; border: 0; border-radius: 23px; background: #26272c; color: #fff; font-size: 15px; font-weight: 600; white-space: nowrap; box-shadow: 0 4px 16px rgba(0,0,0,.3), 0 0 0 1px rgba(255,255,255,.14); }
+  /* (3.87.1, #298) in the app's own colours, in a top corner: the right one, or the left one after dragging it there */
+  #voExit { position: fixed; z-index: 34; right: calc(12px + env(safe-area-inset-right)); top: calc(12px + env(safe-area-inset-top)); display: flex; align-items: center; gap: 7px; min-height: 44px; padding: 0 16px 0 12px; border: 1px solid var(--rule); border-radius: 22px; background: var(--surface); color: var(--ink); font-size: 15px; font-weight: 600; white-space: nowrap; box-shadow: 0 3px 12px rgba(0,0,0,.18); touch-action: none; user-select: none; -webkit-user-select: none; }
+  #voExit.l { right: auto; left: calc(12px + env(safe-area-inset-left)); }
+  #voExit svg { color: var(--accent); }
   #voExit.hidden { display: none; }
   .tabbar .tab { flex: none; display: inline-flex; align-items: center; gap: 8px; max-width: 190px; min-height: 32px; padding: 4px 6px 4px 12px; border-radius: 10px; background: var(--field); color: var(--ink); font-size: 13px; border: 1px solid transparent; }
   .tabbar .tab span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
@@ -852,7 +855,7 @@ try { (function () { var p = JSON.parse(localStorage.getItem('qn-pen') || '{}'),
   .qn-map .mp-head button { flex: none; width: 44px; height: 44px; min-height: 0; min-width: 0; padding: 0; margin: 0; border: 0; border-radius: 12px; background: transparent; color: var(--ink); display: grid; place-items: center; box-shadow: none; } .qn-map .mp-head button.hidden { display: none; }
   .qn-map .mp-view { position: relative; flex: 1; min-height: 0; overflow: hidden; background: var(--paper); touch-action: none; cursor: pointer; }
   .qn-map .mp-pic { position: absolute; left: 0; top: 0; transform-origin: 0 0; will-change: transform; pointer-events: none; max-width: none; }
-  .qn-map .mp-frame { position: absolute; left: 0; top: 0; box-sizing: border-box; border: 2.5px solid var(--accent); border-radius: 6px; background: color-mix(in srgb, var(--accent) 11%, transparent); will-change: transform; pointer-events: none; } .qn-map .mp-frame.big { background: none; }
+  .qn-map .mp-frame { position: absolute; left: 0; top: 0; box-sizing: border-box; border: 2.5px solid var(--accent); border-radius: 6px; background: color-mix(in srgb, var(--accent) 11%, transparent); will-change: transform; pointer-events: none; } .qn-map .mp-frame.big { background: none; } .qn-map .mp-frame.nest { border-width: 3.5px; background: color-mix(in srgb, var(--accent) 16%, transparent); box-shadow: 0 0 0 2px var(--ink), 0 0 12px rgba(0,0,0,.4); }
   .qn-map .mp-row { flex: none; display: flex; gap: 8px; align-items: center; height: 60px; padding: 0 12px; overflow-x: auto; scrollbar-width: none; border-top: 1px solid var(--rule); touch-action: pan-x; } .qn-map .mp-row.hidden { display: none; }
   .qn-map .mp-row button { flex: none; height: 44px; min-height: 0; max-width: 220px; padding: 0 14px; margin: 0; border: 1px solid var(--rule); border-radius: 22px; background: var(--surface); color: var(--ink); font: 600 14px var(--font); overflow: hidden; white-space: nowrap; text-overflow: ellipsis; } .qn-map .mp-row button.ab { color: var(--accent); }
   .qn-map-shield { position: fixed; inset: 0; z-index: 45; touch-action: none; }
@@ -1558,7 +1561,7 @@ try { (function () { var p = JSON.parse(localStorage.getItem('qn-pen') || '{}'),
     <button id="zoomBtn" type="button" aria-label="Zoom and view" aria-expanded="false">100%</button>
   </div>
   <div id="tabList" class="hidden" role="dialog" aria-label="Open notes"></div>
-  <button id="voExit" class="hidden" type="button"><svg viewBox="0 0 24 24" width="19" height="19" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18"/></svg>Exit view only</button>
+  <button id="voExit" class="hidden" type="button" aria-label="Exit view only" title="Exit view only. Drag it to the other corner if it is in the way"><svg viewBox="0 0 24 24" width="19" height="19" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18"/></svg>Exit view</button>
   <div id="viewMenu" class="hidden" role="menu">
     <div class="zrow"><button type="button" data-v="zoomOut" aria-label="Zoom out">−</button><span id="zoomVal" class="zval" aria-live="off">100%</span><button type="button" data-v="zoomIn" aria-label="Zoom in">+</button></div>
     <button type="button" data-v="actual">Back to 100%</button>
