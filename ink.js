@@ -3404,7 +3404,7 @@
     self.artboards = function () { return abList().map(function (a) { var r = abR(a); return { id: a.id, n: abNm(a), x: r.x, y: r.y, w: r.w, h: r.h, paper: a.st || '', named: !!a.n }; }); };
     self.abSelect = function (id) { abSel = abGet(id) ? id : null; drawUi(); };
     self.abRename = function (id, n) { n = String(n || '').replace(/\s+/g, ' ').trim().slice(0, 60); if (!n || !abGet(id)) return; abPut(abList().map(function (a) { return a.id === id ? abWith(a, { n: n }) : a; })); drawUi(); commit(); };
-    self.abDelete = function (id, all, quiet) {
+    self.abDelete = function (id, all, quiet, hold) { // hold (3.86): one of several, linDone draws and saves once
       if (!abGet(id)) return;
       var A = abGet(id), lift = {};
       if (all) {
@@ -3416,7 +3416,7 @@
         lift[id] = A.p || null; // what was on it goes to the artboard around it (or none)
         if (A.tb && BX.remove) BX.remove([A.tb]); // (3.63) paper: its own text goes with it
       }
-      abLift(lift); abSel = null;
+      abLift(lift); abSel = null; if (hold) return;
       setSel(null); render(); commit();
       var nm = A.tb ? PAPER_NM[A.st] || 'Paper' : 'Artboard';
       if (!quiet) o.notice(all ? nm + ' deleted with everything on it (Undo brings it back).' : nm + ' deleted; what was on it stays.');
@@ -3490,6 +3490,11 @@
     self.linSeen = function (bid) { abSeenB.add(bid); };
     self.linLift = function (id) { var a = abGet(id), m = {}; if (!a) return; m[id] = a.p || null; abLift(m); };
     self.linDel = function (items) { var out = new Set(items); layers.forEach(function (l) { if (l.items.some(function (it) { return out.has(it); })) l.items = l.items.filter(function (it) { return !out.has(it); }); }); };
+    self.linMedia = function (spec, x, y, w, h, ab) { // (3.86) a note, or a part of one, as a card in this artboard (null: loose)
+      var L = active(); if (!editable(L)) { o.notice('This layer is locked or hidden.'); return null; }
+      var it = { id: uid('i'), t: 'i', src: spec.src, mk: spec.mk, x: r1(x), y: r1(y), w: r1(w), h: r1(h), r: 0, c: 'ink', o: 1 }; if (spec.ttl) it.ttl = spec.ttl; if (ab) it.ab = ab;
+      L.items.push(it); abSeenI.add(it.id); return it.id;
+    };
     self.linDone = function () { setSel(null); abSel = null; render(); drawUi(); commit(); };
     // What is picked becomes a card of its own: an artboard round exactly those things, inside the artboard they were in.
     function makeCard() {
@@ -4921,7 +4926,7 @@
           (grouped ? B('ungroup', 'Break collective (back to separate things)', '<path d="M2 8V2h6M16 2h6v6M22 16v6h-6M8 22H2v-6"/><circle cx="8.5" cy="8.5" r="3"/><rect x="13" y="13" width="6" height="6" rx="1"/>') +
               B('cop', 'Collective opacity', '<circle cx="12" cy="12" r="9"/><path d="M12 3a9 9 0 0 1 0 18z" fill="currentColor"/>')
             : count > 1 ? B('group', 'Make collective (move, turn and fade these together, whatever layer each is on)', '<rect x="2" y="2" width="20" height="20" rx="3" stroke-dasharray="3 3"/><circle cx="8.5" cy="8.5" r="3"/><rect x="13" y="13" width="6" height="6" rx="1"/>') : '') +
-          (sel.items.length || count > 1 || !BX.isPaper(sel.boxes[0]) ? B('mkcard', 'Make a card (an artboard round what is picked; Lineage shows it as a card)', '<path d="M7 3v18M17 3v18M3 7h18M3 17h18"/><path d="M12 9.5v5M9.500 12h5"/>') : '') + // (3.84)
+          (sel.items.length || count > 1 || !BX.isPaper(sel.boxes[0]) ? B('mkcard', 'Make a card (an artboard round what is picked; Nest shows it as a card)', '<path d="M7 3v18M17 3v18M3 7h18M3 17h18"/><path d="M12 9.5v5M9.500 12h5"/>') : '') + // (3.84)
           (inkSel ? B('color', sel.items.every(function (it) { return it.t === 'i'; }) ? 'Opacity' : 'Colour, opacity, line width', '<path d="M12 3s6 6.5 6 11a6 6 0 0 1-12 0c0-4.5 6-11 6-11z"/>') : '') +
           (sel.items.some(isVec) ? B('vstyle', 'Stroke and fill (width, ends, corners, dashes, width along the path, fill)', '<rect x="4" y="4" width="16" height="16" rx="3" fill="currentColor" fill-opacity=".25" stroke-width="3"/>') : '') + // (3.66)
           (sel.items.length > 1 && rcItems().length ? B('vshape', 'Corners of the picked shapes', '<path d="M4 20V11a7 7 0 0 1 7-7h9"/>') : '') + // (3.85) one corner size for all of them
