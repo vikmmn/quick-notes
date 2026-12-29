@@ -157,6 +157,7 @@
     function keepCaret() {
       cancelAnimationFrame(caretRaf);
       caretRaf = requestAnimationFrame(function () {
+        if (LN) { lnCaret(); return; } // (3.87.2, #304) in Nest the page is hidden: its column scrolls
         var s = window.getSelection(); if (!s || !s.rangeCount || !active) return;
         // (3.32, #84) Only while a text box really has the caret. After a tap outside, the keyboard closes and this ran on
         // a leftover selection, moving the page so the text jumped away from where it was left.
@@ -1776,7 +1777,7 @@
     // sel: the cards picked { path key: path }, flash: the card something was just put under }. lnH: the cards visited, for back and forward.
     var LN = null, lnBack = null, lnRaf = 0, lnMenuEl = null, lnPill = null, lnMk = null, lnH = { l: [], i: -1 }, lnCW = null, LN_TOP = '~', LN_DRAW = '~draw';
     var LN_KIND = [['sticky', 'Sticky'], ['card', 'Card'], ['sheet', 'Sheet'], ['kraft', 'Cardboard'], ['ab', 'Artboard'], ['text', 'Text'], ['voice', 'Voice']];
-    function lnP(v) { if (v && hooks.linPref) hooks.linPref(v); return Object.assign({ look: 'cards', ask: 'ask', how: 'in', kind: 'sticky', nav: 'top', z: 1 }, hooks.linPref ? hooks.linPref() : null); }
+    function lnP(v) { if (v && hooks.linPref) hooks.linPref(v); var o = Object.assign({ look: 'cards', ask: 'ask', how: 'in', kind: 'sticky', nav: 'top', z: 1 }, hooks.linPref ? hooks.linPref() : null); if (o.look === 'slide') o.look = 'cards'; return o; } // (3.87.2, #303) Slide is hidden; its code stays for now
     function lnSay(t) { if (hooks.notice) hooks.notice(t); }
     function lnEsc(s) { return String(s == null ? '' : s).replace(/[&<>"]/g, function (c) { return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]; }); }
     function lnSvg(d, w) { return '<svg viewBox="0 0 24 24" width="' + (w || 20) + '" height="' + (w || 20) + '" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">' + d + '</svg>'; }
@@ -1981,7 +1982,7 @@
     function lnWide() { return wrap.clientWidth >= 700; }
     function lnSoon() { // the page changed: draw Lineage again (not while a text is typed in: it shows itself)
       if (!LN) return;
-      if (LN.E && boxes.indexOf(LN.E.b) < 0) LN.E = null; // left empty, or undone: gone
+      if (LN.E && boxes.indexOf(LN.E.b) < 0) { if (LN.E.ro) LN.E.ro.disconnect(); LN.E = null; } // left empty, or undone: gone
       LN.M = null; if (LN.E || LN.D || LN.nm) { LN.dirty = true; return; }
       cancelAnimationFrame(lnRaf); lnRaf = requestAnimationFrame(function () { if (LN && !LN.E && !LN.D) lnRender(); });
     }
@@ -2017,6 +2018,8 @@
         peek(L[i - 1], 'pre'); s2.appendChild(lnCard(LN.path, { hand: true, slide: true, w: W - 70, h: Math.max(160, H * 0.46) })); peek(L[i + 1], 'nxt');
         if (T.kids[cur].length) { el('div', 'lin-lab', s2).textContent = 'Under this card'; var rw = el('div', 'lin-row', s2); T.kids[cur].forEach(function (k) { rw.appendChild(lnCard(LN.path.concat(k.id), { w: 150 })); }); }
       }
+      if (moved || LN.shown !== LN.path.join('/')) LN.idle = false;
+      LN.el.classList.toggle('idle', !!LN.idle);
       LN.body.textContent = ''; LN.body.appendChild(f); lnNav(); lnBar();
       [].forEach.call(LN.body.querySelectorAll('[data-col]'), function (c) { if (tops[c.dataset.col]) c.scrollTop = tops[c.dataset.col]; });
       var key = LN.path.join('/'); if (moved || LN.shown !== key) {
@@ -2133,13 +2136,31 @@
       tx.classList.remove('empty'); tx.textContent = ''; tx.appendChild(mount); c.classList.add('typing'); LN.E = { b: b, e: e, mount: mount, id: id, r: n.r };
       var at = null; if (ev) try { at = ed.view.posAtCoords({ left: ev.clientX, top: ev.clientY }); } catch (x) {}
       try { ed.view.dom.focus({ preventScroll: true }); if (at) ed.commands.setTextSelection(at.pos); else ed.commands.focus('end'); } catch (x) {}
-      setTimeout(function () { if (LN && LN.E && LN.E.e === e) try { ed.commands.scrollIntoView(); } catch (x) {} }, 350); // once the keyboard is up
+      var fb = document.getElementById('fmtBar'); if (window.ResizeObserver && fb) { LN.E.ro = new ResizeObserver(keepCaret); LN.E.ro.observe(fb); } // the bar comes, or grows a row
+      keepCaret(); setTimeout(keepCaret, 350); // and once the keyboard is up
     }
     function lnEditEnd(soon) {
       var E = LN && LN.E; if (!E) return; LN.E = null;
+      if (E.ro) E.ro.disconnect(); if (E.col) E.col.style.paddingBottom = '';
       if (E.mount.contains(document.activeElement)) document.activeElement.blur();
       if (editors[E.b.id] === E.e) { E.e.el.insertBefore(E.mount, E.e.el.querySelector('.resize')); E.e.el.style.minHeight = ''; clearTimeout(mdTimer); clearTimeout(textTimer); flushText(E.b.id); layout(); if (boxes.indexOf(E.b) >= 0 && lnFits(E.id, E.r)) { layout(); eng.linDone(); } record(); } // (nothing typed: nothing saved)
       if (soon) lnSoon();
+    }
+
+    // (3.87.2, #304) The line typed in stays between the top of its column and whatever covers the foot of the screen (the
+    // keyboard, the formatting bar). The column gets room below its last card while the typing lasts.
+    function lnCaret() {
+      var E = LN && LN.E; if (!E || !E.mount.contains(document.activeElement)) return;
+      var col = E.mount.closest('.lin-col'), s = window.getSelection(); if (!col || !s || !s.rangeCount) return;
+      var r = s.getRangeAt(0).getBoundingClientRect();
+      if (!r.height && !r.top) { var at = s.anchorNode, kid = at && at.nodeType === 1 && at.childNodes[s.anchorOffset]; at = kid && kid.getBoundingClientRect ? kid : at && (at.nodeType === 1 ? at : at.parentNode); if (!at) return; r = at.getBoundingClientRect(); } // an empty line
+      var vv = window.visualViewport, top = vv ? vv.offsetTop : 0, cr = col.getBoundingClientRect(), lo = Math.max(cr.top, top) + 14, hi = Math.min(cr.bottom, top + (vv ? vv.height : innerHeight));
+      var fb = document.getElementById('fmtBar'); if (fb && fb.offsetHeight) { var ft = fb.getBoundingClientRect().top; if (ft > top) hi = Math.min(hi, ft); }
+      ['menuFab', 'viewCtl'].forEach(function (q) { var x = document.getElementById(q), b = x && x.offsetHeight && x.getBoundingClientRect(); if (b && b.left < cr.right && b.right > cr.left && b.top > lo + 80) hi = Math.min(hi, b.top + 8); }); // the round buttons above the bar
+      hi -= 16; if (hi - lo < 30) return;
+      E.col = col; col.style.paddingBottom = Math.max(150, Math.round(cr.bottom - hi) + 60) + 'px';
+      if (r.bottom > hi) col.scrollTop += r.bottom - Math.max(lo + r.height, hi - Math.min(60, (hi - lo) * 0.25));
+      else if (r.top < lo) col.scrollTop -= Math.min(lo + 40, hi - r.height) - r.top;
     }
 
     // ---- Lineage: changing the page. Each function below only changes; lnDone draws and saves one step for Undo.
@@ -2626,6 +2647,7 @@
         if (LN.sel && c && !(b && b.dataset.ln === 'down')) { if (t.closest('input, a')) ev.preventDefault(); if (c._p && !c._to) lnSelTap(c._p); return; } // (3.86) picking
         if (b) {
           var a = b.dataset.ln, P = lnP(), path = c && c._p;
+          if (c && c.classList.contains('hand')) lnPick();
           if (a === 'back' || a === 'fwd') { lnHist(a === 'back' ? -1 : 1); return; }
           if (a === 'crumb') { var ci = Math.max(0, +b.dataset.i), cp = LN.path.slice(0, ci + 1); lnEditEnd(); if (lnKey(cp) === lnKey(LN.path)) { [].forEach.call(LN.body.querySelectorAll('.lin-col'), function (q) { q.scrollTop = 0; }); lnSoon(); } else { if (LN.path.length > cp.length) (LN.last = LN.last || {})[cp[cp.length - 1]] = LN.path[cp.length]; lnGo(cp); } return; }
           if (a === 'tree') { lnEditEnd(true); lnTree(); return; }
@@ -2643,12 +2665,13 @@
           else if (a === 'first') { LN.path = []; var id = lnBorn(P.kind === 'voice' ? 'card' : P.kind, 40, 40, null); lnAfterNew(id, P.kind === 'voice' ? 'card' : P.kind, [id]); }
           return;
         }
-        if (!c) { lnEditEnd(true); return; }
+        if (!c) { if (!t.closest('.lin-nav, .lin-sb, .lin-say')) lnDrop(); return; }
         if (c._to) { lnGo(c._to); return; }
         if (t.matches('input[type=checkbox]')) { // tick it on the page itself
           ev.preventDefault(); var n = lnModel().N[c.dataset.n], i = [].indexOf.call(c.querySelectorAll('.lin-tx input[type=checkbox]'), t), e = editors[n.b.id]; if (boxLocked(n.b)) return; e.ed; var q = e.el.querySelectorAll('.ProseMirror input[type=checkbox]')[i]; if (q) { q.click(); clearTimeout(mdTimer); clearTimeout(textTimer); flushText(n.b.id); changed('layout'); } return;
         }
         if (!c.classList.contains('hand')) { lnGo(c._p); return; }
+        if (LN.idle) { lnPick(); return; } // (3.87.2) the first tap only takes it in hand again
         var now = Date.now(), dbl = LN.tap && LN.tap.n === c.dataset.n && now - LN.tap.t < 380; LN.tap = { n: c.dataset.n, t: now };
         if (t.closest('.lin-tx')) { lnEdit(c.dataset.n, ev); return; }
         if (t.closest('.lin-nm') && c.classList.contains('k-ab')) { lnRename(c.dataset.n); return; }
@@ -2662,6 +2685,7 @@
       if (e.key === 'Escape') { if (lnPopEnd()) { e.preventDefault(); return; } if (LN.sel) { e.preventDefault(); lnSelOff(); return; } if (LN.E) { e.preventDefault(); lnEditEnd(true); } return; }
       if (LN.E || LN.pop || ae && (/^(INPUT|TEXTAREA|SELECT)$/.test(ae.tagName) || ae.isContentEditable) || document.querySelector('#sheetBack:not(.hidden)')) return;
       var k = { ArrowUp: -1, ArrowDown: 1, ArrowLeft: 'up', ArrowRight: 'down' }[e.key];
+      if (LN.idle && (k || e.key === 'Enter' && !(ae && ae.tagName === 'BUTTON') || e.key === 'Delete')) { e.preventDefault(); lnPick(); return; } // nothing in hand: the key only takes the card again
       if (k) { e.preventDefault(); lnStep(k); } else if (e.key === 'Enter' && !(ae && ae.tagName === 'BUTTON') && lnCur()) { e.preventDefault(); if (lnModel().N[lnCur()].b) lnEdit(lnCur()); else lnRename(lnCur()); }
       else if (e.key === 'Delete' && lnCur() && lnCur() !== LN_DRAW) { e.preventDefault(); if (LN.sel) lnSelDo('del'); else lnDelete(lnCur()); }
     });
@@ -2673,6 +2697,9 @@
       return best ? lnPathTo(best) : [];
     }
     function lnOver(x, y) { var T = lnModel(), best = null; Object.keys(T.N).forEach(function (id) { var r = T.N[id].r; if (x >= r.x && x <= r.x + r.w && y >= r.y && y <= r.y + r.h && (!best || r.w * r.h < T.N[best].r.w * T.N[best].r.h)) best = id; }); return best; }
+    // (3.87.2, #302) A tap on empty space: nothing in hand. The place stays (the bar, the columns); the frame and the three + go.
+    function lnDrop() { lnEditEnd(); LN.sel = null; LN.idle = true; LN.fresh = null; lnRender(); }
+    function lnPick() { if (LN.idle) { LN.idle = false; LN.el.classList.remove('idle'); } }
     function lnAt(x, y) { var id = lnOver(x, y); if (id) lnGo(lnPathTo(id)); } // a tap on the map
     // (3.87.1, #301) A finger drags the map's frame from card to card: Nest shows each at once; only the one it ends on is a card visited.
     function lnHover(x, y, near) { // the nearest card with nothing on it, within a fingertip; else the artboard under the finger
@@ -2721,7 +2748,7 @@
       if (lnMenuEl) { lnMenuOff(); return; }
       var cur = LN ? 'lin' : scrollMode() ? 'scroll' : 'free', m = lnMenuEl = el('div', 'lin-menu', document.body), P = lnP(); m.setAttribute('role', 'menu');
       m.innerHTML = [['free', 'Free canvas'], ['scroll', 'Scroll'], ['lin', 'Nest']].map(function (q) { return '<button type="button" role="menuitemradio" data-m="' + q[0] + '" aria-checked="' + (q[0] === cur) + '">' + lnSvg(LNI[q[0]]) + q[1] + '</button>'; }).join('') +
-        (LN ? '<div class="lk" role="group" aria-label="How Nest looks">' + [['cards', lnWide() ? 'Columns' : 'Cards'], ['slide', 'Slide']].map(function (q) { return '<button type="button" data-k="' + q[0] + '" aria-pressed="' + (P.look === q[0]) + '">' + q[1] + '</button>'; }).join('') + '</div>' + (lnWide() ? '' : '<div class="lk" role="group" aria-label="Where its bar sits">' + [['top', 'Bar on top'], ['low', 'Bar below']].map(function (q) { return '<button type="button" data-nv="' + q[0] + '" aria-pressed="' + (P.nav === q[0]) + '">' + q[1] + '</button>'; }).join('') + '</div>') : '');
+        (LN && !lnWide() ? '<div class="lk" role="group" aria-label="Where its bar sits">' + [['top', 'Bar on top'], ['low', 'Bar below']].map(function (q) { return '<button type="button" data-nv="' + q[0] + '" aria-pressed="' + (P.nav === q[0]) + '">' + q[1] + '</button>'; }).join('') + '</div>' : '');
       var r = scrollBtn.getBoundingClientRect(); m.style.left = Math.max(8, Math.min(innerWidth - m.offsetWidth - 8, r.left + r.width / 2 - m.offsetWidth / 2)) + 'px'; m.style.bottom = (innerHeight - r.top + 8) + 'px'; scrollBtn.setAttribute('aria-expanded', 'true');
       m.addEventListener('click', function (e) {
         var b = e.target.closest('button'); if (!b) return; lnMenuOff();

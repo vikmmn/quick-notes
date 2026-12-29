@@ -91,8 +91,9 @@ It asks Google only for the files it makes (`drive.file`), never the rest of Dri
     bottom has Go there and Undo. Settings › Look has "my default, hold to ask".
   - ••• has Edit on canvas, Change to, Select several (then drag, Put under, Relate or Delete them together, one Undo), Put it under,
     Relate to, Don't show it here, Move up and down, Delete. Swipe sideways or use the arrow keys to go up and down a level. A drawing
-    tool opens the card on the page with that tool; the Nest button brings you back. Two looks: Cards (three columns on a tablet) and
-    Slide. A note left in Nest opens in it on that device.
+    tool opens the card on the page with that tool; the Nest button brings you back. It shows cards (three columns on a tablet); the
+    second look, Slide, is hidden since 3.87.2 (#303). A note left in Nest opens in it on that device. A tap on empty space takes
+    nothing in hand (#302), and the card typed in scrolls to stay above the keyboard and the formatting bar (#304).
   - (3.87.1, #300) A card or artboard that gets bigger in Nest (a new card in it, more words) makes room: everything below it on its
     level moves down by the same amount (or to the right), with its drawings, and the artboards around it grow. What lay over it before
     stays, and so do locked things (`lnRoom` in canvas.js).
