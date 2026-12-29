@@ -91,9 +91,15 @@ It asks Google only for the files it makes (`drive.file`), never the rest of Dri
     bottom has Go there and Undo. Settings › Look has "my default, hold to ask".
   - ••• has Edit on canvas, Change to, Select several (then drag, Put under, Relate or Delete them together, one Undo), Put it under,
     Relate to, Don't show it here, Move up and down, Delete. Swipe sideways or use the arrow keys to go up and down a level. A drawing
-    tool opens the card on the page with that tool; the Nest button brings you back. It shows cards (three columns on a tablet); the
-    second look, Slide, is hidden since 3.87.2 (#303). A note left in Nest opens in it on that device. A tap on empty space takes
+    tool opens the card on the page with that tool; the Nest button brings you back. It shows cards (three columns on a tablet) or,
+    since 3.89, Lineage (below); an older look, Slide, is hidden since 3.87.2 (#303). A note left in Nest opens in it on that device. A tap on empty space takes
     nothing in hand (#302), and the card typed in scrolls to stay above the keyboard and the formatting bar (#304).
+  - (3.89, #303) **Lineage**, the second look (the Nest button, or Settings › Look; kept on the device in `PREF.lineage`: `look`, `cols`,
+    `follow`): one column for each level, every card of the level in it, grouped under its parent's name. The card in hand, its parents and
+    the first card under it stand on one line; other branches are faint. Phone: one wide column with the next at the edge, or two at
+    once; tablet: three columns (two when held upright). The other columns move on a tap only, or as you scroll.
+    Long texts show whole. Typing, +, dragging (at the side of the screen the columns move along), Select several and Undo are those
+    of Nest. Cards are built only when they come near the screen (`lg…` in canvas.js).
   - (3.87.1, #300) A card or artboard that gets bigger in Nest (a new card in it, more words) makes room: everything below it on its
     level moves down by the same amount (or to the right), with its drawings, and the artboards around it grow. What lay over it before
     stays, and so do locked things (`lnRoom` in canvas.js).

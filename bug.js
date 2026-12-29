@@ -175,6 +175,16 @@
   // ---- A picture of the whole app, exactly as it is on screen ----
   // Only what is on screen is copied (a long list or a big page can have thousands of parts out of view), at
   // the screen's own size, so it is quick even on a slower tablet.
+  // (3.89, #303) The copy of the page starts every scrolled list at its top. In Nest that showed other cards than the screen did: for the
+  // time of the picture its columns are not scrolled but moved by the same amount, which looks the same. Returns the way back.
+  function still() {
+    var L = [].map.call(document.querySelectorAll('.lin-body, .lin-col, .lin-cr'), function (e) { return { e: e, x: e.scrollLeft, y: e.scrollTop }; }).filter(function (q) { return q.x || q.y; });
+    L.forEach(function (q) {
+      q.e._pic = true; q.k = [].filter.call(q.e.children, function (c) { return getComputedStyle(c).position !== 'sticky'; });
+      q.k.forEach(function (c) { c.style.transform = 'translate(' + -q.x + 'px,' + -q.y + 'px)'; }); q.snap = q.e.style.scrollSnapType; q.e.style.scrollSnapType = 'none'; q.e.scrollLeft = 0; q.e.scrollTop = 0;
+    });
+    return function () { L.forEach(function (q) { q.k.forEach(function (c) { c.style.transform = ''; }); q.e.scrollLeft = q.x; q.e.scrollTop = q.y; q.e.style.scrollSnapType = q.snap; setTimeout(function () { q.e._pic = false; }, 200); }); };
+  }
   async function capture() {
     if (!window.htmlToImage) {
       await new Promise(function (ok, bad) { var s = document.createElement('script'); s.src = 'screenshot.js'; s.onload = ok; s.onerror = bad; document.head.appendChild(s); });
@@ -195,13 +205,15 @@
         // screen, closed panels and cards stay in the page while a note is open, and copying them with their styles
         // made the picture take 50 s on the Tab S6 Lite (past the time limit, so no picture was sent).
         if (!r.width && !r.height) { if (n.getClientRects().length) return true; var cs = getComputedStyle(n); return cs.display === 'contents' || (n.namespaceURI && n.namespaceURI.indexOf('svg') > -1 && cs.display !== 'none'); }
+        if (n.parentNode && n.parentNode.matches && n.parentNode.matches('.lin-body, .lin-col, .lin-g') && !(r.top > H + 40 || r.left > W + 40)) return n.classList.contains('lin-col') || n.classList.contains('lg-pad') || r.right >= -40; // (3.89) a card above the screen keeps its room (empty), or the ones below it would move up
         return !(r.bottom < -40 || r.right < -40 || r.top > H + 40 || r.left > W + 40);
       },
       style: sx || sy ? { transform: 'translate(' + (-sx) + 'px,' + (-sy) + 'px)' } : undefined
     };
     var timeout = new Promise(function (ok, bad) { setTimeout(function () { bad(new Error('it took too long')); }, 45000); }); // (3.67, #249) 20 s was too short on the Tab S6 Lite
     var Q = window.QNPerf; if (Q) Q.quietBegin(); // (3.44.3) the speed log keeps this time apart
-    return Promise.race([window.htmlToImage.toCanvas(document.body, opts), timeout]).then(function (c) { if (Q) Q.quietEnd(); return c; }, function (e) { if (Q) Q.quietEnd(); throw e; });
+    var back = still();
+    return Promise.race([window.htmlToImage.toCanvas(document.body, opts), timeout]).then(function (c) { back(); if (Q) Q.quietEnd(); return c; }, function (e) { back(); if (Q) Q.quietEnd(); throw e; });
   }
 
   // ---- The feedback screen: the picture lies exactly over the app. Draw on it (pen or finger), Text or a
