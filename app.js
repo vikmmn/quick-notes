@@ -1270,7 +1270,10 @@
       return (b ? b.offsetHeight : 0) + (inRow ? 0 : (t && t.offsetHeight ? t.offsetHeight : 38)) + 6 + (w && w.offsetHeight && !mvFree(w) ? w.offsetHeight + 8 : 0); }, // (3.39) tabs in the top row add nothing
     dodge: uiDodge,
     autoTool: function (t) { setTool(t); },
-    artboard: function (k, a) { if (k === 'name') artboardName(a); }, // (3.52, #145) the artboard bar's Name
+    artboard: function (k, a, b) { // (3.52, #145) the artboard bar's Name
+      if (k === 'name') artboardName(a); else if (k === 'size') abCard(b); else if (k === 'bg') colourPop(b, abTarget()); // (3.87)
+      else if (PREF.tool === 'artboard' && $('tools').classList.contains('opts')) setTool('artboard'); // another one is picked: the shelf shows its size
+    },
     curveInfo: function (st) { // (3.42) the curve being edited: its kind shows in the card and the quick panel (3.67: the Vector tool's too)
       S.curveSt = st;
       if (PREF.tool === 'curve' && st.editing && st.kind) INKOPT.curve.k = st.kind;
@@ -1284,6 +1287,7 @@
     },
     noteTitle: function () { return (S.cur && S.cur.title) || 'Drawing'; }, // (3.69) SVG out: the file's name
     mirrorInfo: function () { if (S.canvas && { guide: 1, pen: 1, vector: 1 }[PREF.tool] && $('tools').classList.contains('opts')) setTool(PREF.tool); }, // (3.85)
+    gradRow: function (g) { return gradRow(g); }, gradTap: function (b, w) { gradTap(b, w); }, look: function (L) { if (L) S.look = L; return S.look || null; }, // (3.87)
     vectorTpl: function (tpl, pen, live) { // (3.66) the settings for new paths and shapes (and the Pen's colour, size, opacity they take)
       INKOPT.vector.tpl = tpl; if (pen) { INKOPT.pen.c = pen.c; INKOPT.pen.s = Math.round(pen.s * 100) / 100; INKOPT.pen.o = pen.o; }
       applyInk(); if (!live) { savePref(); if (PREF.tool === 'vector') setTool('vector'); }
@@ -1976,6 +1980,13 @@
         Object.keys(ps.dev || {}).forEach(function (d) { var a = ps.dev[d] && ps.dev[d].pen; if (a) ['w', 'h', 'pin', 'at'].forEach(function (f) { if (!a[f]) return; var b = {}; Object.keys(a[f]).forEach(function (i) { b[+i ? +i + 1 : 0] = a[f][i]; }); a[f] = b; }); });
       }
     }
+    if (!PREF.abShelf) { // (3.87) Size and background is the Artboard tool's second shelf: what was kept for On this page moves along
+      PREF.abShelf = 1; var as = PREF.shelf, ao = as && as.order && as.order.artboard;
+      if (as) {
+        if (Array.isArray(ao) && ao.length) ao.splice(1, 0, { n: 'Size and background', k: ['abs:*', '#ab.w', '#ab.h', 'abturn', 'abgrow:0', 'abgrow:1', 'abbg:*', '@ab'] });
+        Object.keys(as.dev || {}).forEach(function (d) { var a = as.dev[d] && as.dev[d].artboard; if (a) ['w', 'h', 'pin', 'at'].forEach(function (f) { if (!a[f]) return; var b = {}; Object.keys(a[f]).forEach(function (i) { b[+i ? +i + 1 : 0] = a[f][i]; }); a[f] = b; }); });
+      }
+    }
     if (PREF.ink) { Object.keys(INKOPT).forEach(function (k) { Object.assign(INKOPT[k], PREF.ink[k] || {}); }); }
     else if (PREF.pen) { INKOPT.pen.c = PREF.pen.c || 'ink'; INKOPT.pen.s = PREF.pen.s || 3; }
     if (PREF.tool === 'highlighter') { PREF.tool = 'pen'; INKOPT.pen.b = 'highlighter'; INKOPT.pen.c = PREF.hl || '#f2c94c'; INKOPT.pen.o = 1; }
@@ -2414,11 +2425,13 @@
       html = G(HINT('Tap to put one on the page; tap again to take it away.')) +
         G((CI ? CI.guideKinds() : []).map(function (k) { return chip(k[1], 'data-guide="' + k[0] + '"', CI.guideHas(k[0])); }).join('')) +
         G(mirChip(true)) + G(HINT('Mirror: draw on one side of the line and the other side draws itself (Pen, Vector and Fill). Drag the line by its lower handle, turn it by the round one. Both sides are ordinary drawings afterwards.')) + // (3.85)
+        '<div class="olabel">Guide lines</div>' + G(chip('Rulers', 'data-grul title="Rulers along the top and left edge: drag a line out of one, drag it back to take it away"', !!o.guide.rul) + chip('+ Upright line', 'data-gl="x" title="A new upright guide line in the middle of the screen"') + chip('+ Level line', 'data-gl="y" title="A new level guide line in the middle of the screen"')) + // (3.87)
+        G(HINT('Guide lines stay with the note. Tap one with this tool to pick it: drag it, type its exact place, lock it or take it away. Shapes, artboards and things you move snap to them.')) +
         '<div class="olabel">Perspective and grids</div>' +
         G((CI && CI.guideDirKinds ? CI.guideDirKinds() : []).map(function (k) { return chip(k[1], 'data-guide="' + k[0] + '"', CI.guideHas(k[0])); }).join('')) +
         G(chip('Lines follow the guides', 'data-gsnap title="A Pen line started at an edge follows it; with perspective or a grid on, a line takes the nearest direction"', o.guide.snap !== false)) +
         G(HINT('Drag a guide to move it, the knob to turn it (it catches every 15°), the square to size it. Then draw with the Pen along an edge.')) +
-        G(HINT('Perspective: drag the round points (vanishing points); the horizon stays level. A Pen line heads for the nearest point (or goes level or upright); a curve that starts off every direction stays free. Isometric and square grids work the same way. Guides are not saved with the note.')) +
+        G(HINT('Perspective: drag the round points (vanishing points); the horizon stays level. A Pen line heads for the nearest point (or goes level or upright); a curve that starts off every direction stays free. Isometric and square grids work the same way. These guides are not saved with the note (guide lines are).')) +
         G(chip('Clear all', 'data-gclear'));
     }
     else if (t === 'select') html = G(HINT('Drag text boxes by their dots to move them; drag the bar on the right to change the width.'));
@@ -2427,7 +2440,7 @@
       html = G(HINT('Drag to draw an artboard; drag inside one for an artboard in it. Drawing it over things takes them in; so does drawing, typing or dropping things on it, or dragging them in (drag them out to take them out). Moving it over things already there doesn\'t take them in. Paper (sticky, card, sheet, cardboard) is an artboard too.')) +
         '<div class="olabel">Belongs to an artboard when</div>' +
         G(chip('Its middle is inside', 'data-abm="mid" title="Mostly inside goes with the artboard; mostly outside stays"', (o.artboard.m || 'mid') === 'mid') +
-          chip('All of it is inside', 'data-abm="full" title="Anything sticking out over the edge stays where it is"', o.artboard.m === 'full')) +
+          chip('All of it is inside', 'data-abm="full" title="Anything sticking out over the edge stays where it is"', o.artboard.m === 'full')) + abParts() + // (3.87)
         G(HINT('Move it: drag its outline, or hold its name and drag (with any tool). Tap its outline or name to pick it with everything on it: drag a corner or side to resize (over things takes them in); its bar has Name, Clip contents (only what is inside its edge shows), Export (a picture cut to its edge), Delete and Delete with contents. Connect joins artboards too.')) +
         (abs.length ? '<div class="olabel">On this page</div>' + G(abs.map(function (a) { return chip(esc(a.n || 'Artboard'), 'data-abgo="' + esc(a.id) + '" title="Go there"', false); }).join('')) : '');
     }
@@ -3088,6 +3101,14 @@
     wrk: '<path d="M9 18V5l10-2v13"/><circle cx="6.5" cy="18" r="2.5"/><circle cx="16.5" cy="16" r="2.5"/>',
     ewh: '<circle cx="12" cy="12" r="8"/>',
     mir: '<path d="M12 3v18" stroke-dasharray="2.5 2.5"/><path d="M8.500 6C3 8 4 16 8.500 18M15.500 6C21 8 20 16 15.500 18"/>',
+    grul: '<path d="M3 21V3h18" stroke-width="2"/><path d="M7.500 3v3.500M12 3v5M16.500 3v3.500M3 7.500h3.500M3 12h5M3 16.500h3.500"/>',
+    glx: '<path d="M12 2v20" stroke-width="2.300"/><path d="M4.500 12h4M15.500 12h4M6.500 10l-2 2 2 2M17.500 10l2 2-2 2"/>',
+    gly: '<path d="M2 12h20" stroke-width="2.300"/><path d="M12 4.500v4M12 15.500v4M10 6.500l2-2 2 2M10 17.500l2 2 2-2"/>',
+    abturn: '<rect x="3" y="10" width="10" height="11" rx="1.500"/><path d="M11 4h5a4 4 0 0 1 4 4v5M17.500 10.500l2.500 2.500 2.500-2.500"/>',
+    shd0: '<rect x="5" y="5" width="14" height="14" rx="2"/><path d="M3 21L21 3"/>',
+    shd1: '<rect x="8" y="8" width="13" height="13" rx="2.500" fill="currentColor" opacity=".4" stroke="none"/><rect x="3.500" y="3.500" width="12.500" height="12.500" rx="2" fill="var(--surface)"/>',
+    fxe: '<circle cx="12" cy="12" r="4" fill="currentColor"/><circle cx="12" cy="12" r="6.500" opacity=".5"/><circle cx="12" cy="12" r="9.500" opacity=".22"/>',
+    sdf: '<path d="M5 5l11 11M16 9.500V16H9.500"/><circle cx="5" cy="5" r="1.600" fill="currentColor"/>',
     mir4: '<path d="M12 2.500v19M2.500 12h19" stroke-dasharray="2.5 2.5"/><path d="M9 5C6 5 5 6 5 9M15 5c3 0 4 1 4 4M9 19c-3 0-4-1-4-4M15 19c3 0 4-1 4-4"/>',
     rdn: '<rect x="3.500" y="3.500" width="17" height="17" rx="1.500" stroke-dasharray="2.5 2.5"/><circle cx="12" cy="12" r="8.500"/>',
     fmid: '<circle cx="12" cy="12" r="8.500" stroke-dasharray="2.5 2.5"/><path d="M12 9v6M9 12h6"/><path d="M15 9l4.500-4.500M19.500 8V4.500H16"/>'
@@ -3108,7 +3129,7 @@
         ['Line up', 'va:nalign=l va:nalign=cx va:nalign=r va:nalign=t va:nalign=cy va:nalign=b va:nalign=dx va:nalign=dy'], ['', '~cw']], 'Choose Nodes and tap a curve or path: what you can do with its nodes shows here.'],
       ['Stroke and fill', 4, [['Look', 'vk:look=exact vk:look=brush'], ['Stroke', 'vk:st=1 vk:st=0'], ['Stroke paint', 'vk:sgk=s vk:sgk=l vk:sgk=r @v.sg0 @v.sgm @v.sg1 ~sga vk:sgx=1 vk:sgmt=1 vk:sge=1'], ['', '~o #sw'],
         ['Ends', 'vk:cp=r vk:cp=b vk:cp=s'], ['Corners', 'vk:j=r vk:j=m vk:j=b'], ['Dashes', 'vk:da=none vk:da=dash vk:da=dot vk:da=dashdot ~dl ~dg'],
-        ['Width along', 'vk:pp=none vk:pp=taper vk:pp=start vk:pp=end vk:pp=swell vk:pp=pinch ~p0 ~p1 ~p2'], ['Fill', 'vk:fgk=none vk:fgk=s vk:fgk=l vk:fgk=r @v.fg0 @v.fgm @v.fg1 ~fga vk:fgx=1 vk:fgmt=1 vk:fge=1 ~fo']]],
+        ['Width along', 'vk:pp=none vk:pp=taper vk:pp=start vk:pp=end vk:pp=swell vk:pp=pinch ~p0 ~p1 ~p2'], ['Fill', 'vk:fgk=none vk:fgk=s vk:fgk=l vk:fgk=r @v.fg0 @v.fgm @v.fg1 ~fga vk:fgx=1 vk:fgmt=1 vk:fge=1 ~fo'], ['My gradients', 'gr:* gradd']]],
       ['Place, snap, SVG', 3, [['Size and place', '#x #y vk:xl=1 #w #h #a'], ['Snapping', 'vsnap:on vsnap:n vsnap:e vsnap:c vsnap:g vsnap:gd'], ['SVG', 'svgin svgout']]]],
     curve: [['Curve', 1, [['', 'curve.k=line curve.k=catmull curve.k=bezier curve.k=bspline curve.k=nurbs curve.k=tspline'], ['', 'curve.how=points curve.how=trace']]],
       ['This curve', 3, [['', 'cact:del cact:break cact:join cact:close cact:topen ~cw']], 'Tap a curve: what you can do with it shows here.']],
@@ -3125,11 +3146,11 @@
     nudge: [['Nudge / Smooth', 1, [['', 'nudge.m=nudge nudge.m=smooth nudge.m=width'], ['', '~nudge.r ~nudge.k']]],
       ['Width, works on', 4, [['Width', 'nudge.w=thick nudge.w=thin nudge.w=taper nudge.w=start nudge.w=end nudge.w=swell nudge.w=pinch nudge.w=even'], ['Works on', 'nudge.sc=all nudge.sc=first nudge.sc=sel']]]],
     fill: [['Fill', 1, [['', 'fill.m=lasso fill.m=tap'], ['', '@fill ~fill.o ~fill.sm']]], ['Pattern', 3, [['', 'pt:* editdef:* newdef:pat ~fill.ps ~fill.pd']]]],
-    guide: [['Guides', 1, [['', 'guide:ruler guide:sq45 guide:sq30 guide:prot'], ['', 'mir:on mir:4'], ['', 'gsnap gclear']]], ['Perspective and grids', 3, [['', 'guide:p1 guide:p2 guide:p3 guide:iso guide:ortho']]]],
-    artboard: [['Artboard', 1, [['', 'abm:mid abm:full']]], ['On this page', 3, [['', 'abgo:*']], 'No artboards on this page yet.']],
-    pick: [['Picked', 5, [['', 'pkways @p.c @p.f act:dup act:del act:group act:ungroup act:mkcard act:editpath act:editcurve act:editpart act:pall act:pout act:pdel']]],
+    guide: [['Guides', 1, [['', 'guide:ruler guide:sq45 guide:sq30 guide:prot'], ['', 'mir:on mir:4'], ['', 'grul gl:x gl:y'], ['', 'gsnap gclear']]], ['Perspective and grids', 3, [['', 'guide:p1 guide:p2 guide:p3 guide:iso guide:ortho']]]],
+    artboard: [['Artboard', 1, [['', 'abm:mid abm:full']]], ['Size and background', 6, [['Ready sizes', 'abs:*'], ['Exact', '#ab.w #ab.h abturn'], ['What is on it', 'abgrow:0 abgrow:1'], ['Background', 'abbg:* @ab']]], ['On this page', 3, [['', 'abgo:*']], 'No artboards on this page yet.']],
+    pick: [['Picked', 5, [['', 'pkways @p.c @p.f act:dup act:lookcopy act:lookpaste act:del act:group act:ungroup act:mkcard act:editpath act:editcurve act:editpart act:pall act:pout act:pdel']]],
       ['Colour and line', 6, [['', '~p.op ~p.lw ~p.cop'], ['Pattern', 'spt:* act:newpat ~p.ps ~p.pr ~p.pd'], ['Look', 'vk:look=exact vk:look=brush'], ['Stroke', 'vk:st=1 vk:st=0 @v.c'], ['Stroke paint', 'vk:sgk=s vk:sgk=l vk:sgk=r @v.sg0 @v.sgm @v.sg1 ~sga vk:sgx=1 vk:sgmt=1 vk:sge=1'], ['', '~sw #sw ~o'],
-        ['Fill', 'vk:fgk=none vk:fgk=s vk:fgk=l vk:fgk=r @v.fc @v.fg0 @v.fgm @v.fg1 ~fga vk:fgx=1 vk:fgmt=1 vk:fge=1 ~fo'], ['Ends', 'vk:cp=r vk:cp=b vk:cp=s'], ['Corners', 'vk:j=r vk:j=m vk:j=b'], ['Dashes', 'vk:da=none vk:da=dash vk:da=dot vk:da=dashdot ~dl ~dg'],
+        ['Fill', 'vk:fgk=none vk:fgk=s vk:fgk=l vk:fgk=r @v.fc @v.fg0 @v.fgm @v.fg1 ~fga vk:fgx=1 vk:fgmt=1 vk:fge=1 ~fo'], ['My gradients', 'gr:* gradd'], ['', '~fxe'], ['Shadow', 'vk:sd=0 vk:sd=1 @v.sdc ~sdo ~sdb ~sdf ~sda'], ['Ends', 'vk:cp=r vk:cp=b vk:cp=s'], ['Corners', 'vk:j=r vk:j=m vk:j=b'], ['Dashes', 'vk:da=none vk:da=dash vk:da=dot vk:da=dashdot ~dl ~dg'],
         ['Width along', 'vk:pp=none vk:pp=taper vk:pp=start vk:pp=end vk:pp=swell vk:pp=pinch ~p0 ~p1 ~p2']], 'Pick a line, a fill or a picture: its colour and line settings show here.'],
       ['Place and size', 8, [['Order', 'arr:front arr:fwd arr:bwd arr:back'], ['Flip, turn', 'act:fliph act:flipv act:rot-90 act:rot90'], ['Align and spread', 'arr:l arr:cx arr:r arr:t arr:cy arr:b arr:dx arr:dy'], ['Align to', 'act:alto-sel act:alto-ab'], ['', 'act:warp act:zoom act:straight act:crop'], ['Exact', '#x #y #w #h vk:xl=1 #a']]],
       ['Shapes and paths', 8, [['Combine shapes', 'act:bas-path act:bas-live bop:union bop:subtract bop:intersect bop:exclude'], ['This shape', 'act:bakeshape act:bakefill act:pedit act:release'], ['Its parts', 'pp:* act:pfwd act:pbwd'],
@@ -3144,7 +3165,7 @@
   var SHICON = { 'brush:highlighter': 'hi', '~pen.o': 'opac', '~pen.st': 'smooth', '~pen.stab': 'stab', '~pen.avg': 'avg', 'snap': 'hold', 'cs:': 'plain', 'newdef:tip': 'tipadd', 'newdef:line': 'lineadd', 'editdef:*': 'edit', '~tipsp': 'patsp', 'tipspp': 'po', 'tipspt': 'to',
     'pc:soft': 'pcs', 'pc:normal': 'pcn', 'pc:firm': 'pcf', 'pc:custom': 'pcc', 'act:pencheck': 'chk', 'finger:auto': 'fa', 'finger:draw': 'fd', 'finger:scroll': 'fm', '~pen.s': 'wid', '~sw': 'wid', '~cw': 'pull',
     '.k=line': 'kl', '.k=catmull': 'kc', '.k=bezier': 'kb', '.k=bspline': 'ks', '.k=nurbs': 'kn', '.k=tspline': 'kt', '.how=points': 'pts', '.how=trace': 'trace',
-    'vk:ek=whole': 'ewh', 'vk:ek=pie': 'pie', 'vk:ek=chord': 'chord', 'vk:ek=arc': 'arc', '~n': 'sides', '~ir': 'inner', 'vk:ck=r': 'cr', 'vk:ck=s': 'cs', 'vk:ck=c': 'cc', 'vk:rcm=one': 'same', 'vk:rcm=each': 'each', '~rc': 'crn', 'vk:unshape=1': 'path',
+    'vk:ek=whole': 'ewh', 'vk:ek=pie': 'pie', 'vk:ek=chord': 'chord', 'vk:ek=arc': 'arc', '~n': 'sides', '~ir': 'inner', 'vk:ck=r': 'cr', 'vk:ck=s': 'cs', 'vk:ck=c': 'cc', 'vk:rcm=one': 'same', 'vk:rcm=each': 'each', '~rc': 'crn', 'vk:unshape=1': 'path', 'vk:sd=0': 'shd0', 'vk:sd=1': 'shd1', '~fxe': 'fxe', '~sdo': 'opac', '~sdb': 'smooth', '~sdf': 'sdf', '~sda': 'gang',
     'va:type=c': 'sharp', 'va:type=s': 'smo', 'va:type=y': 'sym', 'va:straight': 'strt', 'va:curved': 'crv', 'va:del': 'del', 'va:all': 'all', 'va:break': 'brk', 'va:join': 'join', 'va:close': 'close', 'va:separate': 'sep', 'va:topen': 'topen',
     'cact:del': 'del', 'cact:break': 'brk', 'cact:join': 'join', 'cact:close': 'close', 'cact:topen': 'topen',
     'va:nalign=l': 'al', 'va:nalign=cx': 'ac', 'va:nalign=r': 'ar', 'va:nalign=t': 'at', 'va:nalign=cy': 'am', 'va:nalign=b': 'ab', 'va:nalign=dx': 'dx', 'va:nalign=dy': 'dy',
@@ -3157,7 +3178,7 @@
     '~text.fs': 'tsz', '~text.o': 'opac', 'pset:': 'pplain', 'lnke:>': 'ar1', 'lnke:<>': 'ar2', 'lnke:': 'ar0', 'lnkk:curve': 'lcv', 'lnkk:line': 'lst', 'erase.m=stroke': 'ewipe', 'erase.m=slice': 'slice', '~erase.s': 'ersz',
     'lasso.how=loop': 'lloop', 'lasso.how=tap': 'ltap', 'lasso.how=both': 'lboth', 'lasso.sc=all': 'scall', 'lasso.sc=layer': 'sclay', 'lasso.sc=group': 'scgrp', 'lasso.m=part': 'part', 'lasso.m=most': 'most', 'lasso.m=full': 'full', 'lasso.op=new': 'onew', 'lasso.op=add': 'oadd', 'lasso.op=sub': 'osub',
     'nudge.m=nudge': 'nud', 'nudge.m=smooth': 'nsm', 'nudge.m=width': 'nwd', 'nudge.w=thick': 'thick', 'nudge.w=thin': 'thin', 'nudge.w=taper': 'w1', 'nudge.w=start': 'w2', 'nudge.w=end': 'w3', 'nudge.w=swell': 'w4', 'nudge.w=pinch': 'w5', 'nudge.w=even': 'w0', '~nudge.r': 'reach', '~nudge.k': 'stren', 'nudge.sc=all': 'wall', 'nudge.sc=first': 'wfirst', 'nudge.sc=sel': 'wsel',
-    'fill.m=lasso': 'fshape', 'fill.m=tap': 'ftap', '~fill.o': 'opac', '~fill.sm': 'smooth', 'pt:': 'plain', 'newdef:pat': 'patadd', '~fill.ps': 'patsz', '~fill.pd': 'patsp', 'gclear': 'clear', 'mir:on': 'mir', 'mir:4': 'mir4', 'vt:rd': 'rdn', 'vt:mid': 'fmid', 'abm:mid': 'abmid', 'abm:full': 'abfull',
+    'fill.m=lasso': 'fshape', 'fill.m=tap': 'ftap', '~fill.o': 'opac', '~fill.sm': 'smooth', 'pt:': 'plain', 'newdef:pat': 'patadd', '~fill.ps': 'patsz', '~fill.pd': 'patsp', 'gclear': 'clear', 'grul': 'grul', 'gl:x': 'glx', 'gl:y': 'gly', 'mir:on': 'mir', 'mir:4': 'mir4', 'vt:rd': 'rdn', 'vt:mid': 'fmid', 'abm:mid': 'abmid', 'abturn': 'abturn', 'abbg:': 'fnone', 'abm:full': 'abfull',
     'vq:card': 'vcard', 'vq:tap': 'vspot', 'vq:audio': 'vaud', 'vq:set': 'gear', 'tq:into=new': 'tnew', 'tq:into=card': 'ttap', 'tq:eng=chrome': 'ep',
     'pkways': 'lloop', '~p.op': 'opac', '~p.cop': 'opac', '~p.lw': 'wid', '~p.ps': 'patsz', '~p.pr': 'gang', '~p.pd': 'patsp', 'act:newpat': 'patadd', 'spt:': 'plain', 'act:offj-r': 'jr', 'act:offj-m': 'jm', 'act:offj-b': 'jb', '~p.offr': 'reach' };
   var SHWORD = { 'lk:e': 'No erasing', 'lk:s': 'No selecting', 'act:tp-make': 'Put on the path', 'act:offmake': 'Make offset', 'act:outlinestroke': 'Outline stroke', 'act:cmb-keep': 'New card beside', 'act:cmb-move': 'Into one card', 'act:nn-copy': 'Copy to new note', 'act:nn-move': 'Move to new note', 'act:alto-sel': 'Each other', 'act:alto-ab': 'The artboard', 'act:pall': 'Whole shape', 'wm:web': 'In a window', 'wm:thumb': 'Picture', 'wm:link': 'Link card' }; // (3.80) shorter words for a shelf; the whole ones show on holding
@@ -3171,11 +3192,11 @@
   function shKey(el) { // what a control of a card is: the same control has the same key each time the card is made
     var d = el.dataset, i = el.tagName === 'LABEL' ? el.querySelector('input') : null, k;
     if (el.classList.contains('pcg')) return 'graph';
-    if (i) { d = i.dataset; for (k in { op: 1, lw: 1, ps: 1, pr: 1, pd: 1, cop: 1, tpo: 1, tplf: 1, off: 1, offr: 1 }) if (d[k] != null) return (i.type === 'number' ? '#' : '~') + 'p.' + k; return d.k ? '~' + d.k + '.' + d.f : d.vk ? (i.type === 'number' ? '#' : '~') + d.vk : d.cw != null ? '~cw' : d.tipsp != null ? '~tipsp' : ''; }
+    if (i) { d = i.dataset; for (k in { op: 1, lw: 1, ps: 1, pr: 1, pd: 1, cop: 1, tpo: 1, tplf: 1, off: 1, offr: 1 }) if (d[k] != null) return (i.type === 'number' ? '#' : '~') + 'p.' + k; return d.abk ? '#ab.' + d.abk : d.k ? '~' + d.k + '.' + d.f : d.vk ? (i.type === 'number' ? '#' : '~') + d.vk : d.cw != null ? '~cw' : d.tipsp != null ? '~tipsp' : ''; }
     if (d.set) return d.set + '=' + d.v; if (d.m) return d.k + '.m=' + d.m; if (d.vact) return 'va:' + d.vact + (d.v ? '=' + d.v : ''); if (d.vk) return 'vk:' + d.vk + '=' + d.vv;
     if (d.vq) return 'vq:' + d.vq; if (d.tq) return 'tq:' + d.tq + '=' + (d.v || d.id); if (d.act) return 'act:' + d.act;
-    for (k in { brush: 1, rp: 1, cs: 1, newdef: 1, editdef: 1, finger: 1, pc: 1, vsnap: 1, cact: 1, tf: 1, tls: 1, ttk: 1, tps: 1, guide: 1, pt: 1, tfont: 1, pnew: 1, pset: 1, pcol: 1, lnke: 1, lnkk: 1, abm: 1, abgo: 1, mir: 1, vt: 1, arr: 1, bop: 1, spt: 1, lk: 1, tol: 1, wm: 1, mkp: 1, pp: 1 }) if (d[k] != null) return k + ':' + d[k];
-    for (k in { rpsave: 1, big: 1, snap: 1, gsnap: 1, gclear: 1, svgin: 1, svgout: 1, tipspp: 1, tipspt: 1 }) if (d[k] != null) return k;
+    for (k in { brush: 1, rp: 1, cs: 1, newdef: 1, editdef: 1, finger: 1, pc: 1, vsnap: 1, cact: 1, tf: 1, tls: 1, ttk: 1, tps: 1, guide: 1, pt: 1, tfont: 1, pnew: 1, pset: 1, pcol: 1, lnke: 1, lnkk: 1, abm: 1, abgo: 1, abs: 1, gl: 1, abgrow: 1, abbg: 1, mir: 1, vt: 1, arr: 1, bop: 1, spt: 1, lk: 1, tol: 1, wm: 1, mkp: 1, pp: 1, gr: 1 }) if (d[k] != null) return k + ':' + d[k];
+    for (k in { rpsave: 1, big: 1, snap: 1, gsnap: 1, gclear: 1, svgin: 1, svgout: 1, tipspp: 1, tipspt: 1, gradd: 1, abturn: 1, grul: 1 }) if (d[k] != null) return k;
     return '';
   }
   function shSpec(t) { // the shelves as they are at first, with each key's group
@@ -3215,7 +3236,7 @@
     });
     seq.forEach(function (k) {
       if (k.charAt(0) !== '@') return;
-      var b = document.createElement('button'), n = { '@pen': 'Colour', '@text': 'Colour', '@fill': 'Colour', '@p.c': 'Colour', '@p.f': 'Fill colour', '@v.c': 'Stroke colour', '@v.fc': 'Fill colour' }[k] || { '0': 'From', m: 'Middle', '1': 'To' }[k.slice(-1)] || 'Colour'; b.type = 'button';
+      var b = document.createElement('button'), n = { '@pen': 'Colour', '@text': 'Colour', '@fill': 'Colour', '@p.c': 'Colour', '@p.f': 'Fill colour', '@v.c': 'Stroke colour', '@v.fc': 'Fill colour', '@v.sdc': 'Shadow colour' }[k] || { '0': 'From', m: 'Middle', '1': 'To' }[k.slice(-1)] || 'Colour'; b.type = 'button';
       b.dataset.shcol = k; b.dataset.cur = cols[k] || ''; b.setAttribute('aria-label', n); b.title = 'Opens the Colours card'; map[k] = b;
     });
     return { map: map, seq: seq, hints: hints, done: done };
@@ -3263,12 +3284,15 @@
       if (inp.type === 'number') { el.innerHTML = '<small>' + esc(nm) + '</small>'; el.appendChild(inp); inp.removeAttribute('style'); inp.setAttribute('aria-label', nm); return el; }
       el.innerHTML = (/\.s$|^~sw$/.test(k) && k !== '~erase.s' ? '<u></u>' : shIcon(ic || 'opac')) + '<span>' + esc(nm) + '</span><b></b>'; el.appendChild(inp); inp.setAttribute('aria-label', nm); shSync(el); return el;
     }
-    if (k.charAt(0) === '@') { if (k !== '@eng' && k !== '@teng') { el.className = 'shc'; var c = el.dataset.cur; el.innerHTML = '<i class="shd' + (/^@v\.(c|sg)/.test(k) || (k === '@p.c' && SH.map['@p.f'] && SH.map['@p.f'].dataset.shcol) ? ' ring' : '') + (c ? '' : ' none') + '" style="--c:' + (c === 'ink' ? 'var(--ink)' : esc(c || 'transparent')) + '"></i>'; } return el; }
+    if (k.charAt(0) === '@') { if (k !== '@eng' && k !== '@teng') { el.className = 'shc'; var c = el.dataset.cur || (k === '@ab' ? 'conic-gradient(red,yellow,lime,cyan,blue,magenta,red)' : ''); el.innerHTML = '<i class="shd' + (/^@v\.(c|sg)/.test(k) || (k === '@p.c' && SH.map['@p.f'] && SH.map['@p.f'].dataset.shcol) ? ' ring' : '') + (c ? '' : ' none') + '" style="--c:' + (c === 'ink' ? 'var(--ink)' : esc(c || 'transparent')) + '"></i>'; } return el; }
     var n = shNm(el, it.g), dim = el.classList.contains('dim') || el.getAttribute('aria-disabled') === 'true';
     if (k.indexOf('pcol:') === 0) { el.className = 'shc'; el.removeAttribute('style'); el.innerHTML = '<i class="shd" style="--c:' + esc(el.dataset.pcol) + '"></i>'; el.setAttribute('aria-label', 'Sticky colour'); return el; }
     el.setAttribute('aria-label', n); el.removeAttribute('style');
     if (k.indexOf('rp:') === 0) el.className = 'shw rpen' + (el.classList.contains('chg') ? ' chg' : ''); // (3.83) a ready pen: its stroke, and its name where there is room
     else if (k === 'rpsave') { el.className = 'shw rpen'; el.innerHTML = '<svg viewBox="0 0 24 24" width="24" height="24" aria-hidden="true"><path d="M12 6v12M6 12h12" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/></svg><span>Save this pen</span>'; el.setAttribute('aria-label', 'Save this pen'); }
+    else if (k.indexOf('abbg:#') === 0) el.className = 'shc'; else if (k.indexOf('abs:') === 0) el.className = 'shw abz'; // (3.87)
+    else if (k.indexOf('gr:') === 0) { el.className = 'shc shgr1'; } // (3.87) a kept gradient: itself
+    else if (k === 'gradd') { el.className = 'shc'; el.innerHTML = '<svg viewBox="0 0 24 24"><rect x="4" y="5" width="16" height="14" rx="4" stroke-dasharray="2.500 2.500"/><path d="M12 9v6M9 12h6"/></svg>'; el.setAttribute('aria-label', 'Keep this gradient'); }
     else if (k.indexOf('tfont:') === 0) { el.className = 'shc shp'; el.innerHTML = '<span style="font-family:' + esc(el.dataset.tfont) + '">Aa</span>'; }
     else if (k === 'tf:font') { el.className = 'shtx'; el.innerHTML = '<b>' + el.innerHTML.replace('▾', '').trim() + '</b>'; }
     else if (k === 'tf:size') { el.className = 'shtx big'; el.innerHTML = '<b>' + el.textContent.replace('▾', '').trim() + '</b>'; }
@@ -3286,12 +3310,12 @@
   }
   function shFill(bd, items, n, flat) { // the controls in their groups, n columns wide (flat: one run of buttons, the row by a picked thing)
     bd.textContent = ''; if (flat) { var fg = document.createElement('div'), fi = document.createElement('div'); fg.className = 'shg'; fg.style.width = n * 44 + 'px'; fg.appendChild(fi); items.forEach(function (it) { var el = shCell(it); el.style.width = ''; fi.appendChild(el); }); bd.appendChild(fg); return; }
-    var wc = function (el) { return SH.t === 'pick' ? Math.max(1, Math.min(n, Math.ceil((el.textContent.trim().length * 6.9 + 17) / 44))) : Math.min(3, n); };
+    var wc = function (el) { return SH.t === 'artboard' && el.dataset.abgo == null ? Math.min(n, el.dataset.abs || el.dataset.abgrow === '0' ? 2 : 3) : SH.t === 'pick' ? Math.max(1, Math.min(n, Math.ceil((el.textContent.trim().length * 6.9 + 17) / 44))) : Math.min(3, n); };
     var last = null, gw = null, half = n >= 6 ? n / 2 : n;
     items.forEach(function (it, j) {
       var el = shCell(it), wide = n > 1 && (el.className === 'shs' || el.className === 'shgr' || /^shw/.test(el.className));
       if (!last || last !== it.g.id) {
-        last = it.g.id; var run = 0, w = 1; for (var q = j; q < items.length && items[q].g.id === last; q++) { var ce = shCell(items[q]), c = ce.className; if (SH.t === 'pick') run += c === 'shw' ? wc(ce) : c === 'shs' ? Math.ceil(half) : c === 'shn' ? 1.37 : 1; else { run++; if (c === 'shs' || c === 'shgr' || /^shw/.test(c)) w = n; } }
+        last = it.g.id; var run = 0, w = 1; for (var q = j; q < items.length && items[q].g.id === last; q++) { var ce = shCell(items[q]), c = ce.className; if (SH.t === 'pick' || SH.t === 'artboard') run += /^shw/.test(c) ? wc(ce) : c === 'shs' ? Math.ceil(half) : c === 'shn' ? 1.37 : 1; else { run++; if (c === 'shs' || c === 'shgr' || /^shw/.test(c)) w = n; } }
         var g = document.createElement('div'); g.className = 'shg'; g.style.width = Math.max(w, Math.min(n, Math.ceil(run))) * 44 + 'px';
         if (n === 1 ? j > 0 : false) bd.insertAdjacentHTML('beforeend', '<hr>');
         if (n > 1 && it.g.n) { var lb = document.createElement('em'); lb.textContent = it.g.n; g.appendChild(lb); } else if (n > 1 && j) g.classList.add('gap');
@@ -3573,7 +3597,8 @@
   // What a colour button changes, for the Colours card: where its colour comes from, and where a chosen one goes.
   function shTarget(k, b) {
     function dot(c) { var d = $('penOpts').querySelector('[data-shcol="' + k + '"] .shd'); if (d) { d.classList.toggle('none', !c); d.style.setProperty('--c', c === 'ink' ? 'var(--ink)' : c); } }
-    if (k.indexOf('@v.') === 0) { var vk = k.slice(3), cur = b.dataset.cur || ''; return { k: k, get: function () { return cur; }, set: function (c, done) { cur = c; dot(c); if (S.canvas) S.canvas.ink().vecSet(vk, c, 'card', done ? 'change' : 'input'); } }; }
+    if (k.indexOf('@v.') === 0) { var vk = k.slice(3), cur = b.dataset.cur || ''; return { k: k, grad: gradFor(k, 'card'), get: function () { return cur; }, set: function (c, done) { cur = c; dot(c); if (S.canvas) S.canvas.ink().vecSet(vk, c, 'card', done ? 'change' : 'input'); } }; }
+    if (k === '@ab') return abTarget(); // (3.87)
     var o = k.slice(1); return { k: k, get: function () { return INKOPT[o].c; }, set: function (c, done) { INKOPT[o].c = c; dot(c); if (done) { applyInk(); savePref(); setTool(PREF.tool); } else inkSoon(); } };
   }
   function shSig(t, html) { // what the shelves would show (the headings and help texts aside)
@@ -3660,7 +3685,7 @@
   }
   function pkTarget(k, b) { // what a colour button of the picked things changes, for the Colours card
     var cur = b.dataset.cur || '', vk = k === '@p.f' ? 'fc' : k.indexOf('@v.') === 0 ? k.slice(3) : '';
-    return { k: 'pick:' + k, get: function () { return cur; }, set: function (c, done) {
+    return { k: 'pick:' + k, grad: k === '@p.c' ? null : gradFor(k, 'sel'), get: function () { return cur; }, set: function (c, done) {
       cur = c; var d = PK.card && PK.card.querySelector('[data-shcol="' + k + '"] .shd'); if (d) { d.classList.remove('none'); d.style.setProperty('--c', c === 'ink' ? 'var(--ink)' : c); }
       if (!PK.map) return; if (vk) PK.api.vec(vk, c, done ? 'change' : 'input'); else PK.api.paint(c, done);
     } };
@@ -3970,7 +3995,7 @@
     var h = '<div class="tl-cptabs" role="tablist">' + Object.keys(CPV).map(function (k) { return '<button type="button" role="tab" data-cpv="' + k + '" aria-selected="' + (k === view) + '">' + CPV[k] + '</button>'; }).join('') +
       (window.EyeDropper ? '<button type="button" class="tl-eye" data-eye aria-label="Pick a colour from the screen (eyedropper)" title="Pick a colour from the screen">' + icon('pipette') + '</button>' : '') + '</div>' +
       '<div class="tl-cp" data-cp="' + view + '">' + (view === 'sliders' ? cpSliders() : '<canvas class="tl-cpc" width="' + (view === 'wheel' ? 156 : 188) + '" height="' + (view === 'wheel' ? 156 : 128) + '"></canvas>' + (view === 'box' ? '<canvas class="tl-cph" width="188" height="16"></canvas>' : '')) + '</div>' +
-      '<div class="tl-cprow"><span class="tl-cpnow" style="background:' + hx + '"></span><input class="tl-cphex" data-cphex value="' + hx + '" maxlength="7" spellcheck="false" autocomplete="off" aria-label="Colour code"></div>' +
+      '<div class="tl-cprow"><span class="tl-cpnow" style="background:' + hx + '"></span><input class="tl-cphex" data-cphex value="' + hx + '" maxlength="7" spellcheck="false" autocomplete="off" aria-label="Colour code"></div>' + (S.cpT && S.cpT.grad ? '<div class="tl-reclabel">Gradients</div>' + gradRow(S.cpT.grad.get()) : '') + // (3.87)
       '<div class="tl-palrow"><select class="tl-palsel" data-palsel aria-label="Palette">' + opts + '</select></div>';
     h += list.map(function (c) { return edit ? sw(c, 'data-pdel', ' del') : sw(c, 'data-qc'); }).join('');
     if (mp) {
@@ -4087,6 +4112,42 @@
         savePref(); closeSheet(); refresh();
       });
   }
+  // ---- (3.87) Gradients you keep: PREF.grads [{ id, g }], on this device like the palettes; under Fill on the shelves, in the Colours card ----
+  function gradAll() {
+    if (!Array.isArray(PREF.grads)) PREF.grads = [['g1', 60, '#f7d07a', '#e0763b'], ['g2', 90, '#9ed0e6', '#2b6cb0'], ['g3', 60, '#f0a08a', '#c4452b']].map(function (q) { return { id: q[0], g: { k: 'l', s: [[0, q[2]], [1, q[3]]], a: q[1] } }; });
+    return PREF.grads = PREF.grads.filter(function (x) { return x && x.id && window.QNInk.grOk(x.g); });
+  }
+  function gradSame(a, b) { return !!a && !!b && JSON.stringify([a.k, a.s, a.k === 'l' ? +a.a || 0 : 0]) === JSON.stringify([b.k, b.s, b.k === 'l' ? +b.a || 0 : 0]); }
+  function gradRow(cur) { // g: the gradient in hand (marked; the + keeps it when it is a new one)
+    var L = gradAll(), have = L.some(function (x) { return gradSame(x.g, cur); });
+    return L.map(function (x) { return '<button type="button" class="ochip grd" data-gr="' + esc(x.id) + '" aria-pressed="' + gradSame(x.g, cur) + '" aria-label="Gradient (hold: remove)"><i style="background:' + esc(window.QNInk.grCss(x.g)) + '"></i></button>'; }).join('') +
+      (cur && !have ? '<button type="button" class="ochip" data-gradd title="Keep this gradient">+ Keep</button>' : '');
+  }
+  function gradKeep(g) { if (!g) return; var L = gradAll(); if (L.length >= 30) return toast('30 gradients is the most there can be. Hold one to remove it.'); L.push({ id: 'g' + Date.now().toString(36), g: g }); savePref(); if (window.QNUsage) QNUsage.layout('gradient:keep', {}); }
+  function gradTap(b, w) { // a kept gradient, or +, on a shelf (w: 'sel' what is picked, 'card' the Vector tool)
+    if (!S.canvas) return; var I = S.canvas.ink();
+    if (b.dataset.gr) { var x = gradAll().filter(function (q) { return q.id === b.dataset.gr; })[0]; if (x) I.vecSet('fgu', x.g, w, 'change'); return; }
+    gradKeep(I.gradOf(w)); gradShow();
+  }
+  function gradShow() { if (PK.map) PK.api.refill(); if (PREF.tool === 'vector' && $('tools').classList.contains('opts')) setTool('vector'); var p = document.querySelector('.tl-colpop'); if (p) fillColourPop(p); }
+  function gradFor(k, w) { // in the Colours card: the gradients for this colour, if it can be one
+    var st = /^@v\.(c|sg)/.test(k), f = k === '@p.f' || /^@v\.f/.test(k); if (!st && !f) return null;
+    return { get: function () { return S.canvas ? S.canvas.ink().gradOf(w, st) : null; }, set: function (g) { if (S.canvas) S.canvas.ink().vecSet(st ? 'sgu' : 'fgu', g, w, 'change'); } };
+  }
+  (function () { // hold a kept gradient (or right click it): remove it; lifting then does nothing
+    var t = 0, at = null, fired = false, on = function (e) { return e.target.closest && !e.target.closest('.shelf.edit, .edit .shelf') ? e.target.closest('[data-gr]') : null; };
+    function ask(b) {
+      var id = b.dataset.gr; popAt(b, '<div class="shmenu"><b>Gradient</b></div><button type="button" data-v="rm">Remove it</button>', function (x) {
+        if (x.dataset.v !== 'rm') return; $('pop').classList.add('hidden'); var L = gradAll(), i = L.findIndex(function (q) { return q.id === id; }); if (i < 0) return; var was = L[i]; L.splice(i, 1); savePref(); gradShow();
+        toast('Gradient removed', 'Undo', function () { gradAll().splice(i, 0, was); savePref(); gradShow(); }, 7000);
+      });
+    }
+    document.addEventListener('pointerdown', function (e) { fired = false; clearTimeout(t); var b = on(e); if (!b || e.button) return; at = [e.clientX, e.clientY]; t = setTimeout(function () { fired = true; ask(b); }, 450); }, true);
+    document.addEventListener('pointermove', function (e) { if (at && Math.hypot(e.clientX - at[0], e.clientY - at[1]) > 9) clearTimeout(t); }, true);
+    ['pointerup', 'pointercancel'].forEach(function (k) { document.addEventListener(k, function () { clearTimeout(t); at = null; if (fired) setTimeout(function () { fired = false; }, 60); }, true); });
+    document.addEventListener('click', function (e) { if (fired) { fired = false; e.stopPropagation(); e.preventDefault(); } }, true);
+    document.addEventListener('contextmenu', function (e) { var b = on(e); if (!b) return; e.preventDefault(); e.stopPropagation(); if (!fired && e.pointerType === 'mouse') ask(b); }, true);
+  })();
   // (3.79) T: what the colour is for, when it isn't the tool in hand's own: { k, get(), set(colour, done) } (a shelf's colour
   // button, a path's stroke or fill, the page, the words picked). Without T it works as before.
   function cpCur() { return S.cpT ? S.cpT.get() : INKOPT[colourPopKey()].c; }
@@ -4104,6 +4165,8 @@
       var b = e.target.closest('button'); if (b && b.hasAttribute('data-qc') && S.cpT) { e.stopPropagation(); S.cpT.set(b.dataset.qc, true); noteColour(b.dataset.qc); savePref(); p.remove(); return; } // (3.79)
       if (!b || b.hasAttribute('data-qc') || b.hasAttribute('data-wc')) return; // those two go on to the tools' own handler
       e.stopPropagation();
+      if (b.dataset.gr && S.cpT && S.cpT.grad) { var gq = gradAll().filter(function (q) { return q.id === b.dataset.gr; })[0]; if (gq) S.cpT.grad.set(JSON.parse(JSON.stringify(gq.g))); p.remove(); return; } // (3.87)
+      if (b.hasAttribute('data-gradd') && S.cpT && S.cpT.grad) { gradKeep(S.cpT.grad.get()); gradShow(); return; }
       var mp = myPalette();
       if (b.dataset.cpv) { palState().view = b.dataset.cpv; savePref(); fillColourPop(p); return; }
       if (b.hasAttribute('data-eye')) { eyedrop(function (c) { if (S.cpT) { S.cpT.set(c, true); noteColour(c); savePref(); fillColourPop(p); return; } setQuickColour(c); var a = $('tools').querySelector('[data-colpop]'); if (a && !document.querySelector('.tl-colpop')) colourPop(a); }); return; }
@@ -4332,9 +4395,12 @@
     if (b.dataset.mir) { if (S.canvas) { var ci = S.canvas.ink(), mn = ci.mirrorState(); ci.mirrorSet(b.dataset.mir === '4' ? (mn === 4 ? 2 : 4) : null); } return; } // (3.85) mirrorInfo makes the card again
     if (b.dataset.vt) { INKOPT.vector[b.dataset.vt] = INKOPT.vector[b.dataset.vt] ? 0 : 1; applyInk(); savePref(); return setTool('vector'); } // (3.85) Round, From the middle
     if (b.dataset.gsnap != null) { INKOPT.guide.snap = INKOPT.guide.snap === false; applyInk(); savePref(); return setTool('guide'); }
+    if (b.dataset.grul != null) { INKOPT.guide.rul = !INKOPT.guide.rul; applyInk(); savePref(); if (S.canvas) S.canvas.ink().viewChanged(); if (INKOPT.guide.rul && S.canvas && Math.abs(Math.sin(S.canvas.ink().turn ? S.canvas.ink().turn() : 0)) > 0.002) toast('The rulers show when the page is straight.'); return setTool('guide'); } // (3.87)
+    if (b.dataset.gl) { if (S.canvas) S.canvas.ink().glAdd(b.dataset.gl); return setTool('guide'); }
     if (b.dataset.gclear != null) { if (S.canvas) S.canvas.ink().guideClear(); return setTool('guide'); }
     if (b.dataset.snap != null) { INKOPT.pen.snap = INKOPT.pen.snap === false; applyInk(); savePref(); return setTool('pen'); }
     if (b.dataset.vsnap) { snapToggle(b.dataset.vsnap); return setTool(PREF.tool); } // (3.68)
+    if ((b.dataset.abs || b.dataset.abgrow != null || b.dataset.abbg != null || b.hasAttribute('data-abturn')) && abClick(b)) return; // (3.87)
     if (b.dataset.abm) { INKOPT.artboard.m = b.dataset.abm; applyInk(); savePref(); return setTool('artboard'); } // (3.52, #145)
     if (b.dataset.abgo) { if (S.canvas) S.canvas.goArtboard(b.dataset.abgo); showOpts(false); return; }
     if (b.dataset.rp) { e.stopPropagation(); $('pop').classList.add('hidden'); return rpUse(b.dataset.rp); } // (3.83) a ready pen; tapping the one in hand puts it back as saved
@@ -4350,6 +4416,7 @@
     if (b.dataset.cact) { if (S.canvas) S.canvas.ink().curveAct(b.dataset.cact); return; }
     if (b.dataset.vk) { if (S.canvas) S.canvas.ink().vecSet(b.dataset.vk, b.dataset.vv, 'card', 'change'); return; } // (3.66) Stroke and fill, shape settings, Size and place
     if (b.dataset.vact) { if (S.canvas) S.canvas.ink().vectorAct(b.dataset.vact, b.dataset.v); return; } // (3.64) a dimmed one says what it needs
+    if (b.dataset.gr || b.hasAttribute('data-gradd')) return gradTap(b, 'card'); // (3.87)
     if (b.dataset.anyc != null) return colourPop(b, shTarget((b.dataset.anyv != null ? '@v.' : '@') + b.dataset.anyc, b)); // (3.79) any colour: the Colours card
     if (b.dataset.eyek) { var ek = b.dataset.eyek; eyedrop(function (c) { INKOPT[ek].c = c; noteColour(c); applyInk(); savePref(); setTool(PREF.tool); }); return; }
     if (b.dataset.sw) { INKOPT[b.dataset.sw].c = b.dataset.c; noteColour(b.dataset.c); applyInk(); savePref(); return setTool(PREF.tool); }
@@ -4380,7 +4447,7 @@
     if (t.dataset.k) { INKOPT[t.dataset.k][t.dataset.f] = +t.value / +t.dataset.scale; inkSoon(true); }
     if (t.dataset.cw != null && S.canvas) S.canvas.ink().curveWeight(Math.pow(10, +t.value / 50));
   });
-  $('tools').addEventListener('change', function (e) { if (e.target.dataset.vk) { if (S.canvas) S.canvas.ink().vecSet(e.target.dataset.vk, e.target.value, 'card', 'change'); return; } if (e.target.dataset.cw != null && S.canvas) S.canvas.ink().curveWeight(Math.pow(10, +e.target.value / 50), true); });
+  $('tools').addEventListener('change', function (e) { if (e.target.dataset.abk && abNum(e)) return; if (e.target.dataset.vk) { if (S.canvas) S.canvas.ink().vecSet(e.target.dataset.vk, e.target.value, 'card', 'change'); return; } if (e.target.dataset.cw != null && S.canvas) S.canvas.ink().curveWeight(Math.pow(10, +e.target.value / 50), true); });
 
   // ---------- Movable bars and cards (3.51, #137/#177) ----------
   // Every tool bar and card has a grip (the short line on its top, or on its left for a bar lying across) to move it,
@@ -6977,6 +7044,46 @@
     }).catch(function (e) { openSheet('<h2>Version history</h2><p>' + esc(e.message) + '</p><div class="row"><button type="button" data-act="close">Close</button></div>'); });
   }
 
+  // ---- (3.87) An artboard's size and background: on the Artboard tool's second shelf, and from Size and Background in its bar ----
+  var ABSIZE = [['Phone', 412, 915], ['Tablet', 1280, 800], ['Web', 1440, 900], ['Slide', 1920, 1080], ['A4', 794, 1123], ['A5', 559, 794], ['Square', 1080, 1080], ['Story', 1080, 1920]];
+  function abNow() { var a = S.canvas && S.canvas.ink().abPicked(); return a && !a.paper ? a : null; }
+  function abParts() { // the controls: ready sizes, exact size, what is on it, background
+    var a = abNow(), I = S.canvas && S.canvas.ink(), nx = I && I.abArmed(), grow = !!INKOPT.artboard.grow, chip = function (t, attr, on, cls) { return '<button type="button" class="ochip' + (cls || '') + '" ' + attr + (on == null ? '' : ' aria-pressed="' + !!on + '"') + '>' + t + '</button>'; }, G = function (x) { return '<div class="grp">' + x + '</div>'; };
+    var h = '<div class="olabel">Ready sizes</div>' + G(ABSIZE.map(function (s) { var k = 17 / Math.max(s[1], s[2]), w = Math.max(7, s[1] * k), v = Math.max(7, s[2] * k), on = a ? Math.round(a.w) === s[1] && Math.round(a.h) === s[2] : nx && nx[0] === s[1] && nx[1] === s[2];
+      return chip('<svg viewBox="0 0 22 22" width="20" height="20" fill="none" stroke="currentColor" stroke-width="1.7" aria-hidden="true"><rect x="' + (11 - w / 2).toFixed(1) + '" y="' + (11 - v / 2).toFixed(1) + '" width="' + w.toFixed(1) + '" height="' + v.toFixed(1) + '" rx="1.500"/></svg>' + s[0], 'data-abs="' + s[0] + '" title="' + s[1] + ' × ' + s[2] + '"', on, ' abz'); }).join(''));
+    if (!a) return h;
+    h += '<div class="olabel">Exact</div>' + G('<label class="op vnl">Width<input type="number" class="vnum" data-abk="w" min="10" step="1" value="' + Math.round(a.w * 10) / 10 + '"></label><label class="op vnl">Height<input type="number" class="vnum" data-abk="h" min="10" step="1" value="' + Math.round(a.h * 10) / 10 + '"></label>' + chip('Turn', 'data-abturn title="Upright to lying, and back"'));
+    h += '<div class="olabel">What is on it</div>' + G(chip('Stays', 'data-abgrow="0" title="Only the frame changes"', !grow) + chip('Grows along', 'data-abgrow="1" title="Everything on it grows or shrinks with the frame"', grow));
+    var bg = a.bg, B = ['#ffffff', '#fdf1dc', '#17324d'], any = typeof bg === 'string' && B.indexOf(bg) < 0;
+    return h + '<div class="olabel">Background</div>' + G(chip('None', 'data-abbg=""', !bg) + B.map(function (c) { return '<button type="button" class="ochip abbg" data-abbg="' + c + '" aria-pressed="' + (bg === c) + '" aria-label="Background ' + c + '"><i style="background:' + c + '"></i></button>'; }).join('') +
+      '<button type="button" class="swatch custom" data-anyc="ab" data-cur="' + (any ? bg : bg && typeof bg === 'object' ? esc(window.QNInk.grCss(bg)) : '') + '" aria-label="Any colour or gradient (opens Colours)" style="background:' + (any ? bg : bg && typeof bg === 'object' ? esc(window.QNInk.grCss(bg)) : 'conic-gradient(red,yellow,lime,cyan,blue,magenta,red)') + '"></button>');
+  }
+  function abTarget() { // the background, for the Colours card
+    var a = abNow(); if (!a) return null; var id = a.id, I = S.canvas.ink(), cur = typeof a.bg === 'string' ? a.bg : a.bg ? a.bg.s[0][1] : '#ffffff', set = function (v, live) { if (S.canvas) S.canvas.ink().abSetBg(id, v, live); if (!live) abFresh(); };
+    return { k: 'abbg', get: function () { return cur; }, set: function (c, done) { cur = c; set(c, !done); }, grad: { get: function () { var q = I.artboards().filter(function (x) { return x.id === id; })[0]; return q && q.bg && typeof q.bg === 'object' ? q.bg : null; }, set: function (g) { set(g); } } };
+  }
+  function abFresh() { if (PREF.tool === 'artboard' && $('tools').classList.contains('opts')) setTool('artboard'); var c = document.querySelector('.abcard'); if (c) { if (abNow()) c.lastChild.innerHTML = abParts(); else c.remove(); } }
+  function abClick(b) { // one of its buttons; true: done
+    var d = b.dataset, I = S.canvas && S.canvas.ink(), a = abNow(); if (!I) return false;
+    if (d.abs) { var s = ABSIZE.filter(function (x) { return x[0] === d.abs; })[0]; if (a) I.abSetSize(a.id, s[1], s[2], INKOPT.artboard.grow); else { var nx = I.abArmed(), off = nx && nx[0] === s[1] && nx[1] === s[2]; I.abArm(off ? null : [s[1], s[2]]); if (!off) toast('Tap the page: the ' + s[0] + ' artboard’s top left corner goes there.'); } }
+    else if (b.hasAttribute('data-abturn')) { if (a) I.abSetSize(a.id, a.h, a.w, INKOPT.artboard.grow); }
+    else if (d.abgrow != null) { INKOPT.artboard.grow = d.abgrow === '1'; applyInk(); savePref(); }
+    else if (d.abbg != null) { if (a) I.abSetBg(a.id, d.abbg || null); }
+    else return false;
+    abFresh(); return true;
+  }
+  function abNum(e) { var k = e.target.dataset.abk, a = abNow(), v = +e.target.value; if (!k || !a) return false; if (v > 0) S.canvas.ink().abSetSize(a.id, k === 'w' ? v : a.w, k === 'h' ? v : a.h, INKOPT.artboard.grow); abFresh(); return true; }
+  function abCard(b) { // from the artboard's bar: the same controls on a card of their own
+    var old = document.querySelector('.abcard'); if (old) { old.remove(); return; }
+    var c = document.createElement('div'); c.className = 'abcard'; c.innerHTML = '<div class="abh"><b>Size and background</b><button type="button" data-x aria-label="Close">×</button></div><div>' + abParts() + '</div>'; document.body.appendChild(c);
+    var r = b.getBoundingClientRect(), w = c.offsetWidth, h = c.offsetHeight, bar = b.closest('.abbar').getBoundingClientRect(), y = bar.top - h - 8; if (y < 60) y = bar.bottom + 8 + h < innerHeight ? bar.bottom + 8 : Math.max(8, innerHeight - h - 8);
+    c.style.left = Math.max(8, Math.min(innerWidth - w - 8, r.left)) + 'px'; c.style.top = y + 'px';
+    c.addEventListener('pointerdown', function (e) { e.stopPropagation(); });
+    c.addEventListener('click', function (e) { var q = e.target.closest('button'); if (!q) return; if (q.hasAttribute('data-x')) return c.remove(); if (q.dataset.anyc) return colourPop(q, abTarget()); abClick(q); });
+    c.addEventListener('change', abNum); c.addEventListener('keydown', function (e) { if (e.key === 'Enter' && e.target.dataset.abk) e.target.blur(); });
+    var away = function (e) { if (!c.isConnected) return document.removeEventListener('pointerdown', away, true); if (e.target.closest && e.target.closest('.abcard, .tl-colpop, .abbar, #pop, .toast')) return; c.remove(); document.removeEventListener('pointerdown', away, true); };
+    document.addEventListener('pointerdown', away, true);
+  }
   // (3.52, #145) An artboard's name (its label on the page, in the Map and the exported picture's file name).
   function artboardName(a) {
     openSheet('<form><h2>Artboard name</h2><input type="text" name="abn" maxlength="60" value="' + esc(a.n || '') + '" autocomplete="off">' +
@@ -7355,6 +7462,8 @@
   var A = 'var(--accent)', Y = '#f2c94c', INKC = 'var(--ink)', MUT = 'var(--muted)', SOFT = 'var(--accent-soft)', SURF = 'var(--surface)', RULE = 'var(--rule)';
   function art(inner) { return '<svg viewBox="0 0 240 140" class="wn-art" aria-hidden="true">' + inner + '</svg>'; }
   var SLIDES = [
+    { t: 'Shadows, soft edges, gradients you keep, guide lines', d: 'Pick a thing, shelf 2: Shadow and Soft edge. Drag the dot on the page to where the shadow falls, the small one to make it softer. My gradients keeps the gradients you like, under Fill and in the Colours card. Copy look (the brush) takes a thing\u2019s fill, line, shadow and soft edge: tap other things to give it to them, or pick several and Paste look. An artboard has Size (ready sizes, exact width and height) and Background in its bar. In Guides, turn on the rulers and drag guide lines out of them, or add one with a button and type its exact place; they stay with the note, and things snap to them.',
+      a: art('<defs><linearGradient id="wn387" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#f7d07a"/><stop offset="1" stop-color="#e0763b"/></linearGradient><filter id="wn387b" x="-30%" y="-30%" width="160%" height="160%"><feGaussianBlur stdDeviation="6"/></filter></defs><rect x="0" y="0" width="240" height="12" fill="' + SURF + '"/><path d="M0 12H240M20 12V5M40 12V8M60 12V5M80 12V8M100 12V5M120 12V8M140 12V5M160 12V8M180 12V5M200 12V8M220 12V5" stroke="' + MUT + '" stroke-width="1.5" fill="none"/><rect x="42" y="46" width="84" height="66" rx="10" fill="#000" opacity=".4" filter="url(#wn387b)"/><rect x="34" y="34" width="84" height="66" rx="10" fill="url(#wn387)"/><path d="M76 66l16 16" stroke="' + A + '" stroke-width="3"/><circle cx="94" cy="84" r="7" fill="' + SURF + '" stroke="' + A + '" stroke-width="3"/><path d="M150 12V140" stroke="#1a8fb8" stroke-width="2"/><rect x="150" y="34" width="62" height="28" rx="7" fill="url(#wn387)"/><rect x="150" y="72" width="62" height="28" rx="7" fill="url(#wn387)"/><path d="M166 122c4 0 5-2 5-4a3 3 0 0 0-5-2c-1 1 0 4-1 6zM171 116l12-12" stroke="' + INKC + '" stroke-width="2.5" fill="none" stroke-linecap="round" stroke-linejoin="round"/>') },
     { t: 'Nest: find your way, move many, connect anything', d: 'Lineage is now called Nest. A bar shows where you are: tap a parent to go there, use the arrows to go back and forward through the cards you visited (the phone\u2019s back button does the same), or open the list of every card. When you put a card under another you stay where you are, and choose: Move here, with what is under it or only the card; Also show here, so it shows in both places; or Related, a plain line with no parent. \u2022\u2022\u2022 \u203a Select several moves, relates or deletes many cards at once. The + on a card also adds one that exists: from this note, from another note, or a part of one, under the card or above it as its parent. Connectors without an arrow now mean Related.',
       a: art('<rect x="12" y="10" width="216" height="28" rx="9" fill="' + SURF + '" stroke="' + INKC + '" stroke-width="2"/><path d="M28 18l-6 6 6 6M42 18l6 6-6 6" fill="none" stroke="' + A + '" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"/><path d="M62 24h30M106 24h30M150 24h38" stroke="' + MUT + '" stroke-width="4" stroke-linecap="round"/><path d="M97 20l4 4-4 4M141 20l4 4-4 4" fill="none" stroke="' + MUT + '" stroke-width="2"/><path d="M204 19h4M204 24h4M204 29h4M212 19h8M212 24h8M212 29h8" stroke="' + INKC + '" stroke-width="2" stroke-linecap="round"/><rect x="20" y="56" width="66" height="34" rx="5" fill="#ffe680" stroke="' + A + '" stroke-width="3"/><rect x="20" y="98" width="66" height="34" rx="5" fill="#bfe3c0" stroke="' + A + '" stroke-width="3"/><circle cx="84" cy="58" r="8" fill="' + A + '"/><path d="M80 58l3 3 5-6" fill="none" stroke="#fff" stroke-width="2.2"/><circle cx="84" cy="100" r="8" fill="' + A + '"/><path d="M80 100l3 3 5-6" fill="none" stroke="#fff" stroke-width="2.2"/><path d="M98 94h26M116 86l9 8-9 8" fill="none" stroke="' + INKC + '" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"/><rect x="138" y="56" width="82" height="76" rx="7" fill="' + SOFT + '" stroke="' + INKC + '" stroke-width="2"/><path d="M150 70h36" stroke="' + INKC + '" stroke-width="4" stroke-linecap="round"/><rect x="150" y="82" width="58" height="16" rx="3" fill="#ffe680"/><rect x="150" y="104" width="58" height="16" rx="3" fill="#bfe3c0"/>') },
     { t: 'Mirror, round circles, corners you can drag', d: 'Mirror (in Guides, Pen and Vector) puts a line on the page: draw on one side and the other side draws itself, in 2 or 4 parts. Drag its lower handle to move it, the round one to turn it. In Vector, Round makes true circles and squares, From the middle draws from the centre outwards; with the S Pen, one finger of the other hand on the page does the first, two do both. Pick several shapes: drag a dot in a corner, or set one corner size for all on shelf 4. A picked shape now shows its fill beside its line colour. New text is only as wide as its words.',
