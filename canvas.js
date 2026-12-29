@@ -1853,7 +1853,7 @@
     // sel: the cards picked { path key: path }, flash: the card something was just put under }. lnH: the cards visited, for back and forward.
     var LN = null, lnBack = null, lnRaf = 0, lnMenuEl = null, lnPill = null, lnMk = null, lnH = { l: [], i: -1 }, lnCW = null, LN_TOP = '~', LN_DRAW = '~draw';
     var LN_KIND = [['sticky', 'Sticky'], ['card', 'Card'], ['sheet', 'Sheet'], ['kraft', 'Cardboard'], ['ab', 'Artboard'], ['text', 'Text'], ['voice', 'Voice']];
-    function lnP(v) { if (v && hooks.linPref) hooks.linPref(v); var o = Object.assign({ look: 'cards', ask: 'ask', how: 'in', kind: 'sticky', nav: 'top', cols: '2', follow: 'tap', row: 'card', z: 1 }, hooks.linPref ? hooks.linPref() : null); if (o.look !== 'line') o.look = 'cards'; return o; } // (3.87.2, #303) Slide is hidden; its code stays for now. (3.89) look 'line': Lineage; cols, follow: its two switches
+    function lnP(v) { if (v && hooks.linPref) hooks.linPref(v); var o = Object.assign({ look: 'cards', ask: 'ask', how: 'in', kind: 'sticky', nav: 'top', cols: '2', follow: 'tap', row: 'card', z: 1 }, hooks.linPref ? hooks.linPref() : null); if (o.look !== 'line') o.look = 'cards'; o.row = 'card'; return o; } // (3.87.2, #303) Slide is hidden; its code stays for now. (3.89) look 'line': Lineage; cols, follow: its two switches
     function lnSay(t) { if (hooks.notice) hooks.notice(t); }
     function lnEsc(s) { return String(s == null ? '' : s).replace(/[&<>"]/g, function (c) { return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]; }); }
     function lnSvg(d, w) { return '<svg viewBox="0 0 24 24" width="' + (w || 20) + '" height="' + (w || 20) + '" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">' + d + '</svg>'; }
@@ -2189,7 +2189,7 @@
       a = Math.max(0, Math.min(g.cols.length - g.n, a)); return Math.max(0, Math.min(B.scrollWidth - B.clientWidth, a * g.cw - g.peek));
     }
     function lgRun(qs, side, ms) { // moves the columns (and the row of columns, side) to their places
-      var g = LN.lg, B = LN.body, t0 = performance.now(), dx = side === null ? 0 : side - B.scrollLeft; cancelAnimationFrame(g.an);
+      var g = LN.lg, B = LN.body, t0 = performance.now(), dx = side === null ? 0 : side - B.scrollLeft; cancelAnimationFrame(g.an); if (side !== null) g.a = lgAt(side);
       if (document.documentElement.dataset.motion === 'off' || window.matchMedia && matchMedia('(prefers-reduced-motion: reduce)').matches) ms = 0;
       B._u = false; g.cols.forEach(function (c) { c._u = false; }); g.run = true;
       qs.forEach(function (q) { lgNear(q.c, lgTo(q)); var far = q.c.clientHeight * 1.4; q.d = Math.max(-far, Math.min(far, lgTo(q) - q.c.scrollTop)); }); // from far away only the last part is shown
@@ -2207,8 +2207,8 @@
     function lgEnd() { if (lgOn() && LN.lg.end) LN.lg.end(); }
     function lgShow(moved, old, tops, left) { // after the columns were built again
       LN.lg.what = lgWhat(); LN.soon = false;
-      var g = LN.lg, same = old && old.cw === g.cw && old.z === g.z && Math.abs(old.H - g.H) < 80; lgHand();
-      if (same) { g.cols.forEach(function (c, d) { var w = old.at && old.at[d], y = function () { return w && g.el[w.k] ? Math.max(0, g.el[w.k].offsetTop - w.y) : tops[c.dataset.col] || 0; }; lgNear(c, y()); c.scrollTop = y(); lgNear(c); c.scrollTop = y(); }); LN.body.style.scrollSnapType = 'none'; LN.body.scrollLeft = left; if (!moved && !old.run) { LN.body.style.scrollSnapType = ''; LN.old = false; return; } }
+      var g = LN.lg, same = old && old.cw === g.cw && old.z === g.z && (LN.idle || Math.abs(old.H - g.H) < 80); lgHand(); // nothing in hand: the columns stay, also when the keyboard goes
+      if (same) { g.cols.forEach(function (c, d) { var w = old.at && old.at[d], y = function () { return w && g.el[w.k] ? Math.max(0, g.el[w.k].offsetTop - w.y) : tops[c.dataset.col] || 0; }; lgNear(c, y()); c.scrollTop = y(); lgNear(c); c.scrollTop = y(); }); LN.body.style.scrollSnapType = 'none'; LN.body.scrollLeft = left; g.a = lgAt(left); if (!moved && (!old.run || LN.idle)) { LN.body.style.scrollSnapType = ''; LN.old = false; return; } }
       LN.old = false; lgRun(lgGoals(), lgSideTo(), same ? 320 : 0);
     }
     function lgGo(o) { // to the card in hand without building anything again; false if that is needed
@@ -2223,14 +2223,18 @@
     function lgBusy() { return !LN || !LN.lg || LN.E || LN.D || LN.sel || LN.pop || LN.nm; }
     function lgScrolled(c) { // a column moved by hand: near cards get built; with "While I scroll" the card on the line is taken in hand
       if (!lgOn()) return; if (!LN.lg.run) lgNear(c); if (!c._u || lnP().follow !== 'scroll' || lgBusy() || LN.old) return;
-      var x = lgOnLine(c); if (x && lnKey(x._p) !== lnKey(LN.path)) { LN.path = x._p.slice(); LN.peek = true; c._f = true; if (!lgGo({ keep: true, wait: true })) { LN.peek = false; lnRender(); return; } }
+      var x = lgOnLine(c); if (x && lnKey(x._p) !== lnKey(LN.path)) { LN.path = x._p.slice(); lnIdle(); LN.peek = true; c._f = true; if (!lgGo({ keep: true, wait: true })) { LN.peek = false; lnRender(); return; } }
       clearTimeout(LN.lgT); LN.lgT = setTimeout(function () { if (!c._f || lgBusy() || !c.isConnected) return; c._f = false; LN.peek = false; if (!lgGo({ keep: true, skip: c, side: false })) lnRender(); }, 140); // it stands still: the other columns follow
     }
-    function lgSwiped() { // the row of columns was moved by hand and stands still: the card in hand is one that shows
-      var g = LN && LN.lg, B = LN && LN.body; if (!g || !B._u || lgBusy() || LN.old) return; B._u = false;
-      var a = Math.max(0, Math.min(g.cols.length - g.n, Math.round((B.scrollLeft + g.peek) / g.cw))), d = LN.path.length - 1, to = Math.max(a, Math.min(a + g.n - 1, d)); if (to === d) return;
-      var q = to < d ? LN.path.slice(0, to + 1) : (lgGoals()[to] || { k: '' }).k, x = to < d ? null : LN.lg.el[q] || lgOnLine(g.cols[to]); LN.path = to < d ? q : x._p.slice(); LN.fresh = null; if (!lgGo({ side: false })) lnRender(true);
+    function lgAt(x) { var g = LN.lg; return Math.max(0, Math.min(g.cols.length - g.n, Math.round((x + g.peek) / g.cw))); } // the first column on the screen
+    // (3.91.1, #305) Only a tap picks a card. Swiped to other columns: nothing in hand, and everything stays where it is.
+    function lgSwiped() {
+      var g = LN && LN.lg, B = LN && LN.body; if (!g || !B._u || LN.D || LN.sel || LN.pop || LN.nm || LN.old && !LN.E) return; B._u = false;
+      var a = lgAt(B.scrollLeft); if (a === g.a) return; g.a = a; // back on the same columns: nothing changes
+      if (LN.E) { var q = LN.E.e.ed.state.selection; LN.resume = { id: LN.E.id, from: q.from, to: q.to }; lnEditEnd(true); } // the words are saved, the keyboard goes
+      lnIdle(); LN.fresh = null;
     }
+    function lnIdle() { LN.idle = true; LN.el.classList.add('idle'); }
     function lgWatch(B) {
       var raf = 0, L = [], sw = 0;
       ['pointerdown', 'wheel'].forEach(function (k) { B.addEventListener(k, function (e) { if (LN) LN.hand1 = true; if (!lgOn()) return; var c = e.target.closest('.lin-col'); if (c) c._u = true; B._u = true; }, { capture: true, passive: true }); });
@@ -2245,7 +2249,7 @@
     // ---- Lineage: finding the way (3.86). One bar: back and forward through the cards visited, the parents of the card in hand
     // (tap one to go there), and the tree of every card. On top, or by the thumb on a phone (lnP().nav). Drop a card on a parent there to move it up.
     function lnSeen() { // each card in hand is remembered once it shows
-      var k = lnKey(LN.path), was = lnH.l[lnH.i]; if (!k || was && lnKey(was) === k) return;
+      var k = lnKey(LN.path), was = lnH.l[lnH.i]; if (!k || LN.idle || was && lnKey(was) === k) return;
       lnH.l = lnH.l.slice(0, lnH.i + 1).concat([LN.path.slice()]).slice(-120); lnH.i = lnH.l.length - 1;
     }
     function lnThere(d) { // the next card visited in this direction that is still on the page: { i, path }
@@ -2341,14 +2345,14 @@
     function lnStep(d) { var T = lnModel(), cur = lnCur(); if (!cur) return; if (d === 'up' && LN.path.length > 1) { (LN.last = LN.last || {})[lnPar()] = cur; lnGo(LN.path.slice(0, -1)); } else if (d === 'down' && T.kids[cur].length) { var w = LN.last && LN.last[cur], k = T.kids[cur].filter(function (x) { return x.id === w; })[0] || T.kids[cur][0]; if (LN.path.indexOf(k.id) < 0) lnGo(LN.path.concat(k.id)); } else if (d === 1 || d === -1) { var L = T.kids[lnPar()], q = L[LN.at + d]; if (q) lnGo(LN.path.slice(0, -1).concat(q.id)); } }
 
     // ---- Lineage: typing. The text box itself (its editor) sits in the card while it is typed in, and goes back to the page after.
-    function lnEdit(id, ev) {
+    function lnEdit(id, ev, sel) {
       var n = lnModel().N[id], b = n && n.b, e = b && editors[b.id]; if (!e || boxLocked(b)) return;
       if (LN.E && LN.E.b === b) return; lnEditEnd(); lgEnd();
       var c = [].filter.call(LN.body.querySelectorAll('.lin-c.hand'), function (x) { return x.dataset.n === id; })[0], tx = c && c.querySelector('.lin-tx'); if (!tx) return;
       var ed = e.ed, mount = e.el.querySelector('.ed'); e.el.style.minHeight = e.el.offsetHeight + 'px';
       tx.classList.remove('empty'); tx.textContent = ''; tx.appendChild(mount); c.classList.add('typing'); LN.el.classList.add('ed'); LN.E = { b: b, e: e, mount: mount, id: id, r: n.r }; LN.old = true;
       var at = null; if (ev) try { at = ed.view.posAtCoords({ left: ev.clientX, top: ev.clientY }); } catch (x) {}
-      try { ed.view.dom.focus({ preventScroll: true }); if (at) ed.commands.setTextSelection(at.pos); else ed.commands.focus('end'); } catch (x) {}
+      try { ed.view.dom.focus({ preventScroll: true }); if (sel) ed.commands.setTextSelection({ from: sel.from, to: sel.to }); else if (at) ed.commands.setTextSelection(at.pos); else ed.commands.focus('end'); } catch (x) {}
       var fb = document.getElementById('fmtBar'); if (window.ResizeObserver && fb) { LN.E.ro = new ResizeObserver(keepCaret); LN.E.ro.observe(fb); } // the bar comes, or grows a row
       keepCaret(); setTimeout(keepCaret, 350); // and once the keyboard is up
     }
@@ -3007,8 +3011,9 @@
         if (t.matches('input[type=checkbox]')) { // tick it on the page itself
           ev.preventDefault(); var n = lnModel().N[c.dataset.n], i = [].indexOf.call(c.querySelectorAll('.lin-tx input[type=checkbox]'), t), e = editors[n.b.id]; if (boxLocked(n.b)) return; e.ed; var q = e.el.querySelectorAll('.ProseMirror input[type=checkbox]')[i]; if (q) { q.click(); clearTimeout(mdTimer); clearTimeout(textTimer); flushText(n.b.id); changed('layout'); } return;
         }
+        var rs = LN.resume; LN.resume = null;
         if (!c.classList.contains('hand')) { lnGo(c._p); return; }
-        if (LN.idle) { lnPick(); return; } // (3.87.2) the first tap only takes it in hand again
+        if (LN.idle) { lnTake(); if (rs && rs.id === c.dataset.n) lnEdit(rs.id, null, rs); return; } // (3.87.2) the first tap only takes it in hand again; (3.91.1) typing left by a swipe goes on
         var now = Date.now(), dbl = LN.tap && LN.tap.n === c.dataset.n && now - LN.tap.t < 380; LN.tap = { n: c.dataset.n, t: now };
         if (t.closest('.lin-tx')) { lnEdit(c.dataset.n, ev); return; }
         if (t.closest('.lin-nm') && c.classList.contains('k-ab')) { lnRename(c.dataset.n); return; }
@@ -3023,7 +3028,7 @@
       if (mapNest()) { var mk = { ArrowUp: -1, ArrowDown: 1, ArrowLeft: 'up', ArrowRight: 'down' }[e.key]; if (mk) { e.preventDefault(); mapStep(mk); } else if (e.key === 'Enter' && !(ae && ae.tagName === 'BUTTON')) { e.preventDefault(); mapPick(MP.sel, true); } return; }
       if (LN.E || LN.pop || ae && (/^(INPUT|TEXTAREA|SELECT)$/.test(ae.tagName) || ae.isContentEditable) || document.querySelector('#sheetBack:not(.hidden)')) return;
       var k = { ArrowUp: -1, ArrowDown: 1, ArrowLeft: 'up', ArrowRight: 'down' }[e.key];
-      if (LN.idle && (k || e.key === 'Enter' && !(ae && ae.tagName === 'BUTTON') || e.key === 'Delete')) { e.preventDefault(); lnPick(); return; } // nothing in hand: the key only takes the card again
+      if (LN.idle && (k || e.key === 'Enter' && !(ae && ae.tagName === 'BUTTON') || e.key === 'Delete')) { e.preventDefault(); lnTake(); return; } // nothing in hand: the key only takes the card again
       if (k) { e.preventDefault(); lnStep(k); } else if (e.key === 'Enter' && !(ae && ae.tagName === 'BUTTON') && lnCur()) { e.preventDefault(); if (lnModel().N[lnCur()].b) lnEdit(lnCur()); else lnRename(lnCur()); }
       else if (e.key === 'Delete' && lnCur() && lnCur() !== LN_DRAW) { e.preventDefault(); if (LN.sel) lnSelDo('del'); else lnDelete(lnCur()); }
     });
@@ -3036,7 +3041,8 @@
     }
     function lnOver(x, y) { var T = lnModel(), best = null; Object.keys(T.N).forEach(function (id) { var r = T.N[id].r; if (x >= r.x && x <= r.x + r.w && y >= r.y && y <= r.y + r.h && (!best || r.w * r.h < T.N[best].r.w * T.N[best].r.h)) best = id; }); return best; }
     // (3.87.2, #302) A tap on empty space: nothing in hand. The place stays (the bar, the columns); the frame and the three + go.
-    function lnDrop() { lnEditEnd(); LN.sel = null; LN.idle = true; LN.fresh = null; lnRender(); }
+    function lnDrop() { lnEditEnd(); LN.sel = null; LN.idle = true; LN.fresh = null; LN.resume = null; lnRender(); }
+    function lnTake() { if (!lgGo()) lnPick(); } // the card in hand again, with what is under it beside it
     function lnPick() { if (LN.idle) { LN.idle = false; LN.el.classList.remove('idle'); } }
     function lnAt(x, y) { var id = lnOver(x, y); if (id) lnGo(lnPathTo(id)); } // a tap on the map
     // (3.87.1, #301) A finger drags the map's frame from card to card: Nest shows each at once; only the one it ends on is a card visited.
@@ -3062,9 +3068,10 @@
       if (pk) { var T = lnModel(); pk = T.tb[pk] || pk; if (T.N[pk]) path = lnPathTo(pk); }
       LN.path = Array.isArray(path) ? path.slice() : lnNear();
       wdOff(); host.classList.add('lineage'); lnPillOff(); if (hooks.lineage) hooks.lineage(true); if (hooks.view) hooks.view({ z: lnP().z, r: 0 }); drawBtns(); lnRender(true);
+      if (!fresh && !pk) lnIdle(); // (3.91.1, #305) nothing in hand until a tap
     }
     function lnClose() {
-      if (!LN) return; lnEditEnd(); cancelAnimationFrame(lnRaf); lnPopEnd(); LN.el.remove(); LN = null; lnPics = {}; lnQ = []; delete view.lg; host.classList.remove('lineage'); if (hooks.lineage) hooks.lineage(false); lnWatch(); layout(); applyView(); drawBtns();
+      if (!LN) return; lnEditEnd(); cancelAnimationFrame(lnRaf); lnPopEnd(); var cp = document.querySelector('.tl-colpop'); if (cp && String(cp._k).indexOf('cr:') === 0) cp.remove(); LN.el.remove(); LN = null; lnPics = {}; lnQ = []; delete view.lg; host.classList.remove('lineage'); if (hooks.lineage) hooks.lineage(false); lnWatch(); layout(); applyView(); drawBtns();
     }
     function lnCanvas(id) { // to the page, at this card, with a way back
       var T = lnModel(), n = T.N[id] || null, r = n && n.r, path = LN.path.slice(), abs = {}; eng.artboards().forEach(function (a) { abs[a.id] = 1; });
@@ -3089,16 +3096,17 @@
       if (lnMenuEl) { lnMenuOff(); return; }
       var cur = LN ? 'lin' : scrollMode() ? 'scroll' : 'free', m = lnMenuEl = el('div', 'lin-menu', document.body), P = lnP(); m.setAttribute('role', 'menu');
       m.innerHTML = [['free', 'Free canvas'], ['scroll', 'Scroll'], ['lin', 'Nest']].map(function (q) { return '<button type="button" role="menuitemradio" data-m="' + q[0] + '" aria-checked="' + (q[0] === cur) + '">' + lnSvg(LNI[q[0]]) + q[1] + '</button>'; }).join('') +
-        (LN ? grp('look', 'How Nest looks', [['cards', 'Cards'], ['line', 'Lineage']]) + (P.look === 'line' ? (lnWide() ? '' : grp('cols', 'Columns on the phone', [['1', 'One wide'], ['2', 'Two at once']])) + grp('follow', 'When the other columns move', [['tap', 'On a tap'], ['scroll', 'As I scroll']]) : '') + (lnWide() ? '' : grp('nav', 'Where its bar sits', [['top', 'Bar on top'], ['low', 'Bar below']])) + grp('row', 'Where the settings of a card sit', [['card', 'Row by the card'], ['low', 'Row below']]) : '');
-      function grp(k, t, L) { return '<div class="lk" role="group" aria-label="' + t + '">' + L.map(function (q) { return '<button type="button" data-pr="' + k + '" data-v="' + q[0] + '" aria-pressed="' + (P[k] === q[0]) + '">' + q[1] + '</button>'; }).join('') + '</div>'; }
+        (LN ? grp('look', 'Nest looks like', [['cards', 'Cards'], ['line', 'Lineage']]) + (P.look === 'line' ? (lnWide() ? '' : grp('cols', 'Columns on the screen', [['1', 'One'], ['2', 'Two']])) + grp('follow', 'Other columns move', [['tap', 'When I tap'], ['scroll', 'As I scroll']]) : '') + (lnWide() ? '' : grp('nav', 'Bar with back and parents', [['top', 'At the top'], ['low', 'At the bottom']]))  : '');
+      function grp(k, t, L) { return '<div class="lh" aria-hidden="true">' + t + '</div><div class="lk" role="group" aria-label="' + t + '">' + L.map(function (q) { return '<button type="button" data-pr="' + k + '" data-v="' + q[0] + '" aria-pressed="' + (P[k] === q[0]) + '">' + q[1] + '</button>'; }).join('') + '</div>'; }
       var r = scrollBtn.getBoundingClientRect(); m.style.left = Math.max(8, Math.min(innerWidth - m.offsetWidth - 8, r.left + r.width / 2 - m.offsetWidth / 2)) + 'px'; m.style.bottom = (innerHeight - r.top + 8) + 'px'; scrollBtn.setAttribute('aria-expanded', 'true');
       m.addEventListener('click', function (e) {
         var b = e.target.closest('button'); if (!b) return; lnMenuOff();
-        if (b.dataset.pr) { var pv = {}; pv[b.dataset.pr] = b.dataset.v; lnP(pv); lnEditEnd(); lnRender(true); return; }
+        if (b.dataset.pr) { var pv = {}; pv[b.dataset.pr] = b.dataset.v; lnP(pv); lnAgain(); return; }
         var v = b.dataset.m; if (v === 'lin') { if (!LN) { var bk = lnBack; lnBack = null; lnOpen(bk && bk.path); } return; }
         if (LN) lnClose(); lnPillOff(); lnBack = null; if (scrollMode() !== (v === 'scroll')) toggleMode();
       });
     }
+    function lnAgain() { var idle = LN.idle; lnEditEnd(); lnRender(true); if (idle) lnIdle(); } // a setting changed: a card is picked only if one was
     function lnMenuOff() { if (lnMenuEl) lnMenuEl.remove(); lnMenuEl = null; scrollBtn.setAttribute('aria-expanded', 'false'); }
     on(document, 'pointerdown', function (e) { if (lnMenuEl && !e.target.closest('.lin-menu, .qn-scrollbtn')) lnMenuOff(); }, true);
     self.lineage = function () { return !!LN; };

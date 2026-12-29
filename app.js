@@ -4029,7 +4029,7 @@
   }
   function cpHsv() { // the colour being chosen (kept while dragging, so the hue doesn't jump on greys)
     var hx = cpHex(cpCur());
-    if (!S.cp || S.cp.hx !== hx) S.cp = { hx: hx, hsv: hex2hsv(hx) };
+    if (!S.cp || S.cp.hx !== hx && S.cp.from !== hx) S.cp = { hx: hx, hsv: hex2hsv(hx) }; // from: what it was before the pick reached its target
     return S.cp.hsv;
   }
   function cpSliders() {
@@ -4063,7 +4063,7 @@
   function cpSq(W) { var ri = W / 2 - 18, s0 = Math.floor(ri * Math.SQRT2) - 6; return [Math.round(W / 2 - s0 / 2), Math.round(W / 2 - s0 / 2), s0, s0]; }
   function cpSet(p, hsv, done) { // a colour chosen in a picker: the tool follows at once (one frame at a time); kept when the finger lifts
     var k = colourPopKey(), hx = hsv2hex(hsv[0], hsv[1], hsv[2]);
-    S.cp = { hx: hx, hsv: hsv }; if (!S.cpT) INKOPT[k].c = hx;
+    S.cp = { hx: hx, hsv: hsv, from: S.cpT ? cpHex(cpCur()) : hx }; if (!S.cpT) INKOPT[k].c = hx;
     var now = p.querySelector('.tl-cpnow'); if (now) now.style.background = hx;
     var hi = p.querySelector('[data-cphex]'); if (hi && document.activeElement !== hi) hi.value = hx;
     cpDraw(p);
@@ -4161,7 +4161,7 @@
   function colourPop(anchor, T) {
     var old = document.querySelector('.tl-colpop'), kk = T ? T.k : ''; if (old) { old.remove(); if (old._k === kk) return; }
     if (T) { $('pop').classList.add('hidden'); if (!$('layersPanel').classList.contains('hidden')) { $('layersPanel').classList.add('hidden'); layersBtn(); } } else oneCard('col'); S.palEdit = false;
-    var p = tlAdd('', 'tl-colpop'); S.cp = null; S.cpT = T || null; p._k = kk; if (T) p.classList.add('for'); fillColourPop(p); cpWire(p);
+    var p = tlAdd('', 'tl-colpop'); S.cp = null; S.cpT = T || null; p._k = kk; if (T) p.classList.add('for'); if (document.body.classList.contains('lin-on')) document.body.appendChild(p); fillColourPop(p); cpWire(p); // (3.91.1, #306) Nest hides #tools
     p.addEventListener('change', function (e) {
       if (!e.target.hasAttribute('data-palsel')) return;
       var v = e.target.value, P = palState(), mp = myPalette();
@@ -7314,9 +7314,8 @@
       (function (L) { // (3.84) Lineage
         return '<p style="margin-top:10px !important">Nest: how it looks</p><div class="pick" style="margin:0">' + opt('linlook', 'cards', 'Cards', L.look !== 'line', 'the cards of one level; on a tablet three columns') + opt('linlook', 'line', 'Lineage', L.look === 'line', 'a column for each level; tap a card and what is under it comes beside it') + '</div>' + // (3.89, #303)
           (L.look === 'line' ? '<p style="margin-top:10px !important">Nest, Lineage: columns on the phone</p><div class="pick" style="margin:0">' + opt('lincols', '1', 'One wide', L.cols === '1', 'the next one shows at the edge; swipe sideways') + opt('lincols', '2', 'Two at once', L.cols !== '1', 'a card and what is under it') + '</div>' +
-            '<p style="margin-top:10px !important">Nest, Lineage: when the other columns move</p><div class="pick" style="margin:0">' + opt('linfollow', 'tap', 'On a tap', L.follow !== 'scroll') + opt('linfollow', 'scroll', 'As I scroll', L.follow === 'scroll', 'the card that comes to the line is in hand') + '</div>' : '') +
+            '<p style="margin-top:10px !important">Nest, Lineage: when the other columns move</p><div class="pick" style="margin:0">' + opt('linfollow', 'tap', 'When I tap', L.follow !== 'scroll') + opt('linfollow', 'scroll', 'As I scroll', L.follow === 'scroll', 'the card that comes to the line is in hand') + '</div>' : '') +
           '<p style="margin-top:10px !important">Nest on the phone: its bar, with back, forward and the parents</p><div class="pick" style="margin:0">' + opt('linnav', 'top', 'On top', L.nav !== 'low') + opt('linnav', 'low', 'By the thumb', L.nav === 'low', 'above the buttons at the bottom') + '</div>' +
-          '<p style="margin-top:10px !important">Nest: where the settings of a card sit</p><div class="pick" style="margin:0">' + opt('linrow', 'card', 'By the card', L.row !== 'low', 'under the card in hand') + opt('linrow', 'low', 'Below', L.row === 'low', 'always at the bottom, near the thumb') + '</div>' + // (3.90, #299)
           '<p style="margin-top:10px !important">Nest: adding a card under another</p><div class="pick" style="margin:0">' +
           opt('linask', 'ask', 'Ask every time', L.ask !== 'def', 'Inside or Linked, and the kind of card') + opt('linask', 'def', 'Use my default, hold to ask', L.ask === 'def', 'a tap makes the last kind you used, a hold opens the choice; a card dropped on another moves there at once') + '</div>' +
           (L.ask === 'def' ? '<p style="margin-top:10px !important">Nest: my default</p><div class="pick" style="margin:0">' + opt('linhow', 'in', 'Inside', L.how !== 'ln', 'on the card') + opt('linhow', 'ln', 'Linked', L.how === 'ln', 'beside it, with a connector') + '</div>' : '');
