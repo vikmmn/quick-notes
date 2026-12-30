@@ -117,8 +117,9 @@
     svg.setAttribute('class', 'ink-layer');
     stage.appendChild(svg);
     var selBox = el('div', 'sel hidden', stage);
-    var selBar = el('div', 'selbar hidden', stage);
-    selBar.innerHTML = '<button type="button" data-act="delete">Delete</button>';
+    // (3.93.2, #320) A ••• at the top right of what is picked, on the screen (the same size at any zoom); Delete is the last thing in its list. It stood open beside it, and read as if it deleted the note.
+    var selBar = el('div', 'selbar hidden', host), selMenu = null, selTop = 0;
+    selBar.innerHTML = '<button type="button" data-act="more" aria-haspopup="menu" aria-expanded="false"><svg viewBox="0 0 24 24" width="22" height="22" fill="currentColor" aria-hidden="true"><circle cx="5" cy="12" r="2"/><circle cx="12" cy="12" r="2"/><circle cx="19" cy="12" r="2"/></svg></button>';
 
     var boxes = note.boxes;
     var zPos = {}, zIdx = {}, zTie = {}; // each text box's depth and place in the stack (worked out by ink.js)
@@ -217,7 +218,7 @@
     function applyView() {
       stage.style.transform = 'translate(' + view.x + 'px,' + view.y + 'px) rotate(' + view.r + 'rad) scale(' + view.z + ')';
       if (eng) eng.viewChanged();
-      var sr = selected && itemRect(selected); if (sr) placeSelBar(sr);
+      var sr = selected && itemRect(selected); if (sr) placeSelBar(sr); else if (active) markSize();
       if (hooks.view && !LN) hooks.view({ z: view.z, r: view.r }); // (3.93) in Nest the button shows the size of Nest (lnZoomPut), not of the hidden page
       clearTimeout(viewTimer); viewTimer = setTimeout(function () { try { localStorage.setItem(VKEY, JSON.stringify(view)); } catch (e) {} }, 400);
       if (MP) { MP.vt = performance.now(); mapSoon(); }
@@ -812,11 +813,13 @@
       var r = itemRect(selected);
       selBox.classList.toggle('hidden', !r); selBar.classList.toggle('hidden', !r);
       Object.keys(editors).forEach(function (id) { editors[id].el.classList.toggle('selected', !!selected && selected.kind === 'box' && selected.id === id); });
+      if (selMenu && (!r || selMenu.dataset.id !== selected.id)) selMenuOff();
       if (!r) return;
+      if (boxes.length === 1 && !boxes[0].st && !String(boxes[0].md || '').trim()) selBar.classList.add('hidden'); // the note's only text, still empty: nothing to do with it
       selBox.style.left = (r.x + M - 6) + 'px'; selBox.style.top = (r.y + M - 6) + 'px';
       selBox.style.width = (r.w + 12) + 'px'; selBox.style.height = (r.h + 12) + 'px';
-      placeSelBar(r);
-      selBar.querySelector('[data-act=delete]').classList.toggle('hidden', selected.kind === 'box' && boxes[0].id === selected.id && boxes.length === 1);
+      selTop = topIn(); placeSelBar(r);
+      selBar.firstChild.title = 'More for this ' + selName(); selBar.firstChild.setAttribute('aria-label', selBar.firstChild.title);
     }
     // (3.92.1, #320) What is being moved takes its frame and its connectors along, once a frame; before, they stayed at the old place until it was let go.
     var folRaf = 0, folIds = {};
@@ -832,10 +835,46 @@
         });
       });
     }
-    function placeSelBar(r) { // (#267) paper wears its name label above it: Delete sits above that, not over it
-      var named = selected.kind === 'box' && boxes.some(function (b) { return b.id === selected.id && b.st; });
-      selBar.style.left = (r.x + M - 6) + 'px'; selBar.style.top = Math.max(0, r.y + M - (named ? 36 + 36 / view.z : 44)) + 'px';
+    function placeSelBar(r) { // (3.93.2) above the top right corner, kept on the screen; gone when the thing itself is off it
+      var W = host.clientWidth, H = host.clientHeight, P = [[0, 0], [1, 0], [0, 1], [1, 1]].map(function (c) { return toScreen(r.x + M + c[0] * r.w, r.y + M + c[1] * r.h); });
+      var xs = P.map(function (p) { return p[0]; }), ys = P.map(function (p) { return p[1]; }), x1 = Math.max.apply(null, xs), y0 = Math.min.apply(null, ys), y1 = Math.max.apply(null, ys);
+      var off = x1 < 0 || Math.min.apply(null, xs) > W || y1 < selTop || y0 > H; selBar.style.visibility = off ? 'hidden' : '';
+      if (off && selMenu) selMenuOff();
+      selBar.style.left = Math.round(Math.max(8, Math.min(W - 52, x1 - 38))) + 'px'; selBar.style.top = Math.round(Math.max(selTop + 4, Math.min(H - 52, y0 - 54))) + 'px';
+      if (selMenu) selMenuAt();
+      markSize();
     }
+    // (3.93.2, #319, #320) The corner curve that shows a text or paper can be resized keeps its size on the screen (--sk on the box itself).
+    function markSize() {
+      var k = String(Math.round(Math.min(4, 1 / Math.max(0.05, view.z)) * 100) / 100);
+      [selected && selected.id, active && active.box.id].forEach(function (id) { var e = id && editors[id]; if (e && e.sk !== k) { e.sk = k; e.el.style.setProperty('--sk', k); } });
+    }
+    function selName() { var b = selected && boxes.filter(function (x) { return x.id === selected.id; })[0]; return b && { sticky: 'sticky', card: 'card', sheet: 'sheet', kraft: 'cardboard' }[b.st] || 'text'; }
+    function selMenuOff() { if (!selMenu) return; selMenu.remove(); selMenu = null; selBar.firstChild.setAttribute('aria-expanded', 'false'); }
+    function selMenuAt() { // under the button, or over it where there is no room
+      var x = parseFloat(selBar.style.left), y = parseFloat(selBar.style.top), w = selMenu.offsetWidth, h = selMenu.offsetHeight, H = host.clientHeight;
+      selMenu.style.left = Math.max(8, Math.min(host.clientWidth - w - 8, x + 44 - w)) + 'px';
+      selMenu.style.top = (y + 50 + h <= H - 8 ? y + 50 : y - h - 6 >= selTop ? y - h - 6 : Math.max(selTop + 4, H - h - 8)) + 'px';
+    }
+    function selMenuOn() {
+      var nm = selName(), b = boxes.filter(function (x) { return x.id === selected.id; })[0]; if (!b) return;
+      selMenu = el('div', 'selmenu', host); selMenu.dataset.id = b.id; selMenu.setAttribute('role', 'menu'); selMenu.setAttribute('aria-label', 'This ' + nm);
+      var full = b.st || String(b.md || '').trim(), it = function (a, t, c) { return '<button type="button" role="menuitem" data-act="' + a + '"' + (c ? ' class="danger"' : '') + '>' + t + '</button>'; };
+      selMenu.innerHTML = (full ? it('dup', 'Duplicate') + it('lock', 'Lock') + it('front', 'Bring to the front') : '') + (boxes.length > 1 ? it('delete', 'Delete this ' + nm, 1) : '');
+      selMenu.addEventListener('pointerdown', function (e) { e.stopPropagation(); });
+      selMenu.addEventListener('click', selMenuDo);
+      selBar.firstChild.setAttribute('aria-expanded', 'true'); selMenuAt();
+    }
+    function selMenuDo(e) {
+      var t = e.target.closest('[data-act]'), id = selected && selected.id, a = t && t.dataset.act; if (!t || !id) return;
+      selMenuOff(); flushAll();
+      if (a === 'delete') { removeBox(id); return; }
+      if (a === 'dup') { var n = boxApi().dup([id], 24, 24)[0]; changed('layout'); if (n) select({ kind: 'box', id: n }); return; }
+      if (a === 'lock') { select(null); boxApi().setLock([id], true); eng.linDone(); if (hooks.notice) hooks.notice('Locked. Tap its lock to open it.'); return; }
+      if (a === 'front') { eng.linClick([], [id], { arr: 'front' }); select({ kind: 'box', id: id }); }
+    }
+    on(document, 'pointerdown', function (e) { if (selMenu && !(e.target.closest && e.target.closest('.selmenu, .selbar'))) selMenuOff(); }, true);
+    on(document, 'keydown', function (e) { if (selMenu && e.key === 'Escape') { e.stopPropagation(); selMenuOff(); selBar.firstChild.focus(); } }, true);
     function select(sel) { var was = selected && selected.kind === 'box' ? selected.id : null; selected = sel; if (sel && sel.kind === 'box') { pickAt = Date.now(); if (active && active.box.id !== sel.id && editors[active.box.id] && editors[active.box.id].el.contains(document.activeElement)) try { active.ed.commands.blur(); } catch (x) {} } /* (3.83.2, A4) picking another box ends typing in this one */ drawSelection(); if (sel && sel.kind === 'box' && sel.id !== was && hooks.boxPicked) setTimeout(hooks.boxPicked, 0); }
     var pickAt = 0, focusAt = 0; // (3.83.2, A4) which came last: picking a text box or typing in one
 
@@ -945,8 +984,8 @@
     }
     selBar.addEventListener('pointerdown', function (e) { e.stopPropagation(); });
     selBar.addEventListener('click', function (e) {
-      if (!e.target.closest('[data-act=delete]') || !selected) return;
-      removeBox(selected.id);
+      if (!e.target.closest('[data-act=more]') || !selected) return;
+      if (selMenu) selMenuOff(); else selMenuOn();
     });
 
     // ---- Pointer handling ----
@@ -1062,7 +1101,7 @@
           // that isn't picked still scrolls, and a double tap still types.
           if (selected && selected.kind === 'box' && selected.id === tTap.box) {
             var sb = boxes.filter(function (x) { return x.id === tTap.box; })[0];
-            drag = { type: 'move', item: sb, sx: ev.clientX, sy: ev.clientY, ox: sb.x, oy: sb.y, ow: sb.w, id: ev.pointerId, typeTap: tTap };
+            drag = { type: 'move', item: sb, sx: ev.clientX, sy: ev.clientY, ox: sb.x, oy: sb.y, ow: sb.w, oh: sb.h, id: ev.pointerId, typeTap: tTap };
             paperDrag(drag, ev);
             host.setPointerCapture(ev.pointerId); armHold(ev, tTap.box);
             return;
@@ -1380,7 +1419,7 @@
         ev.stopImmediatePropagation(); ev.preventDefault(); modCount(); return;
       }
       if (ev.pointerType === 'pen') penAt = Date.now(); // (3.44.1) a hand resting by the pen is not a tap
-      if (ev.pointerType !== 'touch' || ev.target.closest('.inkbar, .pkbar, .selbar, .qn-scrollbtn, .qn-modebtn')) return;
+      if (ev.pointerType !== 'touch' || ev.target.closest('.inkbar, .pkbar, .selbar, .selmenu, .qn-scrollbtn, .qn-modebtn')) return;
       touches[ev.pointerId] = { x0: ev.clientX, y0: ev.clientY, x: ev.clientX, y: ev.clientY, t0: Date.now() };
       if (tcount() >= 2) {
         if (!gest) startGesture(); else { gest.max = Math.max(gest.max, tcount()); gest.last = Date.now(); if (!gest.moved) startPair(); }
@@ -1497,7 +1536,7 @@
     // ---- Zoom into an area: drag a box across it ----
     var areaEl = null;
     on(host, 'pointerdown', function (ev) {
-      if (!areaMode || ev.target.closest('.qn-modebtn, .qn-scrollbtn')) return;
+      if (!areaMode || ev.target.closest('.qn-modebtn, .qn-scrollbtn, .selbar, .selmenu')) return;
       ev.stopImmediatePropagation(); ev.preventDefault();
       var l = local(ev);
       areaEl = el('div', 'qn-area', host);
