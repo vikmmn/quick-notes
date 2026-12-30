@@ -2131,7 +2131,7 @@
       LN.M = null; LN.dirty = LN.live = false; var T = lnModel(); lnFix();
       var P = lnP(), wide = lnWide(), slide = P.look === 'slide', cur = lnCur(), line = !!cur && P.look === 'line', par = LN.path.slice(0, -1), pk = lnPar(), W = lnW(), H = wrap.clientHeight - topIn(), tops = {}, left = LN.body.scrollLeft, lg0 = LN.lg;
       [].forEach.call(LN.body.querySelectorAll('[data-col]'), function (c) { tops[c.dataset.col] = c.scrollTop; });
-      LN.el.dataset.look = P.look; LN.el.classList.toggle('wide', wide); LN.el.style.top = topIn() + 'px';
+      LN.el.dataset.look = P.look; LN.el.classList.toggle('wide', wide); LN.el.style.top = topIn() + 'px'; LN.el.style.setProperty('--lin-top', topIn() + 'px');
       LN.el.classList.toggle('sided', W < wrap.clientWidth); LN.el.style.setProperty('--lin-side', wrap.clientWidth - W + 'px'); LN.el.style.setProperty('--qn-fs', '17px'); LN.el.style.setProperty('--lin-ln', lnLines() || 1); if (!LN.z) lnZoomPut(P.z);
       var pg = pageBg.style.display !== 'none' && stage.classList.contains('on-paper'); LN.el.style.background = pg ? pageBg.style.backgroundColor : ''; if (pg) { LN.el.style.setProperty('--ink', stage.style.getPropertyValue('--ink')); LN.el.style.setProperty('--lin-card', pageBg.style.backgroundColor); LN.el.style.setProperty('--lin-pg', pageBg.style.backgroundColor); } else { LN.el.style.removeProperty('--ink'); LN.el.style.removeProperty('--lin-card'); LN.el.style.removeProperty('--lin-pg'); }
       var f = document.createDocumentFragment();
@@ -3299,7 +3299,7 @@
       if (LN) return; var pk = selected && selected.kind === 'box' ? selected.id : null;
       flushAll(); mapFull(false); clearHold(); areaMode = false; host.classList.remove('picking'); if (document.activeElement && host.contains(document.activeElement)) document.activeElement.blur();
       select(null); eng.finishText(); eng.clearSelection(); if (eng.curveStop) eng.curveStop(); if (eng.vectorStop) eng.vectorStop();
-      LN = { el: el('div', 'lin', wrap), path: [], E: null, M: null, D: null, fresh: fresh || null }; LN.nav = el('div', 'lin-nav', LN.el); LN.nav.setAttribute('role', 'navigation'); LN.nav.setAttribute('aria-label', 'Where this card is'); LN.body = el('div', 'lin-body', LN.el); lnTouch(LN.el); lgWatch(LN.body);
+      LN = { el: el('div', 'lin', wrap), path: [], E: null, M: null, D: null, fresh: fresh || null }; LN.nav = el('div', 'lin-nav', LN.el); LN.nav.setAttribute('role', 'navigation'); LN.nav.setAttribute('aria-label', 'Where this card is'); LN.body = el('div', 'lin-body', LN.el); el('div', 'lin-sky', LN.el); lnTouch(LN.el); lgWatch(LN.body);
       if (pk) { var T = lnModel(); pk = T.tb[pk] || pk; if (T.N[pk]) path = lnPathTo(pk); }
       LN.path = Array.isArray(path) ? path.slice() : lnNear();
       wdOff(); host.classList.add('lineage'); lnPillOff(); if (hooks.lineage) hooks.lineage(true); drawBtns(); lnRender(true); if (hooks.view) hooks.view({ z: lnZ(), r: 0 });
@@ -4078,8 +4078,19 @@
     self.undo = function () {
       flushAll(); clearTimeout(textTimer); record();
       if (hist.length < 2) return;
-      future.push(hist.pop()); restore(hist[hist.length - 1]);
+      var t = typingAt(); future.push(hist.pop()); restore(hist[hist.length - 1]); typeOn(t);
     };
+    // (3.93.1, #328) Undo and Redo make the texts again: whoever was typing goes on in the same one, where the words changed.
+    function typingAt() {
+      var id = LN ? LN.E && LN.E.b.id : active && editors[active.box.id] && active.box.id, e = id && editors[id]; if (!e) return null; var s = e.ed.state.selection; return { id: id, nid: LN ? LN.E.id : null, from: s.from, to: s.to, doc: e.ed.state.doc.toJSON() };
+    }
+    function typeOn(t) {
+      if (!t || !boxes.some(function (b) { return b.id === t.id; })) return; var e = editors[t.id]; if (!e) return;
+      var ed = e.ed, n = ed.state.doc.content.size, sel = { from: Math.min(t.from, n), to: Math.min(t.to, n) };
+      try { var was = ed.schema.nodeFromJSON(t.doc).content, now = ed.state.doc.content, a = was.findDiffStart(now), z = a == null ? null : was.findDiffEnd(now); if (z) sel.from = sel.to = Math.min(n, Math.max(a, z.b)); } catch (x) {}
+      if (LN) { LN.M = null; if (!lnModel().N[t.nid]) return; LN.old = true; lnRender(); if (lnCur() === t.nid) lnEdit(t.nid, null, sel); return; }
+      try { ed.view.dom.focus({ preventScroll: true }); ed.commands.setTextSelection(sel); } catch (x) {}
+    }
     // (3.40, #114) When the page is made again (a change from another device), undo keeps what came before.
     self.history = function () { return { hist: hist, future: future, branches: branches, pins: pins }; };
     self.adoptHistory = function (h) {
@@ -4193,7 +4204,7 @@
     }
     self.redo = function () {
       if (!future.length) return;
-      var s = future.pop(); hist.push(s); restore(s);
+      var t = typingAt(), s = future.pop(); hist.push(s); restore(s); typeOn(t);
     };
     function restore(s) {
       boxes.length = 0; JSON.parse(s.boxes).forEach(function (b) { boxes.push(b); });

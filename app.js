@@ -5370,7 +5370,7 @@
   }
   function txtMenu(force) {
     var m = $('txtMenu'), x = txSel();
-    if (force) TXM.force = true;
+    if (force) { TXM.force = true; var s0 = getSelection(); TXM.at = { n: s0 && s0.anchorNode, o: s0 && s0.anchorOffset, t: Date.now() }; }
     if (!x || (!x.text.trim() && !TXM.force)) { if (m) m.classList.add('hidden'); TXM.force = false; return; }
     if (!m) {
       m = document.createElement('div'); m.id = 'txtMenu'; m.className = 'txt-menu hidden'; m.setAttribute('role', 'toolbar'); m.setAttribute('aria-label', 'Text menu');
@@ -5391,8 +5391,16 @@
     if (top < 60) top = Math.min(H - h - 6, r.bottom + 30); // below, past the handles
     m.style.left = left + 'px'; m.style.top = top + 'px';
   }
-  document.addEventListener('selectionchange', function () { clearTimeout(TXM.t); TXM.t = setTimeout(function () { txtMenu(false); }, 180); });
-  addEventListener('scroll', function () { var m = $('txtMenu'); if (m && !m.classList.contains('hidden')) txtMenu(false); }, true);
+  // (3.93.1) Paste and Select all belong to the spot that was held: they go once the caret moves on, something is typed or scrolled, or a
+  // tap lands elsewhere. Just after the hold the phone still settles the caret and opens the keyboard: that doesn't count.
+  function txSpotOff() { if (!TXM.force) return; TXM.force = false; var x = txSel(), m = $('txtMenu'); if (m && !(x && x.text.trim())) m.classList.add('hidden'); }
+  function txSettles() { return Date.now() - TXM.at.t < 700; }
+  document.addEventListener('input', function (e) { if (e.target.closest && e.target.closest('.ProseMirror')) txSpotOff(); }, true);
+  document.addEventListener('pointerdown', function (e) { if (!(e.target.closest && e.target.closest('#txtMenu'))) txSpotOff(); }, true);
+  document.addEventListener('selectionchange', function () {
+    if (TXM.force) { var s0 = getSelection(), a = TXM.at; if (s0 && !s0.isCollapsed) TXM.force = false; else if (s0 && (s0.anchorNode !== a.n || s0.anchorOffset !== a.o)) { if (txSettles()) { a.n = s0.anchorNode; a.o = s0.anchorOffset; } else txSpotOff(); } }
+    clearTimeout(TXM.t); TXM.t = setTimeout(function () { txtMenu(false); }, 180); });
+  addEventListener('scroll', function () { if (TXM.force && !txSettles()) txSpotOff(); var m = $('txtMenu'); if (m && !m.classList.contains('hidden')) txtMenu(false); }, true);
   function txtMenuDo(e) {
     var b = e.target.closest('[data-tx]'), m = $('txtMenu'); if (!b) return;
     var k = b.dataset.tx, x = txSel(), text = x ? x.text : '', done = function () { m.classList.add('hidden'); TXM.force = false; };
