@@ -2569,7 +2569,7 @@ window.QNTab = (function () {
       cancelAnimationFrame(lnRaf); if (!LN || LN.E) return;
       LN.M = null; LN.dirty = LN.live = false; var T = lnModel(); lnFix();
       var P = lnP(), wide = lnWide(), slide = P.look === 'slide', cur = lnCur(), line = !!cur && (P.look === 'line' || P.look === 'mid'), par = LN.path.slice(0, -1), pk = lnPar(), W = lnW(), H = wrap.clientHeight - topIn(), tops = {}, left = LN.body.scrollLeft, lg0 = LN.lg;
-      [].forEach.call(LN.body.querySelectorAll('[data-col]'), function (c) { tops[c.dataset.col] = c.scrollTop; });
+      lgFree(); [].forEach.call(LN.body.querySelectorAll('[data-col]'), function (c) { tops[c.dataset.col] = c.scrollTop; });
       LN.el.dataset.look = P.look; LN.el.classList.toggle('wide', wide); LN.el.style.top = topIn() + 'px'; LN.el.style.setProperty('--lin-top', topIn() + 'px');
       LN.el.classList.toggle('sided', W < wrap.clientWidth); LN.el.style.setProperty('--lin-side', wrap.clientWidth - W + 'px'); LN.el.style.setProperty('--qn-fs', '17px'); LN.el.style.setProperty('--lin-ln', lnLines() || 1); lgFaint(P); if (!LN.z) lnZoomPut(P.z);
       var pg = pageBg.style.display !== 'none' && stage.classList.contains('on-paper'); LN.el.style.background = pg ? pageBg.style.backgroundColor : ''; if (pg) { LN.el.style.setProperty('--ink', stage.style.getPropertyValue('--ink')); LN.el.style.setProperty('--lin-card', pageBg.style.backgroundColor); LN.el.style.setProperty('--lin-pg', pageBg.style.backgroundColor); } else { LN.el.style.removeProperty('--ink'); LN.el.style.removeProperty('--lin-card'); LN.el.style.removeProperty('--lin-pg'); }
@@ -2651,9 +2651,9 @@ window.QNTab = (function () {
       LN.body.classList.add('lg'); lgVars(g);
       el('div', 'lg-pad', f);
       L.forEach(function (ps, d) {
-        var c = el('div', 'lin-col', f), box = null, was = null; c.dataset.col = 'l:' + d; g.cols.push(c);
+        var c = el('div', 'lin-col', f), cw = el('div', 'lg-w', c), box = null, was = null; c.dataset.col = 'l:' + d; g.cols.push(c);
         ps.forEach(function (p) {
-          var up = lnKey(p.slice(0, -1)), n = T.N[p[d]], key = lnKey(p); if (up !== was) { was = up; box = el('div', 'lin-g', c); el('div', 'lin-gh', box).textContent = lnCut(d ? T.N[p[d - 1]] : null, 60); }
+          var up = lnKey(p.slice(0, -1)), n = T.N[p[d]], key = lnKey(p); if (up !== was) { was = up; box = el('div', 'lin-g', cw); el('div', 'lin-gh', box).textContent = lnCut(d ? T.N[p[d - 1]] : null, 60); }
           var x = el('div', 'lin-c lz k-' + n.k, box); x._p = p; x.dataset.n = n.id; g.el[key] = x;
           x.style.height = (g.hs[key] || lgEst(g, n, d)) + 'px';
         });
@@ -2692,7 +2692,8 @@ window.QNTab = (function () {
       while (p.length < g.cols.length) { var id = p[p.length - 1], K = T.kids[id] || [], w = LN.last && LN.last[id], q = K.filter(function (k) { return k.id === w; })[0] || K[0]; if (!q || p.indexOf(id) < p.length - 1) break; p.push(q.id); }
       p.forEach(function (id, d) { var k = lnKey(p.slice(0, d + 1)); if (g.cols[d] && g.cols[d] !== skip && g.el[k]) out.push({ c: g.cols[d], k: k }); }); return out;
     }
-    function lgTo(q) { return Math.max(0, LN.lg.el[q.k].offsetTop - (LN.lg.stayY == null ? LN.lg.line : LN.lg.stayY)); }
+    function lgTo(q) { var c = LN.lg.up === q.k && q.c, L = c && c.querySelectorAll('.lin-g'); if (c && L.length) return lgRange(c, LN.lg.el[q.k].parentNode, { gs: L, bot: (lnFoot() + (LN.el.classList.contains('low') ? 66 : 4)) / lnZ() })[1]; // (3.97) pulled back over the end: the last card of the group before
+      return Math.max(0, LN.lg.el[q.k].offsetTop - (LN.lg.stayY == null ? LN.lg.line : LN.lg.stayY)); }
     // (3.92.1, #318) A tapped card stays where it is: the next tap, to type, lands where it was aimed. Its column doesn't move; its
     // parent and what is under it come beside it, and the columns move sideways only when the card or what is under it isn't on the screen.
     function lnStayOf(c) { var q = c.closest('.lin-col'); return q ? { k: lnKey(c._p), y: c.offsetTop - q.scrollTop } : null; }
@@ -2736,7 +2737,7 @@ window.QNTab = (function () {
       LN.old = false; var st = same && LN.stay && lgStay(); if (!st) LN.stay = null; else st.scrollTop = Math.max(0, g.el[LN.stay.k].offsetTop - LN.stay.y); lgRun(lgGoals(st), st ? lgStaySide(st) : lgSideTo(), same ? 320 : 0);
     }
     function lgGo(o) { // to the card in hand without building anything again; false if that is needed
-      if (!lgOn() || LN.old || LN.E || LN.soon && !LN.sel && !lgSame() || !!LN.lg.mid !== (lnP().look === 'mid') || lnP().look === 'cards' || !LN.lg.el[lnKey(LN.path)]) return false; o = o || {};
+      if (!lgOn() || LN.old || LN.E || LN.soon && !LN.sel && !lgSame() || !!LN.lg.mid !== (lnP().look === 'mid') || lnP().look === 'cards' || !LN.lg.el[lnKey(LN.path)]) return false; o = o || {}; if (!o.up) LN.lg.up = null;
       if (!o.keep) { LN.idle = false; LN.el.classList.remove('idle'); } lnFix(); lgHand(); LN.shown = lnKey(LN.path); lnNav();
       var st = LN.stay && lgStay(); if (st) st.scrollTop = Math.max(0, LN.lg.el[LN.stay.k].offsetTop - LN.stay.y); if (!o.wait) lgRun(lgGoals(o.skip || st), o.side === false ? null : st ? lgStaySide(st) : lgSideTo(), LN.peek ? 160 : 320);
       clearTimeout(viewTimer); viewTimer = setTimeout(lnSave, 400); lnWatch(); if (MP) mapSoon(); return true;
@@ -2746,7 +2747,7 @@ window.QNTab = (function () {
     }
     function lgBusy() { return !LN || !LN.lg || LN.E || LN.D || LN.sel || LN.pop || LN.nm; }
     function lgScrolled(c) { // a column moved by hand: near cards get built; with "While I scroll" the card on the line is taken in hand
-      if (!lgOn()) return; if (!LN.lg.run) lgNear(c); lgPull(c); if (!c._u || lnP().follow !== 'scroll' || lgBusy() || LN.old || LN.pz || LN.pzT > Date.now()) return;
+      if (!lgOn()) return; if (c._a) lgKeep(c); else if (!LN.lg.run) lgNear(c); lgPull(c); if (!c._u || lnP().follow !== 'scroll' || lgBusy() || LN.old || LN.pz || LN.pzT > Date.now()) return;
       var x = lgOnLine(c); if (x && lnKey(x._p) !== lnKey(LN.path)) { LN.path = x._p.slice(); lnIdle(); LN.peek = true; c._f = true; if (!lgGo({ keep: true, wait: true })) { LN.peek = false; lnRender(); return; } }
       clearTimeout(LN.lgT); LN.lgT = setTimeout(function () { if (!c._f || lgBusy() || !c.isConnected) return; c._f = false; LN.peek = false; if (!lgGo({ keep: true, skip: c, side: false })) lnRender(); }, 140); // it stands still: the other columns follow
     }
@@ -2768,8 +2769,9 @@ window.QNTab = (function () {
         if (L.indexOf(t) < 0) L.push(t); if (!raf) raf = requestAnimationFrame(function () { raf = 0; var q = L; L = []; if (lgOn()) q.forEach(function (c) { if (c === B) { if (!LN.lg.run) lgSeen(); } else if (c.isConnected && c.classList.contains('lin-col')) lgScrolled(c); }); });
       }, { capture: true, passive: true });
       B.addEventListener('scrollend', function (e) { if (e.target === B && !B._pic) lgSwiped(); });
-      B.addEventListener('touchstart', function (e) { var c = lgOn() && e.target.closest('.lin-col'); if (!c) return; if (e.touches.length > 1) { lgFree(); return; } lgArm(c); c._f1 = true; }, { capture: true, passive: true });
-      ['touchend', 'touchcancel'].forEach(function (k) { B.addEventListener(k, function (e) { var c = lgOn() && e.target.closest('.lin-col'); if (!c || e.touches.length) return; c._f1 = false; if (c._a && !c._a.mv) lgFree(c); else lgLater(c); }, { capture: true, passive: true }); });
+      B.addEventListener('touchstart', function (e) { var c = lgOn() && e.target.closest('.lin-col'); if (!c) return; c._gv = false; if (e.touches.length > 1) { lgFree(); return; } lgArm(c, e.touches[0]); c._f1 = true; }, { capture: true, passive: true });
+      ['touchend', 'touchcancel'].forEach(function (k) { B.addEventListener(k, function (e) { var c = lgOn() && e.target.closest('.lin-col'); if (!c || e.touches.length) return; c._f1 = c._gv = false; if (c._a && c._a.pull) lgBack(c); else if (c._a && !c._a.mv) lgFree(c); else lgLater(c); }, { capture: true, passive: true }); });
+      B.addEventListener('touchmove', lgTug, { passive: false });
       var wx = 0, wq = 0; B.addEventListener('wheel', function (e) {
         if (!lgOn() || e.ctrlKey) return; var t = Date.now(); if (Math.abs(e.deltaX) <= Math.abs(e.deltaY)) { lgFree(); return; } // (the stop is for fingers and the pen: a wheel's steps would never get past it)
         if (!LN.lg.mid || t < wq) return; wx += e.deltaX; if (Math.abs(wx) > 60) { lgMidSwipe(wx > 0 ? 1 : -1); wx = 0; wq = t + 500; } // a trackpad's swipe sideways: one level
@@ -2834,31 +2836,44 @@ window.QNTab = (function () {
     }
     function lgFaint(P) { LN.el.style.setProperty('--lg-fo', 1 - Math.max(0, Math.min(90, +P.fa || 0)) / 100); LN.el.style.setProperty('--lg-bk', +P.bk ? 1 - Math.max(0, Math.min(35, +P.bk)) / 100 : 'none'); } // (3.96, #329)
 
-    // ---- Nest: the stop at the end of a group (3.96, #326; lnP().stop, in both looks with columns). The browser's own scroll snapping
-    // does it, so the column scrolls as smoothly as ever: while a finger moves it there are three empty marks in it (.lg-mk). The middle
-    // one covers the group from its first to its last card: free inside, and a flick stops at its ends. The other two are the ends of
-    // the groups beside it, 1 px high and off the screen (a mark that shows would cut the free part short). Pulled further than
-    // lnP().pl, the middle mark goes and the column moves on to the next group. c._a: { g, i, lo, hi, gave, mv, sh, bot }.
-    function lgArm(c) {
-      if (!+lnP().stop || LN.E || LN.D || LN.pz || LN.lg.run) return; var y = c.scrollTop, gs = [].slice.call(c.querySelectorAll('.lin-g')), a = c._a = { gs: gs, i: 0, bot: (lnFoot() + (LN.el.classList.contains('low') ? 66 : 4)) / lnZ() }, bd = Infinity; if (!gs.length) { c._a = null; return; }
-      gs.forEach(function (q, j) { var r = lgRange(c, q, a), d = Math.max(r[0] - y, 0, y - r[1]); if (d < bd) { bd = d; a.i = j; } });
-      if (!c._k || !c._k[0].isConnected) c._k = [0, 1, 2].map(function () { return el('i', 'lg-mk', c); }); a.y0 = y; lgMarks(c); c.classList.add('arm');
+    // ---- Nest: the stop at the end of a group (3.96, #326, made anew in 3.97; lnP().stop, in both looks with columns).
+    // A swipe scrolls between the first and the last card of a group, and no further: while a finger moves a column, everything in
+    // it (.lg-w) is moved up and cut to that group, so the browser itself has nothing more to scroll and a flick ends there too.
+    // A swipe that begins at the end and goes on outwards is an elastic (lgTug): it gives less and less; pulled lnP().pl far it
+    // gives way (lgGive), and the next parent and its cards are the active ones. Let go before that, it springs back.
+    // c._a: { gs, i: the group, lo, hi: its ends, off: how far .lg-w is moved up, dl, dh: how far outside the column stood, dn, up: may be pulled }.
+    function lgArm(c, t) {
+      if (!+lnP().stop || LN.E || LN.D || LN.pz) return; if (LN.lg.run) lgEnd(); lgFree(c); LN.lg.up = null; var y = c.scrollTop, gs = [].slice.call(c.querySelectorAll('.lin-g')), a = { gs: gs, i: 0, off: 0, bot: (lnFoot() + (LN.el.classList.contains('low') ? 66 : 4)) / lnZ() }, bd = Infinity; if (!gs.length) return;
+      gs.forEach(function (q, k) { var r = lgRange(c, q, a), d = Math.max(r[0] - y, 0, y - r[1]); if (d < bd) { bd = d; a.i = k; a.dl = Math.max(0, r[0] - y); a.dh = Math.max(0, y - r[1]); } });
+      c._a = a; lgCap(c, y); c.classList.add('arm'); a.x = t.clientX; a.y = t.clientY; a.dn = y >= a.hi - 3 && !!gs[a.i + 1]; a.up = y <= a.lo + 3 && !!gs[a.i - 1];
     }
-    function lgRange(c, q, a) { var h = q.firstChild, mx = Math.max(0, c.scrollHeight - c.clientHeight), lo = Math.max(0, Math.min(mx, h.offsetTop - LN.lg.line + 27)); return [lo, Math.max(lo, Math.min(mx, q.offsetTop + q.offsetHeight - c.clientHeight + a.bot))]; }
-    function lgMarks(c) {
-      var a = c._a, H = c.clientHeight, r = lgRange(c, a.gs[a.i], a), p = a.gs[a.i - 1], n = a.gs[a.i + 1], q = [p && lgRange(c, p, a)[1], 0, n && lgRange(c, n, a)[0]]; a.sh = c.scrollHeight;
-      a.lo = Math.min(r[0], a.y0); a.hi = Math.max(r[1], a.y0); // where it stood when the finger came is always a place to rest
-      c._k.forEach(function (k, j) { if (j === 1) { k.style.top = a.lo + 'px'; k.style.height = a.hi - a.lo + H + 'px'; } else { k.classList.toggle('no', q[j] === undefined || !a.gave && (j ? a.y0 < a.hi - 24 : a.y0 > a.lo + 24)); if (q[j] !== undefined) { k.style.top = (j ? q[j] + H - 1 : q[j]) + 'px'; k.style.height = '1px'; } } }); c._k[1].classList.toggle('no', !!a.gave);
+    function lgRange(c, q, a) { // the first and last place of a group, as if nothing was moved or cut
+      var o = a.off || 0, H = c.clientHeight, z = a.gs[a.gs.length - 1], mx = Math.max(0, z.offsetTop + o + z.offsetHeight + LN.lg.pb - H), lo = Math.max(0, Math.min(mx, q.firstChild.offsetTop + o - LN.lg.line + 27)); return [lo, Math.max(lo, Math.min(mx, q.offsetTop + o + q.offsetHeight - H + a.bot))];
     }
-    function lgFree(c) { if (!LN || !LN.lg) return; (c ? [c] : LN.lg.cols).forEach(function (q) { if (!q._a) return; q._a = null; q.classList.remove('arm'); if (LN.pull) LN.pull.className = 'lin-pull'; }); }
-    function lgPull(c) { // the column moved by hand
-      if (!LN.lg.run) lgLater(c); var a = c._a; if (!a) return; a.mv = true; if (a.sh !== c.scrollHeight) { if (a.y0 > a.lo && a.y0 < a.hi) a.y0 = c.scrollTop > a.lo && c.scrollTop < a.hi ? c.scrollTop : a.y0; lgMarks(c); } // cards got built: other heights
-      var y = c.scrollTop, dn = y > a.hi + 1, o = (dn ? y - a.hi : a.lo - y) * lnZ(), q = a.gs[a.i + (dn ? 1 : -1)], P = LN.pull || (LN.pull = el('div', 'lin-pull', LN.el)), pl = (+lnP().pl || 60) * ((dn ? a.y0 < a.hi - 24 : a.y0 > a.lo + 24) ? 1e4 : 1); // a swipe that began inside the group stops at its end; the next one goes on
-      if (!P.isConnected) LN.el.appendChild(P); if (o <= 1 || !q) { P.className = 'lin-pull'; if (a.gave) { a.gave = false; lgMarks(c); } return; }
-      var gv = o >= pl; if (gv !== !!a.gave) { a.gave = gv; lgMarks(c); if (gv && c._f1 && navigator.vibrate) try { navigator.vibrate(8); } catch (e) {} }
-      var r = c.getBoundingClientRect(), R = LN.el.getBoundingClientRect(); P.textContent = (dn ? '\u2193 ' : '\u2191 ') + q.firstChild.textContent; P.className = 'lin-pull on' + (gv ? ' gave' : '');
-      P.style.cssText = '--k:' + Math.min(1, o / pl) + ';left:' + Math.max(110, Math.min(R.width - 110, r.left - R.left + r.width / 2)) + 'px;' + (dn ? 'bottom:' + a.bot * lnZ() + 'px' : 'top:' + (Math.max(0, r.top - R.top) + 8) + 'px');
+    function lgCap(c, y) { var a = c._a, r = lgRange(c, a.gs[a.i], a), w = c.firstChild; a.lo = Math.max(0, r[0] - a.dl); a.hi = r[1] + a.dh; a.off = a.lo; w.style.marginTop = -a.lo + 'px'; w.style.height = a.hi + c.clientHeight + 'px'; if (y !== undefined) c.scrollTop = y - a.lo; }
+    function lgKeep(c) { // cards get built while a finger moves the column: other heights, and nothing on the screen moves
+      if (c._a.pull || !c.querySelector('.lin-c.lz')) return; var top = c.scrollTop, x = [].filter.call(c.querySelectorAll('.lin-c:not(.lz)'), function (q) { return q.offsetTop + q.offsetHeight > top + 8; })[0], y = x && x.offsetTop - top, n = c.querySelectorAll('.lz').length;
+      lgNear(c); if (n === c.querySelectorAll('.lz').length) return; lgCap(c); if (x && x.isConnected && Math.abs(x.offsetTop - c.scrollTop - y) > 0.5) c.scrollTop = x.offsetTop - y;
     }
+    function lgFree(c) { // as it was: all groups there, at the same place on the screen
+      if (!LN || !LN.lg) return; (c ? [c] : LN.lg.cols).forEach(function (q) { var a = q._a, w = q.firstChild; if (!a) return; var y = q.scrollTop + a.off; q._a = null; q.classList.remove('arm'); w.style.cssText = ''; q.scrollTop = y; if (LN.pull) LN.pull.className = 'lin-pull'; });
+    }
+    function lgTug(e) { // a finger pulls at the end of a group
+      var c = lgOn() && e.target.closest('.lin-col'), a = c && c._a; if (!c) return; if (c._gv) { if (e.cancelable) e.preventDefault(); return; } if (!a || a.pull === 0 || e.touches.length > 1 || LN.D) return;
+      var t = e.touches[0], dx = t.clientX - a.x, dy = t.clientY - a.y, w = c.firstChild, z = lnZ(); if (a.pull === undefined) { if (!dx && !dy) return; a.pull = Math.abs(dy) > Math.abs(dx) && e.cancelable && (dy < 0 ? a.dn : a.up) ? (dy < 0 ? 1 : -1) : 0; if (!a.pull) return; a.y = t.clientY; dy = 0; w.style.height = ''; w.style.transition = 'none'; }
+      e.preventDefault(); var pl = +lnP().pl || 60, o = Math.max(0, -dy * a.pull), b = pl * 0.6 * (1 - Math.exp(-o / pl)), dn = a.pull > 0, q = a.gs[a.i + a.pull], P = LN.pull || (LN.pull = el('div', 'lin-pull', LN.el));
+      if (o >= pl) { lgGive(c, q, dn, b / z); return; }
+      w.style.transform = 'translateY(' + -a.pull * b / z + 'px)'; if (!P.isConnected) LN.el.appendChild(P); var r = c.getBoundingClientRect(), R = LN.el.getBoundingClientRect(); P.textContent = (dn ? '\u2193 ' : '\u2191 ') + q.firstChild.textContent; P.className = 'lin-pull' + (o > 4 ? ' on' : '');
+      P.style.cssText = '--k:' + Math.min(1, o / pl) + ';left:' + Math.max(110, Math.min(R.width - 110, r.left - R.left + r.width / 2)) + 'px;' + (dn ? 'bottom:' + a.bot * z + 'px' : 'top:' + (Math.max(0, r.top - R.top) + 8) + 'px');
+    }
+    function lgGive(c, q, dn, b) { // it gives way: the next (or the last) group glides in and is the active one, with its parent beside it; nothing in it is picked
+      var L = q.querySelectorAll('.lin-c'), x = L[dn ? 0 : L.length - 1]; if (navigator.vibrate) try { navigator.vibrate(8); } catch (e) {}
+      lgFree(c); c.scrollTop += dn ? b : -b; c._gv = true; if (!x || lgBusy() || LN.old) return; LN.path = x._p.slice(); lnIdle(); LN.fresh = null; LN.stay = null; LN.lg.up = null; if (!dn) LN.lg.up = lnKey(x._p); if (!lgGo({ keep: true, side: false, up: true })) lnRender();
+    }
+    function lgBack(c) { // let go too early
+      var w = c.firstChild, a = c._a; if (LN.pull) LN.pull.className = 'lin-pull'; if (lnStill()) { lgFree(c); return; } w.style.transition = 'transform .3s cubic-bezier(.2, 1.5, .4, 1)'; w.style.transform = 'translateY(0)'; clearTimeout(c._t); c._t = setTimeout(function () { if (lgOn() && c._a === a) lgFree(c); }, 310);
+    }
+    function lgPull(c) { if (!LN.lg.run) lgLater(c); if (c._a) c._a.mv = true; } // the column moved by hand
     function lgLater(c) { if (!c._a && !LN.lg.mid) return; clearTimeout(c._t); c._t = setTimeout(function () { // it stands still
       if (!lgOn() || !c.isConnected || c._f1 || LN.lg.cols.indexOf(c) < 0) return; var by = c._a ? c._a.mv : c._u; lgFree(c); if (by && !LN.lg.run && !LN.E && (!LN.lg.mid || LN.lg.cols.indexOf(c) === LN.lg.m)) lgHere(c);
     }, 260); }

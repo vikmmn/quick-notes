@@ -107,8 +107,9 @@ It asks Google only for the files it makes (`drive.file`), never the rest of Dri
   - (3.96, #327) **Middle**, the third look: the columns of Lineage, with one wide column in the middle and the levels before and after it small at the
     edges. A card taken in hand comes to the middle, at the height where it was; a swipe sideways brings the next level and picks nothing. The Nest button ›
     Widths, stop, faint: one slider for the main column, or Each level (how many before and after, up to 3, and the share of each).
-  - (3.96, #326, #329) In Lineage and Middle, at the same place: **Stop at the end** (off at first; fingers and pen, not a mouse wheel): scrolling stops at the last
-    card of a group, a second swipe or a pull goes on; **Faint** and **Set back** for cards of other branches. Kept on the device in `PREF.lineage`.
+  - (3.96, #326, #329) In Lineage and Middle, at the same place: **Stop at the end** (off at first; fingers and pen, not a mouse wheel): a swipe scrolls between
+    the first and the last card of a group and no further; a new swipe there pulls against an elastic (3.97), and when it gives way the next parent and its
+    cards are the active ones; **Faint** and **Set back** for cards of other branches. Kept on the device in `PREF.lineage`.
   - (3.93, #311) **Size.** Two fingers on the cards, Ctrl and the wheel, or the zoom button: everything in Nest gets smaller or larger, 30 to 200%
     (`PREF.lineage.z`); in Lineage more columns fit when it is smaller. The columns get the CSS `zoom` of that size (`LN.z`, `lnZoomTo`); while the fingers
     move, only the picture is scaled. The + and a card's settings keep about their size.
@@ -356,8 +357,12 @@ It asks Google only for the files it makes (`drive.file`), never the rest of Dri
   the Artboard tool has Clip contents: only what is on it and inside its edge shows (text boxes are not clipped). Saved: an
   item inside a mask has `mi` (the shape's id), a shape that only clips `mh: 1`, an artboard that clips `cl: 1`; versions from
   3.46 keep these fields untouched and draw everything whole. A shape that is gone (erased, sliced) clips nothing.
-  Movable bars (3.51): every tool bar and card has a grip (the short line on its top, or on its left for a bar lying across) to
-  move it, and a resize mark at its bottom right corner (since 3.79 a curve along the corner) where it makes sense: a tool bar flows into more columns or rows (every tool stays
+  Movable bars (3.51; 3.97, #331): a tool bar (tools, workspaces, Layers, the Pucks' bar and colour puck) is moved by holding it
+  anywhere and dragging; hold and let go opens its menu: Lay it down / Stand it up, Arrange tools, Back to its place. Dragged to
+  the top or bottom of the screen it lies, at the sides it stands. Beside a lying tool bar the shelves lie along it, the other
+  shelves above (or below). Settings › Look: holding a tool moves the whole bar, or the tool along the bar (pulled out of it, the
+  bar comes along); turning at the edges or only from the menu; shelves lying or standing; the short line back on the bars.
+  Cards with words or sliders and the size puck have a grip (the short line) to move them. Bars and cards have a resize mark at its bottom right corner (since 3.79 a curve along the corner) where it makes sense: a tool bar flows into more columns or rows (every tool stays
   visible), a card (a tool's settings, Layers, History) gets wider or taller. Kept on the device for each layout and each screen
   kind upright and sideways, always on the screen; a bar dropped on another steps aside. Settings › Tool layout › Reset positions.
   The Wheel moves by its ring as before; the Pucks corner menu stays in its corner.

@@ -2774,6 +2774,7 @@
     if ((PREF.tl || 'rail') === 'ws') { // (3.41) a fixed-size panel beside the tool; scroll inside it for every sub-tool
       var col = $('tools').querySelector('.tl-wscol'), tb = col && ((S.cardAct && col.querySelector('.tlb[data-act="' + S.cardAct + '"]')) || col.querySelector('.tlb[aria-pressed="true"]')), cr = col ? col.getBoundingClientRect() : { right: 60 }, br = tb ? tb.getBoundingClientRect() : cr;
       var onR = (cr.left + cr.right) / 2 > innerWidth / 2; // (3.62) a rail moved to the right half: the card opens on its left
+      if (lies(cr)) { card0.style.height = ''; return placeFloat(cr); } // (3.97, #331)
       var pw = Math.min(TL.dev.indexOf('phone') === 0 ? 240 : 280, onR ? cr.left - 24 : innerWidth - cr.right - 24), ph2 = Math.min(TL.dev.indexOf('phone') === 0 ? 320 : 380, innerHeight - 40);
       card0.style.position = 'fixed'; card0.style.right = 'auto'; card0.style.bottom = 'auto'; card0.style.width = pw + 'px'; card0.style.height = ph2 + 'px'; card0.style.maxHeight = ph2 + 'px';
       card0.style.left = Math.round(onR ? cr.left - 10 - pw : cr.right + 10) + 'px';
@@ -2786,6 +2787,7 @@
       return placeFloat(an);
     }
     ['position', 'width', 'left', 'right', 'bottom', 'maxHeight'].forEach(function (k) { card0.style[k] = ''; });
+    var tr0 = mvShown($('tools').querySelector('.tool-row')); if (lies(tr0)) return placeFloat(tr0); // (3.97, #331)
     var on = (S.cardAct && $('tools').querySelector('.tool-row [data-act="' + S.cardAct + '"]')) || $('tools').querySelector('.tool[aria-pressed="true"]'), card = $('penOpts');
     card.style.top = on ? Math.max(0, on.offsetTop - $('tools').querySelector('.tool-row').scrollTop - 8) + 'px' : '0px';
   }
@@ -2907,14 +2909,14 @@
     var lay = PREF.tl || 'rail', W = innerWidth, H = innerHeight, ph = palPhone();
     var col = lay === 'ws' ? $('tools').querySelector('.tl-wscol') : lay === 'rail' ? $('tools').querySelector('.tool-row') : null;
     if (!col || (m === 'beside' && c.classList.contains('mv-free'))) { c.style.maxHeight = Math.round(H * (ph ? 0.6 : 0.72)) + 'px'; return; }
-    var r = col.getBoundingClientRect(), onR = (r.left + r.right) / 2 > W / 2, sx = c.style;
+    var r = col.getBoundingClientRect(), onR = (r.left + r.right) / 2 > W / 2, sx = c.style, flat = lies(r), low = r.top > H / 2;
     ['left', 'right', 'top', 'bottom', 'height', 'width', 'maxHeight'].forEach(function (k) { sx[k] = ''; });
-    sx.position = 'fixed';
-    var L = onR ? 8 : Math.round(r.right + 8), R = onR ? Math.round(W - r.left + 8) : 8;
+    sx.position = 'fixed'; if (flat && m !== 'bar') return placeFloat(r); // (3.97, #331)
+    var pqs = flat && !mvFree($('penQuick')) && mvShown($('penQuick')), L = flat ? (pqs ? Math.round(pqs.right + 8) : 8) : onR ? 8 : Math.round(r.right + 8), R = onR && !flat ? Math.round(W - r.left + 8) : 8;
     if (m === 'bar') {
       sx.left = L + 'px'; sx.right = R + 'px'; sx.width = 'auto';
-      if (ph) { sx.bottom = '76px'; sx.top = 'auto'; }
-      else { var wt = $('tools').querySelector('.tl-wstop'), wr = wt && wt.getBoundingClientRect(); sx.top = Math.round(wr && wr.height ? wr.bottom + 8 : Math.max(8, r.top - 56)) + 'px'; }
+      if (ph || flat && low) { sx.bottom = (flat && low ? Math.round(H - r.top + 8) : 76) + 'px'; sx.top = 'auto'; }
+      else { var wt = $('tools').querySelector('.tl-wstop'), wr = wt && wt.getBoundingClientRect(); sx.top = Math.round(flat ? r.bottom + 8 : lies(wr) ? wr.bottom + 8 : Math.max(8, r.top - 56)) + 'px'; }
       var pop = $('palPop'); if (!pop || pop.classList.contains('hidden')) return;
       var br = c.getBoundingClientRect(), tb = c.querySelector('[data-ptab][aria-pressed=true]') || c.querySelector('.pinfo'), tr = tb ? tb.getBoundingClientRect() : br, pw = Math.min(320, W - 16);
       pop.style.width = pw + 'px'; pop.style.left = Math.round(Math.max(8, Math.min(W - pw - 8, ph ? tr.left - 16 : tr.right - pw))) + 'px';
@@ -3444,15 +3446,15 @@
   function shRoom() { // the part of the screen shelves may use, and the rail they start from
     var T = $('tools'), W = innerWidth, H = innerHeight, kb = shKb(), hi = 8, lo = kb ? H - kb - 8 : H - 12;
     var rail = (SH === PK && pkWays()) || mvShown(T.querySelector('.tl-wscol') || T.querySelector('.tool-row') || T) || (function () { var a = tlAnchor(); return a && a.width ? a : { left: 8, right: 8, top: 120, bottom: 160, width: 0 }; })();
-    var onR = (rail.left + rail.right) / 2 > W / 2, wide = rail.right - rail.left > W * 0.45;
-    [$('topChrome') && $('topChrome').querySelector('.bar'), $('tabBar'), T.querySelector('.tl-wstop')].forEach(function (e) { var r = e && mvShown(e); if (r && r.top < H / 3 && r.height < H / 3 && (onR || r.left < W / 2)) hi = Math.max(hi, r.bottom + 6); });
+    var onR = (rail.left + rail.right) / 2 > W / 2, wide = rail.right - rail.left > W * 0.45 || lies(rail);
+    [$('topChrome') && $('topChrome').querySelector('.bar'), $('tabBar'), T.querySelector('.tl-wstop')].forEach(function (e) { var r = e && mvShown(e); if (lies(r) && r.top < H / 3 && r.height < H / 3 && (onR || r.left < W / 2)) hi = Math.max(hi, r.bottom + 6); });
     if (!kb && !shRow()) ['menuFab', 'viewCtl'].forEach(function (id) { var r = mvShown($(id)); if (r && palPhone() && r.top > H * 0.6) lo = Math.min(lo, r.top - 4); });
     if (lo - hi < 190) hi = Math.max(8, lo - 190); // a phone on its side: over the workspace row rather than a few buttons high
     if (SH === PK && !onR) { var lp = mvShown(T.querySelector('.tl-wslayers')); if (lp && lp.left > W / 2) W = Math.round(lp.left) + 2; } // (3.80) the Layers pill lies over these
     return { W: W, H: H, hi: Math.round(hi), lo: Math.round(lo), rail: rail, onR: onR, wide: wide, kb: kb };
   }
   function shSize(e, i, n, max, keep, onR) { // fill to n columns, at most max high; more scrolls inside
-    var t = SH.t, ord = shOrder(t), row = shRow(), bd = e.querySelector('.shbd'), sig = n + (row && !i ? 'r' : ''), hh = shGet(t, 'h', i);
+    var t = SH.t, ord = shOrder(t), row = shRow() || SH.lie, bd = e.querySelector('.shbd'), sig = n + (row && !i ? 'r' : ''), hh = shGet(t, 'h', i);
     if (e._sig !== sig || e._it !== SH.items[i]) { e._sig = sig; e._it = SH.items[i]; if (SH.items[i].length) shFill(bd, SH.items[i], n); else bd.innerHTML = i || !SH.help ? '<p class="shno">' + esc(i ? ord[i].hint || 'Nothing here just now.' : '') + '</p>' : '<p class="shno">' + SH.help + '</p>'; var kp = keep && keep[i]; if (kp) { bd.scrollTop = kp; bd.scrollLeft = kp; } }
     e.style.width = row && !i ? '' : n * 44 + 10 + 'px'; e.classList.toggle('sh1', n === 1 && !(row && !i)); e.classList.toggle('shr', onR); e.dataset.n = n;
     bd.style.maxHeight = ''; if (row && !i) return;
@@ -3467,39 +3469,41 @@
     function size(e, i, n, max) { shSize(e, i, n, max, keep, R.onR); }
     if (SH === PK) { pkTall(p); document.documentElement.classList.toggle('pk-rail', !PK.ways && !!pkTool()); }
     function put(e, x, y) { e.style.left = Math.round(x) + 'px'; e.style.top = Math.round(y) + 'px'; }
-    p.classList.toggle('shrow', row);
+    var lie = SH.lie = !row && R.wide && SH !== PK && shDock(t, 0).x == null && barsP().shelf !== 'stand', dnw = lie && R.rail.top <= R.H / 2, flat = row || lie; if (lie) R.onR = false; // (3.97, #331) along a lying tool bar: the first shelf in one row, the others above it (or below)
+    p.classList.toggle('shrow', flat); p.classList.toggle('shlie', lie); p.classList.toggle('dnw', dnw);
     var it0 = SH.items[0], n0 = SH.none ? Math.min(5, Math.floor((W - 90) / 44)) : shCols(t, 0, ord[0], it0), used = [];
     if (SH !== PK && t === 'vector' && n0 === 1 && shGet(t, 'w', 0) == null && !R.wide && !palPhone() && !R.kb) { // (3.85) with Round, From the middle, Mirror and Done it is 764 px high: two columns where that would lie over the Map button (a tablet on its side)
       var mb = mvShown(document.querySelector('.qn-modebtn')) || mvShown($('viewCtl')); if ((mb && mb.top > R.H / 2 ? mb.top - 6 : R.lo) - R.hi < 764) n0 = 2;
     }
     var full0 = !R.wide || shDock(t, 0).x != null ? full : R.rail.top > R.H / 2 ? R.rail.top - 8 - R.hi : R.lo - R.rail.bottom - 8; if (full0 < 200) full0 = full;
     size(p, 0, n0, full0);
-    if (!row && !SH.none && shGet(t, SH === PK ? 'wr' : 'w', 0) == null) for (var more = n0; more < 4; ) { var pb = p.querySelector('.shbd'); if (pb.scrollHeight * 0.6 <= pb.clientHeight) break; size(p, 0, ++more, full0); } // hardly any of it would show (a phone on its side): wider, so that it does
+    if (!flat && !SH.none && shGet(t, SH === PK ? 'wr' : 'w', 0) == null) for (var more = n0; more < 4; ) { var pb = p.querySelector('.shbd'); if (pb.scrollHeight * 0.6 <= pb.clientHeight) break; size(p, 0, ++more, full0); } // hardly any of it would show (a phone on its side): wider, so that it does
     if (row) put(p, 6, R.lo + 2 - p.offsetHeight);
+    else if (lie) { var lx = Math.round(Math.max(6, Math.min(W - 6 - p.offsetWidth, (R.rail.left + R.rail.right - p.offsetWidth) / 2))); p.style.setProperty('--shx', lx + 'px'); put(p, lx, dnw ? R.rail.bottom + 6 : R.rail.top - 6 - p.offsetHeight); }
     else {
       var d0 = shDock(t, 0), pw = p.offsetWidth, ph = p.offsetHeight, px, py;
       if (d0.x != null) { px = 6 + d0.x * Math.max(0, W - 12 - pw); py = Math.max(R.hi, Math.min(R.lo - ph, 8 + d0.y * Math.max(0, R.H - 16 - ph))); }
-      else if (R.wide) { px = Math.max(6, Math.min(W - 6 - pw, (R.rail.left + R.rail.right - pw) / 2)); py = R.rail.top > R.H / 2 ? Math.max(R.hi, R.rail.top - 8 - ph) : R.rail.bottom + 8; py = Math.max(8, Math.min(R.lo - ph, py)); }
+      else if (R.wide) { var tb0 = [].filter.call($('tools').querySelectorAll('.mv-on [aria-pressed="true"][data-tool]'), function (q) { return q.offsetWidth; })[0], tc = tb0 && SH !== PK ? tb0.getBoundingClientRect() : R.rail; px = Math.max(6, Math.min(W - 6 - pw, (tc.left + tc.right - pw) / 2)); py = R.rail.top > R.H / 2 ? Math.max(R.hi, R.rail.top - 8 - ph) : R.rail.bottom + 8; py = Math.max(8, Math.min(R.lo - ph, py)); }
       else { px = R.onR ? R.rail.left - 6 - pw : R.rail.right + 6; px = Math.max(6, Math.min(W - 6 - pw, px)); py = Math.max(R.hi, Math.min(R.rail.top, R.lo - ph - (ord.some(function (s, i) { return i && shDock(t, i).d === 'below'; }) && R.lo - R.hi - ph >= 156 ? 194 : 0))); } // a shelf kept below: its room is kept too, so nothing jumps when it opens
       put(p, px, py);
     }
     var pr = { l: p.offsetLeft, t: p.offsetTop, r: p.offsetLeft + p.offsetWidth, b: p.offsetTop + p.offsetHeight }; if (getComputedStyle(p).position === 'fixed') { pr = { l: parseFloat(p.style.left), t: parseFloat(p.style.top) }; pr.r = pr.l + p.offsetWidth; pr.b = pr.t + p.offsetHeight; }
-    var side = row ? (R.onR ? R.rail.left - 6 : Math.max(6, R.rail.right + 6)) : R.onR ? pr.l - 6 : pr.r + 6, under = pr.b + 6, oth = R.hi, top = row ? R.hi : pr.t;
+    var side = lie ? pr.l : row ? (R.onR ? R.rail.left - 6 : Math.max(6, R.rail.right + 6)) : R.onR ? pr.l - 6 : pr.r + 6, under = pr.b + 6, oth = R.hi, top = flat ? R.hi : pr.t;
     shShown(t).forEach(function (i) {
-      var e = SH.els[i], d = shDock(t, i), n = shCols(t, i, ord[i], SH.items[i]), min = SH.items[i].some(function (x) { return x.k === 'graph'; }) ? 3 : 1, bottom = row ? pr.t - 6 : R.lo, w, ok = false;
+      var e = SH.els[i], d = shDock(t, i), n = shCols(t, i, ord[i], SH.items[i]), min = SH.items[i].some(function (x) { return x.k === 'graph'; }) ? 3 : 1, bottom = flat && !dnw ? pr.t - 6 : R.lo, w, ok = false;
       n = Math.min(n, Math.floor((W - 22) / 44));
       var room = R.onR ? side - 6 : W - 6 - side, cols = function (q) { return Math.floor((q - 10) / 44); };
       if (d.x != null && !row) { size(e, i, n, full); w = e.offsetWidth; put(e, 6 + d.x * Math.max(0, W - 12 - w), Math.max(R.hi, Math.min(R.lo - e.offsetHeight, 8 + d.y * Math.max(0, R.H - 16 - e.offsetHeight)))); ok = true; }
-      else if (d.d === 'below' && !row) {
+      else if (d.d === 'below' && !flat) {
         var bn = Math.min(n, cols(R.onR ? pr.r - 6 : W - 6 - pr.l)); size(e, i, bn, full); // below the primary, if enough of it shows there
         if (R.lo - under >= Math.min(e.offsetHeight, 148)) { size(e, i, bn, R.lo - under); w = e.offsetWidth; put(e, R.onR ? pr.r - w : pr.l, under); under += e.offsetHeight + 6; ok = true; }
         else if (shGet(t, 'w', i) == null) n = ord[i].w;
-      } else if (d.d === 'other' && !row) { size(e, i, n, R.lo - oth); w = e.offsetWidth; var ox = R.onR ? 6 : W - 6 - w; if (R.onR ? ox + w < pr.l : ox > pr.r) { put(e, ox, oth); oth += e.offsetHeight + 6; ok = true; } }
+      } else if (d.d === 'other' && !flat) { size(e, i, n, R.lo - oth); w = e.offsetWidth; var ox = R.onR ? 6 : W - 6 - w; if (R.onR ? ox + w < pr.l : ox > pr.r) { put(e, ox, oth); oth += e.offsetHeight + 6; ok = true; } }
       if (ok) return;
-      var c = Math.min(n, cols(room)); if (c < Math.min(n, min === 3 ? 3 : n > 2 ? 2 : 1)) { c = Math.min(n, cols(W - 12 - (row ? 0 : pr.r - pr.l + 6))); side = null; } // no room beside: over the one there
-      size(e, i, Math.max(min, c), row ? bottom - R.hi : full); w = e.offsetWidth;
+      var c = Math.min(n, cols(room)); if (c < Math.min(n, min === 3 ? 3 : n > 2 ? 2 : 1)) { c = Math.min(n, cols(W - 12 - (flat ? 0 : pr.r - pr.l + 6))); side = null; } // no room beside: over the one there
+      size(e, i, Math.max(min, c), dnw ? R.lo - pr.b - 6 : flat ? bottom - R.hi : full); w = e.offsetWidth;
       var x = side == null ? (R.onR ? 6 : W - 6 - w) : R.onR ? side - w : side, h = e.offsetHeight; x = Math.max(6, Math.min(W - 6 - w, x));
-      put(e, x, row ? Math.max(R.hi, bottom - h) : Math.max(R.hi, Math.min(top, bottom - h))); side = R.onR ? x - 6 : x + w + 6;
+      put(e, x, dnw ? pr.b + 6 : flat ? Math.max(R.hi, bottom - h) : Math.max(R.hi, Math.min(top, bottom - h))); side = R.onR ? x - 6 : x + w + 6;
     });
     if (SH === SHT) pkSoon();
   }
@@ -3587,7 +3591,7 @@
       if (!card.classList.contains('shv') || SH.drag) return;
       var sh = e.target.closest('.shelf'); if (!sh) return; var i = +sh.dataset.sh, rs = e.target.closest('.shrs'), hd = !rs && !SH.arr && !e.target.closest('[data-shpin]') && (e.target.closest('.shhd') || e.target.closest('[data-shmenu]')), cell = SH.arr && !rs && e.target.closest('.shbd [class^=sh]:not(.shg)');
       if (cell && !cell.matches('.shc, .shs, .shn, .shtx, .shw, .shgr')) cell = cell.closest('.shc, .shs, .shn, .shtx, .shw, .shgr');
-      if (!rs && !hd && !cell) return; if (shRow() && !cell) return;
+      if (!rs && !hd && !cell) return; if ((shRow() || SH.lie) && !cell && !(hd && !shRow())) return;
       var r = sh.getBoundingClientRect(), D = SH.drag = { k: rs ? 'size' : cell ? 'cell' : 'move', sh: sh, i: i, id: e.pointerId, x: e.clientX, y: e.clientY, r: r, on: false, cell: cell, n: X === PK && !i ? +sh.dataset.n : Math.round((r.width - 10) / 44) };
       if (rs || cell) e.preventDefault(); if (cell) e.stopPropagation();
       document.addEventListener('pointermove', mv, true); document.addEventListener('pointerup', up, true); document.addEventListener('pointercancel', up, true);
@@ -3863,7 +3867,7 @@
     tlClear(); applyWs();
     if (tl === 'wheel') buildWheel(); else if (tl === 'pucks') buildPucks(); else if (tl === 'pen1') buildPal(); else if (tl === 'ws') buildWs();
     if ($('tools').classList.contains('opts')) placeOpts();
-    if (MV) mvApply(); // (3.51, #137) moved and resized bars
+    if (MV) { mvApply(); if ($('tools').classList.contains('opts') && mvItems().some(function (it) { return (it.k === 'bar' || it.k === 'wscol') && lies(mvShown(it.g)); })) placeOpts(); } // (3.51, #137) moved and resized bars; (3.97, #331) beside a lying one the shelf lies too
   }
   function tlRefresh() { // after a tool, colour or size change: the parts that show them
     var c = tlColour();
@@ -3879,7 +3883,7 @@
     var c = $('penOpts'), W = innerWidth, H = innerHeight, dev = TL.dev;
     var w = dev === 'phone-p' ? Math.min(250, W - 24) : dev === 'phone-l' ? Math.min(560, Math.round(W * 0.62)) : Math.min(340, W - 24);
     c.style.position = 'fixed'; c.style.width = w + 'px'; c.style.right = 'auto'; c.style.bottom = 'auto';
-    var top, left, wide = a.width > W * 0.45, mx = (a.left + a.right) / 2;
+    var top, left, wide = a.width > W * 0.45 || lies(a), mx = (a.left + a.right) / 2;
     if (wide) { // a bar: below it, or above it when it sits low
       left = Math.max(8, Math.min(W - w - 8, mx - w / 2));
       if (a.top > H / 2) { c.style.top = 'auto'; c.style.bottom = (H - a.top + 8) + 'px'; c.style.maxHeight = (a.top - 70) + 'px'; c.style.left = left + 'px'; return; }
@@ -3919,10 +3923,10 @@
     var root = document.documentElement, top = 8, panelTop = Infinity, fabTop = Infinity;
     ['topChrome', 'tabBar'].forEach(function (id) { var r = wsShown($(id)); if (r && r.left < 80) top = Math.max(top, r.bottom + 8); });
     var wt = $('tools').querySelector('.tl-wstop'); // (3.55, #215) the workspace row sits under the tabs; the rail starts under it
-    if (wt) { if (!mvFree(wt)) wt.style.top = Math.round(top) + 'px'; var wr = wt.getBoundingClientRect(); if (wr.left < 80 && wr.top < innerHeight / 2) top = Math.max(top, wr.bottom + 8); }
+    if (wt) { if (!mvFree(wt)) wt.style.top = Math.round(top) + 'px'; var wr = wt.getBoundingClientRect(); if (lies(wr) && wr.left < 80 && wr.top < innerHeight / 2) top = Math.max(top, wr.bottom + 8); }
     ['toolQuick', 'penQuick'].forEach(function (id) { var r = !mvFree($(id)) && wsShown($(id)); if (r) panelTop = Math.min(panelTop, r.top); }); // (3.51, #137) a panel moved by hand is where the user put it
     var fr = wsShown($('menuFab')); if (fr) fabTop = fr.top;
-    if (mvFree(col)) { col.style.maxHeight = ''; root.classList.remove('ws-beside'); var rr0 = col.getBoundingClientRect(); root.style.setProperty('--ws-rr', (rr0.left + rr0.width / 2 > innerWidth / 2 ? 0 : Math.round(rr0.right)) + 'px'); return; } // moved by hand: it stays there
+    if (mvFree(col)) { col.style.maxHeight = ''; root.classList.remove('ws-beside'); var rr0 = col.getBoundingClientRect(); root.style.setProperty('--ws-rr', (lies(rr0) || rr0.left + rr0.width / 2 > innerWidth / 2 ? 0 : Math.round(rr0.right)) + 'px'); return; } // moved by hand: it stays there
     var need = col.scrollHeight, bot0 = Math.min(innerHeight - 8, fabTop - 8), stackBot = Math.min(bot0, panelTop - 8);
     var beside = root.classList.contains('vbar-on') || (panelTop < Infinity && stackBot - top < need); // it would have to scroll: put the panels beside it instead (always while the voice bar shows: 3.54)
     var bot = beside ? bot0 : stackBot;
@@ -4275,6 +4279,9 @@
     var kb = shKb(), vis = innerHeight - kb - 12; // (3.79) above the keyboard, and never taller than what shows
     p.style.maxHeight = Math.max(160, vis - 8) + 'px'; p.style.overflowY = 'auto';
     p.style.top = Math.round(Math.max(Math.min(60, vis - p.offsetHeight), Math.min(vis - p.offsetHeight, a.top - 40), 8)) + 'px';
+    var fb = anchor.closest('.mv-on, .shlie'), fr = fb && fb.getBoundingClientRect(); if (lies(fr) && !kb) { // (3.97, #331) above (or below) a lying bar, never over it
+      var up = fr.top > innerHeight / 2; p.style.maxHeight = Math.round(Math.max(160, up ? fr.top - 16 : innerHeight - fr.bottom - 16)) + 'px'; p.style.left = Math.round(Math.max(8, Math.min(W - pw - 8, a.left + a.width / 2 - pw / 2))) + 'px'; p.style.top = Math.round(up ? Math.max(8, fr.top - 8 - p.offsetHeight) : fr.bottom + 8) + 'px';
+    }
     if (anchor.closest('.sheet-back, .sheet, #sheet')) { document.body.appendChild(p); p.style.zIndex = 70; } // over the sheet it was opened from
     if (T) setTimeout(function () { // a tap anywhere else puts it away
       document.addEventListener('pointerdown', function out(e) { if (!p.isConnected) return document.removeEventListener('pointerdown', out, true); if (p.contains(e.target) || anchor.contains(e.target) || e.target.closest('.sheet form, #pop')) return; document.removeEventListener('pointerdown', out, true); p.remove(); }, true);
@@ -4571,6 +4578,14 @@
     if (!shOn()) add('card', $('penOpts'), null, 'box'); add('quick', $('toolQuick')); add('size', $('penQuick')); add('layers', $('layersPanel'), null, 'box'); add('history', $('histPanel'), null, 'box');
     return out;
   }
+  // (3.97, #331) A bar of buttons is moved by holding it anywhere, and can be turned from upright to lying and back: by the menu
+  // that a hold without a move opens, or at the edges of the screen. PREF.bars { hold: 'bar' (the whole bar comes along) | 'tool'
+  // (a tool moves along the bar; pulled out of it, the bar comes along), edge, shelf: 'lie' | 'stand' beside a lying tool bar,
+  // line: the short line of 3.51 too }. Panels with words or sliders, and the size puck (dragging it sets the size), keep the line.
+  var MVH = { bar: 1, wscol: 1, wslay: 1, wstop: 1, pal: 1, puckr: 1 };
+  function barsP(v) { if (v) { PREF.bars = Object.assign({}, PREF.bars, v); savePref(); } return Object.assign({ hold: 'bar', edge: 1, shelf: 'lie', line: 0 }, PREF.bars); }
+  function mvNat(it) { var tl = PREF.tl || 'rail'; return it.k === 'wstop' || (it.k === 'bar' && tl === 'pucks') || (it.k === 'pal' && TL.dev === 'phone-l'); } // lying from the start?
+  function lies(r) { return !!r && r.width > r.height * 1.4; }
   function mvShown(e) { var r = e.getBoundingClientRect(); return r.width && r.height && getComputedStyle(e).display !== 'none' ? r : null; }
   function mvCells(g) { return [].filter.call(g.children, function (c) { return c.offsetWidth || c.offsetHeight; }); }
   function mvPitch(g) { var c = mvCells(g)[0], cs = getComputedStyle(g), gap = parseFloat(cs.gap) || 3; return c ? [c.offsetWidth + gap, c.offsetHeight + gap] : [46, 46]; }
@@ -4589,9 +4604,13 @@
   }
   function mvSize(it, s) { // apply (or clear) a saved size
     var g = it.g;
-    if (it.z === 'flow') {
-      var on = !!(s && s.c), c = on ? mvCols(it, s.c) : mvAuto(it);
-      g.classList.toggle('mv-flow', c > 0); if (c > 0) g.style.setProperty('--mvc', c); return;
+    if (it.z === 'flow' || MVH[it.k]) {
+      var d = (s && !s.c && s.d) || '', n = mvCells(g).length, p = mvPitch(g), c; // (3.97, #331) d: 'h' lying, 'v' upright, as turned by hand; in one line if there is room, else in as few as fit
+      if (d && d === (mvNat(it) ? 'h' : 'v') && it.z !== 'flow') d = '';
+      var fits = d && n * (d === 'h' ? p[0] : p[1]) + 24 <= (d === 'h' ? innerWidth : innerHeight) - 16;
+      c = s && s.c ? mvCols(it, s.c) : d ? (fits ? 0 : mvCols(it, d === 'h' ? n : 1)) : it.z === 'flow' ? mvAuto(it) : 0;
+      g.classList.toggle('mv-h', d === 'h' && fits); g.classList.toggle('mv-v', d === 'v' && fits);
+      g.classList.toggle('mv-flow', c > 0); g.classList.toggle('mv-lf', c > 0 && d === 'h'); if (c > 0) g.style.setProperty('--mvc', c); return;
     }
     if (it.z === 'box') {
       var b = !!(s && s.w); g.classList.toggle('mv-box', b); if (!b) return;
@@ -4608,6 +4627,7 @@
   function mvZone(g, x, y) { // 'move' on the grip, 'size' on the resize mark, '' elsewhere
     var r = g.getBoundingClientRect(), row = g.classList.contains('mv-row'), G = 22;
     if (g.classList.contains('mv-rs') && (row ? x > r.right - G : y > r.bottom - G)) return 'size';
+    if (g.classList.contains('mv-nl')) return ''; // no line: holding it moves it
     return (row ? x < r.left + G : y < r.top + G) ? 'move' : '';
   }
   function mvTouch(e) { // a finger on a grip must not scroll the bar instead (only on the bars themselves, so the page's touches are never held up)
@@ -4615,20 +4635,29 @@
   }
   function mvApply() {
     var sv = mvSaved(), items = mvItems();
-    (MV.hosts || []).forEach(function (o) { if (!items.some(function (it) { return it.g === o.g; })) { o.g.classList.remove('mv-on', 'mv-rs', 'mv-row', 'mv-flow', 'mv-box'); if (!items.some(function (it) { return it.m === o.m; })) o.m.classList.remove('mv-free'); } });
+    (MV.hosts || []).forEach(function (o) { if (!items.some(function (it) { return it.g === o.g; })) { o.g.classList.remove('mv-on', 'mv-rs', 'mv-row', 'mv-flow', 'mv-box', 'mv-h', 'mv-v', 'mv-lf', 'mv-nl'); if (!items.some(function (it) { return it.m === o.m; })) o.m.classList.remove('mv-free'); } });
     MV.hosts = items;
     items.forEach(function (it) {
       var s = sv[it.k], g = it.g, cs = getComputedStyle(g);
       g.classList.add('mv-on'); g.classList.toggle('mv-rs', !!it.z);
       if (!g._mvT) { g._mvT = true; g.addEventListener('touchstart', mvTouch, { passive: false }); }
+      g.classList.toggle('mv-nl', !!MVH[it.k] && !barsP().line); mvSize(it, s);
+      if (MVH[it.k] && !g._mvH) { g._mvH = true; g.addEventListener('touchmove', function (e) { if ((MV.h && MV.h.on || MV.live) && e.cancelable) e.preventDefault(); }, { passive: false }); }
       g.classList.toggle('mv-row', !(s && s.c) && cs.display.indexOf('flex') > -1 && cs.flexDirection === 'row' && cs.flexWrap === 'nowrap');
-      mvSize(it, s);
       var free = !!(s && s.x != null); it.m.classList.toggle('mv-free', free);
       if (free) mvPlace(it, s);
       if (window.ResizeObserver) { if (!MV.ro) MV.ro = new ResizeObserver(function () { if (!MV.live) mvSoon(); }); MV.ro.observe(it.m); }
     });
     if (!(sv.bar && sv.bar.x != null) && (PREF.tl || 'rail') === 'rail') $('tools').classList.toggle('left', !!PREF.toolsLeft);
     placeMini(); // (3.77, #274) the rail may have become wider or narrower
+    if (!$('fmtBar').classList.contains('hidden')) mvFmt();
+    var low = items.filter(function (it) { return it.k === 'bar' || it.k === 'wscol'; }).map(function (it) { return mvShown(it.g); }).filter(function (r) { return lies(r) && r.top > innerHeight / 2; })[0]; // (3.97, #331) the quick panel and the size slider stand above a lying tool bar
+    ['toolQuick', 'penQuick'].forEach(function (id) { var e = $(id); if (!e || !low && !e.style.marginBottom) return; e.style.marginBottom = ''; var r = !mvFree(e) && low && mvShown(e); if (r && r.left < low.right && r.right > low.left && r.bottom > low.top - 6) e.style.marginBottom = Math.round(r.bottom - low.top + 8) + 'px'; });
+  }
+  function mvFmt() { // (3.97, #331) the formatting bar shows at the foot of the screen: a lying tool bar there stands on it, and goes back after
+    if (MV.live) return; var it = mvItems().filter(function (q) { return (q.k === 'bar' || q.k === 'wscol') && mvFree(q.m); })[0], r = it && mvShown(it.g), f = $('fmtBar'), fr = r && lies(r) && !shKb() && !f.classList.contains('hidden') && mvShown(f), was = MV.up;
+    if (fr && r.bottom > fr.top - 2 && r.top < fr.bottom) { MV.up = true; it.m.style.setProperty('--mvy', Math.round(fr.top - 6 - r.height) + 'px'); } else if (was && !fr) { MV.up = false; if (it && mvSaved()[it.k]) mvPlace(it, mvSaved()[it.k]); } else return;
+    if ($('tools').classList.contains('opts')) placeOpts();
   }
   function mvSoon() { cancelAnimationFrame(MV.t); MV.t = requestAnimationFrame(function () { if (!MV.live) mvApply(); }); }
   function mvFree(m) { return m && m.classList.contains('mv-free'); }
@@ -4637,17 +4666,17 @@
   function mvShare(m, x, y) { var r = m.getBoundingClientRect(), W = innerWidth, H = innerHeight; return { x: W - 16 - r.width > 0 ? (x - 8) / (W - 16 - r.width) : 0, y: H - 16 - r.height > 0 ? (y - 8) / (H - 16 - r.height) : 0 }; }
   function mvAvoid(it) { // after a drop: step out of whatever it landed on (other bars, the menu button, the top bar), if there is room
     var m = it.m, W = innerWidth, H = innerHeight, others = [];
-    mvItems().forEach(function (o) { if (o.m !== m && !m.contains(o.m) && !o.m.contains(m)) { var r = mvShown(o.m); if (r) others.push(r); } });
+    mvItems().forEach(function (o) { if (o.m !== m && (!m.contains(o.m) || /^puck/.test(o.k)) && !o.m.contains(m)) { var r = mvShown(o.m); if (r) others.push(r); } });
     ['menuFab', 'topChrome', 'tabBar', 'viewCtl'].forEach(function (id) { var e = $(id), r = e && mvShown(e); if (r && r.height < H / 2) others.push(r); });
     [].forEach.call(document.querySelectorAll('.qn-modebtn, .qn-scrollbtn, .qn-tidybtn'), function (e) { var r = mvShown(e); if (r) others.push(r); });
-    for (var pass = 0; pass < 4; pass++) {
-      var r = m.getBoundingClientRect(), hit = others.filter(function (o) { return r.left < o.right && r.right > o.left && r.top < o.bottom && r.bottom > o.top; })[0];
-      if (!hit) return;
-      var x = r.left, y = r.top, opts = [[hit.left - 6 - r.width, y], [hit.right + 6, y], [x, hit.top - 6 - r.height], [x, hit.bottom + 6]].filter(function (p) { return p[0] >= 8 && p[1] >= 8 && p[0] + r.width <= W - 8 && p[1] + r.height <= H - 8; });
-      if (!opts.length) return;
-      opts.sort(function (a, b) { return Math.hypot(a[0] - x, a[1] - y) - Math.hypot(b[0] - x, b[1] - y); });
-      m.style.setProperty('--mvx', Math.round(opts[0][0]) + 'px'); m.style.setProperty('--mvy', Math.round(opts[0][1]) + 'px');
-    }
+    // (3.97) the nearest place that is clear of all of them at once (one after the other, it could be pushed back onto the first)
+    var r = m.getBoundingClientRect(), w = r.width, h = r.height, xs = [r.left], ys = [r.top], best = null, bd = Infinity;
+    others.forEach(function (o) { xs.push(o.left - 6 - w, o.right + 6); ys.push(o.top - 6 - h, o.bottom + 6); });
+    xs.forEach(function (x) { if (x < 7.5 || x + w > W - 7.5) return; ys.forEach(function (y) {
+      if (y < 7.5 || y + h > H - 7.5) return; var d = Math.hypot(x - r.left, y - r.top); if (d >= bd) return;
+      if (!others.some(function (o) { return x < o.right && x + w > o.left && y < o.bottom && y + h > o.top; })) { bd = d; best = [x, y]; }
+    }); });
+    if (best && bd > 0.5) { m.style.setProperty('--mvx', Math.round(best[0]) + 'px'); m.style.setProperty('--mvy', Math.round(best[1]) + 'px'); }
   }
   // (3.62, #241) Snap spots: while a bar or card is moved, thin guide lines show where it will click into place (the left edge,
   // the middle and the right edge of the screen; under the workspace row, the middle of the screen height and the bottom), and
@@ -4656,7 +4685,7 @@
   function mvSpots(it, bw, bh) {
     var W = innerWidth, H = innerHeight, under = 8;
     ['topChrome', 'tabBar'].forEach(function (id) { var r = mvShown($(id)); if (r && r.height < H / 2) under = Math.max(under, r.bottom + 8); });
-    var ws = $('tools').querySelector('.tl-wstop'); if (ws && ws !== it.m) { var wr = mvShown(ws); if (wr && wr.height < H / 2) under = Math.max(under, wr.bottom + 8); }
+    var ws = $('tools').querySelector('.tl-wstop'); if (ws && ws !== it.m) { var wr = mvShown(ws); if (lies(wr) && wr.top < H / 3) under = Math.max(under, wr.bottom + 8); }
     var sx = [8, Math.round((W - bw) / 2), Math.round(W - 8 - bw)], sy = [Math.round(under), Math.round((H - bh) / 2), Math.round(H - 8 - bh)];
     return { x: sx, y: sy, gx: [8, Math.round(W / 2), W - 8], gy: [sy[0], Math.round(H / 2), H - 8], bw: bw, bh: bh };
   }
@@ -4674,24 +4703,33 @@
   document.addEventListener('pointerdown', function (e) {
     var g = e.target; if (!g.classList || !g.classList.contains('mv-on') || MV.live) return;
     var mode = mvZone(g, e.clientX, e.clientY); if (!mode) return;
-    var r = g.getBoundingClientRect();
     var it = mvItems().filter(function (x) { return x.g === g; })[0]; if (!it) return;
-    e.preventDefault(); e.stopPropagation();
-    var mr = it.m.getBoundingClientRect();
+    e.preventDefault(); e.stopPropagation(); mvStart(it, mode, e.pointerId, e.clientX, e.clientY);
+  }, true);
+  function mvStart(it, mode, id, x0, y0) { // the bar goes with this pointer, from x0, y0 on
+    var g = it.g, r = g.getBoundingClientRect(), mr = it.m.getBoundingClientRect(); mvMenuOff();
     if (!mvFree(it.m)) { // let go of its usual place without a jump: the bar stays where it is on the screen
       it.m.style.setProperty('--mvx', Math.round(mr.left) + 'px'); it.m.style.setProperty('--mvy', Math.round(mr.top) + 'px'); it.m.classList.add('mv-free');
       var r1 = g.getBoundingClientRect();
       it.m.style.setProperty('--mvx', Math.round(mr.left + r.left - r1.left) + 'px'); it.m.style.setProperty('--mvy', Math.round(mr.top + r.top - r1.top) + 'px');
       mr = it.m.getBoundingClientRect();
     }
-    var st = MV.live = { it: it, mode: mode, id: e.pointerId, x: e.clientX, y: e.clientY, l: mr.left, t: mr.top, w: r.width, h: r.height, n: mvCells(g).length, p: mvPitch(g), c: +getComputedStyle(g).getPropertyValue('--mvc') || 1 };
+    var st = MV.live = { it: it, mode: mode, id: id, x: x0, y: y0, l: mr.left, t: mr.top, w: r.width, h: r.height, n: mvCells(g).length, p: mvPitch(g), c: +getComputedStyle(g).getPropertyValue('--mvc') || 1 };
+    st.turn = mode === 'move' && !!MVH[it.k] && st.n > 1 && !!barsP().edge; if (st.turn) { var tb = document.querySelector('#topChrome .bar'), tr = tb && mvShown(tb); st.top = (tr ? tr.bottom : 0) + 34; }
     document.documentElement.classList.add('mv-dragging');
     if (mode === 'move') { st.sp = mvSpots(it, mr.width, mr.height); mvGuides(st.sp); }
-    try { g.setPointerCapture(e.pointerId); } catch (x) {}
+    try { g.setPointerCapture(id); } catch (x) {}
     function mv(ev) {
       if (ev.pointerId !== st.id) return; ev.preventDefault();
       var dx = ev.clientX - st.x, dy = ev.clientY - st.y, m = it.m, W = innerWidth, H = innerHeight;
       if (st.mode === 'move') {
+        if (st.turn) { // at the sides it stands, at the top and the bottom it lies; the nearest edge counts, and in a corner it stays as it is
+          var near = [[ev.clientX, 'v'], [W - ev.clientX, 'v'], [ev.clientY - st.top + 34, 'h'], [H - ev.clientY, 'h']].sort(function (a, b) { return a[0] - b[0]; }), other = near.filter(function (q) { return q[1] !== near[0][1]; })[0], to = near[0][0] < 48 && other[0] - near[0][0] > 16 ? near[0][1] : '';
+          if (to && to !== (lies(g.getBoundingClientRect()) ? 'h' : 'v')) {
+            st.d = to; mvSize(it, { d: to }); g.classList.toggle('mv-row', g.classList.contains('mv-h')); var tb1 = m.getBoundingClientRect(); st.l = ev.clientX - tb1.width / 2; st.t = ev.clientY - tb1.height / 2; st.x = ev.clientX; st.y = ev.clientY; dx = dy = 0;
+            st.sp = mvSpots(it, tb1.width, tb1.height); st.snapped = ''; if (navigator.vibrate) try { navigator.vibrate(8); } catch (x) {}
+          }
+        }
         var b = m.getBoundingClientRect(), nx = Math.max(8, Math.min(W - 8 - b.width, st.l + dx)), ny = Math.max(8, Math.min(H - 8 - b.height, st.t + dy));
         if (st.sp) { var ix = mvNear(nx, st.sp.x), iy = mvNear(ny, st.sp.y); if (ix > -1) nx = st.sp.x[ix]; if (iy > -1) ny = st.sp.y[iy]; var key = ix + ',' + iy; if (key !== st.snapped) { st.snapped = key; mvGuides(st.sp, [ix, iy]); if ((ix > -1 || iy > -1) && navigator.vibrate) try { navigator.vibrate(6); } catch (x) {} } }
         m.style.setProperty('--mvx', Math.round(nx) + 'px');
@@ -4708,17 +4746,65 @@
     function up(ev) {
       if (ev.pointerId !== st.id) return;
       g.removeEventListener('pointermove', mv); g.removeEventListener('pointerup', up); g.removeEventListener('pointercancel', up);
-      document.documentElement.classList.remove('mv-dragging'); mvGuides(null, null);
-      var m = it.m, part = {};
+      document.documentElement.classList.remove('mv-dragging'); mvGuides(null, null); g.classList.remove('mv-up');
+      var m = it.m, part = {}; if (st.d) { part.d = st.d; part.c = null; }
       if (st.mode === 'size') { if (st.cols) part.c = st.cols; if (st.sz) { var gr = g.getBoundingClientRect(); part.w = gr.width; part.h = gr.height; } }
       else mvAvoid(it);
       var b = m.getBoundingClientRect(), keep = mvShare(m, b.left, b.top); part.x = keep.x; part.y = keep.y;
-      MV.live = null; mvSave(it, part); mvApply();
+      MV.live = null; delete $('layersPanel').dataset.pk; mvSave(it, part); mvApply();
       if ((PREF.tl || 'rail') === 'ws') wsFitSoon();
       if ($('tools').classList.contains('opts')) placeOpts();
     }
     g.addEventListener('pointermove', mv); g.addEventListener('pointerup', up); g.addEventListener('pointercancel', up);
+    return mv;
+  }
+  // (3.97, #331) Holding a bar. A finger, the pen or a mouse resting on it for 0.38 s lifts it; then dragging moves it, and letting
+  // go opens its menu. A mouse may also just drag. With hold 'tool' the tools' own handler (below, #125) has the first say.
+  function mvItemAt(e) { return e && e.closest && e.closest('.mv-on') ? mvItems().filter(function (it) { return MVH[it.k] && it.g.contains(e); })[0] : null; }
+  var MV_TOOL = 'button[data-tool]:not([data-tool=""])';
+  function mvHoldEnd() { var h = MV.h; if (!h) return; clearTimeout(h.t); h.it.g.classList.remove('mv-up'); MV.h = null; }
+  function mvLift() { var h = MV.h; if (!h) return; if (!h.it.g.isConnected) return mvHoldEnd(); h.on = true; h.it.g.classList.add('mv-up'); if (navigator.vibrate) try { navigator.vibrate(12); } catch (x) {} }
+  document.addEventListener('pointerdown', function (e) {
+    var t = e.target; if (MV.menu && !(t.closest && t.closest('.mv-menu'))) mvMenuOff();
+    if (MV.arr && !(t.closest && t.closest('#toast'))) { if (!(t.closest && t.closest('#tools ' + MV_TOOL))) { mvArr(false); e.preventDefault(); e.stopPropagation(); MV.sw = Date.now(); } return; }
+    if (MV.h || MV.live) { mvHoldEnd(); return; }
+    var it = e.button ? null : mvItemAt(t); if (!it || t === it.g && mvZone(t, e.clientX, e.clientY)) return;
+    if (barsP().hold === 'tool' && t.closest(MV_TOOL)) return;
+    MV.h = { it: it, id: e.pointerId, x: e.clientX, y: e.clientY, mouse: e.pointerType === 'mouse', on: false }; MV.h.t = setTimeout(mvLift, 380);
   }, true);
+  document.addEventListener('pointermove', function (e) {
+    var h = MV.h; if (!h || e.pointerId !== h.id) return; var d = Math.hypot(e.clientX - h.x, e.clientY - h.y);
+    if (!h.on) { if (d > 10) { if (h.mouse) mvLift(); else mvHoldEnd(); } if (!MV.h || !MV.h.on) return; }
+    if (d < 8) return; clearTimeout(h.t); MV.h = null; MV.sw = Infinity; mvStart(h.it, 'move', h.id, h.x, h.y)(e);
+  }, true);
+  document.addEventListener('pointerup', function (e) { if (MV.sw === Infinity) MV.sw = Date.now(); var h = MV.h; if (!h || e.pointerId !== h.id) return; mvHoldEnd(); if (h.on) { MV.sw = Date.now(); mvMenu(h.it, e.clientX, e.clientY); } }, true);
+  document.addEventListener('pointercancel', function (e) { if (MV.sw === Infinity) MV.sw = 0; if (MV.h && e.pointerId === MV.h.id) mvHoldEnd(); }, true);
+  document.addEventListener('click', function (e) { if (MV.sw && (MV.sw === Infinity || Date.now() - MV.sw < 400) && !(e.target.closest && e.target.closest('.mv-menu'))) { MV.sw = 0; e.preventDefault(); e.stopImmediatePropagation(); } }, true);
+  document.addEventListener('contextmenu', function (e) { if (mvItemAt(e.target)) e.preventDefault(); }, true);
+  function mvMenuOff() { if (MV.menu) { MV.menu.remove(); MV.menu = null; } }
+  function mvMenu(it, x, y) { // hold and let go: turn it, put its tools in order, back to its place
+    mvMenuOff(); var r = it.g.getBoundingClientRect(), lie = lies(r), W = innerWidth, H = innerHeight, m = MV.menu = document.createElement('div'); m.className = 'mv-menu'; m.setAttribute('role', 'menu');
+    function b(k, d, t) { return '<button type="button" role="menuitem" data-mvm="' + k + '"><svg viewBox="0 0 24 24" aria-hidden="true">' + d + '</svg>' + t + '</button>'; }
+    m.innerHTML = (mvCells(it.g).length > 1 ? b('turn', lie ? '<rect x="8" y="3" width="8" height="18" rx="4"/><path d="M12 7v0M12 12v0M12 17v0"/>' : '<rect x="3" y="8" width="18" height="8" rx="4"/><path d="M7 12h0M12 12h0M17 12h0"/>', lie ? 'Stand it up' : 'Lay it down') : '') +
+      (it.g.querySelectorAll(MV_TOOL).length > 1 ? b('arr', '<path d="M8 4v16M4 8l4-4 4 4M16 20V4M12 16l4 4 4-4"/>', 'Arrange tools') : '') + b('home', '<path d="M5 11a7.500 7.500 0 1 1 1 5M5 4v7h7"/>', 'Back to its place');
+    document.body.appendChild(m); var w = m.offsetWidth, h = m.offsetHeight, mx, my;
+    if (lie) { mx = x - w / 2; my = (r.top + r.bottom) / 2 > H / 2 ? r.top - 8 - h : r.bottom + 8; } else { mx = (r.left + r.right) / 2 > W / 2 ? r.left - 8 - w : r.right + 8; my = y - h / 2; }
+    m.style.left = Math.round(Math.max(8, Math.min(W - 8 - w, mx))) + 'px'; m.style.top = Math.round(Math.max(8, Math.min(H - 8 - h, my))) + 'px';
+    m.addEventListener('click', function (e) { var q = e.target.closest('[data-mvm]'); if (!q) return; q = q.dataset.mvm; mvMenuOff(); if (q === 'turn') mvTurn(it); else if (q === 'arr') mvArr(true); else mvHome(it); });
+    if (window.QNUsage) QNUsage.layout('barmenu:' + it.k);
+  }
+  function mvAfter() { delete $('layersPanel').dataset.pk; mvApply(); if ((PREF.tl || 'rail') === 'ws') wsFitSoon(); if ($('tools').classList.contains('opts')) placeOpts(); }
+  function mvTurn(it) { // round its own middle, on the screen, and clear of the other bars
+    var g = it.g, m = it.m, r = g.getBoundingClientRect(), mr = m.getBoundingClientRect(), d = lies(r) ? 'v' : 'h', W = innerWidth, H = innerHeight;
+    m.style.setProperty('--mvx', Math.round(mr.left) + 'px'); m.style.setProperty('--mvy', Math.round(mr.top) + 'px'); m.classList.add('mv-free'); mvSize(it, { d: d });
+    var b = m.getBoundingClientRect(), x = Math.max(8, Math.min(W - 8 - b.width, (r.left + r.right - b.width) / 2)), y = Math.max(8, Math.min(H - 8 - b.height, (r.top + r.bottom - b.height) / 2));
+    m.style.setProperty('--mvx', Math.round(x) + 'px'); m.style.setProperty('--mvy', Math.round(y) + 'px'); mvAvoid(it); b = m.getBoundingClientRect();
+    var k = mvShare(m, b.left, b.top); mvSave(it, { x: k.x, y: k.y, d: d, c: null }); mvAfter();
+  }
+  function mvHome(it) { var a = PREF.mv && PREF.mv[mvKey()]; if (a) delete a[it.k]; savePref(); it.m.classList.remove('mv-free'); it.g.classList.remove('mv-h', 'mv-v', 'mv-flow'); applyLayout(); mvAfter(); }
+  function mvArr(on) { // the tools can be dragged at once; a tap beside them ends it
+    MV.arr = on; $('tools').classList.toggle('mv-arr', on); if (on) toast('Drag the tools where you want them.', 'Done', function () { mvArr(false); }, 6e5); else hideToast();
+  }
   document.addEventListener('click', function (e) { if (e.target.classList && e.target.classList.contains('mv-on') && document.documentElement.classList.contains('mv-dragging')) e.stopPropagation(); }, true);
   mvApply();
   function mvReset() { // this layout's positions and sizes, on every kind of screen; the wheel too
@@ -4728,7 +4814,7 @@
     delete PREF.mapBox;
     if (PREF.shelf && PREF.shelf.dev) Object.keys(PREF.shelf.dev).forEach(function (k) { if (k.split('.')[0] === tl) delete PREF.shelf.dev[k]; }); // (3.79) where the shelves were put and how wide (what is on them stays)
     savePref();
-    mvItems().forEach(function (it) { it.m.classList.remove('mv-free'); it.g.classList.remove('mv-flow', 'mv-box'); });
+    mvItems().forEach(function (it) { it.m.classList.remove('mv-free'); it.g.classList.remove('mv-flow', 'mv-box', 'mv-h', 'mv-v'); });
     applyLayout();
   }
 
@@ -4828,7 +4914,8 @@
       if (!rail.width) { var an = $('tools').querySelector('.tlx.anchor, .tl-pucks-r'); rail = an ? an.getBoundingClientRect() : { top: 70, left: innerWidth - 12, right: innerWidth - 12 }; if (rail.top > innerHeight - 300) rail = { top: 70, left: rail.left, right: rail.right }; }
       var wl = document.documentElement.dataset.tl === 'ws' && $('tools').querySelector('.tl-wslayers'); // (3.41.1, #122) Workspaces: Layers is alone on the right edge, so the panel opens beside that button
       p.style.maxHeight = '';
-      if (wl) { var lr = wl.getBoundingClientRect(); if (lr.width) { p.style.top = Math.round(lr.bottom + 8) + 'px'; p.style.right = Math.round(Math.max(8, innerWidth - lr.right)) + 'px'; p.style.left = 'auto'; p.style.maxHeight = Math.round(Math.max(160, Math.min(innerHeight * 0.66, innerHeight - lr.bottom - 20))) + 'px'; rail = null; } } // (3.41.3) Workspaces: the panel opens just under the Layers button
+      if (wl) { var lr = wl.getBoundingClientRect(); if (lr.width) { p.style.bottom = ''; if (lr.bottom > innerHeight * 0.62) lr = { left: lr.left, right: lr.right, bottom: Math.max(60, lr.top - 16 - Math.round(innerHeight * 0.5)) }; /* (3.97) moved low: above it */ p.style.top = Math.round(lr.bottom + 8) + 'px'; p.style.right = Math.round(Math.max(8, Math.min(innerWidth - 8 - (p.offsetWidth || 200), innerWidth - lr.right))) + 'px'; p.style.left = 'auto'; p.style.maxHeight = Math.round(Math.max(160, Math.min(innerHeight * 0.66, innerHeight - lr.bottom - 20))) + 'px'; rail = null; } } // (3.41.3) Workspaces: the panel opens just under the Layers button
+      if (rail && lies(rail)) { p.style.top = Math.round(rail.top > innerHeight / 2 ? Math.max(60, rail.top - 8 - innerHeight * 0.5) : rail.bottom + 8) + 'px'; p.style.right = '10px'; p.style.left = 'auto'; rail = null; } // (3.97, #331)
       if (rail) p.style.top = Math.round(rail.top) + 'px';
       if (!rail) { /* placed above */ } else if (PREF.toolsLeft) { p.style.left = Math.round(rail.right + 8) + 'px'; p.style.right = 'auto'; }
       else { p.style.right = Math.round(innerWidth - rail.left + 8) + 'px'; p.style.left = 'auto'; }
@@ -5223,10 +5310,10 @@
       if (window.QNPerf) QNPerf.count('tipShown'); if (window.QNUsage) QNUsage.layout('names:hover');
     }
     function put(b) { // beside a tool on a side bar, beside a quick panel, else above (or under) the button
-      var r = b.getBoundingClientRect(), w = tip.offsetWidth, h = tip.offsetHeight, side = !!b.closest('#tools, .tl-wscol, .tl-wslayers'), beside = !!b.closest('#penQuick, #toolQuick'), x, y;
+      var r = b.getBoundingClientRect(), w = tip.offsetWidth, h = tip.offsetHeight, sb = b.closest('.mv-on') || b, side = !!b.closest('#tools, .tl-wscol, .tl-wslayers') && !lies(sb.getBoundingClientRect()), beside = !!b.closest('#penQuick, #toolQuick'), x, y;
       if (side) { x = r.left + r.width / 2 < innerWidth / 2 ? r.right + 8 : r.left - w - 8; y = r.top + r.height / 2 - h / 2; }
       else if (beside) { x = r.right + 10; y = r.top + r.height / 2 - h / 2; }
-      else { x = r.left + r.width / 2 - w / 2; y = r.top - h - 8; if (y < 4) y = r.bottom + 8; }
+      else { x = r.left + r.width / 2 - w / 2; y = r.top - h - 8; if (y < 4) y = r.bottom + 8; if (sb !== b && b.closest('#tools')) { var br = sb.getBoundingClientRect(); y = br.top > innerHeight / 2 ? br.bottom + 5 : br.top - h - 5; if (y + h > innerHeight - 4) y = br.top - h - (shOn() && barsP().shelf !== 'stand' ? 66 : 5); } } // (3.97) a lying bar: on the side where its shelf isn't
       tip.style.left = Math.round(Math.max(6, Math.min(innerWidth - w - 6, x))) + 'px'; tip.style.top = Math.round(Math.max(4, Math.min(innerHeight - h - 4, y))) + 'px';
     }
     // (3.62, B2) A name on tap, for every device: some tablets send no hover from the pen to the browser, so the names above
@@ -5323,6 +5410,7 @@
     var fb = $('fmtBar'), x = 0; if (!fb.classList.contains('hidden')) { var cs = getComputedStyle(fb); x = Math.max(0, Math.round(fb.offsetHeight - parseFloat(cs.paddingTop) - parseFloat(cs.paddingBottom) - 38)); }
     document.documentElement.style.setProperty('--fmt-x', x + 'px'); // a wrapped (two-row) bar lifts the buttons above it by the extra height
     document.documentElement.style.setProperty('--kb', off + 'px'); document.documentElement.style.setProperty('--fmt-h', fb.classList.contains('hidden') ? '0px' : fb.offsetHeight + 'px'); // (3.59) the Collect bar sits above them
+    mvFmt();
   }
   // On a phone, the formatting bar belongs to the keyboard: when the keyboard is put away (the back button or the
   // keyboard's own button), the bar goes too instead of staying as a strip at the bottom of the screen.
@@ -6512,8 +6600,8 @@
     if (bar) t = Math.max(t, bar.bottom + 4); var sr = !note && sh($('q')); if (sr) t = Math.max(t, sr.bottom + 10); // the notes list: under the search box
     if (tr && !mini) t = Math.max(t, tr.bottom + 6);
     if (note) {
-      var ws = sh(document.querySelector('#tools .tl-wstop')); if (ws && ws.top < t + 36 && ws.bottom > t) t = ws.bottom + 8;
-      ['#tools .tool-row', '#tools .tl-wscol'].forEach(function (q) { var r = sh(document.querySelector(q)); if (r && r.left < W / 2 && r.width < W / 3 && r.top < t + 40 && r.bottom > t) x = Math.max(x, r.right + 8); });
+      var ws = sh(document.querySelector('#tools .tl-wstop')); if (lies(ws) && ws.top < t + 36 && ws.bottom > t) t = ws.bottom + 8;
+      ['#tools .tool-row', '#tools .tl-wscol', '#tools .tl-wstop'].forEach(function (q) { var r = sh(document.querySelector(q)); if (lies(r)) { if (r.top < t + 36 && r.bottom > t) t = r.bottom + 8; return; } if (r && r.left < W / 2 && r.width < W / 3 && r.top < t + 40 && r.bottom > t) x = Math.max(x, r.right + 8); });
       if (mini && tr.top < t + 36 && tr.bottom > t) right = tr.left - 6;
     }
     pill.style.maxWidth = Math.max(90, right - x) + 'px';
@@ -7566,7 +7654,7 @@
   }
   function toolLabel(b) { return (b.getAttribute('aria-label') || b.title || b.dataset.tool).split(':')[0]; }
   function toolOrderHtml() {
-    return '<div class="set"><b>Tools</b><p>Hold a tool and drag it onto another to change the order. It works in every layout.</p><button type="button" data-act="treset">Original order</button>' +
+    return '<div class="set"><b>Tools</b><p>To change the order: hold the tool bar, let go, and choose <b>Arrange tools</b>. On the Wheel, or with \u201cThe tool, along the bar\u201d (Settings \u203a Look), hold a tool and drag it onto another.</p><button type="button" data-act="treset">Original order</button>' +
       // (3.67) the Curve tool is folded into Vector (Curve and Nodes); this brings the separate one back beside it, as before
       '<p>Curves: the Vector tool makes and edits every kind (Curve, Nodes). <b>Separate Curve tool</b> puts the old Curve tool back on the rail too.</p><button type="button" data-act="curverail" aria-pressed="' + !!PREF.curveRail + '">Separate Curve tool: ' + (PREF.curveRail ? 'On' : 'Off') + '</button></div>';
   }
@@ -7592,22 +7680,26 @@
       return bd < 70 ? best : null;
     }
     document.addEventListener('pointerdown', function (e) {
-      var b = e.target.closest && e.target.closest(SEL); if (!b || e.button) return; stop();
+      var b = e.target.closest && e.target.closest(SEL); if (!b || e.button) return; stop(); if (!MV.arr && barsP().hold !== 'tool' && mvItemAt(b)) return; // (3.97, #331) holding it moves the bar
       D = { el: b, id: e.pointerId, x: e.clientX, y: e.clientY, on: false, mouse: e.pointerType === 'mouse', to: null, t: 0 };
-      if (!D.mouse) D.t = setTimeout(lift, 380);
+      if (MV.arr) lift(); else if (!D.mouse) D.t = setTimeout(lift, 380);
     }, true);
     document.addEventListener('pointermove', function (e) {
       if (!D || e.pointerId !== D.id) return;
       var dx = e.clientX - D.x, dy = e.clientY - D.y;
       if (!D.on) { if (Math.hypot(dx, dy) > 10) { if (D.mouse && Math.hypot(dx, dy) > 12) lift(); else { stop(); } } return; }
+      var bi = !MV.arr && Math.hypot(dx, dy) > 8 && mvItemAt(D.el), br = bi && bi.g.getBoundingClientRect(); if (br && (e.clientX < br.left - 30 || e.clientX > br.right + 30 || e.clientY < br.top - 30 || e.clientY > br.bottom + 30)) { // (3.97, #331) pulled out of the bar: the bar comes along
+        var px = D.x, py = D.y; stop(); MV.sw = Infinity; bi.g.classList.add('mv-up'); if (navigator.vibrate) try { navigator.vibrate(12); } catch (er3) {} mvStart(bi, 'move', e.pointerId, px, py)(e); return;
+      }
       D.el.style.transform = 'translate(' + dx + 'px,' + dy + 'px) scale(1.12)';
       var t = nearest(e.clientX, e.clientY); clearMarks(); D.to = t; if (t) t.classList.add('qn-tdrop');
     }, true);
     document.addEventListener('pointerup', function (e) {
       if (!D || e.pointerId !== D.id) return;
       if (!D.on) { stop(); return; }
-      var from = D.el.dataset.tool, to = D.to && D.to.dataset.tool; swallow = true; setTimeout(function () { swallow = false; }, 450); stop();
-      if (!to || to === from) return;
+      var from = D.el.dataset.tool, to = D.to && D.to.dataset.tool, still = Math.hypot(e.clientX - D.x, e.clientY - D.y) < 8, hi = still && !MV.arr && mvItemAt(D.el); swallow = true; setTimeout(function () { swallow = false; }, 450); stop();
+      if (hi) { mvMenu(hi, e.clientX, e.clientY); return; }
+      if (!to || to === from || still) return;
       var names = toolBtns().map(function (b) { return b.dataset.tool; }), i = names.indexOf(from), j = names.indexOf(to); if (i < 0 || j < 0) return;
       names.splice(i, 1); names.splice(i < j ? j : j, 0, from); PREF.toolOrder = names; savePref(); if (window.QNUsage) QNUsage.layout('order'); applyToolOrder(); applyLayout(); setTool(PREF.tool);
     }, true);
@@ -7641,6 +7733,12 @@
        ['pucks', 'Pucks', 'like Sketchbook: a tool bar, a size puck (drag ↕ size, ↔ opacity), a colour puck and a corner menu'], ['pen1', 'Pen first', 'almost nothing on screen: one button opens all the tools in two rings (everyday ones inside, the rest outside), then Colours and Layers'],
        ['ws', 'Workspaces', 'Write, Draw, Board, Talk or All: a row of buttons at the top, the workspace\'s tools on the left edge; one tap switches; Layers alone on the right; tap a tool again for its sub-tools in a small panel that scrolls']]
         .map(function (o) { return opt('tl', o[0], o[1], (PREF.tl || 'rail') === o[0], o[2]); }).join('') + '</div>' +
+      (function (B) { // (3.97, #331)
+        return '<p style="margin-top:10px !important">Hold a tool on a tool bar, then drag (hold and let go: a menu to turn the bar and arrange its tools)</p><div class="pick" style="margin:0">' + opt('bars', 'hold:bar', 'The whole bar moves', B.hold !== 'tool') + opt('bars', 'hold:tool', 'The tool, along the bar', B.hold === 'tool', 'pulled out of the bar, the whole bar comes along') + '</div>' +
+          '<p style="margin-top:10px !important">Turning a bar, upright or lying</p><div class="pick" style="margin:0">' + opt('bars', 'edge:1', 'At the edges too', !!+B.edge, 'dragged to a side it stands, to the top or bottom it lies') + opt('bars', 'edge:0', 'Only from its menu', !+B.edge) + '</div>' +
+          '<p style="margin-top:10px !important">Shelves beside a lying tool bar</p><div class="pick" style="margin:0">' + opt('bars', 'shelf:lie', 'Lie along it', B.shelf !== 'stand', 'the first shelf in one row') + opt('bars', 'shelf:stand', 'Stand up', B.shelf === 'stand') + '</div>' +
+          '<p style="margin-top:10px !important">The short line on the bars</p><div class="pick" style="margin:0">' + opt('bars', 'line:0', 'Off', !+B.line) + opt('bars', 'line:1', 'On', !!+B.line, 'drag it to move the bar at once; holding works too') + '</div>';
+      })(barsP()) +
       '<p style="margin-top:10px !important">Palette (one tap on a tool opens its sub-tools and settings; try each)</p><div class="pick" style="margin:0">' +
       [['shelves', 'Shelves', 'narrow shelves beside the tools: the most used on the first, arrows for the rest; pin, move, resize and arrange them'], ['beside', 'A · Beside the tools', 'settings in tabs under the sub-tools; ▾ folds it to the sub-tools'], ['sheet', 'B · Sheet at the bottom', 'on a phone, along the bottom within thumb reach; on a tablet as A'],
        ['bar', 'C · Slim bar', 'the sub-tools in a bar; each group of settings pops up from its button'], ['off', 'As before', 'a small quick panel; tap the tool again for its card']]
@@ -7671,7 +7769,7 @@
         opt('fs', 'on', 'On', fsOn(), 'entered at your first tap after opening') + opt('fs', 'off', 'Off', !fsOn(), '') + '</div>' + // (3.76, item 9)
       '<p style="margin-top:10px !important">Android\u2019s own text menu (trial: Serendipity\u2019s own menu shows when you pick words; tell us whether Android\u2019s still shows beside it)</p><div class="pick" style="margin:0">' +
         opt('osmenu', 'hide', 'Try to hide it', osMenuHide(), 'ours only') + opt('osmenu', 'show', 'Show it', !osMenuHide(), 'both menus') + '</div>' + // (3.76, item 8)
-      '<p style="margin-top:10px !important">Move a bar or card by the short line on its top (on its left for a bar lying across); drag the mark at its bottom corner to resize it. Kept for each layout, upright and sideways, on this device.</p><button type="button" data-act="mvreset">Reset positions</button>' +
+      '<p style="margin-top:10px !important">Move a tool bar by holding it, then dragging; move a card by the short line on its top. Drag the mark at the bottom corner to resize it. Kept for each layout, upright and sideways, on this device.</p><button type="button" data-act="mvreset">Reset positions</button>' +
       ((PREF.tl || 'rail') === 'pen1' ? '<p style="margin-top:10px !important">Rings (Pen first; try each and send feedback)</p><div class="pick" style="margin:0">' +
         opt('rings', 'full', 'A · Full rings', (PREF.rings || 'full') === 'full', 'everyday tools inside, every other tool outside, settings in the middle') +
         opt('rings', 'arcs', 'B · Arcs from the button', PREF.rings === 'arcs', 'the same two rings as quarter arcs, fanning out from the button') +
@@ -7779,6 +7877,7 @@
       if (act === 'osmenu') { PREF.osMenu = b.dataset.v; savePref(); settingsSheet(); return; } // (3.76, item 8)
       if (act === 'tabway') { PREF.tabWay = b.dataset.v; savePref(); var st7 = $('sheet'), yt7 = st7 ? st7.scrollTop : 0; settingsSheet(); st7 = $('sheet'); if (st7) st7.scrollTop = yt7; return; } // (3.95, #315)
       if (act === 'folders') { PREF.folderLook = b.dataset.v; savePref(); folderLook(); var sf = $('sheet'), yf = sf ? sf.scrollTop : 0; settingsSheet(); sf = $('sheet'); if (sf) sf.scrollTop = yf; return; } // (3.94.1, #335)
+      if (act === 'bars') { var bv = b.dataset.v.split(':'), bo = {}; bo[bv[0]] = /^\d$/.test(bv[1]) ? +bv[1] : bv[1]; barsP(bo); mvAfter(); var sb = $('sheet'), yb = sb ? sb.scrollTop : 0; settingsSheet(); sb = $('sheet'); if (sb) sb.scrollTop = yb; return; } // (3.97, #331)
       if (act === 'notex') { PREF.noteX = b.dataset.v; savePref(); xPlace(); renderTabs(); settingsSheet(); return; } // (3.93.2, #312)
       if (act === 'tablay') { PREF.tabLay = b.dataset.v; savePref(); renderTabs(); if (S.canvas && S.canvas.relayout) S.canvas.relayout(); settingsSheet(); return; } // (3.81, #292)
       if (act === 'linlook' || act === 'lincols' || act === 'linfollow' || act === 'linnav' || act === 'linmw' || act === 'linstop' || act === 'linset' || act === 'linlines' || act === 'linask' || act === 'linhow') { PREF.lineage = PREF.lineage || {}; if (act === 'linlines' && b.dataset.v === '0' && PREF.lineage.lines) PREF.lineage.lines0 = PREF.lineage.lines; PREF.lineage[act.slice(3)] = act === 'linlines' || act === 'linstop' ? +b.dataset.v : b.dataset.v; savePref(); if (S.canvas && S.canvas.linRedraw) S.canvas.linRedraw(); settingsSheet(); return; } // (3.84)
@@ -8028,6 +8127,8 @@
   var A = 'var(--accent)', Y = '#f2c94c', INKC = 'var(--ink)', MUT = 'var(--muted)', SOFT = 'var(--accent-soft)', SURF = 'var(--surface)', RULE = 'var(--rule)';
   function art(inner) { return '<svg viewBox="0 0 240 140" class="wn-art" aria-hidden="true">' + inner + '</svg>'; }
   var SLIDES = [
+    { t: 'Hold a tool bar to move it, and lay it down', d: 'The short line on the bars is gone: hold a bar anywhere, then drag it. At the top or bottom of the screen it lies down, at the sides it stands up, and its shelves lie along it. Hold and let go for a menu: turn it, arrange its tools, put it back. To change the order of tools as before, choose \u201cThe tool, along the bar\u201d in Settings \u203a Look. In Nest, Stop at the end now keeps a swipe inside a group; swipe again at the end, against an elastic, and the next parent and its cards come.',
+      a: art('<rect x="30" y="14" width="26" height="92" rx="13" fill="none" stroke="' + MUT + '" stroke-width="2" stroke-dasharray="5 4"/><rect x="72" y="96" width="140" height="30" rx="15" fill="' + INKC + '"/>' + [0, 1, 2, 3, 4].map(function (i) { return '<circle cx="' + (88 + i * 27) + '" cy="111" r="' + (i === 1 ? 11 : 6) + '" fill="' + (i === 1 ? A : SURF) + '" opacity="' + (i === 1 ? 1 : .6) + '"/>'; }).join('') + '<rect x="84" y="64" width="116" height="24" rx="8" fill="' + SURF + '" stroke="' + RULE + '" stroke-width="2"/><path d="M94 80c8-14 12 6 22-6" fill="none" stroke="' + INKC + '" stroke-width="3" stroke-linecap="round"/><circle cx="140" cy="76" r="6" fill="' + Y + '"/><circle cx="164" cy="76" r="4" fill="' + INKC + '"/><path d="M62 40c30 0 60 8 74 18M128 48l9 11-14 2" fill="none" stroke="' + A + '" stroke-width="3.5" stroke-linecap="round" stroke-linejoin="round"/>') },
     { t: 'Nest: one wide column in the middle', d: 'Middle is a third look for Nest: the level you are in is wide and in the middle, its parents and children are small at the edges. Tap one of those and it comes to the middle. The Nest button \u203a Widths, stop, faint: set the widths with one slider, or share the screen between the levels. Lineage and Middle can also stop at the last card of a group, until you pull a little further, and you choose how faint other branches are and how far back they sit.',
       a: art('<g opacity=".5"><rect x="10" y="34" width="38" height="26" rx="5" fill="' + SURF + '" stroke="' + MUT + '" stroke-width="2"/><rect x="10" y="68" width="38" height="26" rx="5" fill="' + SURF + '" stroke="' + MUT + '" stroke-width="2"/></g><rect x="60" y="22" width="118" height="78" rx="9" fill="' + SURF + '" stroke="' + A + '" stroke-width="3"/><path d="M74 42h88M74 58h78M74 74h50" stroke="' + INKC + '" stroke-width="5" stroke-linecap="round"/><rect x="60" y="110" width="118" height="30" rx="9" fill="' + SURF + '" stroke="' + RULE + '" stroke-width="2"/><rect x="190" y="22" width="40" height="28" rx="4" fill="' + Y + '"/><rect x="190" y="57" width="40" height="28" rx="4" fill="' + Y + '"/><rect x="190" y="102" width="40" height="28" rx="4" fill="' + Y + '" opacity=".4"/>') },
     { t: 'Tables that work things out, and look the way you want', d: 'Type in a table: strips show above its columns and beside its rows. Tap one to add, sort, colour or delete; pull it to move; pull between two for the width. \u03a3 gives the sum, average and more of the numbers above, or type = and tap the cells, as in =B2\u00d7C2. Results change with the numbers. The table button opens it all as a card, with ready looks. Tap a --- line, or a connector, for its colour, kind and thickness.',
