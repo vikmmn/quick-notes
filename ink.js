@@ -134,7 +134,7 @@
   function validAb(a) { return !!a && typeof a === 'object' && !Array.isArray(a) && typeof a.id === 'string' && a.id && [a.x, a.y, a.w, a.h].every(function (v) { return typeof v === 'number' && isFinite(v); }) && a.w > 0 && a.h > 0; }
   function abFrom(list, into) { (Array.isArray(list) ? list : []).forEach(function (a) { if (validAb(a) && !into.some(function (b) { return b.id === a.id; })) into.push(a); }); return into; }
   // Every key this version puts on an item. pc and cva stay on this device (they are not written to Drive); the rest is what toJSON writes.
-  var ITEM_KEYS = { id: 1, t: 1, c: 1, L: 1, cs: 1, pt: 1, o: 1, g: 1, co: 1, lk: 1, d: 1, ps: 1, pd: 1, pr: 1, pc: 1, op: 1, k: 1, src: 1, x: 1, y: 1, w: 1, h: 1, r: 1, cp: 1, mk: 1, ttl: 1, pg: 1, of: 1, txt: 1, fs: 1, font: 1, b: 1, s: 1, f: 1, st: 1, th: 1, cv: 1, cva: 1, p: 1, dk: 1, ab: 1, mi: 1, mh: 1, vs: 1, sh: 1, sp: 1, tp: 1, tl: 1, xo: 1, fx: 1 };
+  var ITEM_KEYS = { id: 1, t: 1, c: 1, L: 1, cs: 1, pt: 1, o: 1, g: 1, co: 1, lk: 1, d: 1, ps: 1, pd: 1, pr: 1, pc: 1, op: 1, k: 1, src: 1, x: 1, y: 1, w: 1, h: 1, r: 1, cp: 1, mk: 1, ttl: 1, pg: 1, of: 1, txt: 1, fs: 1, font: 1, b: 1, s: 1, f: 1, st: 1, th: 1, cv: 1, cva: 1, p: 1, dk: 1, ab: 1, mi: 1, mh: 1, vs: 1, sh: 1, sp: 1, tp: 1, tl: 1, xo: 1, fx: 1, ra: 1 };
   function has(o, k) { return Object.prototype.hasOwnProperty.call(o, k); }
   function setKey(o, k, v) { Object.defineProperty(o, k, { value: v, writable: true, enumerable: true, configurable: true }); } // also safe for a key named __proto__
   function unknownType(it) { return !!it && typeof it === 'object' && !Array.isArray(it) && ((it.t != null && !has(KNOWN_T, it.t)) || (it.t === 'b' && Array.isArray(it.k) && it.k.some(unknownType))); }
@@ -233,6 +233,7 @@
           var spv = spSave(it); if (spv) x.sp = spv; // (3.68) a compound path's other outlines (holes, pieces), with the three nodes they follow
         }
         if (it.fx && typeof it.fx === 'object') x.fx = shSave(it.fx); // (3.87) soft edge and shadow: after the known fields, where 3.46 to 3.86 write it back unchanged
+        if (typeof it.ra === 'number' && it.ra && isFinite(it.ra)) x.ra = Math.round(it.ra * 1e4) / 1e4; // (3.94, Founder OK 30 Dec) how far a line, a path or a fill has been turned (radians): only the box round it reads it; 3.46 to 3.93 write it back unchanged
         for (var uk in it) if (has(it, uk) && !has(ITEM_KEYS, uk) && !has(x, uk)) setKey(x, uk, it[uk]); // (3.46) fields from a newer version, unchanged
         return x;
     }
@@ -3077,16 +3078,18 @@
       } else if (sel && sel.crop && sel.items[0]) {
         h += cropSvg();
       } else if (sel && sel.box) {
-        var b = sel.box, pd = 6 * k, x = b.x + M - pd, y = b.y + M - pd, w = b.w + 2 * pd, hh = b.h + 2 * pd;
-        h += '<rect x="' + x + '" y="' + y + '" width="' + w + '" height="' + hh + '" fill="none" stroke="var(--accent)" stroke-width="' + 1.5 * k + '" stroke-dasharray="' + 6 * k + ' ' + 4 * k + '" rx="' + 6 * k + '"/>' +
+        var tb = sel.tb, b = tb || sel.box, pd = 6 * k, x = b.x + M - pd, y = b.y + M - pd, w = b.w + 2 * pd, hh = b.h + 2 * pd, bare = !!drag && drag.live && drag.kind === 'move' && drag.far; // (3.94) turned with the thing; while it moves the handles step aside
+        if (tb) h += '<g transform="translate(' + M + ' ' + M + ') rotate(' + tb.a * 180 / Math.PI + ') translate(' + -M + ' ' + -M + ')">';
+        h += '<rect x="' + x + '" y="' + y + '" width="' + w + '" height="' + hh + '" fill="none" stroke="var(--accent)" stroke-width="' + 1.5 * k + '" stroke-dasharray="' + 6 * k + ' ' + 4 * k + '" rx="' + 6 * k + '"/>' + (bare ? '' :
           '<line x1="' + (x + w / 2) + '" y1="' + y + '" x2="' + (x + w / 2) + '" y2="' + (y - 22 * k) + '" stroke="var(--accent)" stroke-width="' + 1.5 * k + '"/>' +
           '<circle cx="' + (x + w / 2) + '" cy="' + (y - 28 * k) + '" r="' + 8 * k + '" fill="var(--surface)" stroke="var(--accent)" stroke-width="' + 2 * k + '"/>' +
-          '<rect x="' + (x + w - 9 * k) + '" y="' + (y + hh - 9 * k) + '" width="' + 18 * k + '" height="' + 18 * k + '" rx="' + 4 * k + '" fill="var(--surface)" stroke="var(--accent)" stroke-width="' + 2 * k + '"/>';
+          '<rect x="' + (x + w - 9 * k) + '" y="' + (y + hh - 9 * k) + '" width="' + 18 * k + '" height="' + 18 * k + '" rx="' + 4 * k + '" fill="var(--surface)" stroke="var(--accent)" stroke-width="' + 2 * k + '"/>');
         // Side handles: stretch or squash in one direction (the corner keeps the proportions).
-        [[x, y + hh / 2, 1], [x + w, y + hh / 2, 1], [x + w / 2, y, 0], [x + w / 2, y + hh, 0]].forEach(function (q) {
+        if (!bare) [[x, y + hh / 2, 1], [x + w, y + hh / 2, 1], [x + w / 2, y, 0], [x + w / 2, y + hh, 0]].forEach(function (q) {
           var a = q[2] ? 6 * k : 14 * k, bb = q[2] ? 14 * k : 6 * k;
           h += '<rect x="' + (q[0] - a / 2) + '" y="' + (q[1] - bb / 2) + '" width="' + a + '" height="' + bb + '" rx="' + 3 * k + '" fill="var(--surface)" stroke="var(--accent)" stroke-width="' + 1.6 * k + '"/>';
         });
+        if (tb) h += '</g>';
       }
       if (sel && sel.box && !sel.crop && !sel.warp && clipAny) { // (3.65, #148) something picked inside a mask: the mask's edge shows faintly
         var mkSeen = {};
@@ -3097,18 +3100,18 @@
           h += '<path d="' + maskGeo(ms) + '" transform="translate(' + M + ' ' + M + ')" fill="none" stroke="var(--accent)" stroke-opacity=".75" stroke-width="' + 1.2 * k + '" stroke-dasharray="' + 2 * k + ' ' + 3 * k + '"/>';
         });
       }
-      if (sel && sel.box) h += rcSvg() + effSvg(); // (3.85) corner dots, (3.87) the shadow's handles
+      if (sel && sel.box && !bare) h += rcSvg() + effSvg(); // (3.85) corner dots, (3.87) the shadow's handles
       h = glSvg() + h; // (3.87) guide lines, under the rest
       if (G && G.mirror()) h += mirGhost(); // (3.85)
       if (tool === 'curve') h += curveUi();
       if (tool === 'vector') h += vectorUi(); // (3.64)
-      h += snapSvg(); // (3.68)
+      h += snapSvg() + mvSvg(); // (3.68), (3.94) distances and degrees
       if (offPrev && sel && sel.bm === 'offset') h += '<path transform="translate(' + M + ' ' + M + ')" d="' + offPrev + '" fill="var(--accent)" fill-opacity=".12" fill-rule="evenodd" stroke="var(--accent)" stroke-width="' + 1.5 * k + '" stroke-dasharray="' + 5 * k + ' ' + 4 * k + '"/>'; // (3.69) Offset path, before it is made
       if (G) h += G.svg(Z(), M);
       h = abSvg() + h; // (3.52, #145) artboard edges under the rest of the overlay
       fillPreview(fillLp);
       if (h !== uiLast) { ui.innerHTML = h; uiLast = h; } // (3.44.4, #175) unchanged: not written again (this runs on every frame the view moves)
-      placeBar(); abLabels(); abBgs(); abPlaceBar(); placeNodeBar(); mirPlace(); glPlace();
+      mvNums(); placeBar(); abLabels(); abBgs(); abPlaceBar(); placeNodeBar(); mirPlace(); glPlace();
     }
     // (3.48.0, #175) Only when the size really changes: setting the same width again still made the browser lay out every
     // line of the page at the next measurement (after each layer tap, stroke or undo on a busy page).
@@ -3331,12 +3334,13 @@
         m.items.forEach(function (it) { var n = map[it.id]; if (n) els.push([n, n.getAttribute('transform'), it]); });
       }
       abSel = id;
-      return (abMv = { abMove: id, start: p, m: m, els: els, br: m.boxes.map(function (bid) { return BX.rect(bid); }), dx: 0, dy: 0, far: false });
+      var R0 = abR(abGet(id)), sk = {}; m.items.forEach(function (it) { sk[it.id] = 1; }); m.boxes.forEach(function (x) { sk['box:' + x] = 1; }); m.abs.forEach(function (x) { sk['ab:' + x] = 1; }); sk['ab:' + id] = 1; // (3.94) it catches and shows its distances too
+      return (abMv = { b: R0, snapB: R0, skip: sk, abMove: id, start: p, m: m, els: els, br: m.boxes.map(function (bid) { return BX.rect(bid); }), dx: 0, dy: 0, far: false });
     }
     function abMoveTo(d, p) {
       var dx = p[0] - d.start[0], dy = p[1] - d.start[1];
       if (!d.far && Math.hypot(dx, dy) < 3 / Z()) return;
-      d.far = true; d.dx = dx; d.dy = dy;
+      d.far = true; d.dx = dx; d.dy = dy; d.mv = [dx, dy];
       var tf = 'translate(' + dx.toFixed(2) + ' ' + dy.toFixed(2) + ')';
       for (var i = 0; i < d.els.length; i++) d.els[i][0].setAttribute('transform', d.els[i][1] ? tf + ' ' + d.els[i][1] : tf);
       d.m.boxes.forEach(function (bid, j) { var r = d.br[j]; if (r) BX.place(bid, r.x + dx, r.y + dy); });
@@ -3347,7 +3351,7 @@
     // On letting go, the lines already on the page stay there with their shift (marked data-abt) and now stand for the moved
     // items, so nothing is drawn again; a line drawn afresh later (changed, or the whole page redrawn) has no shift.
     function abMoveEnd(d) {
-      abMv = null;
+      abMv = null; snapHit = null; uiSoon();
       if (!d.far) { abUnshift(d); return false; }
       var pa0 = abGet(d.abMove); // (3.77) paper lands on whole pixels, what is on it with it: its text box is saved in whole pixels, so it could come back one pixel over
       if (pa0 && pa0.tb) abMoveTo(d, [d.start[0] + Math.round(pa0.x + d.dx) - pa0.x, d.start[1] + Math.round(pa0.y + d.dy) - pa0.y]);
@@ -3365,7 +3369,7 @@
       render(); commit();
       return true;
     }
-    function abMoveCancel(d) { abUnshift(d); d.m.boxes.forEach(function (bid, j) { var r = d.br[j]; if (r) BX.place(bid, r.x, r.y); }); abMv = null; }
+    function abMoveCancel(d) { abUnshift(d); d.m.boxes.forEach(function (bid, j) { var r = d.br[j]; if (r) BX.place(bid, r.x, r.y); }); abMv = null; snapHit = null; uiSoon(); }
     function abSized(d) {
       var a = d.a0, dx = d.cur[0] - d.start[0], dy = d.cur[1] - d.start[1], x0 = a.x, y0 = a.y, x1 = a.x + a.w, y1 = a.y + a.h, mn = 16 / Z();
       if (/w/.test(d.h)) x0 = Math.min(x1 - mn, x0 + dx); if (/e/.test(d.h)) x1 = Math.max(x0 + mn, x1 + dx);
@@ -3540,7 +3544,7 @@
       if (!L.held) { if (Math.hypot(e.clientX - L.sx, e.clientY - L.sy) > 8) { L.no = true; clearTimeout(L.timer); } return; }
       var p = o.toPage(e.clientX, e.clientY);
       if (!L.d) { if (Math.hypot(e.clientX - L.sx, e.clientY - L.sy) < L.slack) return; L.d = abMoveStart(L.id, L.p0); if (!L.d) { L.no = true; return; } }
-      abMoveTo(L.d, p);
+      abMoveTo(L.d, snapMove(L.d, p));
     });
     function abLabUp(e) {
       var L = abLab; if (!L || e.pointerId !== L.pid) return;
@@ -3561,8 +3565,8 @@
     }
     function abMove(p) {
       var d = drag;
-      if (d.abPend) { if (Math.hypot(p[0] - d.start[0], p[1] - d.start[1]) > 4 / Z()) { var st = d.start, id = d.abPend, fromSel = d.fromSel; drag = abMoveStart(id, st); if (drag) { drag.fromSel = fromSel; abMoveTo(drag, p); } } return true; }
-      if (d.abMove) { abMoveTo(d, p); return true; }
+      if (d.abPend) { if (Math.hypot(p[0] - d.start[0], p[1] - d.start[1]) > 4 / Z()) { var st = d.start, id = d.abPend, fromSel = d.fromSel; drag = abMoveStart(id, st); if (drag) { drag.fromSel = fromSel; abMoveTo(drag, snapMove(drag, p)); } } return true; }
+      if (d.abMove) { abMoveTo(d, snapMove(d, p)); return true; }
       if (d.abSize || d.abNew) p = glPull(p); // (3.87)
       if (d.abSize) { d.cur = p; var sa = abGet(d.abSize); if (sa && sa.tb) { var sr = abSized(d); BX.place(sa.tb, sr.x, sr.y, sr.w, sr.h); } drawUi(); return true; } // (3.63) paper follows as it is sized
       if (d.abNew) { d.cur = p; if (!d.far && Math.hypot(p[0] - d.abNew[0], p[1] - d.abNew[1]) > 6 / Z()) d.far = true; drawUi(); return true; }
@@ -3656,7 +3660,7 @@
     // (3.63) For the page: paper dragged by its card moves as an artboard; a text box dragged joins what it is dropped on;
     // connectors can start and end on any artboard.
     self.abDragStart = function (id, p) { return abMoveStart(id, p); };
-    self.abDragTo = function (d, p) { if (d) abMoveTo(d, p); };
+    self.abDragTo = function (d, p) { if (d) abMoveTo(d, snapMove(d, p)); };
     self.abDragEnd = function (d) { var r = d ? abMoveEnd(d) : false; drawUi(); return r; };
     self.abDragCancel = function (d) { if (d) abMoveCancel(d); drawUi(); };
     // ---- (3.84) Lineage: what canvas.js asks of the artboards and drawings. None of these saves a step; linDone does, once.
@@ -4266,29 +4270,28 @@
     }
     function snapMove(d, p) { // Select's move: the moved box's left, middle and right (top, middle, bottom) line up with others'
       snapHit = null;
-      glHit = null; var gls = !!d && glOn(); // (3.87)
-      if ((!snapOn() && !gls) || !d || !d.b) return p;
-      if (!d.snapT) {
-        var skip = {}; sel.items.forEach(function (it) { skip[it.id] = 1; }); sel.boxes.forEach(function (id) { skip['box:' + id] = 1; });
-        d.snapT = snapOn() ? snapBegin(skip) : { bx: [], pts: [], items: [], cen: [] }; d.snapB = geoBox(sel.items, sel.boxes) || d.b;
-      }
-      var T = d.snapT, tol = 10 / Z(), B = d.snapB, dx = p[0] - d.start[0], dy = p[1] - d.start[1];
+      glHit = null; var gls = !!d && glOn(), son = snapOn(), lite = son ? 0 : { light: 5, strong: 10 }[mvSet().c] || 0; // (3.87), (3.94) the gentle catch, when Snapping is off
+      if ((!son && !gls && !lite) || !d || !d.b) return p;
+      if (!d.snapT) d.snapT = son ? snapBegin(mvSkip(d)) : { bx: lite ? mvNear(d) : [], pts: [], items: [], cen: [] };
+      mvFrom(d);
+      var T = d.snapT, tol = (son ? 10 : lite) / Z(), tolG = 10 / Z(), B = d.snapB, dx = p[0] - d.start[0], dy = p[1] - d.start[1];
       var mx = [B.x + dx, B.x + B.w / 2 + dx, B.x + B.w + dx], my = [B.y + dy, B.y + B.h / 2 + dy, B.y + B.h + dy];
       var tx = [], ty = [];
-      if (snapK('e')) T.bx.forEach(function (r) { tx.push({ v: r.x, r: r }, { v: r.x + r.w, r: r }); ty.push({ v: r.y, r: r }, { v: r.y + r.h, r: r }); });
-      if (snapK('c')) T.bx.forEach(function (r) { tx.push({ v: r.x + r.w / 2, r: r }); ty.push({ v: r.y + r.h / 2, r: r }); });
+      if (lite || snapK('e')) T.bx.forEach(function (r) { tx.push({ v: r.x, r: r }, { v: r.x + r.w, r: r }); ty.push({ v: r.y, r: r }, { v: r.y + r.h, r: r }); });
+      if (lite || snapK('c')) T.bx.forEach(function (r) { tx.push({ v: r.x + r.w / 2, r: r }); ty.push({ v: r.y + r.h / 2, r: r }); });
       if (snapK('n')) T.pts.forEach(function (q) { tx.push({ v: q[0], q: q }); ty.push({ v: q[1], q: q }); });
       if (gls) glList().forEach(function (g) { (g.a === 'x' ? tx : ty).push({ v: g.p, gl: g.id }); });
       var gr = snapOn() && snapK('g') ? snapGrid() : null;
       var pick = function (vals, ts, step) {
         var b = null;
         vals.forEach(function (v, i) {
-          ts.forEach(function (t) { var dd = Math.abs(t.v - v); if (dd < tol && (!b || dd < b.d)) b = { d: dd, c: t.v - v, t: t, i: i }; });
+          ts.forEach(function (t) { var dd = Math.abs(t.v - v); if (dd < (t.gl ? tolG : tol) && (!b || dd < b.d)) b = { d: dd, c: t.v - v, t: t, i: i }; });
           if (step) { var gv = Math.round(v / step) * step, gd = Math.abs(gv - v); if (gd < tol && (!b || gd < b.d)) b = { d: gd, c: gv - v, t: null, i: i }; }
         });
         return b;
       };
       var bx = pick(mx, tx, gr && (gr.w)), by = pick(my, ty, gr && (gr.h));
+      mvBuzz((bx ? 'x' + (bx.t ? bx.t.v : '') : '') + (by ? 'y' + (by.t ? by.t.v : '') : ''));
       if (!bx && !by) return p;
       var cx = bx ? bx.c : 0, cy = by ? by.c : 0, lines = [];
       var nb = { x: B.x + dx + cx, y: B.y + dy + cy, w: B.w, h: B.h };
@@ -4299,7 +4302,7 @@
       return [p[0] + cx, p[1] + cy];
     }
     function snapSvg() { // what the last point or move snapped to: a small square on the point, thin guide lines
-      if (!snapHit || !drag) return '';
+      if (!snapHit || !(drag || mvNow())) return '';
       var k = 1 / Z(), h = '';
       (snapHit.lines || []).forEach(function (l) { h += '<line x1="' + (l[0] + M) + '" y1="' + (l[1] + M) + '" x2="' + (l[2] + M) + '" y2="' + (l[3] + M) + '" stroke="#e0457b" stroke-width="' + k + '" stroke-dasharray="' + 4 * k + ' ' + 3 * k + '"/>'; });
       if (snapHit.p) { var q = snapHit.p, r = 5 * k; h += '<rect x="' + (q[0] + M - r) + '" y="' + (q[1] + M - r) + '" width="' + 2 * r + '" height="' + 2 * r + '" fill="none" stroke="#e0457b" stroke-width="' + 1.6 * k + '"' + (snapHit.k === 'c' ? ' transform="rotate(45 ' + (q[0] + M) + ' ' + (q[1] + M) + ')"' : '') + '/>'; }
@@ -4325,7 +4328,7 @@
     function vWrite(N, cl) { // the path being edited takes these nodes (a curve becomes a path here)
       var e = vAct(); if (!e) return null;
       var hk = e.it.sp ? spOf(e.it) : null; // (3.68) a compound path's other outlines stay where they are
-      var t = own(e.it); t.cv = PT().cv(N, cl, t.cv); delete t.cva; delete t.sh; t.st = 0; if (hk) t.sp = spMake(t.cv, hk.map(function (h) { return h.c; })); cvApply(t); invalidate(t); patch([t]); // (3.66) a shape whose nodes are moved becomes a path
+      var a0 = angOf(e.it), t = own(e.it); t.cv = PT().cv(N, cl, t.cv); delete t.cva; delete t.sh; raSet(t, a0); t.st = 0; if (hk) t.sp = spMake(t.cv, hk.map(function (h) { return h.c; })); cvApply(t); invalidate(t); patch([t]); // (3.66) a shape whose nodes are moved becomes a path
       vNodes.set(t.cv, { n: PT().copy(N), cl: !!cl && N.length > 1 }); return t;
     }
     function vIsEnd(s, k) { return !s.cl && (k === 0 || k === s.n.length - 1); }
@@ -4917,15 +4920,16 @@
         shPut(items[0], n); flushPatch(); commit(); if (sel) refreshBox(); vXfShow(where); return;
       }
       var g = geoBox(items, boxes); if (!g) return;
+      var an = selAng(items, boxes), L = turnBox(items, boxes, an || 0, true), A = L.a; g = { x: g.x, y: g.y, w: L.w, h: L.h }; // (3.94) L: its own box, seen straight
       if ((k === 'w' && g.w < 0.01) || (k === 'h' && g.h < 0.01)) { o.notice('It has no ' + (k === 'w' ? 'width' : 'height') + ' to change.'); return; }
       if ((k === 'w' || k === 'h') && !(v > 0)) return;
       if (where !== 'sel') { sel = { items: items.slice(), boxes: [], box: selBox(items, []) }; tmp = true; }
       try {
         if (k === 'x' || k === 'y') { startTransform('move', [0, 0]); applyTransform(k === 'x' ? [v - g.x, 0] : [0, v - g.y]); }
-        else if (k === 'a') { if (!v) return; var cx = g.x + g.w / 2, cy = g.y + g.h / 2, ra = v * Math.PI / 180; startTransform('rotate', [cx + 100, cy]); drag.c = [cx, cy]; applyTransform([cx + 100 * Math.cos(ra), cy + 100 * Math.sin(ra)]); }
-        else if (xfOn()) { var sc = k === 'w' ? v / g.w : v / g.h; startTransform('scale', [g.x + g.w, g.y + g.h]); drag.tl = [g.x, g.y]; applyTransform([g.x + g.w * sc, g.y + g.h * sc]); }
-        else if (k === 'w') { startTransform('sx1', [g.x + g.w, g.y]); drag.b = { x: g.x, y: g.y, w: g.w, h: g.h }; applyTransform([g.x + v, g.y]); }
-        else { startTransform('sy1', [g.x, g.y + g.h]); drag.b = { x: g.x, y: g.y, w: g.w, h: g.h }; applyTransform([g.x, g.y + v]); }
+        else if (k === 'a') { var ra = v * Math.PI / 180 - (an || 0); if (Math.abs(ra) < 1e-5) return; var cc = outA(A, [L.x + L.w / 2, L.y + L.h / 2]); startTransform('rotate', [cc[0] + 100, cc[1]]); drag.c = cc; applyTransform([cc[0] + 100 * Math.cos(ra), cc[1] + 100 * Math.sin(ra)]); }
+        else if (xfOn()) { var sc = k === 'w' ? v / g.w : v / g.h; startTransform('scale', outA(A, [L.x + L.w, L.y + L.h]), false, L); applyTransform(outA(A, [L.x + L.w * sc, L.y + L.h * sc])); }
+        else if (k === 'w') { startTransform('sx1', outA(A, [L.x + L.w, L.y]), false, L); applyTransform(outA(A, [L.x + v, L.y])); }
+        else { startTransform('sy1', outA(A, [L.x, L.y + L.h]), false, L); applyTransform(outA(A, [L.x, L.y + v])); }
         refreshBox(); flushPatch(); commit();
       } finally { drag = kd; if (tmp) sel = keep; }
       vXfShow(where);
@@ -5096,9 +5100,10 @@
       if (!items.length && !boxes.length) return '';
       var one = items.length === 1 && !boxes.length ? shOf(items[0]) : null, g = one ? { x: one.x, y: one.y, w: one.w, h: one.h } : geoBox(items, boxes);
       if (!g) return '';
+      var an = one ? null : selAng(items, boxes); if (an) { var tg = turnBox(items, boxes, an, true); if (tg) g = { x: g.x, y: g.y, w: tg.w, h: tg.h }; } // (3.94) turned: its own width and height, its real angle
       return row(N('X', 'x', g.x, 1) + N('Y', 'y', g.y, 1)) + row(N('W', 'w', g.w, 1, 0.1) + N('H', 'h', g.h, 1, 0.1) +
           '<button type="button" class="ochip" data-vk="xl" data-vv="1" aria-pressed="' + xfOn() + '" title="Keep the width and height in proportion (lines get thicker or thinner with it)">⛓ Ratio</button>') +
-        row(N(one ? 'Angle °' : 'Turn by °', 'a', one ? Math.round(((one.r || 0) * 180 / Math.PI) * 100) / 100 : 0, 1) +
+        row(N(one || an !== null ? 'Angle °' : 'Turn by °', 'a', Math.round((one ? one.r || 0 : an || 0) * 18000 / Math.PI) / 100, 1) +
           (one ? '' : '<span class="olab2">X and Y: its top left · W and H: the outline, without line widths</span>'));
     };
     // ---- Selection (Lasso tool) ----
@@ -5151,16 +5156,159 @@
         }
       }
       if (abSel) abSel = null;
-      sel = { items: items, boxes: bids, box: selBox(items, bids) };
+      sel = { items: items, boxes: bids, box: null }; refreshBox(); // (3.94)
       renderBar(); drawUi();
     }
     function startWarp() {
       var b = sel.box, k = 1 / Z(), pd = 6 * k;
-      sel.warp = true; sel.quad = [[b.x - pd, b.y - pd], [b.x + b.w + pd, b.y - pd], [b.x + b.w + pd, b.y + b.h + pd], [b.x - pd, b.y + b.h + pd]];
+      var tb = sel.tb; if (tb) b = tb;
+      sel.warp = true; sel.quad = [[b.x - pd, b.y - pd], [b.x + b.w + pd, b.y - pd], [b.x + b.w + pd, b.y + b.h + pd], [b.x - pd, b.y + b.h + pd]].map(function (q) { return tb ? outA(tb.a, q) : q; }); sel.tb = null;
       if (sel.items.some(boxy) || sel.boxes.length) o.notice('Text art, images and text boxes move along but do not bend. Turn Text art into outlines to bend it.');
       drawUi();
     }
-    function refreshBox() { if (sel) sel.box = selBox(sel.items, sel.boxes); }
+    // ---- (3.94) Moving and turning: the box turns along, degrees and distances show, and a gentle catch ----
+    // Shapes (sh.r), pictures, Text art and text boxes (r) know their angle; other lines, paths, fills and collectives keep it in
+    // `ra`, which only the box and the Angle number read: nothing is drawn by it. sel.ang is the angle of the box. sel.tb is that
+    // box { x, y, w, h, a } in directions turned by a round the page's origin (inA: page to those, outA: back); null: it is
+    // straight and sel.box is all there is. sel.box always holds the straight outline (the bar and artboards go by it).
+    var Q90 = Math.PI / 2, boxMv = null, mvEl = null, mvList = [], mvWas = '';
+    function inA(a, p) { if (!a) return [p[0], p[1]]; var c = Math.cos(a), s = Math.sin(a); return [p[0] * c + p[1] * s, p[1] * c - p[0] * s]; }
+    function outA(a, p) { return inA(-(a || 0), p); }
+    function wrapA(a) { a = Math.atan2(Math.sin(a), Math.cos(a)); return Math.abs(a) < 0.0012 ? 0 : a; }
+    function halfA(a) { a = wrapA(a); return a > Q90 + 1e-4 ? wrapA(a - Math.PI) : a < 1e-4 - Q90 ? wrapA(a + Math.PI) : a; } // of a mirrored thing: the same box, the turn handle on top
+    function sameQ(a, b) { var d = (a - b) / Q90; return Math.abs(d - Math.round(d)) < 0.002; } // the same box, whichever side is up
+    function ownAng(it) { return (boxy(it) && !(it.t === 'x' && tpOk(it))) || !!shOf(it); }
+    function angOf(it) { var s = shOf(it); if (s) return s.f ? halfA(+s.r || 0) : +s.r || 0; return wrapA(+(ownAng(it) ? it.r : it.ra) || 0); }
+    function raSet(it, a) { a = Math.round(wrapA(a) * 1e4) / 1e4; if (a) it.ra = a; else delete it.ra; }
+    function raAfter(it, src, map, bent) { // the angle after a turn, a stretch or a mirroring
+      if (ownAng(it) || bent) { delete it.ra; return; }
+      var a = angOf(src), O = map([0, 0]), U = map([Math.cos(a), Math.sin(a)]), V = map([-Math.sin(a), Math.cos(a)]);
+      var ux = U[0] - O[0], uy = U[1] - O[1], vx = V[0] - O[0], vy = V[1] - O[1];
+      if (Math.abs(ux * vx + uy * vy) > 0.01 * Math.hypot(ux, uy) * Math.hypot(vx, vy)) { delete it.ra; return; } // skewed: no angle of its own any more
+      a = Math.atan2(uy, ux); raSet(it, ux * vy - uy * vx < 0 ? halfA(a) : a);
+    }
+    function selAng(items, bids) { // the angle everything picked shares; null: they differ
+      var a = null, ok = true, one = function (v) { if (a === null) a = v; else if (!sameQ(v, a)) ok = false; };
+      items.every(function (it) { one(angOf(it)); return ok; });
+      if (ok) (bids || []).forEach(function (id) { var r = BX.rect(id); if (r) one(r.r || 0); });
+      return ok ? a || 0 : null;
+    }
+    function turnBox(items, bids, a, geo) { // the box round things in directions turned by a (geo: lines without their width)
+      var x0 = Infinity, y0 = Infinity, x1 = -Infinity, y1 = -Infinity, c = Math.cos(a), s = Math.sin(a), pad = 0;
+      var add = function (q) { var x = q[0] * c + q[1] * s, y = q[1] * c - q[0] * s; if (x - pad < x0) x0 = x - pad; if (y - pad < y0) y0 = y - pad; if (x + pad > x1) x1 = x + pad; if (y + pad > y1) y1 = y + pad; };
+      var each = function (it) { if (it.t === 'b') { it.k.forEach(each); return; } pad = geo || it.t === 'f' || boxy(it) ? 0 : widthOf(it) / 2; eachPoint(it, add); if (it.sp) (spOf(it) || []).forEach(function (h) { h.p.forEach(add); }); };
+      items.forEach(each); pad = 0;
+      (bids || []).forEach(function (id) { var r = BX.rect(id); if (!r) return; [[-1, -1], [1, -1], [1, 1], [-1, 1]].forEach(function (q) { var d = outA(r.r || 0, [q[0] * r.w / 2, q[1] * r.h / 2]); add([r.x + r.w / 2 + d[0], r.y + r.h / 2 + d[1]]); }); });
+      return x0 === Infinity ? { x: 0, y: 0, w: 0, h: 0, a: a } : { x: x0, y: y0, w: x1 - x0, h: y1 - y0, a: a };
+    }
+    function refreshBox() {
+      if (!sel) return;
+      sel.box = selBox(sel.items, sel.boxes);
+      var a = selAng(sel.items, sel.boxes); // things that differ keep the angle they were turned by while picked
+      if (a === null) a = sel.ang || 0; else if (sel.ang && sameQ(sel.ang, a)) a = sel.ang;
+      sel.ang = a; sel.tb = a && !sel.warp && sel.box ? turnBox(sel.items, sel.boxes, a) : null;
+    }
+    function mvSet() { var l = opt.lasso || {}; return { c: l.mc || 'light', n: l.mn || 'finger', d: l.md || 'edges' }; }
+    function mvNoTurn() { return !!sel && !sel.items.length && sel.boxes.every(function (id) { return BX.isPaper && BX.isPaper(id); }); } // paper stays straight
+    function mvBuzz(key) { if (key && key !== mvWas && navigator.vibrate) { try { navigator.vibrate(8); } catch (e) { /* not allowed: no tick */ } } mvWas = key; }
+    function mvTurn(d, ang) { // turning catches at every 45° and at the angle it began with (that one only once it has been left)
+      d.hit = false; var c = mvSet().c; if (c === 'off' || mvNoTurn()) return ang;
+      var tol = (c === 'strong' ? 5 : 2.5) * Math.PI / 180, a = d.a0 + ang, best = null;
+      if (Math.abs(wrapA(ang)) > tol * 1.6) d.left = true;
+      [Math.round(a / (Q90 / 2)) * (Q90 / 2), d.a0].forEach(function (t) { if (!d.left && Math.abs(wrapA(t - d.a0)) < 0.009) return; var e = Math.atan2(Math.sin(t - a), Math.cos(t - a)); if (Math.abs(e) < tol && (best === null || Math.abs(e) < Math.abs(best))) best = e; });
+      if (best === null) { mvBuzz(''); return ang; }
+      d.hit = true; mvBuzz('a' + Math.round(wrapA(a + best) * 1000)); return ang + best;
+    }
+    function mvTurnedBox(id, r0, d, map, k) { // a turned text box scaled or stretched: its top left corner (as it is turned) is what stays or goes along
+      var c0 = [r0.x + r0.w / 2, r0.y + r0.h / 2], X = d.kind === 'sx0' || d.kind === 'sx1', c1 = map(c0);
+      if (d.kind !== 'scale' && !(X && sameQ(r0.r, d.a) && !(Math.round((r0.r - d.a) / Q90) % 2))) { BX.place(id, c1[0] - r0.w / 2, c1[1] - r0.h / 2); return; }
+      var w = Math.max(60, r0.w * Math.abs(k)); BX.place(id, r0.x, r0.y, w);
+      var h = BX.rect(id).h, top = outA(r0.r, [0, -r0.h / 2]), m = map([c0[0] + top[0], c0[1] + top[1]]), dn = outA(r0.r, [0, h / 2]);
+      BX.place(id, m[0] + dn[0] - w / 2, m[1] + dn[1] - h / 2);
+    }
+    // What is being moved by hand: a pick (drag), an artboard or paper (abMv), a text box by the Text tool (boxMv).
+    // d.snapB its outline at the start, d.mv how far it has come, d.skip what moves with it.
+    function mvNow() { return drag && drag.live && drag.kind === 'move' && drag.far ? drag : abMv && abMv.far ? abMv : boxMv; }
+    function mvFrom(d) { return d.snapB || (d.snapB = geoBox(sel.items, sel.boxes) || sel.box); }
+    function mvSkip(d) {
+      if (d.skip) return d.skip;
+      var s = d.skip = {}, tbs = sel.boxes.length ? abTbs() : {};
+      sel.items.forEach(function (it) { s[it.id] = 1; }); sel.boxes.forEach(function (id) { s['box:' + id] = 1; if (tbs[id]) s['ab:' + tbs[id].id] = 1; });
+      return s;
+    }
+    // What the gentle catch and the distances go by, gathered once for each drag, from what is on the screen: artboards, paper,
+    // text, pictures, shapes, paths, fills, collectives as one, and pen lines that are more than handwriting.
+    function mvNear(d) {
+      if (d.near) return d.near;
+      var V = o.view ? o.view() : null, skip = mvSkip(d), out = [], pen = [], gs = {}, mn = 60 / Z();
+      var add = function (b, g, list) {
+        if (!b || !(b.w >= 0) || (V && (b.x > V.x + V.w || b.x + b.w < V.x || b.y > V.y + V.h || b.y + b.h < V.y))) return;
+        if (!g) { (list || out).push(b); return; }
+        var u = gs[g]; if (!u) { gs[g] = { x: b.x, y: b.y, w: b.w, h: b.h }; return; }
+        var x = Math.min(u.x, b.x), y = Math.min(u.y, b.y); u.w = Math.max(u.x + u.w, b.x + b.w) - x; u.h = Math.max(u.y + u.h, b.y + b.h) - y; u.x = x; u.y = y;
+      };
+      layers.forEach(function (l) {
+        if (l.vis) l.items.forEach(function (it) {
+          if (skip[it.id] || it.mi || out.length > 1200) return;
+          var b = itemBox(it), p = it.t === 's' ? widthOf(it) / 2 : 0, line = it.t === 's' && !it.cv; if (p) b = { x: b.x + p, y: b.y + p, w: Math.max(0, b.w - 2 * p), h: Math.max(0, b.h - 2 * p) };
+          if (!line || it.g || Math.max(b.w, b.h) >= mn) add(b, it.g, line ? pen : null);
+        });
+      });
+      if (pen.length <= 150) out = out.concat(pen);
+      if (BX && BX.list) BX.list().forEach(function (b) { if (!skip['box:' + b.id] && !(BX.empty && BX.empty(b.id))) add(selBox([], [b.id]), b.g); });
+      abList().forEach(function (a) { if (!a.tb && !skip['ab:' + a.id]) add(abR(a)); });
+      Object.keys(gs).forEach(function (g) { out.push(gs[g]); });
+      return (d.near = out);
+    }
+    function mvDims(d) { // the distances to show: [x1, y1, x2, y2, how far, the same on both sides]
+      var how = mvSet().d, B = d.snapB || (d === boxMv || d === abMv ? null : mvFrom(d)); if (how === 'off' || !B || !d.mv) return [];
+      var l = B.x + d.mv[0], t = B.y + d.mv[1], r = l + B.w, b = t + B.h, cx = (l + r) / 2, cy = (t + b) / 2, P = null, skip = mvSkip(d), all = [];
+      abList().forEach(function (a) { if (skip['ab:' + a.id]) return; var R = abR(a); if (cx >= R.x && cx <= R.x + R.w && cy >= R.y && cy <= R.y + R.h && (!P || R.w * R.h < P.w * P.h)) P = R; });
+      if (P) all.push([l, cy, P.x, cy, l - P.x, 0], [r, cy, P.x + P.w, cy, P.x + P.w - r, 0], [cx, t, cx, P.y, t - P.y, 1], [cx, b, cx, P.y + P.h, P.y + P.h - b, 1]);
+      if (P && how === 'edges') {
+        var ex = Math.abs(all[0][4] - all[1][4]) < 0.6, ey = Math.abs(all[2][4] - all[3][4]) < 0.6;
+        return all.filter(function (q) { return q[4] > 0.5; }).map(function (q) { q[5] = q[5] ? ey : ex; return q; });
+      }
+      mvNear(d).forEach(function (q) {
+        var qr = q.x + q.w, qb = q.y + q.h, y0 = Math.max(t, q.y), y1 = Math.min(b, qb), x0 = Math.max(l, q.x), x1 = Math.min(r, qr), y = (y0 + y1) / 2, x = (x0 + x1) / 2;
+        if (y1 >= y0) { if (qr <= l) all.push([l, y, qr, y, l - qr, 0]); else if (q.x >= r) all.push([r, y, q.x, y, q.x - r, 0]); }
+        if (x1 >= x0) { if (qb <= t) all.push([x, t, x, qb, t - qb, 1]); else if (q.y >= b) all.push([x, b, x, q.y, q.y - b, 1]); }
+      });
+      return [0, 1].map(function (ax) { return all.filter(function (q) { return q[5] === ax && q[4] > 0.5; }).sort(function (p, q) { return p[4] - q[4]; })[0]; }).filter(Boolean).map(function (q) { q[5] = false; return q; });
+    }
+    function mvSvg() { // the lines; their numbers are put on the screen by mvNums
+      mvList = []; var d = mvNow(), k = 1 / Z(), h = '';
+      if (drag && drag.live && drag.kind === 'rotate' && drag.far && sel && sel.box && !mvNoTurn()) {
+        var dg = Math.round((sel.ang || 0) * 180 / Math.PI), at = mvSet().n === 'mid' || !drag.at ? drag.c : null; if (dg === -180) dg = 180;
+        var q = o.toScreen && o.toScreen.apply(null, at || drag.at); if (q && !at) { var c = o.toScreen(drag.c[0], drag.c[1]), dx = q[0] - c[0], L = Math.hypot(dx, q[1] - c[1]) || 1; q = [q[0] + dx / L * 27, q[1] - 54]; } // clear of the finger
+        if (q) mvList.push({ x: q[0], y: q[1], t: dg + '°', on: drag.hit, big: true }); return '';
+      }
+      if (!d) return '';
+      mvDims(d).forEach(function (q) {
+        var v = Math.abs(q[0] - q[2]) < 1e-6 && Math.abs(q[1] - q[3]) > 1e-6, e = 5 * k, c = q[5] ? '#e0457b' : 'var(--ink)', end = function (x, y) { return v ? 'M' + (x + M - e) + ' ' + (y + M) + 'h' + 2 * e : 'M' + (x + M) + ' ' + (y + M - e) + 'v' + 2 * e; };
+        h += '<path d="M' + (q[0] + M) + ' ' + (q[1] + M) + 'L' + (q[2] + M) + ' ' + (q[3] + M) + end(q[0], q[1]) + end(q[2], q[3]) + '" stroke="' + c + '" stroke-width="' + 1.5 * k + '" fill="none"/>';
+        if (!o.toScreen) return;
+        var a = o.toScreen(q[0], q[1]), b = o.toScreen(q[2], q[3]), L = Math.hypot(b[0] - a[0], b[1] - a[1]) || 1, ux = (b[0] - a[0]) / L, uy = (b[1] - a[1]) / L, g = Math.min(L / 2, 36), off = L < 44 ? 20 : 0; // a short line: its number beside it
+        mvList.push({ x: a[0] + ux * g + uy * off, y: a[1] + uy * g - Math.abs(ux) * off, t: String(Math.round(q[4])), on: q[5] });
+      });
+      return h;
+    }
+    function mvNums() {
+      if (!mvList.length) { if (mvEl && mvEl._n) { mvEl.innerHTML = ''; mvEl._n = 0; } return; }
+      if (!mvEl) { mvEl = document.createElement('div'); mvEl.className = 'mv-nums'; mvEl.setAttribute('aria-hidden', 'true'); (o.uiHost || stage).appendChild(mvEl); }
+      if (!mvEl._n) mvEl._w = [(o.uiHost || stage).clientWidth, (o.uiHost || stage).clientHeight]; // measured once for each drag
+      while (mvEl.children.length < mvList.length) mvEl.appendChild(document.createElement('span'));
+      while (mvEl.children.length > mvList.length) mvEl.lastChild.remove();
+      mvEl._n = mvList.length;
+      mvList.forEach(function (n, i) {
+        var e = mvEl.children[i], x = Math.max(28, Math.min(mvEl._w[0] - 28, n.x)), y = Math.max(20, Math.min(mvEl._w[1] - 20, n.y)), cl = (n.big ? 'big' : '') + (n.on ? ' on' : '');
+        if (e.textContent !== n.t) e.textContent = n.t; if (e.className !== cl) e.className = cl;
+        e.style.transform = 'translate(' + x.toFixed(1) + 'px,' + y.toFixed(1) + 'px) translate(-50%,-50%)';
+      });
+    }
+    self.boxMoveStart = function (id, dx, dy) { var b = selBox([], [id]), s = {}; if (!b) return null; b = { x: b.x - dx, y: b.y - dy, w: b.w, h: b.h }; s['box:' + id] = 1; return (boxMv = { b: b, snapB: b, start: [0, 0], skip: s, mv: [0, 0] }); }; // a text box dragged by the Text tool
+    self.boxMoveTo = function (d, v) { if (!d) return v; d.mv = snapMove(d, v); uiSoon(); return d.mv; };
+    self.boxMoveEnd = function () { if (!boxMv) return; boxMv = null; snapHit = null; mvWas = ''; uiSoon(); };
     var SW = ['ink', '#c0392b', '#d9822b', '#f2c94c', '#2f855a', '#00796b', '#2b6cb0', '#7e57c2', '#ffffff'];
     function renderBar(mode) {
       if (!sel) return;
@@ -5463,7 +5611,7 @@
       if (PS) pkNums();
       if (PS && PS.rail(bar)) { barPos = [0, 0]; return; } // (3.80, B) beside the tools: placed like a tool's shelves
       var b = sel.crop && sel.items[0] ? cropBounds(sel.items[0]) : sel.box; // on the screen, whatever the zoom and turn
-      var pts = [[b.x, b.y], [b.x + b.w, b.y], [b.x, b.y + b.h], [b.x + b.w, b.y + b.h]].map(function (q) { return o.toScreen(q[0], q[1]); }), xs = pts.map(function (q) { return q[0]; }), ys = pts.map(function (q) { return q[1]; });
+      var pts = [[b.x, b.y], [b.x + b.w, b.y], [b.x, b.y + b.h], [b.x + b.w, b.y + b.h]].concat(sel.tb && !sel.crop ? [[0, 0], [1, 0], [0, 1], [1, 1], [0.5, -40 / Z() / Math.max(1, sel.tb.h)]].map(function (q) { return outA(sel.tb.a, [sel.tb.x + q[0] * sel.tb.w, sel.tb.y + q[1] * sel.tb.h]); }) : []).map(function (q) { return o.toScreen(q[0], q[1]); }), xs = pts.map(function (q) { return q[0]; }), ys = pts.map(function (q) { return q[1]; });
       var x0 = Math.min.apply(null, xs), x1 = Math.max.apply(null, xs), y0 = Math.min.apply(null, ys), y1 = Math.max.apply(null, ys);
       var host = o.uiHost, W = host.clientWidth, H = host.clientHeight, hr0 = host.getBoundingClientRect();
       // (3.40, #120) The bar keeps to the side of the tool rail (or wheel): it gets narrower and wraps into rows
@@ -6435,7 +6583,8 @@
         return inPoly(p[0], p[1], Qd) ? 'move' : null;
       }
       if (!sel || !sel.box) return null;
-      var k = 1 / Z(), b = sel.box, x = b.x - 6 * k, y = b.y - 6 * k, w = b.w + 12 * k, h = b.h + 12 * k;
+      var k = 1 / Z(), b = sel.tb || sel.box, x = b.x - 6 * k, y = b.y - 6 * k, w = b.w + 12 * k, h = b.h + 12 * k;
+      if (sel.tb) p = inA(sel.tb.a, p); // (3.94) as the turned box sees it
       if (Math.hypot(p[0] - (x + w / 2), p[1] - (y - 28 * k)) < 20 * k) return 'rotate';
       if (Math.hypot(p[0] - (x + w), p[1] - (y + h)) < 22 * k) return 'scale';
       if (Math.hypot(p[0] - x, p[1] - (y + h / 2)) < 16 * k) return 'sx0';
@@ -6503,27 +6652,32 @@
       if (kind === 'rot90' || kind === 'rot-90') { startTransform('rotate', [cx + R, cy]); applyTransform(kind === 'rot90' ? [cx, cy + R] : [cx, cy - R]); }
       else if (kind === 'fliph') { startTransform('sx1', [cx + R, cy]); drag.b = { x: cx, y: cy, w: 0, h: 0 }; applyTransform([cx - R, cy]); }
       else { startTransform('sy1', [cx, cy + R]); drag.b = { x: cx, y: cy, w: 0, h: 0 }; applyTransform([cx, cy - R]); }
+      if (kind.indexOf('flip') === 0) sel.ang = null; // (3.94) mirrored: its angle is another one now
       drag = keep; refreshBox(); flushPatch(); commit();
     }
-    function startTransform(kind, p) {
-      sel.items.slice().forEach(own);
-      var b = sel.box;
-      drag = { kind: kind, start: p, c: [b.x + b.w / 2, b.y + b.h / 2], tl: [b.x, b.y], b: { x: b.x, y: b.y, w: b.w, h: b.h }, orig: sel.items.map(function (it) { return JSON.parse(JSON.stringify(it)); }),
+    // (3.94) live: by hand (it catches, and shows its degrees or distances). L: the box it works from, seen straight (turnBox); at
+    // first the picked box, turned along when dragged by hand. d.tl and d.b are in that box's own directions.
+    function startTransform(kind, p, live, L) {
+      sel.items.slice().forEach(own); mvWas = '';
+      var b = L || (live && sel.tb) || sel.box, A = b.a || 0;
+      drag = { kind: kind, start: p, live: !!live, L: b, a: A, a0: sel.ang || 0, c: outA(A, [b.x + b.w / 2, b.y + b.h / 2]), tl: [b.x, b.y], b: { x: b.x, y: b.y, w: b.w, h: b.h }, orig: sel.items.map(function (it) { return JSON.parse(JSON.stringify(it)); }),
         borig: sel.boxes.map(function (id) { return BX.rect(id); }), q0: sel.quad ? sel.quad.map(function (q) { return q.slice(); }) : null };
     }
     function applyTransform(p) {
       var d = drag, ang = 0, s = 1;
-      if (d.kind === 'move') p = snapMove(d, p); // (3.68) lines up with other things' edges and middles, nodes, the grid
+      if (d.kind === 'move' && d.live) { mvFrom(d); p = snapMove(d, p); } // (3.68) lines up with other things' edges and middles, nodes, the grid
       if (d.kind === 'rotate') ang = Math.atan2(p[1] - d.c[1], p[0] - d.c[0]) - Math.atan2(d.start[1] - d.c[1], d.start[0] - d.c[0]);
+      if (d.kind === 'rotate' && d.live) { ang = mvTurn(d, ang); d.at = p; }
+      var A = d.a || 0, lp = inA(A, p), ls = inA(A, d.start); // (3.94) as the turned box sees them
       if (d.kind === 'scale') {
-        var a0 = (d.start[0] - d.tl[0]) + (d.start[1] - d.tl[1]), a1 = (p[0] - d.tl[0]) + (p[1] - d.tl[1]);
+        var a0 = (ls[0] - d.tl[0]) + (ls[1] - d.tl[1]), a1 = (lp[0] - d.tl[0]) + (lp[1] - d.tl[1]);
         s = Math.max(0.05, a0 > 1 ? a1 / a0 : 1);
       }
       var sx = 1, sy = 1, ax = 0, ay = 0, side = /^s[xy][01]$/.test(d.kind); // stretching one way, from the opposite side
       if (side) {
         var B0 = d.b, X = d.kind[1] === 'x', far = d.kind[2] === '1';
-        if (X) { ax = far ? B0.x : B0.x + B0.w; var den = d.start[0] - ax; sx = Math.abs(den) > 1e-6 ? (p[0] - ax) / den : 1; if (Math.abs(sx) < 0.02) sx = sx < 0 ? -0.02 : 0.02; }
-        else { ay = far ? B0.y : B0.y + B0.h; var den2 = d.start[1] - ay; sy = Math.abs(den2) > 1e-6 ? (p[1] - ay) / den2 : 1; if (Math.abs(sy) < 0.02) sy = sy < 0 ? -0.02 : 0.02; }
+        if (X) { ax = far ? B0.x : B0.x + B0.w; var den = ls[0] - ax; sx = Math.abs(den) > 1e-6 ? (lp[0] - ax) / den : 1; if (Math.abs(sx) < 0.02) sx = sx < 0 ? -0.02 : 0.02; }
+        else { ay = far ? B0.y : B0.y + B0.h; var den2 = ls[1] - ay; sy = Math.abs(den2) > 1e-6 ? (lp[1] - ay) / den2 : 1; if (Math.abs(sy) < 0.02) sy = sy < 0 ? -0.02 : 0.02; }
       }
       var cos = Math.cos(ang), sin = Math.sin(ang), dx = p[0] - d.start[0], dy = p[1] - d.start[1];
       var H = null;
@@ -6534,10 +6688,11 @@
         H = homography(d.q0, q1); if (!H) return;
         d.q1 = q1; sel.quad = q1;
       } else if (d.q0) sel.quad = d.q0.map(function (q) { return [q[0] + dx, q[1] + dy]; }); // moving keeps the frame with it
+      var tl = outA(A, d.tl);
       var map = H || function (q) {
         if (d.kind === 'move') return [q[0] + dx, q[1] + dy];
-        if (side) return [ax + (q[0] - ax) * sx, ay + (q[1] - ay) * sy];
-        if (d.kind === 'scale') return [d.tl[0] + (q[0] - d.tl[0]) * s, d.tl[1] + (q[1] - d.tl[1]) * s];
+        if (side) { if (!A) return [ax + (q[0] - ax) * sx, ay + (q[1] - ay) * sy]; q = inA(A, q); return outA(A, [ax + (q[0] - ax) * sx, ay + (q[1] - ay) * sy]); }
+        if (d.kind === 'scale') return [tl[0] + (q[0] - tl[0]) * s, tl[1] + (q[1] - tl[1]) * s];
         var x = q[0] - d.c[0], y = q[1] - d.c[1];
         return [d.c[0] + x * cos - y * sin, d.c[1] + x * sin + y * cos];
       };
@@ -6549,7 +6704,10 @@
           it.x = src.x + mc[0] - cx0; it.y = src.y + mc[1] - cy0;
         }
         else if (boxy(it) && side) { // images stretch; Text art keeps its letters and moves with its middle
-          if (it.t === 'i' && !src.r) { var c1 = map([src.x, src.y]), c2 = map([src.x + src.w, src.y + src.h]); it.x = Math.min(c1[0], c2[0]); it.y = Math.min(c1[1], c2[1]); it.w = Math.max(4, Math.abs(c2[0] - c1[0])); it.h = Math.max(4, Math.abs(c2[1] - c1[1])); }
+          if (it.t === 'i' && sameQ(src.r || 0, A)) { // (3.94) a turned picture too, along its own sides
+            var ir = src.r || 0, cs2 = textCorners(src).map(function (q) { return inA(ir, map(q)); }), ix = cs2.map(function (q) { return q[0]; }), iy = cs2.map(function (q) { return q[1]; }), lx = Math.min.apply(null, ix), ly = Math.min.apply(null, iy), po = outA(ir, [lx, ly]);
+            it.x = po[0]; it.y = po[1]; it.w = Math.max(4, Math.max.apply(null, ix) - lx); it.h = Math.max(4, Math.max.apply(null, iy) - ly);
+          }
           else { var cs1 = textCorners(src), mx0 = (cs1[0][0] + cs1[2][0]) / 2, my0 = (cs1[0][1] + cs1[2][1]) / 2, mm = map([mx0, my0]); it.x = src.x + mm[0] - mx0; it.y = src.y + mm[1] - my0; }
         }
         else if (boxy(it)) {
@@ -6570,11 +6728,12 @@
         if (src.fx && d.kind === 'scale') it.fx = effScale(src.fx, s); // (3.87) a soft edge and a shadow grow with it
         invalidate(it);
       };
-      sel.items.forEach(function (it, i) { xf(it, d.orig[i]); });
+      sel.items.forEach(function (it, i) { xf(it, d.orig[i]); if (d.kind !== 'move' && d.kind !== 'scale') raAfter(it, d.orig[i], map, !!H); });
       // Text boxes move with it: their corner follows (turning moves them round the middle); scaling changes their width.
       sel.boxes.forEach(function (id, i) {
         var r0 = d.borig[i]; if (!r0) return;
         if (d.kind === 'rotate' || H) { var c0 = map([r0.x + r0.w / 2, r0.y + r0.h / 2]); BX.place(id, c0[0] - r0.w / 2, c0[1] - r0.h / 2); if (d.kind === 'rotate' && BX.turn) BX.turn(id, (r0.r || 0) + ang); } // (3.63, #239) and turns with it (paper stays straight)
+        else if (r0.r && d.kind !== 'move' && !(BX.isPaper && BX.isPaper(id))) mvTurnedBox(id, r0, d, map, side ? sx : s); // (3.94) a turned one, along its own sides
         else if (side) { // a text box gets wider or narrower (its height follows its text); up and down it just moves
           var e1 = map([r0.x, r0.y]), e2 = map([r0.x + r0.w, r0.y + r0.h]);
           if (sx !== 1) BX.place(id, Math.min(e1[0], e2[0]), r0.y, Math.max(60, Math.abs(e2[0] - e1[0])));
@@ -6583,7 +6742,17 @@
         }
         else { var q = map([r0.x, r0.y]); BX.place(id, q[0], q[1], d.kind === 'scale' ? Math.max(60, r0.w * s) : null, d.kind === 'scale' && BX.isPaper && BX.isPaper(id) ? r0.h * s : null); }
       });
-      refreshBox(); patch(sel.items); if (H) drawUi();
+      if (H) sel.ang = null;
+      else if (d.kind === 'rotate' && !mvNoTurn()) sel.ang = wrapA(d.a0 + ang);
+      if (d.live && !H) { // the turned box follows by the same sum, not by going through every point
+        var L = d.L, n = { x: L.x, y: L.y, w: L.w, h: L.h, a: A };
+        if (d.kind === 'move') { d.mv = [dx, dy]; var sh = inA(A, [dx, dy]); n.x += sh[0]; n.y += sh[1]; }
+        else if (d.kind === 'rotate') { n.a = sel.ang || 0; var nc = inA(n.a, d.c); n.x = nc[0] - L.w / 2; n.y = nc[1] - L.h / 2; }
+        else if (d.kind === 'scale') { n.w *= s; n.h *= s; }
+        else { var ex = [ax + (L.x - ax) * sx, ax + (L.x + L.w - ax) * sx], ey = [ay + (L.y - ay) * sy, ay + (L.y + L.h - ay) * sy]; n.x = Math.min(ex[0], ex[1]); n.w = Math.abs(ex[1] - ex[0]); n.y = Math.min(ey[0], ey[1]); n.h = Math.abs(ey[1] - ey[0]); }
+        sel.tb = n.a ? n : null; sel.box = selBox(sel.items, sel.boxes);
+      } else refreshBox();
+      patch(sel.items); if (H) drawUi();
     }
 
     // A pen point as it is kept: its width from pressure (through the pressure curve) and tilt, and, when pressure
@@ -6698,7 +6867,7 @@
         // Tap (3.21.1): a quick tap picks just that thing (or, on empty space, picks nothing); tap and hold adds it to
         // what is picked, or takes it away if it is already in. A drag on the selection still moves it.
         var holdTap = function (d) { d.holdT = setTimeout(function () { if (drag === d && !d.far) { d.held = true; toggleAt(p); if (navigator.vibrate) navigator.vibrate(15); } }, 450); };
-        if (hnd) { startTransform(hnd, p); if ((opt.lasso.how === 'tap' || opt.lasso.how === 'both') && hnd === 'move') holdTap(drag); return true; }
+        if (hnd) { startTransform(hnd, p, true); if ((opt.lasso.how === 'tap' || opt.lasso.how === 'both') && hnd === 'move') holdTap(drag); return true; }
         var abe = abEdgeAt(p); if (abe) { drag = { abPend: abe.id, start: p, fromSel: true }; return true; } // (3.52, #145) an artboard's outline moves it
         if (opt.lasso.how === 'tap') { drag = { pick: p }; holdTap(drag); return true; }
         drag = { lasso: [p], t: Date.now(), prev: sel ? { items: sel.items.slice(), boxes: sel.boxes.slice() } : null };
