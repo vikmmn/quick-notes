@@ -2294,7 +2294,9 @@
     function lgStay() { var g = LN.lg, s = LN.stay, c = s && g.el[s.k]; return c ? c.closest('.lin-col') : null; }
     function lgStaySide(q) {
       var g = LN.lg, B = LN.body, x = B.scrollLeft, i = g.cols.indexOf(q), on = function (c) { return !!c && c.offsetLeft >= x - 4 && c.offsetLeft + c.offsetWidth <= x + B.clientWidth + 4; };
-      return on(q) && (g.n === 1 || !(lnModel().kids[lnCur()] || []).length || on(g.cols[i + 1])) ? null : lgSideTo();
+      // (3.93.3, #333) columns left between their places were put there by hand: a tap on a card in full view leaves them there
+      var byHand = x > 6 && x < B.scrollWidth - B.clientWidth - 6 && Math.abs(x - (lgAt(x) * g.cw - g.peek)) > 6;
+      return on(q) && (byHand || g.n === 1 || !(lnModel().kids[lnCur()] || []).length || on(g.cols[i + 1])) ? null : lgSideTo();
     }
     function lgSideTo() { // only the card in hand, and what is under it beside it; with nothing under it, its parent beside it
       var g = LN.lg, d = LN.path.length - 1, B = LN.body, a = g.n === 1 ? d : (lnModel().kids[lnCur()] || []).length && LN.path.indexOf(lnCur()) === d ? d - g.n + 2 : d - g.n + 1;
@@ -2376,7 +2378,7 @@
     }
     function lnZoomEnd() { // the size stays: kept on the device, the nearest column to its place
       lnP({ z: Math.round(lnZ() * 100) / 100 }); var g = LN.lg; LN.pzT = Date.now() + 400; if (!g) { lnFloats(); if (LN.row && LN.rowC) lnFill(); return; }
-      var B = LN.body, a = lgAt(B.scrollLeft); lgRun([], Math.max(0, Math.min(B.scrollWidth - B.clientWidth, a * g.cw - g.peek)), 200); g.cols.forEach(function (c) { c._u = true; });
+      g.a = lgAt(LN.body.scrollLeft); lgSeen(); g.cols.forEach(function (c) { c._u = true; });
       if (!LN.old && !LN.soon && g.what) g.what = lgWhat(); lnFootPut(); lnFloats(); if (LN.row && LN.rowC) lnFill();
     }
     function lnRef(x, y) { // the card nearest to this place: where it stands, to see how far it moved
@@ -2414,7 +2416,7 @@
     function lnLines() { var n = lnP().lines; return n === 0 || n === '0' ? 0 : Math.max(2, Math.min(40, Math.round(+n) || 8)); }
     function lnShort(L) { // these cards were just put in the columns: which ones are too long? (all measured first, then changed)
       var n = lnLines(), H = 0, N = lnModel().N;
-      function could(c) { var q = N[c.dataset.n], t = q && q.b && String(q.b.md || '') || ''; return t.length > n * 12 || /!\[|^\||<img|#{1,3} |<span/m.test(t) || t.split('\n').length * 2 > n; } // (measuring makes the browser lay a card out, also one far off the screen: only those with enough in them)
+      function could(c) { var q = N[c.dataset.n], t = q && q.b && String(q.b.md || '') || ''; return t.length > n * 12 || /!\[|^\||<img|#{1,6} |<span/m.test(t) || t.split('\n').length * 2 > n; } // (measuring makes the browser lay a card out, also one far off the screen: only those with enough in them)
       L = [].filter.call(L, function (c) { return n && c.isConnected && !c._to && !c.classList.contains('typing') && could(c) && c.querySelector(':scope > .lin-tx'); }); if (!L.length) return;
       var w = [n, LN.lg ? LN.lg.cw : lnW() + '/' + lnZ()].join(), K = L.map(function (c) { var md = N[c.dataset.n].b.md, k = lnLong[c.dataset.n]; return k && k.w === w && k.md === md ? k : lnLong[c.dataset.n] = { w: w, md: md }; }); // known from before: nothing to measure
       K.forEach(function (k, i) { if (k.v) lnFoldPut(L[i], !lnOp[L[i].dataset.n]); });
@@ -2547,8 +2549,8 @@
         LN.sideOff = LN.old = true; ev = null; lnRender(true); lgEnd();
       }
       var c = [].filter.call(LN.body.querySelectorAll('.lin-c.hand'), function (x) { return x.dataset.n === id; })[0], tx = c && c.querySelector('.lin-tx'); if (!tx) return;
-      var ed = e.ed, mount = e.el.querySelector('.ed'); e.el.style.minHeight = e.el.offsetHeight + 'px';
-      lnOp[id] = 1; c.classList.remove('sh', 'op'); tx.classList.remove('empty'); tx.textContent = ''; tx.appendChild(mount); c.classList.add('typing'); LN.el.classList.add('ed'); LN.E = { b: b, e: e, mount: mount, id: id, r: n.r }; LN.old = true;
+      var ed = e.ed, mount = e.el.querySelector('.ed'), tall = lnTextH(e); e.el.style.minHeight = e.el.offsetHeight + 'px';
+      lnOp[id] = 1; c.classList.remove('sh', 'op'); tx.classList.remove('empty'); tx.textContent = ''; tx.appendChild(mount); c.classList.add('typing'); LN.el.classList.add('ed'); LN.E = { b: b, e: e, mount: mount, id: id, r: n.r, tall: tall }; LN.old = true;
       var at = null; if (ev) try { at = ed.view.posAtCoords({ left: ev.clientX, top: ev.clientY }); } catch (x) {}
       if (ch >= 0) try { var tw = document.createTreeWalker(ed.view.dom, 4), tn, left = ch; while ((tn = tw.nextNode())) { if (left <= tn.length) { at = { pos: ed.view.posAtDOM(tn, left) }; break; } left -= tn.length; } } catch (x) {}
       try { ed.view.dom.focus({ preventScroll: true }); if (sel) ed.commands.setTextSelection({ from: sel.from, to: sel.to }); else if (at) ed.commands.setTextSelection(at.pos); else ed.commands.focus('end'); } catch (x) {}
@@ -2559,8 +2561,27 @@
       var E = LN && LN.E; if (!E) return; LN.E = null; LN.sideOff = false; LN.el.classList.remove('ed');
       if (E.ro) E.ro.disconnect(); if (E.col) E.col.style.paddingBottom = '';
       if (E.mount.contains(document.activeElement)) document.activeElement.blur();
-      if (editors[E.b.id] === E.e) { E.e.el.insertBefore(E.mount, E.e.el.querySelector('.resize')); E.e.el.style.minHeight = ''; clearTimeout(mdTimer); clearTimeout(textTimer); flushText(E.b.id); layout(); if (boxes.indexOf(E.b) >= 0 && lnFits(E.id, E.r)) { layout(); eng.linDone(); } record(); } // (nothing typed: nothing saved)
+      if (editors[E.b.id] === E.e) { E.e.el.insertBefore(E.mount, E.e.el.querySelector('.resize')); E.e.el.style.minHeight = ''; clearTimeout(mdTimer); clearTimeout(textTimer); flushText(E.b.id); layout(); if (boxes.indexOf(E.b) >= 0 && (lnFits(E.id, E.r) || lnShrink(E.id, E.r.h, E.tall - lnTextH(E.e)))) { layout(); eng.linDone(); } record(); } // (nothing typed: nothing saved)
       if (soon) lnSoon(); setTimeout(function () { if (LN && !LN.E) lnFootPut(); }, 350); // (3.92) the formatting bar and the keyboard are gone by then
+    }
+
+    // (3.93.3, #330) Words taken out of a card in Nest: its paper gets shorter by as much. Paper keeps the height it was given when
+    // something was put on it, so it would stay tall. Never below its usual size, its words or what lies on it, so room made by hand
+    // stays. Paper that was tall only to hold this one follows.
+    function lnTextH(e) { var pm = e.el.querySelector('.ProseMirror'), a = pm && pm.firstElementChild, z = pm && pm.lastElementChild; return z ? z.offsetTop + z.offsetHeight - a.offsetTop : 0; } // (the editor itself stretches over the paper)
+    function lnShrink(id, was, by) {
+      var done = false;
+      for (var n = 0; id && by > 8 && n < 40; n++) {
+        LN.M = null; var T = lnModel(), q = T.N[id]; if (!q || q.k !== 'paper' || !q.b || !q.tb || !q.b.st || q.lock) break;
+        var y = layerOfBox(q.b), e = editors[q.b.id], P = PAPER[q.b.st]; if (y && y.lock || !e || !P) break;
+        var mh = e.el.style.getPropertyValue('--qn-mh'); e.el.style.setProperty('--qn-mh', '0px'); var need = e.el.offsetHeight; e.el.style.setProperty('--qn-mh', mh); // as tall as its words alone
+        var low = (T.by[id] || []).map(function (x) { return T.N[x].r; }).concat(eng.linItems().filter(function (i) { return i.ab === id; }).map(function (i) { return i.r; })).reduce(function (m, r) { return Math.max(m, r.y + r.h + 20 - q.r.y); }, 0);
+        var h = Math.ceil(Math.max(Math.min(was, P.h), need, low, was - by)); if (h >= was - 0.5) break;
+        var up = q.c && T.N[q.c], end = q.r.y + was; lnSize(id, q.b.w || q.r.w, h); layout(); done = true;
+        if (!up || up.r.y + up.r.h - end > 44) break; // the paper around it had room to spare: it was not this card that made it tall
+        by = was - h; was = up.r.h; id = q.c;
+      }
+      return done;
     }
 
     // (3.87.2, #304) The line typed in stays between the top of its column and whatever covers the foot of the screen (the

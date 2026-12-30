@@ -96,6 +96,8 @@ It asks Google only for the files it makes (`drive.file`), never the rest of Dri
     tool opens the card on the page with that tool; the Nest button brings you back. It shows cards (three columns on a tablet) or,
     since 3.89, Lineage (below); an older look, Slide, is hidden since 3.87.2 (#303). A note left in Nest opens in it on that device. A tap on empty space, also
     above the bar (3.93.1), takes nothing in hand (#302), and the card typed in scrolls to stay above the keyboard and the formatting bar (#304).
+  - (3.93.3, #330, #333) Words cut from a card in Nest make its paper shorter by as much, never below its usual size, its words or what lies on it; paper around it that was
+    only as tall as needed to hold it follows. In the Lineage look the columns stay where a sideways swipe leaves them.
   - (3.89, #303) **Lineage**, the second look (the Nest button, or Settings › Look; kept on the device in `PREF.lineage`: `look`, `cols`,
     `follow`): one column for each level, every card of the level in it, grouped under its parent's name. The card in hand, its parents and
     the first card under it stand on one line; other branches are faint. Phone: one wide column with the next at the edge, or two at
@@ -211,7 +213,7 @@ It asks Google only for the files it makes (`drive.file`), never the rest of Dri
   Talk (and All), Artboard in Board (and All); Paper (sticky notes, cards, sheets, cardboard) is its own tool in Board (and (3.60) Paper (stickies, cards, sheets, cardboard): the selection's bottom, top and corner handles change its height; empty paper can be picked (tap or lasso); Duplicate copies kind, colour and size; a long press on a card with Text, Paper or Hand starts typing (double tap still does); cards can sit above the title. Leaving the Curve tool drops a lone point and hides the end markers.
   All, and in the other layouts) with its own card, and stays on the Connect card. 3.57 (#221): the Text card holds only text
   tools, in two parts like Affinity's panels: Character (font, size, bold, italic, underline, strikethrough, colour,
-  highlight, letter spacing, clear formatting) and Paragraph (Body, H1–H3, quote, code, alignment, lists and indent, line
+  highlight, letter spacing, clear formatting) and Paragraph (Body, H1–H6, quote, code, alignment, lists and indent, line
   spacing, space between paragraphs); with no text box in use they show dimmed with a hint.
   (3.55) The workspace buttons sit in a row at the top, under the tabs; the rail on the left holds just that workspace's
   tools (Hand and Select in every one). Talk: Voice and Transcribe (3.57). Board: Paper, Artboard, Connect and Image (no Colours button in

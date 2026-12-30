@@ -391,8 +391,8 @@ try { (function () { var p = JSON.parse(localStorage.getItem('qn-pen') || '{}'),
   .card .pin svg.i { width: 16px; height: 16px; }
   .card .prev { font-size: 15px; max-height: 280px; overflow: hidden; }
   .card .prev.long { -webkit-mask-image: linear-gradient(#000 80%, transparent); mask-image: linear-gradient(#000 80%, transparent); }
-  .card .prev p, .card .prev ul, .card .prev ol, .card .prev h1, .card .prev h2, .card .prev h3, .card .prev blockquote { margin: 0 0 6px; }
-  .card .prev h1, .card .prev h2, .card .prev h3 { font-size: 16px; }
+  .card .prev p, .card .prev ul, .card .prev ol, .card .prev h1, .card .prev h2, .card .prev h3, .card .prev h4, .card .prev h5, .card .prev h6, .card .prev blockquote { margin: 0 0 6px; }
+  .card .prev h1, .card .prev h2, .card .prev h3, .card .prev h4, .card .prev h5, .card .prev h6 { font-size: 16px; }
   .card .prev ul, .card .prev ol { padding-left: 20px; }
   .card .prev li.task { list-style: none; margin-left: -20px; display: flex; gap: 8px; align-items: flex-start; }
   .card .prev li.task .tk { flex: none; display: flex; }
@@ -408,7 +408,7 @@ try { (function () { var p = JSON.parse(localStorage.getItem('qn-pen') || '{}'),
   .mini-page .mp-box { font: 16px/1.5 var(--font); color: var(--ink); overflow: hidden; height: 100%; }
   /* (3.92.1, #321) paper in the picture of a note */
   .mini-page .mp-box.pp { box-sizing: border-box; padding: 14px 16px; border-radius: 3px; --ink: #2b2723; --muted: #6b645b; --rule: rgba(43,39,35,.34); } .mini-page .mp-box.pp.dk { --ink: #f7f3ea; --muted: #d3ccbf; --rule: rgba(255,255,255,.34); }
-  .mini-page .mp-box p, .mini-page .mp-box ul, .mini-page .mp-box ol, .mini-page .mp-box h1, .mini-page .mp-box h2, .mini-page .mp-box h3 { margin: 0 0 6px; }
+  .mini-page .mp-box p, .mini-page .mp-box ul, .mini-page .mp-box ol, .mini-page .mp-box h1, .mini-page .mp-box h2, .mini-page .mp-box h3, .mini-page .mp-box h4, .mini-page .mp-box h5, .mini-page .mp-box h6 { margin: 0 0 6px; }
   .card .foot { display: flex; flex-wrap: wrap; gap: 4px; margin-top: 8px; align-items: center; }
   .chip { display: inline-flex; align-items: center; gap: 4px; font-size: 12px; line-height: 1; padding: 5px 9px; border-radius: 999px; background: var(--field); color: var(--ink); }
   .chip button { min-height: 0; padding: 0 2px; border: 0; background: transparent; color: var(--muted); font-size: 15px; }
@@ -842,7 +842,7 @@ try { (function () { var p = JSON.parse(localStorage.getItem('qn-pen') || '{}'),
   #tabsOver, #tabsOver * { touch-action: pan-x; } /* a pinch here never zooms the whole app; the card's own picture zooms (3.39.1) */
   #tabsOver .to-pic { height: min(42vh, 260px); overflow: hidden; padding: 0 10px 10px; }
   #tabsOver .to-pic .prev { font-size: 15px; }
-  #tabsOver .to-pic .prev p, #tabsOver .to-pic .prev ul, #tabsOver .to-pic .prev ol, #tabsOver .to-pic .prev h1, #tabsOver .to-pic .prev h2, #tabsOver .to-pic .prev h3 { margin: 0 0 6px; }
+  #tabsOver .to-pic .prev p, #tabsOver .to-pic .prev ul, #tabsOver .to-pic .prev ol, #tabsOver .to-pic .prev h1, #tabsOver .to-pic .prev h2, #tabsOver .to-pic .prev h3, #tabsOver .to-pic .prev h4, #tabsOver .to-pic .prev h5, #tabsOver .to-pic .prev h6 { margin: 0 0 6px; }
   #tabsOver .to-pic .prev ul, #tabsOver .to-pic .prev ol { padding-left: 20px; }
   #tabsOver .to-pic svg { width: 100%; height: 100%; }
   #canvasWrap { flex: 1; min-height: 0; overflow: hidden; position: relative; display: flex; flex-direction: column; }
@@ -976,9 +976,9 @@ try { (function () { var p = JSON.parse(localStorage.getItem('qn-pen') || '{}'),
   .lin-note { margin-top: 6px; max-height: 13em; overflow: hidden; overflow: clip; pointer-events: none; } .lin-note .mini-page { display: block; width: 100%; height: auto; max-height: 230px; border-radius: 8px; background: var(--paper); }
   .lin-rl { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 7px; margin-top: 9px; font-size: 13px; color: var(--muted); } .lin .lin-rl button.lin-b { border: 1.5px solid var(--rule); border-radius: 15px; padding: 2px 11px; font-weight: 500; color: var(--ink); }
   /* (3.89, #303) Nest, the Lineage look: a column for each level. The measures come from lgSize in canvas.js. */
-  .lin-body.lg { overflow-x: auto; overflow-y: hidden; justify-content: flex-start; scroll-snap-type: x mandatory; scroll-padding-left: var(--lg-sp); overscroll-behavior-x: contain; scrollbar-width: none; } .lin-body.lg::-webkit-scrollbar { display: none; }
+  .lin-body.lg { overflow-x: auto; overflow-y: hidden; justify-content: flex-start; scroll-padding-left: var(--lg-sp); overscroll-behavior-x: contain; scrollbar-width: none; } .lin-body.lg::-webkit-scrollbar { display: none; }
   .lg-pad { flex: none; width: var(--lg-pad); }
-  .lin-body.lg .lin-col { flex: 0 0 var(--lg-cw); box-sizing: border-box; max-width: none; padding: calc(var(--lg-line) - 27px) 9px var(--lg-pb); scroll-snap-align: start; touch-action: pan-x pan-y; overscroll-behavior: auto contain; }
+  .lin-body.lg .lin-col { flex: 0 0 var(--lg-cw); box-sizing: border-box; max-width: none; padding: calc(var(--lg-line) - 27px) 9px var(--lg-pb); touch-action: pan-x pan-y; overscroll-behavior: auto contain; }
   /* At the first and last column no sideways pan outwards: the browser would take it as its own swipe back and leave the note. There a swipe goes a level up or down (lnTouch). */
   .lin-body.lg.at0, .lin-body.lg.at0 .lin-col { touch-action: pan-right pan-y; } .lin-body.lg.at1, .lin-body.lg.at1 .lin-col { touch-action: pan-left pan-y; } .lin-body.lg.at0.at1, .lin-body.lg.at0.at1 .lin-col { touch-action: pan-y; }
   .lin-g { margin: 0 !important; } .lin-g + .lin-g { padding-top: 34px; } .lin-g > .lin-c + .lin-c { margin-top: 14px; }
@@ -1374,6 +1374,7 @@ try { (function () { var p = JSON.parse(localStorage.getItem('qn-pen') || '{}'),
   .ed .ProseMirror h1 { font-size: 1.5em; margin: .3em 0; line-height: 1.25; }
   .ed .ProseMirror h2 { font-size: 1.25em; margin: .3em 0; line-height: 1.3; }
   .ed .ProseMirror h3 { font-size: 1.1em; margin: .3em 0; }
+  .ed .ProseMirror h4 { font-size: 1em; margin: .3em 0; } .ed .ProseMirror h5 { font-size: .9em; margin: .3em 0; } .ed .ProseMirror h6 { font-size: .85em; margin: .3em 0; opacity: .7; } /* (3.93.3, #334) */
   .ed .ProseMirror ul, .ed .ProseMirror ol { padding-left: 24px; margin: .2em 0 .4em; }
   .ed .ProseMirror blockquote { margin: .3em 0; padding-left: 12px; border-left: 3px solid var(--rule); color: var(--muted); }
   .ed .ProseMirror a { color: var(--accent); }
@@ -1750,6 +1751,7 @@ try { (function () { var p = JSON.parse(localStorage.getItem('qn-pen') || '{}'),
     <span class="sep"></span>
     <button type="button" data-f="h1" aria-label="Heading">H1</button>
     <button type="button" data-f="h2" aria-label="Subheading">H2</button>
+    <button type="button" data-f="hmore" aria-label="Smaller headings, H3 to H6">H3▾</button>
     <button type="button" data-f="bullet" aria-label="Bulleted list">•≡</button>
     <button type="button" data-f="ordered" aria-label="Numbered list">1.</button>
     <button type="button" data-f="task" aria-label="Checklist">☑</button>
