@@ -82,10 +82,12 @@ It asks Google only for the files it makes (`drive.file`), never the rest of Dri
   - The bar (3.86), on top or on a phone by the thumb: back and forward through the cards visited, the parents of the card in hand
     (tap one to go there, drop a card on one to move it up under it), and the list of every card. On Android the phone's back button
     closes a panel, ends picking, then goes back card by card, and only then leaves the note (the arrow at the top left always leaves).
-  - The card in hand: tap to type or rename; + above and below; + on the right adds under it, or above it as its parent: a new card
+  - The card in hand: tap to type or rename; a small + on each side (3.93, #322): above and below; on the right it adds under the card, on the
+    left a parent between it and the one it had (or existing cards as either): a new card
     (Inside or Linked, and the kind) or an existing one from this note, another note, or a part of one (shown live, as an item with
     the same `qn://note/…` link as Add › Serendipity notes; nothing leaves that note).
-  - Hold a card and drag it: between two cards they change places on the page; onto a card it asks: Move here (with what is under
+  - Hold a card and drag it: between two cards of its own group they change places on the page; between two cards of another column (3.93, #323)
+    it goes under their parent, to that place, and asks as below (at the top of the note it moves at once); onto a card it asks: Move here (with what is under
     it, or only the card, whose children then go up to its old place), Also show here (an arrow is added, nothing moves; for two
     cards of one level it says Link here, as the card then shows under the other only), Related. You stay where you are; a line at the
     bottom has Go there and Undo. Settings › Look has "my default, hold to ask".
@@ -98,8 +100,13 @@ It asks Google only for the files it makes (`drive.file`), never the rest of Dri
     `follow`): one column for each level, every card of the level in it, grouped under its parent's name. The card in hand, its parents and
     the first card under it stand on one line; other branches are faint. Phone: one wide column with the next at the edge, or two at
     once; tablet: three columns (two when held upright). The other columns move on a tap only, or as you scroll.
-    Long texts show whole. Typing, +, dragging (at the side of the screen the columns move along), Select several and Undo are those
+    Typing, +, dragging (at the side of the screen the columns move along), Select several and Undo are those
     of Nest. Cards are built only when they come near the screen (`lg…` in canvas.js).
+  - (3.93, #311) **Size.** Two fingers on the cards, Ctrl and the wheel, or the zoom button: everything in Nest gets smaller or larger, 30 to 200%
+    (`PREF.lineage.z`); in Lineage more columns fit when it is smaller. The columns get the CSS `zoom` of that size (`LN.z`, `lnZoomTo`); while the fingers
+    move, only the picture is scaled. The + and a card's settings keep about their size.
+  - (3.93, #324) **Long cards** show 8 lines at first. A tap opens one (the next tap types) and it stays open until Show less, which stays in sight while you
+    read, or a double tap on empty space, which makes all of them short. How many lines, or Whole: the Nest button or Settings › Look (`PREF.lineage.lines`, 0 is Whole).
   - (3.90, #299) **A card's own settings.** Shown on request (3.92, #305, #307): the button beside ••• on the card in hand brings
     them out, and they stay out from card to card until it is tapped again. As a row under the card (it waits at the bottom of the screen when the
     card is longer, and stays at the edge with the card's name once the card is scrolled away), or as a panel at the side with every setting; the
