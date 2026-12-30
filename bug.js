@@ -205,7 +205,7 @@
         // screen, closed panels and cards stay in the page while a note is open, and copying them with their styles
         // made the picture take 50 s on the Tab S6 Lite (past the time limit, so no picture was sent).
         if (!r.width && !r.height) { if (n.getClientRects().length) return true; var cs = getComputedStyle(n); return cs.display === 'contents' || (n.namespaceURI && n.namespaceURI.indexOf('svg') > -1 && cs.display !== 'none'); }
-        if (n.parentNode && n.parentNode.matches && n.parentNode.matches('.lin-body, .lin-col, .lin-g') && !(r.top > H + 40 || r.left > W + 40)) return n.classList.contains('lin-col') || n.classList.contains('lg-pad') || r.right >= -40; // (3.89) a card above the screen keeps its room (empty), or the ones below it would move up
+        if (n.parentNode && n.parentNode.matches && n.parentNode.matches('.lin-body, .lin-col, .lg-w, .lin-g') && !(r.top > H + 40 || r.left > W + 40)) return n.classList.contains('lin-col') || n.classList.contains('lg-pad') || r.right >= -40; // (3.89) a card above the screen keeps its room (empty), or the ones below it would move up
         return !(r.bottom < -40 || r.right < -40 || r.top > H + 40 || r.left > W + 40);
       },
       style: sx || sy ? { transform: 'translate(' + (-sx) + 'px,' + (-sy) + 'px)' } : undefined
