@@ -103,6 +103,14 @@ try { (function () { var p = JSON.parse(localStorage.getItem('qn-pen') || '{}'),
   .mv-row::before { left: 0; margin: 0 2px 0 -2px; background-size: 4px 24px; }
   .mv-row.mv-rs::after { right: -5px; bottom: auto; margin: auto -5px -5px -14px; align-self: flex-end; }
   .mv-flow { display: grid !important; grid-template-columns: repeat(var(--mvc, 1), auto); grid-auto-flow: row; justify-content: start; align-content: start; width: auto !important; height: auto !important; max-height: none !important; max-width: none !important; overflow: visible !important; }
+  /* (3.97, #331) A bar without the short line, one turned by hand (lying: mv-h, upright: mv-v), one just lifted, and its menu */
+  .mv-nl::before { display: none !important; } .mv-nl button { -webkit-touch-callout: none; }
+  .mv-h, .mv-v { display: flex !important; align-items: center; width: auto !important; height: auto !important; max-width: none !important; max-height: none !important; overflow: visible !important; } .mv-h { flex-direction: row !important; } .mv-v { flex-direction: column !important; }
+  .mv-lf.mv-rs::after { margin-top: -21px; }
+  .mv-up { box-shadow: 0 18px 44px rgba(0,0,0,.45), 0 0 0 2.5px var(--accent) !important; }
+  .mv-menu { position: fixed; z-index: 60; box-sizing: border-box; min-width: 200px; padding: 6px; background: var(--surface); color: var(--ink); border: 1px solid var(--rule); border-radius: 16px; box-shadow: 0 10px 30px rgba(0,0,0,.28); }
+  .mv-menu button { display: flex; align-items: center; gap: 12px; width: 100%; min-height: 44px; padding: 0 14px 0 11px; margin: 0; border: 0; border-radius: 11px; background: transparent; color: var(--ink); font: 500 15px var(--font); letter-spacing: 0; text-align: left; } .mv-menu button:active { background: var(--accent-soft); } .mv-menu svg { flex: none; width: 21px; height: 21px; fill: none; stroke: currentColor; stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; }
+  .mv-arr :is(.tool-row, .tl-wscol, .tl-pal).mv-on { box-shadow: 0 0 0 2.5px var(--accent) !important; } .mv-arr button[data-tool]:not([data-tool=""]) { outline: 1.5px dashed color-mix(in srgb, currentColor 60%, transparent); outline-offset: -5px; touch-action: none; }
   .mv-box { width: var(--mvw) !important; height: var(--mvh) !important; max-height: var(--mvh) !important; max-width: none !important; }
   :root[data-tl=pucks] .tool-row.mv-on, :root[data-skin=studio] .tool-row.mv-on { color: var(--puck-ink, #eee); } /* the grip shows on a dark bar */
   .mv-dragging, .mv-dragging * { user-select: none !important; -webkit-user-select: none !important; }
@@ -665,6 +673,7 @@ try { (function () { var p = JSON.parse(localStorage.getItem('qn-pen') || '{}'),
   .sh-drag .shrs::after, .shrs:active::after { background: var(--accent); } .sh-drag, .sh-drag * { cursor: grabbing !important; }
   /* on a phone, while typing: the primary lies just above the keys */
   .shelf.shrow { left: 6px !important; right: 6px; width: auto !important; display: flex; align-items: center; padding: 4px 2px 4px 4px; } .shrow .shbd { flex: 1; min-width: 0; flex-wrap: nowrap; overflow-x: auto; overflow-y: hidden; max-height: none !important; -webkit-mask-image: linear-gradient(90deg, #000 calc(100% - 22px), transparent); mask-image: linear-gradient(90deg, #000 calc(100% - 22px), transparent); padding-right: 14px; } .shrow .shg, .shrow .shg > div { width: auto !important; flex: none; flex-wrap: nowrap; } .shrow hr { display: none; }
+  .shelf.shrow.shlie { left: var(--shx, 6px) !important; right: auto; width: max-content !important; max-width: calc(100vw - 12px); } .shlie .shbd { flex: 0 1 auto; } .shlie.dnw .shar [data-sharr] svg { transform: rotate(90deg) !important; } /* (3.97, #331) along a lying tool bar */
   .shrow .shft { flex: none; display: flex; align-items: center; border-top: 0; border-left: 1px solid var(--rule); margin: 0; padding: 0 0 0 2px; } .shrow .shar { flex-wrap: nowrap; } .shelf.shrow .shar button { width: 36px; height: 44px; } .shelf.shrow .shar .shdots { width: 30px; } .shrow .shar [data-sharr] svg { transform: rotate(-90deg) !important; } .shrow .shrs { display: none; }
   #fmtBar.shoff { display: none !important; }
   .sh-row #menuFab, .sh-row #viewCtl, .sh-row #noteMenu { visibility: hidden; } /* the row lies where they are */
@@ -821,7 +830,7 @@ try { (function () { var p = JSON.parse(localStorage.getItem('qn-pen') || '{}'),
   /* (3.81, #290) View only: everything but the page and its way out is gone (hidden, not removed, so the page stays exactly where it is) */
   #canvasHost.view-only { cursor: grab; }
   #canvasHost.view-only * { pointer-events: none !important; }
-  body.view-only :is(#topChrome, #tools, .tlx, #menuFab, #viewCtl, #viewMenu, #tabList, #toolQuick, #penQuick, #fmtBar, .tabui, .tabcard, .hrbar, #layersPanel, #histPanel, #noteMenu, #pop, #pickBar, #collectBar, #importBar, #conflict, .shelf, .shpop, .pal-pop, .tl-wheel, .tl-puck, .tl-corner, .tl-radial, .tl-wspop, .tl-colpop, .inkbar, .pkbar, .selbar, .selmenu, .linkbar, .wd-row, .wd-card, .qn-modebtn, .qn-scrollbtn, .qn-tidybtn, .td-card, .qn-linpill, .lin, .lin-menu, .qn-map, .ink-ui, .mirbar, .lookbar, .abcard, .qn-ruler, .glbar, .txt-menu, .inktip),
+  body.view-only :is(.mv-menu, #topChrome, #tools, .tlx, #menuFab, #viewCtl, #viewMenu, #tabList, #toolQuick, #penQuick, #fmtBar, .tabui, .tabcard, .hrbar, #layersPanel, #histPanel, #noteMenu, #pop, #pickBar, #collectBar, #importBar, #conflict, .shelf, .shpop, .pal-pop, .tl-wheel, .tl-puck, .tl-corner, .tl-radial, .tl-wspop, .tl-colpop, .inkbar, .pkbar, .selbar, .selmenu, .linkbar, .wd-row, .wd-card, .qn-modebtn, .qn-scrollbtn, .qn-tidybtn, .td-card, .qn-linpill, .lin, .lin-menu, .qn-map, .ink-ui, .mirbar, .lookbar, .abcard, .qn-ruler, .glbar, .txt-menu, .inktip),
   body.view-only :is(#topChrome, #tools, .tlx, #viewCtl, #fmtBar, #layersPanel, #histPanel, .shelf, .qn-map) * { visibility: hidden !important; pointer-events: none !important; }
   body.view-only #noteHead :is(input, button, a) { pointer-events: none; }
   /* (3.87.1, #298) in the app's own colours, in a top corner: the right one, or the left one after dragging it there */
@@ -1467,7 +1476,7 @@ try { (function () { var p = JSON.parse(localStorage.getItem('qn-pen') || '{}'),
   .ed .ProseMirror p.is-editor-empty:first-child::before { content: attr(data-placeholder); color: var(--muted); opacity: .8; float: left; height: 0; pointer-events: none; }
 
   /* Formatting bar: shows while typing, just above the keyboard */
-  #fmtBar { position: fixed; left: 0; right: 0; z-index: 30; bottom: 0; display: flex; flex-wrap: wrap; justify-content: center; gap: 2px; align-items: center; /* (3.41.3, #134) wraps to a second row so every formatting tool shows, none hidden off the edge */
+  #fmtBar { touch-action: pan-y; /* (3.97) a swipe sideways on it never goes back */ position: fixed; left: 0; right: 0; z-index: 30; bottom: 0; display: flex; flex-wrap: wrap; justify-content: center; gap: 2px; align-items: center; /* (3.41.3, #134) wraps to a second row so every formatting tool shows, none hidden off the edge */
     padding: 6px 8px calc(6px + env(safe-area-inset-bottom)); background: var(--surface); border-top: 1px solid var(--rule); }
   #fmtBar button { flex: none; min-width: 38px; height: 38px; min-height: 0; padding: 0 8px; border-color: transparent; background: transparent; font-size: 15px; }
   #fmtBar button[aria-pressed="true"] { background: var(--accent-soft); color: var(--accent); }
