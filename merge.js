@@ -34,12 +34,60 @@
     return out;
   }
   function eqList(a, b) { return a.length === b.length && a.every(function (x, i) { return x === b[i]; }); }
+  // ---- Tables, row by row (3.92.1, #316) ----
+  // A row changed, added or deleted on one side takes that side; changed differently on both, both versions of the row stay, one
+  // under the other; a row changed on one side and deleted on the other stays. Where the columns or the headings differ in a way
+  // that can't be put together, null: both tables are kept whole, as before.
+  function cells(row) { return row.trim().replace(/\\\|/g, '\u0001').replace(/^\||\|$/g, '').split('|').map(function (c) { return c.trim(); }); } // (\\| is a sign in a cell)
+  function tableOf(p) {
+    var L = String(p).split('\n'); if (L.length < 2 || !/^\s*\|?\s*:?-{1,}:?\s*(\|\s*:?-{1,}:?\s*)*\|?\s*$/.test(L[1]) || L[1].indexOf('|') < 0) return null;
+    if (!L.every(function (l) { return /^\s*\|/.test(l); })) return null;
+    return { head: L[0], line: L[1], rows: L.slice(2), n: cells(L[0]).length };
+  }
+  function tablesIn(list) { var r = []; list.forEach(function (p, i) { if (tableOf(p)) r.push(i); }); return r; }
+  function rowPairs(o, a) { // which row of a is which row of o, in order: the same row, or one that still has its first cell or another one
+    function like(x, y) { if (x === y) return 5; var p = cells(x), q = cells(y); if (p[0] && p[0] === q[0]) return 3; return p.some(function (c, i) { return c && c === q[i]; }) ? 1 : 0; }
+    var n = o.length, m = a.length, t = [], s = [], i, j, r = {};
+    for (i = 0; i <= n; i++) t.push(new Array(m + 1).fill(0));
+    for (i = n - 1; i >= 0; i--) { s[i] = []; for (j = m - 1; j >= 0; j--) { s[i][j] = like(o[i], a[j]); t[i][j] = Math.max(t[i + 1][j], t[i][j + 1], s[i][j] ? t[i + 1][j + 1] + s[i][j] : 0); } }
+    for (i = 0, j = 0; i < n && j < m;) { if (s[i][j] && t[i][j] === t[i + 1][j + 1] + s[i][j]) r[i++] = j++; else if (t[i + 1][j] >= t[i][j + 1]) i++; else j++; }
+    return r;
+  }
+  function mergeTable(op, ap, bp) {
+    var o = tableOf(op), a = tableOf(ap), b = tableOf(bp); if (o.n !== a.n || o.n !== b.n) return null;
+    function one(k) { return a[k] === b[k] || b[k] === o[k] ? a[k] : a[k] === o[k] ? b[k] : null; }
+    var head = one('head'), line = one('line'); if (head == null) return null; if (line == null) line = a.line;
+    var A = rowPairs(o.rows, a.rows), B = rowPairs(o.rows, b.rows), out = [], clash = 0, ja = 0, jb = 0;
+    function added(ea, eb) { // rows that are new on either side
+      var na = a.rows.slice(ja, ea), nb = b.rows.slice(jb, eb), left = na.slice(); out.push.apply(out, na);
+      nb.forEach(function (r) { var i = left.indexOf(r); if (i < 0) out.push(r); else left.splice(i, 1); });
+    }
+    o.rows.forEach(function (r, i) {
+      var x = A[i], y = B[i]; added(x == null ? ja : x, y == null ? jb : y);
+      var ra = x == null ? null : a.rows[x], rb = y == null ? null : b.rows[y]; if (x != null) ja = x + 1; if (y != null) jb = y + 1;
+      if (ra === rb) { if (ra != null) out.push(ra); } else if (ra === r) { if (rb != null) out.push(rb); } else if (rb === r) { if (ra != null) out.push(ra); }
+      else { if (ra != null) out.push(ra); if (rb != null) out.push(rb); if (ra != null && rb != null) clash++; }
+    });
+    added(a.rows.length, b.rows.length);
+    return { out: [head, line].concat(out).join('\n'), clash: clash };
+  }
   // o: original, a: mine, b: theirs. Returns { out: [...], clash: n }.
   function merge3(o, a, b, labelA, labelB) {
     var ma = {}, mb = {};
     lcs(o, a).forEach(function (p) { ma[p[0]] = p[1]; });
     lcs(o, b).forEach(function (p) { mb[p[0]] = p[1]; });
     var out = [], clash = 0, i = 0, j = 0, k = 0;
+    // (3.92.1, #316; Founder OK 30 Dec) A table changed on both sides is combined row by row, the paragraphs round it as always.
+    function splitTables(oc, ac, bc) {
+      var io = tablesIn(oc), ia = tablesIn(ac), ib = tablesIn(bc); if (!io.length || io.length !== ia.length || io.length !== ib.length) return false;
+      var ts = io.map(function (at, n) { return mergeTable(oc[at], ac[ia[n]], bc[ib[n]]); }); if (ts.some(function (t) { return !t; })) return false;
+      var po = 0, pa = 0, pb = 0;
+      for (var n = 0; n <= io.length; n++) {
+        var r = merge3(oc.slice(po, io[n]), ac.slice(pa, ia[n]), bc.slice(pb, ib[n]), labelA, labelB); out.push.apply(out, r.out); clash += r.clash;
+        if (n < io.length) { out.push(ts[n].out); clash += ts[n].clash; po = io[n] + 1; pa = ia[n] + 1; pb = ib[n] + 1; }
+      }
+      return true;
+    }
     function chunk(x, ea, eb) {
       var oc = o.slice(i, x), ac = a.slice(j, ea), bc = b.slice(k, eb);
       if (eqList(ac, oc)) out.push.apply(out, bc);
@@ -49,6 +97,7 @@
         out.push.apply(out, ac); out.push.apply(out, bc.filter(function (p) { return ac.indexOf(p) < 0; }));
       } else if (!ac.length) out.push.apply(out, bc); // deleted on mine, changed on theirs: the change stays
       else if (!bc.length) out.push.apply(out, ac);
+      else if (splitTables(oc, ac, bc)) return;
       else {
         // Inside a clash, a paragraph one side left as it was and the other deleted is deleted on both.
         var ac2 = ac.filter(function (p) { return !(oc.indexOf(p) > -1 && bc.indexOf(p) < 0); });

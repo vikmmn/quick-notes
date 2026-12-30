@@ -3340,6 +3340,7 @@
       var tf = 'translate(' + dx.toFixed(2) + ' ' + dy.toFixed(2) + ')';
       for (var i = 0; i < d.els.length; i++) d.els[i][0].setAttribute('transform', d.els[i][1] ? tf + ' ' + d.els[i][1] : tf);
       d.m.boxes.forEach(function (bid, j) { var r = d.br[j]; if (r) BX.place(bid, r.x + dx, r.y + dy); });
+      if (BX.follow) d.m.abs.forEach(function (x) { BX.follow(x); });
       drawUi();
     }
     function abUnshift(d) { d.els.forEach(function (e) { if (e[1]) e[0].setAttribute('transform', e[1]); else e[0].removeAttribute('transform'); }); }
@@ -3373,6 +3374,7 @@
     }
     function abLive(a, sized) { // where an artboard is drawn now (while being moved or sized); sized: paper at its drawn size (read from the page, so only for one picked)
       var d = abMv; if (sized) a = abR(a);
+      if (!d && a.tb && drag && drag.borig && sel && sel.boxes.indexOf(a.tb) > -1) return abR(a); // (3.92.1, #320) paper moved or sized with Select: its name goes along
       if (d && d.far && d.m.abs.indexOf(a.id) > -1) return sized && a.tb ? a : { x: a.x + d.dx, y: a.y + d.dy, w: a.w, h: a.h }; // (paper read from the page has moved already)
       if (drag && drag.abSize === a.id && drag.cur) return abSized(drag);
       return a;
@@ -3757,7 +3759,7 @@
     self.linMake = function () { return sel ? makeCard() : null; };
     self.abOfBox = function (bid) { var a = abTbs()[bid]; return a ? a.id : null; };
     self.abEdge = function (p) { var a = abEdgeAt(p); return a ? { id: a.id, tb: a.tb || null } : null; };
-    self.abRect = function (id) { var a = abGet(id); return a ? abR(a) : null; };
+    self.abRect = function (id) { var a = abGet(id); return a ? a.tb ? abR(a) : abLive(a) : null; }; // (3.92.1) where it is while being moved, for its connectors
     self.abIds = function () { return abList().map(function (a) { return a.id; }); };
     self.abPlace = function (items, bids) { abPlace(items || [], bids || []); };
     self.abShowing = function (r) {

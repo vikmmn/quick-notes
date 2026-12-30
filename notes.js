@@ -601,6 +601,22 @@
       return out;
     }
 
+    // (3.92.1, #316) A save can reach Drive while its answer is lost (the connection drops). The file has then changed, and this
+    // device took its own earlier words for another device's: a table changed since was kept twice. So what is sent is noted here
+    // (a short mark of the text, on this device only) until an answer comes; if Drive holds exactly one of those texts, it is this
+    // device's own, and the save goes on from there.
+    var SENT = 'qn-sent', sentMem = null;
+    function sentAll() { if (!sentMem) { try { sentMem = JSON.parse(localStorage.getItem(SENT) || '{}') || {}; } catch (e) { sentMem = {}; } } return sentMem; }
+    function sentKeep() { try { if (Object.keys(sentMem).length) localStorage.setItem(SENT, JSON.stringify(sentMem)); else localStorage.removeItem(SENT); } catch (e) {} }
+    async function markOf(text) {
+      try { var h = new Uint8Array(await crypto.subtle.digest('SHA-256', new TextEncoder().encode(text))); return Array.prototype.map.call(h.subarray(0, 16), function (b) { return (b < 16 ? '0' : '') + b.toString(16); }).join(''); } catch (e) { return ''; }
+    }
+    async function sentAdd(id, text) { var k = await markOf(text), S = sentAll(); if (!k) return; var L = S[id] || []; if (L.indexOf(k) < 0) { S[id] = L.concat(k).slice(-12); sentKeep(); } }
+    function sentOff(id) { if (sentAll()[id]) { delete sentMem[id]; sentKeep(); } }
+    async function sentText(id) { // what Drive holds now, if this device sent it without getting an answer; else null
+      var L = sentAll()[id]; if (!L) return null; var t = await Drive.readText(id), k = await markOf(t); return k && L.indexOf(k) > -1 ? t : null;
+    }
+
     async function push() {
       var list = all().filter(function (n) { return n.dirty && !n.conflict; })
         .sort(function (a, b) { return String(a.updated).localeCompare(String(b.updated)); });
@@ -645,13 +661,19 @@
         } else {
           if (n.moveFrom && n.moveFrom !== target) { await Drive.move(n.fileId, target, n.moveFrom); }
           n.moveFrom = null; n.folderId = target;
+          var before = (sentAll()[n.fileId] || []).length;
+          await sentAdd(n.fileId, text);
           var r = await Drive.saveText(n.fileId, text, n.md5);
+          if (r.conflict && before && !r.file.trashed) {
+            var mine = await sentText(n.fileId);
+            if (mine != null) { n.md5 = r.file.md5Checksum; n.base = mine; r = await Drive.saveText(n.fileId, text, n.md5); }
+          }
           if (r.conflict) {
             n.conflict = { md5: r.file.md5Checksum, trashed: !!r.file.trashed, modifiedTime: r.file.modifiedTime };
             await store.put(n); changed.push(n.id);
             continue;
           }
-          n.md5 = r.file.md5Checksum; n.base = text;
+          n.md5 = r.file.md5Checksum; n.base = text; sentOff(n.fileId);
         }
         if (n.v === v) n.dirty = false;
         await store.put(n); changed.push(n.id); own[n.id] = (own[n.id] || 0) + 1;
@@ -782,6 +804,7 @@
         jobs.push(j);
       });
       if (!jobs.length) return true;
+      for (var s = 0; s < jobs.length; s++) if (jobs[s].kind === 'save') await sentAdd(jobs[s].fileId, jobs[s].text);
       await store.outboxPut(jobs, tok);
       outboxMaybe = true;
       await reg.sync.register('qn-push');
@@ -800,7 +823,7 @@
             if (n.deleted && n.v === j.v) { delete notes[n.id]; await store.del(n.id); }
             else { n.fileId = null; n.md5 = null; n.fileName = null; await store.put(n); }
           } else {
-            n.fileId = res.id; n.md5 = res.md5; n.fileName = res.name || n.fileName; n.folderId = j.parent; n.moveFrom = null; n.base = j.text;
+            n.fileId = res.id; n.md5 = res.md5; n.fileName = res.name || n.fileName; n.folderId = j.parent; n.moveFrom = null; n.base = j.text; sentOff(res.id);
             if (n.v === j.v) n.dirty = false;
             await store.put(n);
           }
@@ -857,7 +880,7 @@
           });
           ['title', 'boxes', 'ink', 'links', 'labels', 'pinned', 'order', 'page', 'updated'].forEach(function (k) { n[k] = m[k]; });
           n.ink = window.QNInk.normalize(n.ink); n.body = bodyOf(n);
-          n.md5 = f.md5Checksum; n.base = txt; n.conflict = null; n.dirty = true; n.v++; pushAgain = true;
+          sentOff(n.fileId); n.md5 = f.md5Checksum; n.base = txt; n.conflict = null; n.dirty = true; n.v++; pushAgain = true;
           if (hooks.merged) hooks.merged(n.id);
           await store.put(n); changed.push(n.id);
         } catch (e) { if (e.code === 'auth' || e.code === 'offline') throw e; later = true; }

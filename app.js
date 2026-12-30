@@ -301,10 +301,12 @@
   // everything on the page is) and pageInner (what is drawn there).
   function pageBox(n, region) {
     var I = window.QNInk, layers = I.normalize(n.ink), ib = I.boundsOf(layers.filter(function (l) { return l.vis; }));
-    var bx = (n.boxes || []).filter(function (b) { return b.md && b.md.trim(); }).map(function (b) {
-      var w = b.w || 560, per = Math.max(10, w / 8.6), h = 8;
+    var abH = {}; layers.forEach(function (l) { (l._ab || []).forEach(function (a) { if (a.tb) abH[a.tb] = a.h; }); });
+    var bx = (n.boxes || []).filter(function (b) { return b.st || b.md && b.md.trim(); }).map(function (b) {
+      var P = b.st && window.QNCanvas.paper(b), w = b.w || (P ? P.w : 560), per = Math.max(10, (P ? w - 32 : w) / 8.6), h = P ? 36 : 8;
       String(b.md).split('\n').forEach(function (l) { h += Math.max(1, Math.ceil(l.length / per)) * (/^#/.test(l) ? 30 : 24); });
-      return { b: b, x: b.x, y: b.y, w: w, h: Math.min(h, 1400) };
+      h = Math.min(h, 1400); if (P) h = Math.max(P.h, h, abH[b.id] || 0); // (3.92.1, #321) paper: its size on the page, or as high as its words need
+      return { b: b, x: b.x, y: b.y, w: w, h: h, P: P };
     });
     var x0 = Infinity, y0 = Infinity, x1 = -Infinity, y1 = -Infinity;
     bx.concat(ib ? [ib] : []).forEach(function (r) { x0 = Math.min(x0, r.x); y0 = Math.min(y0, r.y); x1 = Math.max(x1, r.x + r.w); y1 = Math.max(y1, r.y + r.h); });
@@ -316,9 +318,9 @@
   }
   function pageInner(p) {
     var parts = [];
-    p.bx.forEach(function (r) {
-      parts.push('<foreignObject x="' + r.x + '" y="' + r.y + '" width="' + r.w + '" height="' + r.h + '"><div xmlns="http://www.w3.org/1999/xhtml" class="mp-box">' +
-        taHtml(r.b.ta, LIB.md.render(String(r.b.md).slice(0, 1500).replace(/<\/?(u|mark|span|s|sub|sup)[^>]*>/gi, '')).replace(/<img[^>]*>/g, '')) + '</div></foreignObject>');
+    p.bx.slice().sort(function (a, b) { return (b.P ? b.w * b.h : 0) - (a.P ? a.w * a.h : 0); }).forEach(function (r) { // paper under plain text, bigger paper under smaller
+      parts.push('<foreignObject x="' + r.x + '" y="' + r.y + '" width="' + r.w + '" height="' + r.h + '"><div xmlns="http://www.w3.org/1999/xhtml" class="mp-box' + (r.P ? ' pp' + (r.P.dk ? ' dk' : '') + '" style="background:' + esc(r.P.col) : '') + '">' +
+        taHtml(r.b.ta, LIB.md.render(String(r.b.md || '').slice(0, 1500).replace(/<\/?(u|mark|span|s|sub|sup)[^>]*>/gi, '')).replace(/<img[^>]*>/g, '')) + '</div></foreignObject>');
     });
     return parts.join('') + window.QNInk.svgFor(p.layers, 'mp' + (++pagePreview.n) + '-', 0, 0, true);
   }
