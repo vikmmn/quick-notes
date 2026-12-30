@@ -435,6 +435,11 @@ try { (function () { var p = JSON.parse(localStorage.getItem('qn-pen') || '{}'),
   .results .card { margin-bottom: 8px; }
   .results .snip { font-size: 14px; color: var(--muted); margin-top: 4px; }
   mark { background: var(--mark); color: inherit; border-radius: 3px; padding: 0 1px; }
+  /* (3.97.2) Grey look: dark words on a pale highlight. app.js (hlInk) adds a rule for each pale colour; the 1 ms animation
+     only tells it that a highlight has appeared. Words given a colour of their own keep it. */
+  :root:root mark[data-color] { animation: qn-hl 1ms !important; } /* (also with motion off) */
+  @keyframes qn-hl { to { opacity: 1; } }
+  :root[data-shade=grey] mark[data-color] a { color: inherit; }
   .empty { color: var(--muted); padding: 24px 4px; }
   .fab { position: fixed; z-index: 25; width: 56px; height: 56px; border-radius: 16px; display: grid; place-items: center; padding: 0; color: var(--ink);
     box-shadow: var(--shadow); bottom: calc(18px + env(safe-area-inset-bottom)); }

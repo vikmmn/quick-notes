@@ -141,7 +141,7 @@ It asks Google only for the files it makes (`drive.file`), never the rest of Dri
   in rows of their own. Only places change, and an artboard takes the size of what is in it; what is in what, connectors and the order
   of the cards in Nest stay. One step for Undo. A card moves with the lines drawn on it; a drawing from card to card holds them
   together; linked cards stand beside (Columns: under) the card they hang on. Left as they are: locked things, and what is on an
-  artboard with a background or of a ready size (a slide, a web page: moved whole). In canvas.js: "Tidy".
+  artboard with a background or of a ready size (a slide, a web page: moved whole). Paper much taller than what it holds gets shorter (3.97.2), unless it was sized by hand (`hs` on its entry). In canvas.js: "Tidy".
 - (3.88, #300) On a page with things inside artboards each level has a shade of its own, and names get smaller level by level; far out,
   the names Sticky and Card, and names with no room, step aside. Only on screen: nothing in the note, not in exports. The Tidy card has
   a switch for the shades (`PREF.tidy`).

@@ -4244,6 +4244,25 @@
   // (3.79) T: what the colour is for, when it isn't the tool in hand's own: { k, get(), set(colour, done) } (a shelf's colour
   // button, a path's stroke or fill, the page, the words picked). Without T it works as before.
   function cpCur() { return S.cpT ? S.cpT.get() : INKOPT[colourPopKey()].c; }
+  // (3.97.2) Grey look has light ink: on a highlight where dark words read better, they are dark. Any colour can be a
+  // highlight, so the rule is made when a colour is first seen, wherever it is shown (a text box, a card in Nest, the map).
+  var hlSeen = {}, hlCss = null;
+  function hlLum(c) { // how light a colour is, 0 to 1; -1: not known
+    var m = /^#([0-9a-f]{3}|[0-9a-f]{6})$/i.exec(c), v;
+    if (m) { var h = m[1].length === 3 ? m[1].replace(/./g, '$&$&') : m[1]; v = [0, 2, 4].map(function (i) { return parseInt(h.substr(i, 2), 16); }); }
+    else { m = /^rgba?\(\s*(\d+)[,\s]+(\d+)[,\s]+(\d+)/.exec(c); if (!m) return -1; v = [+m[1], +m[2], +m[3]]; }
+    v = v.map(function (x) { x /= 255; return x <= 0.04045 ? x / 12.92 : Math.pow((x + 0.055) / 1.055, 2.4); });
+    return 0.2126 * v[0] + 0.7152 * v[1] + 0.0722 * v[2];
+  }
+  function hlInk(e) {
+    if (e.animationName !== 'qn-hl') return; var c = e.target.getAttribute('data-color'); if (!c || hlSeen[c]) return; hlSeen[c] = 1;
+    if (hlLum(c) < 0.2) return; // (from here up #1b1b1f reads better than the grey look's light ink)
+    if (!hlCss) hlCss = document.head.appendChild(document.createElement('style'));
+    var q = ':root[data-shade=grey] mark[data-color="' + c.replace(/["\\]/g, '\\$&') + '"]';
+    hlCss.sheet.insertRule(q + ' { color: #1b1b1f !important; }', hlCss.sheet.cssRules.length);
+    hlCss.sheet.insertRule(':root[data-shade=grey] span[style*="color"] mark[data-color="' + c.replace(/["\\]/g, '\\$&') + '"] { color: inherit !important; }', hlCss.sheet.cssRules.length);
+  }
+  document.addEventListener('animationstart', hlInk);
   function hlTarget(cur, set) { // (3.92.2) the colour of a highlight; '' takes it off
     var c = cur || '';
     return { k: 'hl', hl: true, on: function () { return c; }, get: function () { return c || HL_C[0]; }, set: function (x, done) { if (!done || x === 'ink') return; c = x; set(x); } };
