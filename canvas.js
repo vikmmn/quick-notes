@@ -3086,7 +3086,7 @@
       function up(ev) {
         if (!D || ev.pointerId !== D.id) return; if (D.on) { end(ev.type === 'pointerup'); return; }
         var q = D; end(false); if (ev.type !== 'pointerup' || q.mouse || q.row || !q.far || Date.now() - q.t0 > 900) return; var dx = ev.clientX - q.x, dy = ev.clientY - q.y;
-        if (Math.abs(dx) > 56 && Math.abs(dx) > Math.abs(dy) * 1.7) { quiet = Date.now(); lnStep(dx < 0 ? 'down' : 'up'); }
+        if (Math.abs(dx) > 56 && Math.abs(dx) > Math.abs(dy) * 1.7) { quiet = Date.now(); if (!lgOn()) lnStep(dx < 0 ? 'down' : 'up'); } // (3.92.2) Lineage: the columns scroll by themselves; past the last or first one nothing happens
       }
       root.addEventListener('pointerup', up); root.addEventListener('pointercancel', up);
       root.addEventListener('touchmove', function (e) { if (D && D.on) e.preventDefault(); }, { passive: false });
@@ -3773,7 +3773,7 @@
     function wdCardDraw() {
       var P = wdP(), T = function (k, v, l, on) { return '<button type="button" data-wd="' + k + '" data-v="' + v + '" aria-pressed="' + !!on + '">' + l + '</button>'; }, L = function (k, l) { return '<button type="button" class="ln" data-wd="' + k + '">' + lnSvg(WDI[k], 20) + l + '</button>'; };
       wdCard.innerHTML = L('col', 'Collect (from several notes)') +
-        '<b>Highlight</b><div>' + ['#fde68a', '#bbf7d0', '#bfdbfe', '#fbcfe8'].map(function (x) { return '<button type="button" class="swatch" data-wd="hl" data-v="' + x + '" style="background:' + x + '" aria-label="Highlight colour"></button>'; }).join('') + '<button type="button" class="swatch none" data-wd="hl" data-v="" aria-label="No highlight" title="No highlight"></button>' + T('ink', '', 'Letters\u2026') + '</div>' +
+        '<b>Highlight</b><div>' + ['#fde68a', '#bbf7d0', '#bfdbfe', '#fbcfe8'].map(function (x) { return '<button type="button" class="swatch" data-wd="hl" data-v="' + x + '" style="background:' + x + '" aria-label="Highlight colour"></button>'; }).join('') + '<button type="button" class="swatch none" data-wd="hl" data-v="" aria-label="No highlight" title="No highlight"></button><button type="button" class="swatch custom" data-wd="hlany" aria-label="Any highlight colour (opens Colours)" title="Any colour" style="background:conic-gradient(red,yellow,lime,cyan,blue,magenta,red)"></button>' + T('ink', '', 'Letters\u2026') + '</div>' +
         '<b>New cards are</b><div>' + [['sticky', 'Sticky'], ['card', 'Card'], ['sheet', 'Sheet'], ['kraft', 'Cardboard'], ['text', 'Plain text']].map(function (q) { return T('kind', q[0], q[1], P.kind === q[0]); }).join('') + '</div>' +
         '<b>When they go to a card</b><div>' + T('keep', '', 'They leave the text', !P.keep) + T('keep', '1', 'They stay here too', P.keep) + '</div>' +
         '<b>This row</b><div>' + T('row', 'by', 'By the words', P.row !== 'low') + T('row', 'low', 'Below', P.row === 'low') + '</div>' + L('del', 'Delete the words') + L('off', 'Let them go');
@@ -3789,6 +3789,7 @@
       if (k === 'off') return wdOff();
       if (k === 'col') { var by = {}; wdBits().forEach(function (q) { (by[q.b.id] = by[q.b.id] || []).push(q.txt); }); var l = Object.keys(by).map(function (id) { return { id: id, text: by[id].join('\n\n') }; }); wdOff(); if (hooks.collect) hooks.collect(l); return; }
       if (k === 'hl') return wdMark('hl', v);
+      if (k === 'hlany') { if (hooks.wordHighlight) hooks.wordHighlight(t, function (c) { if (WD) wdMark('hl', c); }); wdCardOff(); return; } // (3.92.2)
       if (k === 'ink') { if (hooks.wordColour) hooks.wordColour(t, function (c) { if (WD) wdMark('c', c); }); wdCardOff(); return; } // (the Colours card takes its place)
       if (k === 'kind') wdP({ kind: v }); if (k === 'keep') wdP({ keep: !!v }); if (k === 'row') wdP({ row: v });
       wdCardDraw(); wdPlace();
