@@ -385,6 +385,12 @@ It asks Google only for the files it makes (`drive.file`), never the rest of Dri
   pressure curve they only change the width each point is given and stay on the device, so nothing new is saved in a note; all at 0 (the default)
   the line is exactly as before. How dark the colour gets with pressure is Pressure › Opacity (it already was). With one of the three on, the
   line is kept with the existing Thickness value set to its top and exact widths, so older versions still read and show it the same.
+  (3.94) Moving and turning with Select: the box turns along with the thing, and its handles work along the turned sides. While it
+  turns, the degrees show by the finger or in the middle; while it moves, its distances to the edges of the artboard it is on, or to
+  the nearest things (`mvDims`). A gentle catch (5 px, 2.5°; Stronger 10 px, 5°; Off) holds it at edges and middles, every 45° and the
+  angle it began with; it works without Snapping, which stays as above. Artboards, paper and text boxes dragged by themselves catch and
+  show distances too; paper doesn't turn. All three on Select's shelf 3 (`INKOPT.lasso.mc / mn / md`). Pen lines, paths, fills and
+  collectives keep their angle in `ra` (radians) on the item; nothing is drawn by it, only the box and the Angle number read it.
 - Word-style formatting (bold, italic, underline, strikethrough, highlight, colour, size, headings, lists,
   checklists, quotes, alignment, links), saved as Markdown. Undo and redo for everything.
 - Smart search on the device: word forms, small typos, "exact phrases", ranked, with highlighted snippets.

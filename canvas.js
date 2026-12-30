@@ -560,6 +560,7 @@
         },
         follow: function (id) { follow(id); }, // an artboard being moved: its connectors
         isPaper: function (id) { var b = byId(id); return !!(b && b.st); },
+        empty: function (id) { var b = byId(id); return !b || (!b.st && !String(b.md || '').trim()); }, // (3.94) nothing to line up with
         // (3.91, #297) words picked in the texts: see "Words picked with the lasso"
         wdLoop: function (poly, inPoly, c) { return wdLoop(poly, inPoly, c); }, wdTap: function (p, op, okL) { return wdTap(p, op, okL); }, wdOn: function () { return !!WD; }, wdAt: function (p) { return !!WD && !!wdAt(p); }, wdOff: function () { wdOff(); },
         wdGrab: function (p) { return wdGrab(p); }, wdMove: function (p) { wdMove(p); }, wdDrop: function (p) { wdDrop(p); }, wdDragOff: function () { wdDragOff(); },
@@ -999,7 +1000,7 @@
       hold = { id: ev.pointerId, box: id, x: ev.clientX, y: ev.clientY, t: setTimeout(function () {
         var h = hold; hold = null;
         if (!h || !drag || drag.id !== h.id || drag.moved || drag.type === 'ink') return;
-        drag = null; typeTaps = []; handTaps = []; taps = []; clearTimeout(handTimer);
+        if (drag && drag.mvd) eng.boxMoveEnd(); drag = null; typeTaps = []; handTaps = []; taps = []; clearTimeout(handTimer);
         try { host.releasePointerCapture(h.id); } catch (x) {}
         if (tool === 'hand') { handType({ box: h.box, cx: h.x, cy: h.y, p: point({ clientX: h.x, clientY: h.y }) }); return; }
         if (selected) select(null);
@@ -1256,6 +1257,8 @@
           if (!drag.abd) { if (Math.hypot(ev.clientX - drag.sx, ev.clientY - drag.sy) < 4) return; drag.abd = eng.abDragStart(drag.ab, drag.p0); }
           eng.abDragTo(drag.abd, point(ev)); return;
         }
+        if (!drag.mvd && Math.hypot(ev.clientX - drag.sx, ev.clientY - drag.sy) > 6 && eng.boxMoveStart) drag.mvd = eng.boxMoveStart(drag.item.id, drag.item.x - drag.ox, drag.item.y - drag.oy); // (3.94) it catches, and shows its distances
+        if (drag.mvd) dd = eng.boxMoveTo(drag.mvd, dd);
         drag.item.x = drag.ox + dd[0];
         drag.item.y = drag.oy + dd[1];
         layout();
@@ -1304,7 +1307,7 @@
         return;
       }
       if (ev.pointerId !== drag.id) return;
-      var d = drag; drag = null;
+      var d = drag; drag = null; if (d.mvd) eng.boxMoveEnd();
       if (d.type === 'link') { linkEnd(d, ev); return; }
       if (d.type === 'ink') { drag = d; inkMove(ev); drag = null; eng.up(point(ev)); if (d.restore) eng.setTool(d.restore); if (d.lag != null && window.QNPerf) QNPerf.rec(1, d.lag); return; }
       if (d.type === 'move' || d.type === 'resize') {
@@ -1346,7 +1349,7 @@
       // A second finger: whatever the first finger started (a stroke, scrolling, moving a box) gives way.
       if (drag && drag.type === 'ink') eng.cancel();
       if (panV) { cancelAnimationFrame(panV.raf); panV = null; }
-      drag = null; taps = []; clearTimeout(self._tapTimer); cancelAnimationFrame(anim); handTaps = []; clearTimeout(handTimer);
+      if (drag && drag.mvd) eng.boxMoveEnd(); drag = null; taps = []; clearTimeout(self._tapTimer); cancelAnimationFrame(anim); handTaps = []; clearTimeout(handTimer);
       var t1 = Date.now(), t0 = t1; for (var tk in touches) t0 = Math.min(t0, touches[tk].t0 || t1);
       // first / last: when the first and the latest finger came down (for the tap test); pen: a pen stroke is going on
       gest = { t: t1, first: t0, last: t1, max: tcount(), moved: false, transformed: false, pen: !!(drag && drag.type === 'ink' && !drag.finger) };
