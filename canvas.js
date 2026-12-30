@@ -899,7 +899,7 @@ window.QNTab = (function () {
         // that item goes; the engine works out the order and gives each box its place in the stack (zIndex).
         list: function () { return boxes.map(function (b) { return { id: b.id, l: b.l || null, z: b.z, zp: zPos[b.id], zt: zTie[b.id], ab: b.ab || null, g: b.g || null }; }); },
         // (3.63, #238) Paper on the page (each is an artboard with a paper look), and which artboard a text box belongs to.
-        papers: function () { return boxes.filter(function (b) { return b.st; }).map(function (b) { var e = editors[b.id]; return { id: b.id, x: b.x, y: b.y, w: b.w || (e ? e.el.offsetWidth : PAPER[b.st].w), h: b.h || PAPER[b.st].h, st: b.st, sc: b.sc || '' }; }); },
+        papers: function () { return boxes.filter(function (b) { return b.st; }).map(function (b) { var e = editors[b.id]; return { id: b.id, x: b.x, y: b.y, w: b.w || (e ? e.el.offsetWidth : PAPER[b.st].w), h: b.h || PAPER[b.st].h, st: b.st, sc: b.sc || '', hs: !!b.hsNew }; }); },
         dark: function (ids) { boxes.forEach(function (b) { var e = editors[b.id]; if (e) e.el.classList.toggle('on-bg', ids.indexOf(b.id) > -1); }); }, // (3.87) on an artboard with its own background: dark ink in the grey look too
         setAb: function (id, ab) { var b = byId(id); if (!b) return; if (ab && !b.st) b.ab = ab; else delete b.ab; },
         // (3.63, #239) Turning a text box (paper stays straight: it is an artboard).
@@ -955,7 +955,7 @@ window.QNTab = (function () {
             if (b.r) c.r = b.r;
             if (b.co) c.co = b.co;
             if (b.ls) c.ls = b.ls; if (b.ps != null) c.ps = b.ps; if (b.tk != null) c.tk = b.tk; if (b.ta) c.ta = clone(b.ta); if (b.tb) c.tb = clone(b.tb); if (b.hr) c.hr = clone(b.hr); // (3.60, #234) the whole box: text spacing,
-            if (b.st) { c.st = b.st; if (b.sc) c.sc = b.sc; c.h = b.h; } // and the paper (kind, colour, height); connectors stay with the first
+            if (b.st) { c.st = b.st; if (b.sc) c.sc = b.sc; c.h = b.h; if (eng.paperHs(b.id)) c.hsNew = 1; } // and the paper (kind, colour, height); connectors stay with the first
             boxes.push(c); mountBox(c); return c.id;
           }).filter(Boolean);
         },
@@ -1715,6 +1715,7 @@ window.QNTab = (function () {
         }
         var mv = d.item.x !== d.ox || d.item.y !== d.oy || d.item.w !== d.ow || d.item.h !== d.oh;
         if (mv && d.type === 'move' && !d.item.st && eng.abPlace) eng.abPlace([], [d.item.id]); // (3.63) dragged in or out of an artboard
+        if (d.type === 'resize' && d.item.st && d.item.h !== d.oh) eng.paperHand(d.item.id); // (3.97.2) sized by hand: Tidy leaves it
         if (mv) changed('layout');
         if (d.typeTap) { if (mv) typeTaps = []; else typeTapUp(d.typeTap); }
       }
@@ -3553,7 +3554,7 @@ window.QNTab = (function () {
       else if (k === 'look') { if (v === 'copy') lnLookCopy(n); else if (n.lock) boxLocked({ lk: 1 }); else lnLookPaste(n); }
       else if (k === 'size') lnBatch(function () {
         var w = Math.max(20, Math.min(20000, Math.round(v.w || o.w))), h = Math.max(20, Math.min(20000, Math.round(v.h || o.h)));
-        if (n.k === 'item') { var z = v.w ? w / o.w : h / o.h; eng.linItem(id, 'size', { w: n.it.w * z, h: n.it.h * z }); } else if (n.k === 'text') { b.w = Math.max(60, w); delete fitW[b.id]; layout(); } else if (n.k === 'paper') lnSize(id, Math.max(60, w), Math.max(60, h)); else eng.abSetSize(id, w, h, !!v.grow, true);
+        if (n.k === 'item') { var z = v.w ? w / o.w : h / o.h; eng.linItem(id, 'size', { w: n.it.w * z, h: n.it.h * z }); } else if (n.k === 'text') { b.w = Math.max(60, w); delete fitW[b.id]; layout(); } else if (n.k === 'paper') { lnSize(id, Math.max(60, w), Math.max(60, h)); if (n.b && Math.abs(h - o.h) > 1) eng.paperHand(n.b.id); } else eng.abSetSize(id, w, h, !!v.grow, true);
         LN.M = null; lnSettle(o);
       });
       else if (k === 'web') lnBatch(function () { eng.linClick(T, [], { wm: v }); LN.M = null; lnSettle(o); });
@@ -4130,9 +4131,25 @@ window.QNTab = (function () {
       boxes.forEach(function (b) { if (T.N[b.id] || T.tb[b.id]) return; if (b.ab) mark(out.box, b.id, go(b.ab, 0)); }); // a text on a hidden layer
       return out;
     }
-    function tidy(cols) { // returns whether anything moved
-      if (LN) return false; mapStop(); flushAll(); select(null); eng.finishText(); eng.clearSelection(); if (eng.curveStop) eng.curveStop(); if (eng.vectorStop) eng.vectorStop(); if (document.activeElement && host.contains(document.activeElement)) document.activeElement.blur();
-      record(); var M1, any = false, k = 0;
+    // (3.97.2) Paper keeps the height it got when something was put on it, or when it had more words. Tidy makes paper that is
+    // much taller than what it holds shorter: any kind, never below its usual size, its words or what lies on it, and never
+    // paper sized by hand (`hs`) or locked. Paper on paper first, so the one underneath can follow.
+    function tdShorten() {
+      var T = lnModel(), all = eng.linAll(), done = false;
+      function deep(id) { var d = 0; while (T.N[id] && T.N[id].c && d < 40) { id = T.N[id].c; d++; } return d; }
+      Object.keys(T.N).filter(function (id) { return T.N[id].k === 'paper'; }).sort(function (a, b) { return deep(b) - deep(a); }).forEach(function (id) {
+        var q = lnModel().N[id]; if (!q || !q.b || !q.tb || !q.b.st || q.lock) return;
+        var y = layerOfBox(q.b), e = editors[q.b.id], P = PAPER[q.b.st]; if (y && y.lock || !e || !P || eng.paperHs(q.b.id)) return;
+        if (e.pending) e.make();
+        var mh = e.el.style.getPropertyValue('--qn-mh'), now = e.el.offsetHeight; e.el.style.setProperty('--qn-mh', '0px'); var need = e.el.offsetHeight; e.el.style.setProperty('--qn-mh', mh); // as tall as its words alone
+        var r = q.r, low = (lnModel().by[id] || []).map(function (x) { return lnModel().N[x].r; }).concat(all.filter(function (z) { var cx = z.r.x + z.r.w / 2, cy = z.r.y + z.r.h / 2; return z.ab === id || cx > r.x && cx < r.x + r.w && cy > r.y && cy < r.y + r.h; }).map(function (z) { return z.r; })).reduce(function (m, o) { return Math.max(m, o.y + o.h + 20 - r.y); }, 0);
+        var to = Math.ceil(Math.max(P.h, need, low)); if (now <= to + 40) return;
+        var w = Math.round(q.b.w || r.w); q.b.h = to; e.el.style.setProperty('--qn-mh', to + 'px'); eng.linSet(id, { w: w, h: to, mh: to }); layout(); done = true;
+      });
+      return done;
+    }
+    function tdRound(cols) {
+      var M1, any = false, k = 0;
       while (k++ < 4 && (M1 = tdPlan(cols)).n) { // again when a wider paper needed less height for its words
         any = true; var by = {};
         boxes.forEach(function (b) { var d = M1.box[b.id]; if (!d) return; if (!b.w && editors[b.id]) b.w = Math.round(editors[b.id].el.offsetWidth); b.x += d[0]; b.y += d[1]; }); // (a box without a width of its own gets one from its place)
@@ -4142,6 +4159,12 @@ window.QNTab = (function () {
         var N = lnModel().N; M1.size.forEach(function (q) { var n = N[q[0]], w = Math.round(q[1].w), h = Math.round(q[1].h); if (n.b && n.tb) { n.b.w = w; n.b.h = h; eng.linSet(q[0], { w: w, h: h, mh: h }); } else eng.linSet(q[0], { w: w, h: h }); });
         layout();
       }
+      return any;
+    }
+    function tidy(cols) { // returns whether anything moved
+      if (LN) return false; mapStop(); flushAll(); select(null); eng.finishText(); eng.clearSelection(); if (eng.curveStop) eng.curveStop(); if (eng.vectorStop) eng.vectorStop(); if (document.activeElement && host.contains(document.activeElement)) document.activeElement.blur();
+      record(); var any = tdRound(cols);
+      if (tdShorten()) { any = true; tdRound(cols); } // shorter paper: the rest closes up
       if (any) eng.linDone(); tdFit(cols); return any;
     }
     function tdFit(cols) { // all of it on the screen, never bigger than it is; Columns: all of them side by side, from the top
@@ -4167,7 +4190,7 @@ window.QNTab = (function () {
       tdOff(); var c = tdEl = el('div', 'td-card', document.body), P = tdP(); c.setAttribute('role', 'dialog'); c.setAttribute('aria-label', 'Tidy the page');
       c.innerHTML = '<div class="tdh"><b>Tidy the page</b><button type="button" data-td="x" aria-label="Close">' + lnSvg(LNI.x, 18) + '</button></div><div class="tdw">' +
         [['boxes', 'Boxes', 'side by side, each inside its artboard'], ['cols', 'Columns', 'each big artboard a column, top to bottom']].map(function (q) { return '<button type="button" data-td="' + q[0] + '" aria-pressed="' + (P.way === q[0]) + '">' + tdPic(q[0]) + '<b>' + q[1] + '</b><small>' + q[2] + '</small></button>'; }).join('') +
-        '</div><button type="button" class="tds" role="switch" data-td="shade" aria-checked="' + !!P.shade + '"><span>A shade for each level</span><i></i></button><p>Cards keep their size and looks; artboards fit what is in them. Undo brings it all back.</p>';
+        '</div><button type="button" class="tds" role="switch" data-td="shade" aria-checked="' + !!P.shade + '"><span>A shade for each level</span><i></i></button><p>Paper much taller than what is on it gets shorter, unless you sized it by hand; artboards fit what is in them. Looks stay. Undo brings it all back.</p>';
       tdBtn.setAttribute('aria-expanded', 'true');
       c.addEventListener('click', function (e) {
         var b = e.target.closest('[data-td]'), k = b && b.dataset.td; if (!k) return;

@@ -3288,10 +3288,10 @@
         if (!a) {
           var nid = 'p' + b.id; while (abGet(nid) || made.some(function (m) { return m.id === nid; })) nid = uid('p');
           var na = { id: nid, x: r1(b.x), y: r1(b.y), w: r1(b.w), h: r1(b.h), tb: b.id, st: b.st, mh: Math.round(b.h), v: 2 }; if (b.sc) na.sc = b.sc;
-          made.push(na); return;
+          if (b.hs) na.hs = 1; made.push(na); return;
         }
         var ch = {}, n = 0;
-        if (a.st !== b.st) { ch.st = b.st; n++; }
+        if (a.st !== b.st) { ch.st = b.st; n++; if (a.hs) ch.hs = null; }
         if ((a.sc || '') !== (b.sc || '')) { ch.sc = b.sc || null; n++; }
         if (Math.abs(a.x - b.x) > 0.05 || Math.abs(a.y - b.y) > 0.05) { ch.x = r1(b.x); ch.y = r1(b.y); n++; moved.push(a.id); }
         if (Math.abs(a.w - b.w) > 0.05 || Math.abs(a.h - b.h) > 0.05 || a.mh !== Math.round(b.h)) { ch.w = r1(b.w); ch.h = r1(b.h); ch.mh = Math.round(b.h); n++; sized.push(a.id); }
@@ -3583,7 +3583,7 @@
       if (d.abSize) {
         if (d.cur) {
           var r = abSized(d), za = abGet(d.abSize), zc = { x: r1(r.x), y: r1(r.y), w: r1(r.w), h: r1(r.h) };
-          if (za && za.tb) { BX.place(za.tb, r.x, r.y, r.w, r.h); var zb = BX.rect(za.tb); if (zb) { zc.w = r1(zb.w); zc.mh = Math.round(Math.max(60, r.h)); zc.h = zc.mh; } }
+          if (za && za.tb) { BX.place(za.tb, r.x, r.y, r.w, r.h); var zb = BX.rect(za.tb); if (zb) { zc.w = r1(zb.w); zc.mh = Math.round(Math.max(60, r.h)); zc.h = zc.mh; if (Math.abs(r.h - d.a0.h) > 1) zc.hs = 1; } }
           abPut(abList().map(function (a) { return a.id === d.abSize ? abWith(a, zc) : a; }));
           abReframe(d.abSize); commit(); // (3.63, #238) resizing over things takes them in, and lets go of what is left outside
         }
@@ -3691,6 +3691,11 @@
       abPut(abList().map(function (a) { var d = ids[a.id]; return d ? abWith(a, { x: r1(a.x + d[0]), y: r1(a.y + d[1]) }) : a; }));
     };
     self.linTag = function (items, ab) { var ch = new Map(); items.forEach(function (it) { ch.set(it, ab || null); }); abRetag(ch); };
+    // (3.97.2, Founder OK 31 Dec) `hs` on a paper's entry: its height was set by hand, so Tidy leaves it. Every version
+    // keeps the entry's fields as they are.
+    function paperHand(tbId) { abPut(abList().map(function (a) { return a.tb === tbId && !a.hs ? abWith(a, { hs: 1 }) : a; })); }
+    self.paperHand = paperHand;
+    self.paperHs = function (tbId) { return abList().some(function (a) { return a.tb === tbId && !!a.hs; }); };
     self.linSet = function (id, ch) { abPut(abList().map(function (a) { return a.id === id ? abWith(a, ch) : a; })); };
     self.linNew = function (r, p, n) { var id = uid('a'); abPut(abList().concat([abWith({ id: id, n: n || abName(), x: r1(r.x), y: r1(r.y), w: r1(r.w), h: r1(r.h), v: 2 }, p ? { p: p } : {})])); return id; };
     self.linPaper = function (b, p) { // a text box that is paper now: its entry, in the artboard told (not where it lies)
@@ -6737,10 +6742,10 @@
         else if (side) { // a text box gets wider or narrower (its height follows its text); up and down it just moves
           var e1 = map([r0.x, r0.y]), e2 = map([r0.x + r0.w, r0.y + r0.h]);
           if (sx !== 1) BX.place(id, Math.min(e1[0], e2[0]), r0.y, Math.max(60, Math.abs(e2[0] - e1[0])));
-          else if (BX.isPaper && BX.isPaper(id)) BX.place(id, r0.x, Math.min(e1[1], e2[1]), null, Math.max(60, Math.abs(e2[1] - e1[1]))); // (3.60, #230, #233) paper gets taller or shorter
+          else if (BX.isPaper && BX.isPaper(id)) BX.place(id, r0.x, Math.min(e1[1], e2[1]), null, Math.max(60, Math.abs(e2[1] - e1[1]))), paperHand(id); // (3.60, #230, #233) paper gets taller or shorter
           else { var cy1 = map([0, r0.y + r0.h / 2])[1]; BX.place(id, r0.x, cy1 - r0.h / 2); }
         }
-        else { var q = map([r0.x, r0.y]); BX.place(id, q[0], q[1], d.kind === 'scale' ? Math.max(60, r0.w * s) : null, d.kind === 'scale' && BX.isPaper && BX.isPaper(id) ? r0.h * s : null); }
+        else { var q = map([r0.x, r0.y]); BX.place(id, q[0], q[1], d.kind === 'scale' ? Math.max(60, r0.w * s) : null, d.kind === 'scale' && BX.isPaper && BX.isPaper(id) ? r0.h * s : null); if (d.kind === 'scale' && Math.abs(r0.h * (s - 1)) > 1 && BX.isPaper && BX.isPaper(id)) paperHand(id); }
       });
       if (H) sel.ang = null;
       else if (d.kind === 'rotate' && !mvNoTurn()) sel.ang = wrapA(d.a0 + ang);
