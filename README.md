@@ -94,8 +94,8 @@ It asks Google only for the files it makes (`drive.file`), never the rest of Dri
   - ••• has Edit on canvas, Change to, Select several (then drag, Put under, Relate or Delete them together, one Undo), Put it under,
     Relate to, Don't show it here, Move up and down, Delete. Swipe sideways or use the arrow keys to go up and down a level. A drawing
     tool opens the card on the page with that tool; the Nest button brings you back. It shows cards (three columns on a tablet) or,
-    since 3.89, Lineage (below); an older look, Slide, is hidden since 3.87.2 (#303). A note left in Nest opens in it on that device. A tap on empty space takes
-    nothing in hand (#302), and the card typed in scrolls to stay above the keyboard and the formatting bar (#304).
+    since 3.89, Lineage (below); an older look, Slide, is hidden since 3.87.2 (#303). A note left in Nest opens in it on that device. A tap on empty space, also
+    above the bar (3.93.1), takes nothing in hand (#302), and the card typed in scrolls to stay above the keyboard and the formatting bar (#304).
   - (3.89, #303) **Lineage**, the second look (the Nest button, or Settings › Look; kept on the device in `PREF.lineage`: `look`, `cols`,
     `follow`): one column for each level, every card of the level in it, grouped under its parent's name. The card in hand, its parents and
     the first card under it stand on one line; other branches are faint. Phone: one wide column with the next at the edge, or two at

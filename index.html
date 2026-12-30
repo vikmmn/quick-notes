@@ -892,6 +892,7 @@ try { (function () { var p = JSON.parse(localStorage.getItem('qn-pen') || '{}'),
   body.lin-on #viewMenu :is([data-v=fit], [data-v=area], [data-v=straighten], [data-v=rot], [data-v=page], [data-v=lock], hr) { display: none; }
   .lin { position: absolute; z-index: 8; left: 0; right: 0; bottom: 0; background: var(--paper); color: var(--ink); font: 16px/1.42 var(--font); user-select: none; -webkit-user-select: none; -webkit-touch-callout: none; }
   .lin button { font: inherit; color: inherit; }
+  .lin-sky { position: absolute; left: 0; right: 0; bottom: 100%; height: var(--lin-top, 0px); } /* (3.93.1) the space above Nest's bar: a tap there is a tap beside the cards, not one on the hidden page */
   .lin-body { position: absolute; inset: 0; display: flex; gap: 0; justify-content: center; }
   .lin-col { position: relative; flex: 1 1 0; min-width: 0; overflow-y: auto; overflow-x: hidden; overscroll-behavior: contain; padding: 14px 18px calc(150px / var(--lz, 1)); touch-action: pan-y; scrollbar-width: none; }
   .lin-col::-webkit-scrollbar { display: none; }
