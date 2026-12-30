@@ -1706,6 +1706,9 @@
     }
   });
   // (3.93.2, #312) × closes the note: it leaves the open notes too (Back keeps it there), and you are at the list. Undo opens it again.
+  // (3.94.1, #335) how folder tiles show their names; 'old' is the look up to 3.94.0
+  function folderLook() { var v = PREF.folderLook || 'top', c = document.body.classList; ['top', 'two', 'fit'].forEach(function (k) { c.toggle('fl-' + k, v === k); }); }
+  folderLook();
   function xPlace() { document.body.classList.toggle('x-right', PREF.noteX === 'right'); }
   xPlace();
   function xNote() {
@@ -7415,8 +7418,11 @@
         .map(function (o) { return opt('pal', o[0], o[1], (PREF.palLay || 'shelves') === o[0], o[2]); }).join('') + '</div>' +
       '<p style="margin-top:10px !important">Open notes (at the top of a note)</p><div class="pick" style="margin:0">' +
         opt('tablay', 'list', 'List', tabLay() === 'list', 'the number after the back arrow opens it; look, pin, close, reopen') + opt('tablay', 'strip', 'Strip of tabs', tabLay() === 'strip', 'a small pill; its number shows the tabs, \u2303 hides them') + '</div>' + // (3.81, #292)
+      '<p style="margin-top:10px !important">Folder names (the tiles above your notes)</p><div class="pick" style="margin:0">' +
+        [['top', 'Icon on top', 'the whole name under the icon'], ['two', 'Two across', 'wider tiles'], ['fit', 'As wide as the name', 'each tile fits its own name'], ['old', 'As before', 'long names are cut']]
+          .map(function (o) { return opt('folders', o[0], o[1], (PREF.folderLook || 'top') === o[0], o[2]); }).join('') + '</div>' + // (3.94.1, #335)
       '<p style="margin-top:10px !important">The \u00d7 that closes a note (Back keeps it among the open notes)</p><div class="pick" style="margin:0">' +
-        opt('notex', 'left', 'Beside Back', PREF.noteX !== 'right') + opt('notex', 'right', 'At the far right', PREF.noteX === 'right') + '</div>' + // (3.93.2, #312)
+        opt('notex', 'left', 'After the open notes button', PREF.noteX !== 'right') + opt('notex', 'right', 'At the far right', PREF.noteX === 'right') + '</div>' + // (3.93.2, #312)
       (function (L) { // (3.84) Lineage
         return '<p style="margin-top:10px !important">Nest: how it looks</p><div class="pick" style="margin:0">' + opt('linlook', 'cards', 'Cards', L.look !== 'line', 'the cards of one level; on a tablet three columns') + opt('linlook', 'line', 'Lineage', L.look === 'line', 'a column for each level; tap a card and what is under it comes beside it') + '</div>' + // (3.89, #303)
           (L.look === 'line' ? '<p style="margin-top:10px !important">Nest, Lineage: columns on the phone</p><div class="pick" style="margin:0">' + opt('lincols', '1', 'One wide', L.cols === '1', 'the next one shows at the edge; swipe sideways') + opt('lincols', '2', 'Two at once', L.cols !== '1', 'a card and what is under it') + '</div>' +
@@ -7538,6 +7544,7 @@
       if (act === 'skin' || act === 'shade' || act === 'motion') { PREF[act] = b.dataset.v; savePref(); applyLook(); settingsSheet(); return; }
       if (act === 'rings') { PREF.rings = b.dataset.v; savePref(); settingsSheet(); return; }
       if (act === 'osmenu') { PREF.osMenu = b.dataset.v; savePref(); settingsSheet(); return; } // (3.76, item 8)
+      if (act === 'folders') { PREF.folderLook = b.dataset.v; savePref(); folderLook(); var sf = $('sheet'), yf = sf ? sf.scrollTop : 0; settingsSheet(); sf = $('sheet'); if (sf) sf.scrollTop = yf; return; } // (3.94.1, #335)
       if (act === 'notex') { PREF.noteX = b.dataset.v; savePref(); xPlace(); renderTabs(); settingsSheet(); return; } // (3.93.2, #312)
       if (act === 'tablay') { PREF.tabLay = b.dataset.v; savePref(); renderTabs(); if (S.canvas && S.canvas.relayout) S.canvas.relayout(); settingsSheet(); return; } // (3.81, #292)
       if (act === 'linlook' || act === 'lincols' || act === 'linfollow' || act === 'linnav' || act === 'linset' || act === 'linlines' || act === 'linask' || act === 'linhow') { PREF.lineage = PREF.lineage || {}; if (act === 'linlines' && b.dataset.v === '0' && PREF.lineage.lines) PREF.lineage.lines0 = PREF.lineage.lines; PREF.lineage[act.slice(3)] = act === 'linlines' ? +b.dataset.v : b.dataset.v; savePref(); if (S.canvas && S.canvas.linRedraw) S.canvas.linRedraw(); settingsSheet(); return; } // (3.84)
@@ -7787,6 +7794,8 @@
   var A = 'var(--accent)', Y = '#f2c94c', INKC = 'var(--ink)', MUT = 'var(--muted)', SOFT = 'var(--accent-soft)', SURF = 'var(--surface)', RULE = 'var(--rule)';
   function art(inner) { return '<svg viewBox="0 0 240 140" class="wn-art" aria-hidden="true">' + inner + '</svg>'; }
   var SLIDES = [
+    { t: 'Folder names in full', d: 'Folder tiles now show the whole name, under the icon. Settings \u203a Look \u203a Folder names also has Two across, As wide as the name, and As before. Settings stands in its own shaded band at the foot of the side menu. The \u00d7 that closes a note now comes after the open notes button.',
+      a: art('<rect x="24" y="30" width="58" height="72" rx="9" fill="' + SURF + '" stroke="' + RULE + '"/><rect x="91" y="30" width="58" height="72" rx="9" fill="' + SURF + '" stroke="' + RULE + '"/><rect x="158" y="30" width="58" height="72" rx="9" fill="' + SURF + '" stroke="' + RULE + '"/><path d="M34 42h7l3 3h10v11H34zM101 42h7l3 3h10v11h-20zM168 42h7l3 3h10v11h-20z" fill="none" stroke="' + A + '" stroke-width="2.5" stroke-linejoin="round"/><path d="M34 72h38M34 86h26M101 72h38M101 86h32M168 72h38M168 86h20" stroke="' + INKC + '" stroke-width="4" stroke-linecap="round"/>') },
     { t: 'Moving and turning, with numbers', d: 'With Select, the box now turns along with the thing, and it is still turned when you pick it again later. While you turn, the degrees show; while you move, how far it is from the edges of its artboard. Things are held for a moment at edges, middles and straight angles; pull on and they let go. Select, shelf 3 (Move and turn) sets how strongly, and what shows where.',
       a: art('<rect x="24" y="12" width="192" height="116" rx="6" fill="' + SURF + '" stroke="' + RULE + '"/><g transform="rotate(27 112 76)"><rect x="80" y="52" width="64" height="48" rx="4" fill="' + Y + '"/><rect x="74" y="46" width="76" height="60" rx="5" fill="none" stroke="' + A + '" stroke-width="2.5" stroke-dasharray="6 4"/><path d="M112 46V34" stroke="' + A + '" stroke-width="2.5"/><circle cx="112" cy="28" r="6" fill="' + SURF + '" stroke="' + A + '" stroke-width="3"/></g><rect x="150" y="20" width="44" height="22" rx="11" fill="' + INKC + '"/><text x="172" y="36" text-anchor="middle" font-size="14" font-weight="700" fill="' + SURF + '">27°</text><path d="M24 76h42M24 70v12M66 70v12" stroke="' + INKC + '" stroke-width="2.5"/>') },
     { t: 'Close a note with \u00d7, and a safer Delete', d: 'The \u00d7 beside Back closes the note and takes it off your open notes; Back keeps it there, as before. Settings \u203a Look puts the \u00d7 at the far right. A picked text or paper shows a curve at its corner: drag it to resize. Delete no longer stands open: it is the last thing in the new \u2022\u2022\u2022 list, with Duplicate, Lock and Bring to the front. And colours for cards and words have a Default to go back to.',
