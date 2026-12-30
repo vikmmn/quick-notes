@@ -1537,7 +1537,7 @@
   // clear of the tool rail and the workspace row (beside them if it fits, else under them).
   function placeMini() {
     var bar = $('tabBar'); if (!bar || !bar.classList.contains('mini') || bar.classList.contains('hidden')) return;
-    var bt = document.querySelector('#topChrome .bar'), ic = bt && [].slice.call(bt.children).filter(function (e) { return !e.classList.contains('spacer') && e.id !== 'backBtn' && e.offsetWidth; })[0];
+    var bt = document.querySelector('#topChrome .bar'), ic = bt && [].slice.call(bt.children).filter(function (e) { return !e.classList.contains('spacer') && e.id !== 'backBtn' && !e.classList.contains('xl') && e.offsetWidth; })[0];
     if (innerWidth >= 700 && ic) { bar.style.top = ''; bar.style.right = Math.max(8, innerWidth - ic.getBoundingClientRect().left + 6) + 'px'; return; }
     var obs = ['#tools .tl-wstop', '#tools .tool-row'].map(function (q) { return document.querySelector(q); }).filter(function (e) { return e && e.offsetWidth && !e.closest('.hidden'); }).map(function (e) { return e.getBoundingClientRect(); });
     var w = bar.offsetWidth, h = bar.offsetHeight, ct = $('topChrome').getBoundingClientRect().top, t0 = ct + 54, W = innerWidth, beside = [];
@@ -1705,6 +1705,22 @@
       try { history.pushState(navState(), ''); } catch (x) {}
     }
   });
+  // (3.93.2, #312) × closes the note: it leaves the open notes too (Back keeps it there), and you are at the list. Undo opens it again.
+  function xPlace() { document.body.classList.toggle('x-right', PREF.noteX === 'right'); }
+  xPlace();
+  function xNote() {
+    var n = S.cur; if (!n || S.view !== 'note') return;
+    var id = n.id, i = TABS.ids.indexOf(id), nm = tabName(n);
+    if (S.canvas) S.canvas.viewOps.mapFull(false);
+    if (i >= 0) { tabClosed([id]); TABS.ids.splice(i, 1); }
+    TABS.cur = null; $('backBtn').onclick();
+    if (i < 0) return;
+    toast('Closed \u201c' + nm + '\u201d', 'Undo', function () {
+      var m = noteById(id); if (!m) return; if (TABS.ids.indexOf(id) < 0) TABS.ids.splice(Math.min(i, TABS.ids.length), 0, id);
+      TABS.closed = TABS.closed.filter(function (c) { return !(c.length === 1 && c[0] === id); }); openNote(m);
+    }, 6000);
+  }
+  document.querySelectorAll('[data-xnote]').forEach(function (b) { b.onclick = xNote; });
   $('backBtn').onclick = function () {
     if (history.state && history.state.v === 'note') history.back();
     else { closeNote(); showList(); }
@@ -2078,7 +2094,7 @@
     var h = '<div class="olabel">Paper</div>' + G('<span class="olab2">Add</span>' + PAPERS.map(function (p) { return '<button type="button" class="ochip" data-pnew="' + p[0] + '">' + p[1] + '</button>'; }).join(''));
     if (cur) h += G('<span class="olab2">This one</span><button type="button" class="ochip" data-pset="" aria-pressed="' + !cur.st + '">Plain</button>' + PAPERS.map(function (p) { return '<button type="button" class="ochip" data-pset="' + p[0] + '" aria-pressed="' + (cur.st === p[0]) + '">' + p[1] + '</button>'; }).join(''));
     var col = cur && cur.st === 'sticky' ? (cur.sc || STICKY_C[0]) : (PREF.stickyC || STICKY_C[0]);
-    h += G('<span class="olab2">Sticky</span>' + cardPal().c.concat(cardMine()).filter(function (c, i, a) { return a.indexOf(c) === i; }).map(function (c) { return '<button type="button" class="ochip sw-paper" data-pcol="' + c + '"' + (cardMine().indexOf(c) >= 0 ? ' data-myc="' + c + '"' : '') + ' aria-pressed="' + (col === c) + '" aria-label="Sticky colour" style="--pc:' + c + ';background:' + c + ';width:30px;min-width:30px;padding:0"></button>'; }).join('') +
+    h += G('<span class="olab2">Sticky</span>' + [STICKY_C[0]].concat(cardPal().c, cardMine()).filter(function (c, i, a) { return a.indexOf(c) === i; }).map(function (c) { return '<button type="button" class="ochip sw-paper" data-pcol="' + c + '"' + (cardMine().indexOf(c) >= 0 ? ' data-myc="' + c + '"' : '') + ' aria-pressed="' + (col === c) + '" aria-label="' + (c === STICKY_C[0] ? 'Default colour" title="Default colour' : 'Sticky colour') + '" style="--pc:' + c + ';background:' + c + ';width:30px;min-width:30px;padding:0"></button>'; }).join('') +
       '<button type="button" class="ochip" data-pcadd aria-label="Add to My colours" title="Add to My colours">+</button><button type="button" class="ochip" data-pcpal aria-label="Palette: ' + esc(cardPal().name) + '" title="Palette: ' + esc(cardPal().name) + '">' + esc(cardPal().name) + ' \u25be</button>');
     return h;
   }
@@ -3327,7 +3343,7 @@
     }
     if (k.charAt(0) === '@') { if (k !== '@eng' && k !== '@teng') { el.className = 'shc'; var c = el.dataset.cur || (k === '@ab' ? 'conic-gradient(red,yellow,lime,cyan,blue,magenta,red)' : ''); el.innerHTML = '<i class="shd' + (/^@v\.(c|sg)/.test(k) || (k === '@p.c' && SH.map['@p.f'] && SH.map['@p.f'].dataset.shcol) ? ' ring' : '') + (c ? '' : ' none') + '" style="--c:' + (c === 'ink' ? 'var(--ink)' : esc(c || 'transparent')) + '"></i>'; } return el; }
     var n = shNm(el, it.g), dim = el.classList.contains('dim') || el.getAttribute('aria-disabled') === 'true';
-    if (k.indexOf('pcol:') === 0) { el.className = 'shc'; el.removeAttribute('style'); el.innerHTML = '<i class="shd" style="--c:' + esc(el.dataset.pcol) + '"></i>'; el.setAttribute('aria-label', 'Sticky colour'); return el; }
+    if (k.indexOf('pcol:') === 0) { el.className = 'shc'; el.removeAttribute('style'); var df = el.dataset.pcol === STICKY_C[0]; el.innerHTML = '<i class="shd" style="--c:' + esc(el.dataset.pcol) + '"></i>' + (df ? '<small class="shdf">Default</small>' : ''); el.classList.toggle('df', df); el.setAttribute('aria-label', df ? 'Default colour' : 'Sticky colour'); return el; } // (3.93.2, #325)
     el.setAttribute('aria-label', n); el.removeAttribute('style');
     if (k.indexOf('rp:') === 0) el.className = 'shw rpen' + (el.classList.contains('chg') ? ' chg' : ''); // (3.83) a ready pen: its stroke, and its name where there is room
     else if (k === 'rpsave') { el.className = 'shw rpen'; el.innerHTML = '<svg viewBox="0 0 24 24" width="24" height="24" aria-hidden="true"><path d="M12 6v12M6 12h12" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/></svg><span>Save this pen</span>'; el.setAttribute('aria-label', 'Save this pen'); }
@@ -4036,6 +4052,7 @@
     // hue bar, or sliders, as small tabs; the colour and its hex code under them; the palette and Recent below.
     var view = CPV[P.view] ? P.view : 'wheel', hx = cpHex(cpCur());
     var h = (hl ? HL_C.map(function (c) { return sw(c, 'data-qc'); }).join('') + '<button type="button" class="tl-sw2 tl-hlnone" data-hlnone aria-label="No highlight" title="No highlight"></button><span class="tl-hlgap"></span>' : '') +
+      (S.cpT && /^(words|cr:ink)$/.test(S.cpT.k) ? '<button type="button" class="tl-more tl-dfc" data-qc="ink" aria-pressed="' + (!cur || cur === 'ink') + '"><i></i>Default</button>' : '') + // (3.93.2, #325)
       '<div class="tl-cptabs" role="tablist">' + Object.keys(CPV).map(function (k) { return '<button type="button" role="tab" data-cpv="' + k + '" aria-selected="' + (k === view) + '">' + CPV[k] + '</button>'; }).join('') +
       (window.EyeDropper ? '<button type="button" class="tl-eye" data-eye aria-label="Pick a colour from the screen (eyedropper)" title="Pick a colour from the screen">' + icon('pipette') + '</button>' : '') + '</div>' +
       '<div class="tl-cp" data-cp="' + view + '">' + (view === 'sliders' ? cpSliders() : '<canvas class="tl-cpc" width="' + (view === 'wheel' ? 156 : 188) + '" height="' + (view === 'wheel' ? 156 : 128) + '"></canvas>' + (view === 'box' ? '<canvas class="tl-cph" width="188" height="16"></canvas>' : '')) + '</div>' +
@@ -7375,6 +7392,8 @@
         .map(function (o) { return opt('pal', o[0], o[1], (PREF.palLay || 'shelves') === o[0], o[2]); }).join('') + '</div>' +
       '<p style="margin-top:10px !important">Open notes (at the top of a note)</p><div class="pick" style="margin:0">' +
         opt('tablay', 'list', 'List', tabLay() === 'list', 'the number after the back arrow opens it; look, pin, close, reopen') + opt('tablay', 'strip', 'Strip of tabs', tabLay() === 'strip', 'a small pill; its number shows the tabs, \u2303 hides them') + '</div>' + // (3.81, #292)
+      '<p style="margin-top:10px !important">The \u00d7 that closes a note (Back keeps it among the open notes)</p><div class="pick" style="margin:0">' +
+        opt('notex', 'left', 'Beside Back', PREF.noteX !== 'right') + opt('notex', 'right', 'At the far right', PREF.noteX === 'right') + '</div>' + // (3.93.2, #312)
       (function (L) { // (3.84) Lineage
         return '<p style="margin-top:10px !important">Nest: how it looks</p><div class="pick" style="margin:0">' + opt('linlook', 'cards', 'Cards', L.look !== 'line', 'the cards of one level; on a tablet three columns') + opt('linlook', 'line', 'Lineage', L.look === 'line', 'a column for each level; tap a card and what is under it comes beside it') + '</div>' + // (3.89, #303)
           (L.look === 'line' ? '<p style="margin-top:10px !important">Nest, Lineage: columns on the phone</p><div class="pick" style="margin:0">' + opt('lincols', '1', 'One wide', L.cols === '1', 'the next one shows at the edge; swipe sideways') + opt('lincols', '2', 'Two at once', L.cols !== '1', 'a card and what is under it') + '</div>' +
@@ -7496,6 +7515,7 @@
       if (act === 'skin' || act === 'shade' || act === 'motion') { PREF[act] = b.dataset.v; savePref(); applyLook(); settingsSheet(); return; }
       if (act === 'rings') { PREF.rings = b.dataset.v; savePref(); settingsSheet(); return; }
       if (act === 'osmenu') { PREF.osMenu = b.dataset.v; savePref(); settingsSheet(); return; } // (3.76, item 8)
+      if (act === 'notex') { PREF.noteX = b.dataset.v; savePref(); xPlace(); renderTabs(); settingsSheet(); return; } // (3.93.2, #312)
       if (act === 'tablay') { PREF.tabLay = b.dataset.v; savePref(); renderTabs(); if (S.canvas && S.canvas.relayout) S.canvas.relayout(); settingsSheet(); return; } // (3.81, #292)
       if (act === 'linlook' || act === 'lincols' || act === 'linfollow' || act === 'linnav' || act === 'linset' || act === 'linlines' || act === 'linask' || act === 'linhow') { PREF.lineage = PREF.lineage || {}; if (act === 'linlines' && b.dataset.v === '0' && PREF.lineage.lines) PREF.lineage.lines0 = PREF.lineage.lines; PREF.lineage[act.slice(3)] = act === 'linlines' ? +b.dataset.v : b.dataset.v; savePref(); if (S.canvas && S.canvas.linRedraw) S.canvas.linRedraw(); settingsSheet(); return; } // (3.84)
       if (act === 'fs') { PREF.fs = b.dataset.v; savePref(); fsApply(); settingsSheet(); return; } // (3.76, item 9)
@@ -7594,19 +7614,20 @@
   }
   function crC(t, attr, on, ic) { return '<button type="button" class="cr-c" ' + attr + (on == null ? '' : ' aria-pressed="' + !!on + '"') + '>' + (ic ? crSvg(ic) : '') + (t ? '<span>' + t + '</span>' : '') + '</button>'; }
   function crDot(c, attr, on, nm) { return '<button type="button" class="cr-d" ' + attr + ' aria-pressed="' + !!on + '" aria-label="' + nm + '" style="background:' + c + '"></button>'; }
+  function crDef(c, attr, on) { return crC('<i class="cr-df" style="background:' + c + '"></i>Default', attr + ' aria-label="Default colour"', !!on); } // (3.93.2, #325)
   function crAny(what, cur) { return '<button type="button" class="cr-d any" data-cany="' + what + '" aria-pressed="' + !!cur + '" aria-label="Any colour (opens Colours)" style="background:' + (cur || 'conic-gradient(red,yellow,lime,cyan,blue,magenta,red)') + '"></button>'; }
   function crSl(k, min, max, v, nm) { return '<input type="range" data-csl="' + k + '" min="' + min + '" max="' + max + '" step="1" value="' + Math.round(v) + '" aria-label="' + nm + '">'; }
   function crNum(k, v, nm) { return '<label class="cr-n">' + nm + '<input type="number" inputmode="numeric" data-cn="' + k + '" min="20" step="1" value="' + Math.round(v) + '"></label>'; }
   function crPart(k, q) { // [name of the line, its buttons]; several lines for some
     var m, c, B, any, on;
     if (k === 'col') { // (3.92, #306) the six or another palette, any colour, and My colours
-      var cp = cardPal(), my = cardMine(), dot = function (x, a) { return crDot(x, 'data-cs="sc" data-v="' + (x === q.base ? '' : x) + '"' + (a || ''), on === x, 'Colour ' + x); }; on = (q.sc || q.base).toLowerCase(); c = cp.id === 'paper' && q.st === 'sticky' ? cp.c : [q.base].concat(cp.c.filter(function (x) { return x !== q.base; }));
+      var cp = cardPal(), my = cardMine(), dot = function (x, a) { return x === q.base && !a ? crDef(x, 'data-cs="sc" data-v=""', on === x) : crDot(x, 'data-cs="sc" data-v="' + (x === q.base ? '' : x) + '"' + (a || ''), on === x, 'Colour ' + x); }; on = (q.sc || q.base).toLowerCase(); c = cp.id === 'paper' && q.st === 'sticky' ? cp.c : [q.base].concat(cp.c.filter(function (x) { return x !== q.base; }));
       return [['Colour', '<div class="cr-full"><button type="button" class="cr-c pal" data-cpal aria-haspopup="menu" aria-label="Palette: ' + esc(cp.name) + '"><span>' + esc(cp.name) + '</span> \u25be</button></div>' + c.map(function (x) { return dot(x); }).join('') + (cp.own ? '<button type="button" class="cr-d new" data-cadd="pal" aria-label="Add a colour to ' + esc(cp.name) + '">+</button>' : '') + crAny('sc', c.concat(my).indexOf(on) < 0 && on) +
         '<div class="cr-sub">My colours</div>' + my.map(function (x) { return dot(x, ' data-myc="' + x + '"'); }).join('') + '<button type="button" class="cr-d new" data-cadd="my" aria-label="Add to My colours">+</button>']];
     }
     if (k === 'bg') { B = ['#ffffff', '#fdf1dc', '#17324d']; c = q.ab.bg; any = c && (typeof c !== 'string' || B.indexOf(c) < 0); return [['Background', crC('None', 'data-cs="bg" data-v=""', !c) + B.map(function (x) { return crDot(x, 'data-cs="bg" data-v="' + x + '"', c === x, 'Background ' + x); }).join('') + crAny('bg', any && esc(typeof c === 'string' ? c : window.QNInk.grCss(c)))]]; }
     if (k === 'let' || k === 'ink') m = crMarks(q.ed);
-    if (k === 'ink') { c = SWATCH.slice(0, 6); return [['Words', c.map(function (x) { return crDot(x === 'ink' ? 'var(--ink)' : x, 'data-ct="c" data-v="' + (x === 'ink' ? '' : x) + '"', x === 'ink' ? !m.c : m.c === x, x === 'ink' ? 'The usual colour' : 'Colour ' + x); }).join('') + crAny('ink', m.c && c.indexOf(m.c) < 0 && m.c)]]; }
+    if (k === 'ink') { c = SWATCH.slice(0, 6); return [['Words', c.map(function (x) { return x === 'ink' ? crDef('var(--ink)', 'data-ct="c" data-v=""', !m.c) : crDot(x, 'data-ct="c" data-v="' + x + '"', m.c === x, 'Colour ' + x); }).join('') + crAny('ink', m.c && c.indexOf(m.c) < 0 && m.c)]]; }
     if (k === 'let') return [['Letters', crC('A\u2212', 'data-ct="fs" data-v="-1" aria-label="Smaller"') + '<b class="cr-v">' + m.fs + '</b>' + crC('A+', 'data-ct="fs" data-v="1" aria-label="Bigger"') + crC('<b>B</b>', 'data-ct="bold" aria-label="Bold"', m.bold) + crC('<i style="font-family:Georgia,serif">I</i>', 'data-ct="italic" aria-label="Italic"', m.italic) + crC('<u>U</u>', 'data-ct="underline" aria-label="Underline"', m.underline) +
       crC('<span style="font-family:' + esc(m.ff || 'var(--font)') + '">' + esc((allFonts().filter(function (x) { return x[0] === m.ff; })[0] || ['', 'Font'])[1].replace(' (standard)', '')) + '</span> \u25be', 'data-ct="ff" aria-label="Font"')]];
     if (k === 'al') { m = crMarks(q.ed); return [['Align', [['left', 'Left', 'M4 6h16M4 10.5h10M4 15h16M4 19.5h10'], ['center', 'Centre', 'M4 6h16M7 10.5h10M4 15h16M7 19.5h10'], ['right', 'Right', 'M4 6h16M10 10.5h10M4 15h16M10 19.5h10'], ['justify', 'Both sides', 'M4 6h16M4 10.5h16M4 15h16M4 19.5h16']].map(function (x) { return crC('<svg viewBox="0 0 24 24" aria-hidden="true"><path d="' + x[2] + '"/></svg>', 'data-ct="al" data-v="' + x[0] + '" aria-label="' + x[1] + '" title="' + x[1] + '"', m.al === x[0]); }).join('')]]; } // (3.92)
@@ -7743,6 +7764,8 @@
   var A = 'var(--accent)', Y = '#f2c94c', INKC = 'var(--ink)', MUT = 'var(--muted)', SOFT = 'var(--accent-soft)', SURF = 'var(--surface)', RULE = 'var(--rule)';
   function art(inner) { return '<svg viewBox="0 0 240 140" class="wn-art" aria-hidden="true">' + inner + '</svg>'; }
   var SLIDES = [
+    { t: 'Close a note with \u00d7, and a safer Delete', d: 'The \u00d7 beside Back closes the note and takes it off your open notes; Back keeps it there, as before. Settings \u203a Look puts the \u00d7 at the far right. A picked text or paper shows a curve at its corner: drag it to resize. Delete no longer stands open: it is the last thing in the new \u2022\u2022\u2022 list, with Duplicate, Lock and Bring to the front. And colours for cards and words have a Default to go back to.',
+      a: art('<path d="M22 24l16 16M38 24L22 40" stroke="' + A + '" stroke-width="4" stroke-linecap="round"/><rect x="64" y="34" width="104" height="80" rx="4" fill="' + Y + '"/><path d="M78 54h70M78 68h52" stroke="' + INKC + '" stroke-width="4" stroke-linecap="round"/><path d="M174 98v10a12 12 0 0 1-12 12h-10" fill="none" stroke="' + A + '" stroke-width="4" stroke-linecap="round"/><rect x="180" y="20" width="44" height="26" rx="9" fill="' + SURF + '" stroke="' + MUT + '" stroke-width="2"/><circle cx="193" cy="33" r="3" fill="' + INKC + '"/><circle cx="202" cy="33" r="3" fill="' + INKC + '"/><circle cx="211" cy="33" r="3" fill="' + INKC + '"/>') },
     { t: 'Nest: pinch, four small +, long cards kept short', d: 'Pinch with two fingers and everything in Nest gets smaller or larger; smaller, more columns fit. Every card has a small + on each side: left adds a parent in between, right a card under it. Long cards show 8 lines: a tap opens one and it stays open, Show less closes it, a double tap on empty space closes all. The Nest button sets how many lines, or Whole. Hold a card and pull it into another column to put it between two cards there.',
       a: art('<rect x="70" y="26" width="100" height="84" rx="9" fill="' + SURF + '" stroke="' + A + '" stroke-width="3"/><path d="M84 44h72M84 56h64" stroke="' + INKC + '" stroke-width="4" stroke-linecap="round"/><path d="M84 68h70" stroke="' + MUT + '" stroke-width="4" stroke-linecap="round" opacity=".5"/><path d="M84 80h54" stroke="' + MUT + '" stroke-width="4" stroke-linecap="round" opacity=".2"/><path d="M84 95l5 5 5-5" fill="none" stroke="' + A + '" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"/><path d="M100 98h24" stroke="' + A + '" stroke-width="4" stroke-linecap="round"/><rect x="6" y="46" width="42" height="40" rx="7" fill="' + SOFT + '" stroke="' + MUT + '" stroke-width="2"/><rect x="192" y="30" width="42" height="32" rx="7" fill="' + Y + '"/><rect x="192" y="74" width="42" height="32" rx="7" fill="#cfe8b5"/>' + [[70, 68], [170, 68], [120, 26], [120, 110]].map(function (q) { return '<circle cx="' + q[0] + '" cy="' + q[1] + '" r="9" fill="' + SURF + '" stroke="' + A + '" stroke-width="2"/><path d="M' + (q[0] - 4) + ' ' + q[1] + 'h8M' + q[0] + ' ' + (q[1] - 4) + 'v8" stroke="' + A + '" stroke-width="2.4" stroke-linecap="round"/>'; }).join('')) },
     { t: 'Highlight in any colour', d: 'Highlight now opens the Colours card: the four highlighters first, then any colour from the wheel, your palettes, and My colours, the same ones as for cards and paper. It works in the formatting bar, the Text card and on words picked with the lasso. In the Lineage look, a swipe past the first or last column now does nothing.',

@@ -447,6 +447,11 @@ It asks Google only for the files it makes (`drive.file`), never the rest of Dri
   at the width it has now. Pen lines keep exact widths per point (the line looks the same when Width first takes it over;
   a line rubbed past the widest number gets a bigger size); vector paths keep them in Width along, which may now hold up
   to 64 values along the path (start, middle, end = 3). Curves with the pen look are left alone, with a message.
+- (3.93.2, #312) **× closes the note** and takes it off the open notes; you are at the list, with Undo. Back leaves the note open. Settings › Look ›
+  The × that closes a note: Beside Back (first) or At the far right (`PREF.noteX`, on this device).
+- (3.93.2, #319, #320) **What is picked** (text or paper, on the page) shows a curve at its bottom right corner: drag it to resize (text: its width).
+  The ••• above its right corner has Duplicate, Lock, Bring to the front and, last, Delete this sticky / card / text. Both keep their size at any zoom.
+- (3.93.2, #325) **Default** goes back to the usual colour: of paper and words in a card's settings, of a sticky in the Paper tool, of words in the Colours card.
 - (3.81) **Open notes as a list** (#292 #293 #296): their number sits in the top row after the back arrow and a "|"; a tap
   opens the list: tap a name to go there, the eye shows the note under its name, the pin, and × closes it (the note stays).
   At the foot: Open a note, Close all (a message offers Undo), and Reopen (the last thing closed; again for the one before;

@@ -760,6 +760,7 @@ try { (function () { var p = JSON.parse(localStorage.getItem('qn-pen') || '{}'),
   #topChrome .tabbar.mini .tab-add::after { inset: -2px -2px; }
   @media (min-width: 700px) { #topChrome .tabbar.mini { top: 9px; } }
   /* (3.81, #292 #293 #296) the count after the back arrow, the list it opens, and the pinned notes' tabs */
+  body:not(.x-right) .xnote.xr, body.x-right .xnote.xl { display: none; } /* (3.93.2, #312) x that closes the note: beside Back, or at the far right */
   #tabCntW { display: flex; align-items: center; flex: none; }
   #tabCntW.hidden { display: none; }
   #tabCntW > i { width: 2px; height: 24px; border-radius: 1px; background: var(--muted); opacity: .55; margin: 0 5px 0 3px; }
@@ -792,7 +793,7 @@ try { (function () { var p = JSON.parse(localStorage.getItem('qn-pen') || '{}'),
   .tabbar.pins .tab svg { flex: none; width: 15px; height: 15px; color: var(--accent); }
   .tabbar.pins .tab { gap: 6px; min-height: 38px; padding: 4px 13px 4px 10px; position: relative; }
   .tabbar.pins .tab::after { content: ''; position: absolute; inset: -4px 0; }
-  @media (min-width: 700px) { #topChrome .tabbar.pins { left: 138px; max-width: calc(100% - 138px - 330px); } }
+  @media (min-width: 700px) { #topChrome .tabbar.pins { left: 182px; max-width: calc(100% - 182px - 330px); } body.x-right #topChrome .tabbar.pins { left: 138px; max-width: calc(100% - 138px - 374px); } }
   @media (max-width: 459px) { /* no room for the icon: the number in a little square, and no gaps between the buttons */
     #topChrome .bar { gap: 0; }
     #topChrome .bar > .icon { flex: 0 1 44px; min-width: 0; padding: 0; }
@@ -804,7 +805,7 @@ try { (function () { var p = JSON.parse(localStorage.getItem('qn-pen') || '{}'),
   /* (3.81, #290) View only: everything but the page and its way out is gone (hidden, not removed, so the page stays exactly where it is) */
   #canvasHost.view-only { cursor: grab; }
   #canvasHost.view-only * { pointer-events: none !important; }
-  body.view-only :is(#topChrome, #tools, .tlx, #menuFab, #viewCtl, #viewMenu, #tabList, #toolQuick, #penQuick, #fmtBar, #layersPanel, #histPanel, #noteMenu, #pop, #pickBar, #collectBar, #importBar, #conflict, .shelf, .shpop, .pal-pop, .tl-wheel, .tl-puck, .tl-corner, .tl-radial, .tl-wspop, .tl-colpop, .inkbar, .pkbar, .selbar, .linkbar, .wd-row, .wd-card, .qn-modebtn, .qn-scrollbtn, .qn-tidybtn, .td-card, .qn-linpill, .lin, .lin-menu, .qn-map, .ink-ui, .mirbar, .lookbar, .abcard, .qn-ruler, .glbar, .txt-menu, .inktip),
+  body.view-only :is(#topChrome, #tools, .tlx, #menuFab, #viewCtl, #viewMenu, #tabList, #toolQuick, #penQuick, #fmtBar, #layersPanel, #histPanel, #noteMenu, #pop, #pickBar, #collectBar, #importBar, #conflict, .shelf, .shpop, .pal-pop, .tl-wheel, .tl-puck, .tl-corner, .tl-radial, .tl-wspop, .tl-colpop, .inkbar, .pkbar, .selbar, .selmenu, .linkbar, .wd-row, .wd-card, .qn-modebtn, .qn-scrollbtn, .qn-tidybtn, .td-card, .qn-linpill, .lin, .lin-menu, .qn-map, .ink-ui, .mirbar, .lookbar, .abcard, .qn-ruler, .glbar, .txt-menu, .inktip),
   body.view-only :is(#topChrome, #tools, .tlx, #viewCtl, #fmtBar, #layersPanel, #histPanel, .shelf, .qn-map) * { visibility: hidden !important; pointer-events: none !important; }
   body.view-only #noteHead :is(input, button, a) { pointer-events: none; }
   /* (3.87.1, #298) in the app's own colours, in a top corner: the right one, or the left one after dragging it there */
@@ -1019,6 +1020,8 @@ try { (function () { var p = JSON.parse(localStorage.getItem('qn-pen') || '{}'),
   .slim .cr-l { flex-wrap: wrap; } .slim .cr-l > span { flex-basis: 100%; padding-top: 6px; } .slim .cr-pan { padding-left: 9px; padding-right: 9px; } .slim .cr-l > div { padding-top: 0; }
   .lin-set .cr-c { display: inline-flex; align-items: center; gap: 6px; min-height: 40px; min-width: 40px; justify-content: center; padding: 0 11px; border: 1px solid var(--rule); border-radius: 11px; background: transparent; white-space: nowrap; } .cr-c svg { width: 20px; height: 20px; } .lin-set .cr-c[aria-pressed=true] { border-color: var(--accent); } .lin-set .cr-c:disabled { opacity: .4; }
   .lin-set .cr-d { width: 34px; height: 34px; min-height: 0; padding: 0; border: 0; border-radius: 50%; box-shadow: inset 0 0 0 1px rgba(0,0,0,.18); margin: 3px 2px; position: relative; } .cr-d::after { content: ''; position: absolute; inset: -5px -3px; } .lin-set .cr-d[aria-pressed=true] { box-shadow: 0 0 0 2.5px var(--surface), 0 0 0 5px var(--accent); }
+  .cr-df { display: inline-block; vertical-align: -5px; margin-right: 7px; width: 20px; height: 20px; border-radius: 50%; box-shadow: inset 0 0 0 1px rgba(0,0,0,.2); } .tl-dfc { display: inline-flex; align-items: center; gap: 7px; } .tl-dfc i { width: 18px; height: 18px; border-radius: 50%; background: var(--ink); } .tl-dfc[aria-pressed=true] { color: var(--accent); }
+  .shc.df { flex-direction: column; } .shc .shdf { position: absolute; left: 0; right: 0; bottom: 1px; text-align: center; font: 700 9.5px/1 var(--font); color: var(--ink); pointer-events: none; } .shc.df .shd { transform: translateY(-5px) scale(.8); } /* (3.93.2, #325) */
   .cr-v { min-width: 24px; text-align: center; } .cr-l input[type=range] { flex: 1; min-width: 110px; height: 34px; margin: 0; accent-color: var(--accent); } .cr-n { display: inline-flex; align-items: center; gap: 7px; min-height: 40px; padding: 0 5px 0 11px; border: 1px solid var(--rule); border-radius: 11px; } .cr-n input { width: 58px; box-sizing: border-box; min-height: 0; height: 32px; padding: 0 4px; border: 0; border-radius: 7px; background: var(--field); color: var(--ink); font: 600 15px var(--font); text-align: center; appearance: textfield; -moz-appearance: textfield; } .cr-n input::-webkit-inner-spin-button { display: none; }
   .cr-play { margin-top: 7px; padding: 4px 8px; border-radius: 14px; background: var(--surface); border: 1px solid var(--rule); }
   .lin-crop { position: relative; margin: 10px auto; touch-action: none; user-select: none; -webkit-user-select: none; } .lin-crop .cs { position: absolute; inset: 0; overflow: hidden; } .lin-crop img { position: absolute; inset: 0; width: 100%; height: 100%; max-width: none; margin: 0; border-radius: 0; } .lin-crop .cd { position: absolute; box-shadow: 0 0 0 3000px rgba(0,0,0,.48); } .lin-crop .cf { position: absolute; border: 2px solid var(--lin-acc, #c4432b); cursor: move; }
@@ -1221,7 +1224,7 @@ try { (function () { var p = JSON.parse(localStorage.getItem('qn-pen') || '{}'),
   .abbar button, .linkbar button, .selbar button, .emb-bar a { position: relative; }
   .abbar button::after { content: ''; position: absolute; inset: -5px 0; }
   .linkbar button::after { content: ''; position: absolute; inset: -6px -2px; }
-  .selbar button::after { content: ''; position: absolute; inset: -10px 0 0; }
+  .selbar button::after { content: ''; position: absolute; inset: -4px 0 0; }
   .emb-bar a::after { content: ''; position: absolute; inset: -14px -6px; }
   .ab-label.held { background: var(--accent); color: var(--surface); border-color: var(--accent); cursor: grabbing; }
   .abbar { position: absolute; z-index: 7; display: flex; flex-wrap: wrap; gap: 6px; align-items: center; max-width: min(92vw, 520px); padding: 6px; background: var(--surface); border-radius: 14px; box-shadow: var(--shadow); }
@@ -1348,13 +1351,20 @@ try { (function () { var p = JSON.parse(localStorage.getItem('qn-pen') || '{}'),
   .box.focused .grip, .box.selected .grip { display: grid; }
   .box .resize { position: absolute; right: -10px; top: 0; bottom: 0; width: 18px; cursor: ew-resize; display: none; touch-action: none; }
   .box.selected .resize, .box.focused .resize { display: block; }
-  .box .resize::after { content: ""; position: absolute; left: 7px; top: 50%; width: 4px; height: 28px; margin-top: -14px; border-radius: 2px; background: var(--muted); opacity: .5; }
+  /* (3.93.2, #319, #320) The corner curve, as on the shelves: this can be resized. ::after is the mark, ::before its touch area; both keep their size on the screen (--sk, canvas.js markSize). */
+  .box .resize { z-index: 2; }
+  .box .resize::after, .box .resize::before { content: ""; position: absolute; right: 10px; bottom: 0; transform-origin: 100% 100%; transform: scale(var(--sk, 1)) translate(11px, 11px); }
+  .box .resize::after { width: 26px; height: 26px; background: var(--accent); pointer-events: none; -webkit-mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 26 26'%3E%3Cpath d='M24.3 5V12.3A12 12 0 0 1 12.3 24.3H5' fill='none' stroke='%23000' stroke-width='3.4' stroke-linecap='round'/%3E%3C/svg%3E") center / 100% 100%; mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 26 26'%3E%3Cpath d='M24.3 5V12.3A12 12 0 0 1 12.3 24.3H5' fill='none' stroke='%23000' stroke-width='3.4' stroke-linecap='round'/%3E%3C/svg%3E") center / 100% 100%; }
+  .box .resize::before { width: 44px; height: 44px; transform: scale(var(--sk, 1)) translate(28px, 28px); }
   .stage[data-tool=pen], .stage[data-tool=curve], .stage[data-tool=fill] { cursor: crosshair; }
   .stage[data-tool=erase], .stage[data-tool=nudge] { cursor: none; }
   .stage[data-tool=lasso], .stage[data-tool=guide] { cursor: default; }
   .sel { position: absolute; border: 1.5px dashed var(--accent); border-radius: 8px; pointer-events: none; }
-  .selbar { position: absolute; z-index: 100003; display: flex; gap: 6px; }
-  .selbar button { min-height: 34px; padding: 6px 12px; font-size: 14px; box-shadow: var(--shadow); }
+  .selbar { position: absolute; z-index: 7; } .selbar.hidden, body.lin-on :is(.selbar, .selmenu) { display: none; }
+  .selbar button { display: grid; place-items: center; width: 44px; height: 40px; min-height: 0; padding: 0; border-radius: 14px; color: var(--ink); box-shadow: var(--shadow); }
+  .selmenu { position: absolute; z-index: 8; display: flex; flex-direction: column; min-width: 180px; max-width: 260px; padding: 6px; background: var(--surface); border: 1px solid var(--rule); border-radius: 14px; box-shadow: var(--shadow); }
+  .selmenu button { min-height: 44px; padding: 8px 14px; border: 0; border-radius: 10px; background: transparent; text-align: left; font-size: 15px; font-weight: 500; color: var(--ink); }
+  .selmenu .danger { color: var(--bad); border-top: 1px solid var(--rule); border-radius: 0 0 10px 10px; } .selmenu .danger:first-child { border-top: 0; border-radius: 10px; }
 
   /* The rich text inside a box */
   .ed .ProseMirror { outline: none; font: var(--qn-fs, 17px)/var(--qn-lh, 1.55) var(--qn-font, var(--font)); letter-spacing: var(--qn-tk, normal); color: var(--ink); min-height: 28px; padding: 2px; word-wrap: break-word; white-space: pre-wrap; }
@@ -1635,6 +1645,7 @@ try { (function () { var p = JSON.parse(localStorage.getItem('qn-pen') || '{}'),
   <div id="topChrome">
   <header class="bar">
     <button id="backBtn" class="icon" type="button" aria-label="Back to notes"><svg class="i"><use href="#i-back"/></svg></button>
+    <button class="icon xnote xl" type="button" data-xnote aria-label="Close this note" title="Close this note (Back keeps it among the open notes)"><svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18"/></svg></button>
     <span id="tabCntW" class="hidden"><i aria-hidden="true"></i><button id="tabCnt" type="button" aria-haspopup="menu" aria-expanded="false"></button></span>
     <span class="spacer"></span>
     <span id="fbSlotNote" class="fbslot"></span>
@@ -1644,6 +1655,7 @@ try { (function () { var p = JSON.parse(localStorage.getItem('qn-pen') || '{}'),
     <button id="redoBtn" class="icon" type="button" aria-label="Redo" disabled><svg class="i"><use href="#i-redo"/></svg></button>
     <button id="histBtn" class="icon" type="button" aria-label="History: every step; tap one to go to it" title="History" aria-pressed="false"><svg class="i"><use href="#i-hist"/></svg></button>
     <button id="pinBtn" class="icon" type="button" aria-label="Pin note" aria-pressed="false"><svg class="i"><use href="#i-pin"/></svg></button>
+    <button class="icon xnote xr" type="button" data-xnote aria-label="Close this note" title="Close this note (Back keeps it among the open notes)"><svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18"/></svg></button>
   </header>
   <div id="tabBar" class="tabbar hidden" role="tablist" aria-label="Open notes"></div>
   </div>
