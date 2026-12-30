@@ -104,6 +104,11 @@ It asks Google only for the files it makes (`drive.file`), never the rest of Dri
     once; tablet: three columns (two when held upright). The other columns move on a tap only, or as you scroll.
     Typing, +, dragging (at the side of the screen the columns move along), Select several and Undo are those
     of Nest. Cards are built only when they come near the screen (`lg…` in canvas.js).
+  - (3.96, #327) **Middle**, the third look: the columns of Lineage, with one wide column in the middle and the levels before and after it small at the
+    edges. A card taken in hand comes to the middle, at the height where it was; a swipe sideways brings the next level and picks nothing. The Nest button ›
+    Widths, stop, faint: one slider for the main column, or Each level (how many before and after, up to 3, and the share of each).
+  - (3.96, #326, #329) In Lineage and Middle, at the same place: **Stop at the end** (off at first; fingers and pen, not a mouse wheel): scrolling stops at the last
+    card of a group, a second swipe or a pull goes on; **Faint** and **Set back** for cards of other branches. Kept on the device in `PREF.lineage`.
   - (3.93, #311) **Size.** Two fingers on the cards, Ctrl and the wheel, or the zoom button: everything in Nest gets smaller or larger, 30 to 200%
     (`PREF.lineage.z`); in Lineage more columns fit when it is smaller. The columns get the CSS `zoom` of that size (`LN.z`, `lnZoomTo`); while the fingers
     move, only the picture is scaled. The + and a card's settings keep about their size.
