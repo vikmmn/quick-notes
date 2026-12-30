@@ -380,7 +380,7 @@ It asks Google only for the files it makes (`drive.file`), never the rest of Dri
   checklists, quotes, alignment, links), saved as Markdown. Undo and redo for everything.
 - Smart search on the device: word forms, small typos, "exact phrases", ranked, with highlighted snippets.
 - Works offline: notes are saved on the device first and sent to Drive when there's internet and a sign-in.
-- Warns instead of overwriting when a note changed on another device.
+- A note changed on two devices is combined by itself, nothing asked and nothing lost (since 3.36); a table changed on both is combined row by row (3.92.1).
 - Images in notes (saved to Notes › Attachments), at the cursor, below, or side by side with text.
 - Labels work across folders: tap one to see every note with it, narrow by folder, rename it everywhere.
 - (3.62) Tool names on touch screens: tapping a tool shows its name beside it for about 1 s (Settings › Tool names; on by default
