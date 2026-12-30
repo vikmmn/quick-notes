@@ -187,6 +187,8 @@ try { (function () { var p = JSON.parse(localStorage.getItem('qn-pen') || '{}'),
   .tl-sw2.del { position: relative; }
   .tl-sw2.del::after { content: "\00d7"; position: absolute; inset: 0; display: grid; place-items: center; font-size: 18px; line-height: 1; color: #fff; text-shadow: 0 0 3px rgba(0,0,0,.8); }
   .tl-more:disabled { opacity: .45; }
+  .tl-hlgap { flex: 1 0 100%; height: 0; }
+  .tl-hlnone { background: linear-gradient(to top right, transparent calc(50% - 1.5px), var(--muted) calc(50% - 1.5px), var(--muted) calc(50% + 1.5px), transparent calc(50% + 1.5px)), var(--surface); }
   /* (3.57, #222) Colour pickers in the Colours card: tabs (Wheel, Square, Sliders), the eyedropper, the colour and its code */
   .tl-cptabs { display: flex; gap: 4px; align-items: center; flex: 1 0 100%; }
   .tl-cptabs [data-cpv] { flex: 1 1 0; height: 28px; border-radius: 14px; background: var(--field); color: var(--ink); font-size: 12px; padding: 0 4px; }

@@ -1308,6 +1308,7 @@
     wordPref: function (v) { if (v) { PREF.words = Object.assign(PREF.words || {}, v); savePref(); } return PREF.words || null; },
     stickyColour: function () { return PREF.stickyC || STICKY_C[0]; },
     collect: function (l) { collectPut(l); }, wordColour: function (b, set) { var c = 'ink'; colourPop(b, { k: 'words', get: function () { return c; }, set: function (x, done) { if (done) { c = x; set(x); } } }); },
+    wordHighlight: function (b, set) { colourPop(b, hlTarget('', set)); }, // (3.92.2)
     linPref: function (v) { if (v) { PREF.lineage = Object.assign(PREF.lineage || {}, v); savePref(); } return PREF.lineage || null; },
     lineage: function (on) {
       if (on) { closeMenu(); closeViewMenu(); $('pop').classList.add('hidden'); showFmt(false); if (window.QNUsage) QNUsage.act('lineage'); }
@@ -2070,7 +2071,7 @@
     var L = cardMine(), i = L.indexOf(id); if (i < 0) return; L.splice(i, 1); savePref(); cardShow();
     toast('Colour removed', 'Undo', function () { cardMine().splice(i, 0, id); savePref(); cardShow(); }, 7000);
   }
-  function cardShow() { if (S.canvas && S.canvas.lineage && S.canvas.lineage()) S.canvas.linRowDraw(); else if (/^(paper|link)$/.test(PREF.tool) && $('tools').classList.contains('opts')) setTool(PREF.tool); }
+  function cardShow() { var cp = document.querySelector('.tl-colpop'); if (cp && S.cpT && S.cpT.hl) fillColourPop(cp); if (S.canvas && S.canvas.lineage && S.canvas.lineage()) S.canvas.linRowDraw(); else if (/^(paper|link)$/.test(PREF.tool) && $('tools').classList.contains('opts')) setTool(PREF.tool); }
   function paperCard() {
     var G = function (x) { return '<div class="grp">' + x + '</div>'; };
     var cur = S.canvas && S.canvas.paperOf ? S.canvas.paperOf() : null;
@@ -4019,20 +4020,23 @@
     pk.addEventListener('click', function (e) { e.stopPropagation(); }, true);
   }
   // (3.46, #190) The Colours card: a palette to choose (built in, or your own), the recent colours, the eyedropper.
+  var HL_C = ['#fde68a', '#bbf7d0', '#bfdbfe', '#fbcfe8']; // the highlighters, first in the card for a highlight
   function colourPopKey() { return INKOPT[PREF.tool] && 'c' in INKOPT[PREF.tool] ? PREF.tool : 'pen'; }
   function myPalette() { var P = palState(); return P.mine.filter(function (m) { return m.id === P.sel; })[0] || null; }
   function fillColourPop(p) {
     var P = palState(), cur = cpCur(), mp = myPalette(), built = PALETTES.filter(function (x) { return x[0] === P.sel; })[0];
     if (!mp && !built) { P.sel = 'basic'; built = PALETTES[0]; }
-    var edit = !!(S.palEdit && mp), list = mp ? mp.c : built[2];
+    var edit = !!(S.palEdit && mp), list = mp ? mp.c : built[2], hl = !!(S.cpT && S.cpT.hl);
+    if (hl) { cur = S.cpT.on(); if (!edit) list = list.filter(function (c) { return c !== 'ink'; }); } // (3.92.2) ink behind ink can't be read
     function sw(c, attr, cls) { return '<button type="button" class="tl-sw2' + (cls || '') + '" ' + attr + '="' + c + '" aria-pressed="' + (c === cur) + '" aria-label="' + (edit ? 'Remove colour ' : 'Colour ') + c + '" style="background:' + (c === 'ink' ? 'var(--ink)' : c) + '"></button>'; }
     var opts = PALETTES.map(function (x) { return '<option value="' + x[0] + '"' + (x[0] === P.sel ? ' selected' : '') + '>' + esc(x[1]) + '</option>'; }).join('') +
       (P.mine.length ? '<optgroup label="My palettes">' + P.mine.map(function (m) { return '<option value="' + esc(m.id) + '"' + (m.id === P.sel ? ' selected' : '') + '>' + esc(m.name) + '</option>'; }).join('') + '</optgroup>' : '') +
       '<option value="__new">New palette…</option>' + (mp ? '<option value="__edit">Rename or delete this palette…</option>' : '');
     // (3.57, #222) The ways of choosing any colour sit in the card itself (no More…): a colour wheel, a square with a
     // hue bar, or sliders, as small tabs; the colour and its hex code under them; the palette and Recent below.
-    var view = CPV[P.view] ? P.view : 'wheel', hx = cpHex(cur);
-    var h = '<div class="tl-cptabs" role="tablist">' + Object.keys(CPV).map(function (k) { return '<button type="button" role="tab" data-cpv="' + k + '" aria-selected="' + (k === view) + '">' + CPV[k] + '</button>'; }).join('') +
+    var view = CPV[P.view] ? P.view : 'wheel', hx = cpHex(cpCur());
+    var h = (hl ? HL_C.map(function (c) { return sw(c, 'data-qc'); }).join('') + '<button type="button" class="tl-sw2 tl-hlnone" data-hlnone aria-label="No highlight" title="No highlight"></button><span class="tl-hlgap"></span>' : '') +
+      '<div class="tl-cptabs" role="tablist">' + Object.keys(CPV).map(function (k) { return '<button type="button" role="tab" data-cpv="' + k + '" aria-selected="' + (k === view) + '">' + CPV[k] + '</button>'; }).join('') +
       (window.EyeDropper ? '<button type="button" class="tl-eye" data-eye aria-label="Pick a colour from the screen (eyedropper)" title="Pick a colour from the screen">' + icon('pipette') + '</button>' : '') + '</div>' +
       '<div class="tl-cp" data-cp="' + view + '">' + (view === 'sliders' ? cpSliders() : '<canvas class="tl-cpc" width="' + (view === 'wheel' ? 156 : 188) + '" height="' + (view === 'wheel' ? 156 : 128) + '"></canvas>' + (view === 'box' ? '<canvas class="tl-cph" width="188" height="16"></canvas>' : '')) + '</div>' +
       '<div class="tl-cprow"><span class="tl-cpnow" style="background:' + hx + '"></span><input class="tl-cphex" data-cphex value="' + hx + '" maxlength="7" spellcheck="false" autocomplete="off" aria-label="Colour code"></div>' + (S.cpT && S.cpT.grad ? '<div class="tl-reclabel">Gradients</div>' + gradRow(S.cpT.grad.get()) : '') + // (3.87)
@@ -4043,9 +4047,15 @@
       h += '<button type="button" class="tl-more" data-padd' + (hexOk(cur) && list.indexOf(String(cur).toLowerCase()) < 0 && list.length < 40 ? '' : ' disabled') + '>+ Add this colour</button>' +
         (list.length ? '<button type="button" class="tl-more" data-pedit>' + (edit ? 'Done' : 'Remove…') + '</button>' : '');
     }
+    if (hl) { // (3.92.2) My colours, the same ones as for cards and paper (hold one to remove it)
+      var mine = cardMine();
+      h += '<div class="tl-reclabel">My colours</div>' + mine.map(function (c) { return sw(c, 'data-myc="' + c + '" data-qc'); }).join('') +
+        '<button type="button" class="tl-more" data-mycadd' + (hexOk(cur) && mine.indexOf(cur.toLowerCase()) < 0 && mine.length < 40 ? '' : ' disabled') + '>+ Keep this colour</button>';
+    }
     if (P.rec.length) h += '<div class="tl-reclabel">Recent</div>' + P.rec.map(function (c) { return sw(c, 'data-qc'); }).join('');
     p.innerHTML = h;
     cpDraw(p);
+    var low = innerHeight - shKb() - 12; if (p.style.top && p.offsetTop + p.offsetHeight > low) p.style.top = Math.max(8, low - p.offsetHeight) + 'px'; // (3.92.2) it grew (a new recent colour): still all on the screen
   }
   // ---- (3.57, #222) The colour pickers: hue, saturation and brightness (HSV), drawn on small canvases ----
   var CPV = { wheel: 'Wheel', box: 'Square', sliders: 'Sliders' };
@@ -4192,10 +4202,14 @@
   // (3.79) T: what the colour is for, when it isn't the tool in hand's own: { k, get(), set(colour, done) } (a shelf's colour
   // button, a path's stroke or fill, the page, the words picked). Without T it works as before.
   function cpCur() { return S.cpT ? S.cpT.get() : INKOPT[colourPopKey()].c; }
+  function hlTarget(cur, set) { // (3.92.2) the colour of a highlight; '' takes it off
+    var c = cur || '';
+    return { k: 'hl', hl: true, on: function () { return c; }, get: function () { return c || HL_C[0]; }, set: function (x, done) { if (!done || x === 'ink') return; c = x; set(x); } };
+  }
   function colourPop(anchor, T) {
     var old = document.querySelector('.tl-colpop'), kk = T ? T.k : ''; if (old) { old.remove(); if (old._k === kk) return; }
     if (T) { $('pop').classList.add('hidden'); if (!$('layersPanel').classList.contains('hidden')) { $('layersPanel').classList.add('hidden'); layersBtn(); } } else oneCard('col'); S.palEdit = false;
-    var p = tlAdd('', 'tl-colpop'); S.cp = null; S.cpT = T || null; p._k = kk; if (T) p.classList.add('for'); if (document.body.classList.contains('lin-on')) document.body.appendChild(p); fillColourPop(p); cpWire(p); // (3.91.1, #306) Nest hides #tools
+    var p = tlAdd('', 'tl-colpop'); S.cp = null; S.cpT = T || null; p._k = kk; if (T) p.classList.add('for'); if (document.body.classList.contains('lin-on') || getComputedStyle($('tools')).display === 'none' || T && (T.k === 'words' || T.k === 'hl') && !anchor.closest('#tools')) document.body.appendChild(p); fillColourPop(p); cpWire(p); // (3.91.1, #306) Nest hides #tools; (3.92.2) so does a hidden palette
     p.addEventListener('change', function (e) {
       if (!e.target.hasAttribute('data-palsel')) return;
       var v = e.target.value, P = palState(), mp = myPalette();
@@ -4210,6 +4224,8 @@
       if (b.hasAttribute('data-gradd') && S.cpT && S.cpT.grad) { gradKeep(S.cpT.grad.get()); gradShow(); return; }
       var mp = myPalette();
       if (b.dataset.cpv) { palState().view = b.dataset.cpv; savePref(); fillColourPop(p); return; }
+      if (b.hasAttribute('data-hlnone') && S.cpT) { S.cpT.set('', true); p.remove(); return; } // (3.92.2)
+      if (b.hasAttribute('data-mycadd') && S.cpT) { var mc = String(S.cpT.on()).toLowerCase(), ml = cardMine(); if (hexOk(mc) && ml.indexOf(mc) < 0 && ml.length < 40) { ml.push(mc); savePref(); cardShow(); } fillColourPop(p); return; }
       if (b.hasAttribute('data-eye')) { eyedrop(function (c) { if (S.cpT) { S.cpT.set(c, true); noteColour(c); savePref(); fillColourPop(p); return; } setQuickColour(c); var a = $('tools').querySelector('[data-colpop]'); if (a && !document.querySelector('.tl-colpop')) colourPop(a); }); return; }
       if (b.hasAttribute('data-padd') && mp) { var cc = String(cpCur()).toLowerCase(); if (hexOk(cc) && mp.c.indexOf(cc) < 0 && mp.c.length < 40) { mp.c.push(cc); savePref(); } fillColourPop(p); return; }
       if (b.hasAttribute('data-pedit')) { S.palEdit = !S.palEdit; fillColourPop(p); return; }
@@ -4223,7 +4239,7 @@
     p.style.top = Math.round(Math.max(Math.min(60, vis - p.offsetHeight), Math.min(vis - p.offsetHeight, a.top - 40), 8)) + 'px';
     if (anchor.closest('.sheet-back, .sheet, #sheet')) { document.body.appendChild(p); p.style.zIndex = 70; } // over the sheet it was opened from
     if (T) setTimeout(function () { // a tap anywhere else puts it away
-      document.addEventListener('pointerdown', function out(e) { if (!p.isConnected) return document.removeEventListener('pointerdown', out, true); if (p.contains(e.target) || anchor.contains(e.target) || e.target.closest('.sheet form')) return; document.removeEventListener('pointerdown', out, true); p.remove(); }, true);
+      document.addEventListener('pointerdown', function out(e) { if (!p.isConnected) return document.removeEventListener('pointerdown', out, true); if (p.contains(e.target) || anchor.contains(e.target) || e.target.closest('.sheet form, #pop')) return; document.removeEventListener('pointerdown', out, true); p.remove(); }, true);
     }, 0);
     if (kb || S.typing) p.addEventListener('pointerdown', function (e) { if (e.target.closest('button')) e.preventDefault(); }); // words being coloured: the keyboard stays
   }
@@ -5308,9 +5324,13 @@
     });
   }
   $('fmtBar').addEventListener('pointerdown', function (e) { if (e.target.closest('button')) e.preventDefault(); }); // keep the caret where it is
+  var popHome = null; // where #pop stands in the note
   function popAt(btn, html, onClick) {
     var r = btn.getBoundingClientRect(), pop = $('pop');
     pop.innerHTML = html; pop.dataset.from = btn.closest('#tools') ? 'tools' : '';
+    // (3.92.2) a menu from inside a Colours card that stands on the page has to stand there too, or it lies under the card
+    var over = btn.closest('.tl-colpop'), top = over && over.parentNode === document.body;
+    if (top !== (pop.parentNode === document.body)) { if (top) { popHome = pop.nextSibling; document.body.appendChild(pop); } else $('editorView').insertBefore(pop, popHome); }
     pop.classList.remove('hidden');
     if (btn.closest('#tools')) { // from the tool rail: beside it, on the side with room, never over it (3.24.1)
       var onLeft = r.left < window.innerWidth / 2;
@@ -5441,12 +5461,9 @@
       case 'center': c.setTextAlign('center').run(); break;
       case 'right': c.setTextAlign('right').run(); break;
       case 'clear': c.unsetAllMarks().clearNodes().run(); break;
-      case 'highlight':
-        popAt(b, ['#fde68a', '#bbf7d0', '#bfdbfe', '#fbcfe8'].map(function (x) { return '<button class="swatch" data-v="' + x + '" style="background:' + x + '" aria-label="Highlight colour"></button>'; }).join('') +
-          '<button class="swatch none" data-v="" aria-label="No highlight" title="No highlight"></button>', function (p) {
-          if (p.dataset.v) chain().setHighlight({ color: p.dataset.v }).run(); else chain().unsetHighlight().run();
-          $('pop').classList.add('hidden');
-        });
+      case 'highlight': // (3.92.2) the Colours card: the four highlighters, any colour, palettes and My colours
+        var hf = ed.state.selection.from, ht = ed.state.selection.to;
+        colourPop(b, hlTarget(ed.getAttributes('highlight').color, function (x) { var cw = quiet ? chain() : ed.chain().focus().setTextSelection({ from: hf, to: ht }); if (x) cw.setHighlight({ color: x }).run(); else cw.unsetHighlight().run(); }));
         return;
       case 'color':
         // (3.79) the Colours card: any colour for the words; its first swatch (ink) is the text's own colour again
@@ -7717,6 +7734,8 @@
   var A = 'var(--accent)', Y = '#f2c94c', INKC = 'var(--ink)', MUT = 'var(--muted)', SOFT = 'var(--accent-soft)', SURF = 'var(--surface)', RULE = 'var(--rule)';
   function art(inner) { return '<svg viewBox="0 0 240 140" class="wn-art" aria-hidden="true">' + inner + '</svg>'; }
   var SLIDES = [
+    { t: 'Highlight in any colour', d: 'Highlight now opens the Colours card: the four highlighters first, then any colour from the wheel, your palettes, and My colours, the same ones as for cards and paper. It works in the formatting bar, the Text card and on words picked with the lasso. In the Lineage look, a swipe past the first or last column now does nothing.',
+      a: art('<rect x="20" y="30" width="200" height="22" rx="5" fill="#c9a6f5"/><path d="M28 41h180M20 70h170" stroke="#2b2723" stroke-width="4" stroke-linecap="round"/><circle cx="44" cy="108" r="11" fill="#fde68a"/><circle cx="76" cy="108" r="11" fill="#bbf7d0"/><circle cx="108" cy="108" r="11" fill="#bfdbfe"/><circle cx="140" cy="108" r="11" fill="#fbcfe8"/><circle cx="172" cy="108" r="11" fill="#c9a6f5" stroke="' + A + '" stroke-width="3"/><path d="M204 101v14M197 108h14" stroke="' + MUT + '" stroke-width="3" stroke-linecap="round"/>') },
     { t: 'In Nest, a card’s settings come when you ask', d: 'A tap on a card shows no settings any more. The new button beside its ••• brings them out, and they stay out for the next card you tap, until you put them away with the same button. As a row by the card, which stays on the screen when the card is scrolled away; or as a panel at the side, with the cards making room for it. Choose at the Nest button. Colours for cards: My colours keeps your own (+ adds one, hold one to remove it), and a tap on Paper colours switches to another palette, or one you make. The Paper tool has them too. And text that is centred or set right now stays that way when you close a note.',
       a: art('<rect x="14" y="14" width="96" height="66" rx="6" fill="#ffd3a0" stroke="' + A + '" stroke-width="3"/><path d="M26 30h66M26 43h44" stroke="#2b2723" stroke-width="4" stroke-linecap="round"/><rect x="50" y="54" width="26" height="20" rx="6" fill="rgba(0,0,0,.14)"/><path d="M55 60h8M69 60h2M55 68h2M63 68h8" stroke="#2b2723" stroke-width="2" stroke-linecap="round"/><circle cx="66" cy="60" r="2.600" fill="none" stroke="#2b2723" stroke-width="2"/><circle cx="60" cy="68" r="2.600" fill="none" stroke="#2b2723" stroke-width="2"/><path d="M86 65h.1M92 65h.1M98 65h.1" stroke="#6b645b" stroke-width="3.500" stroke-linecap="round"/><rect x="14" y="92" width="96" height="34" rx="6" fill="#ffc2d1"/><path d="M26 109h50" stroke="#2b2723" stroke-width="4" stroke-linecap="round"/><path d="M226 10H142a12 12 0 0 0-12 12v96a12 12 0 0 0 12 12h84" fill="' + SURF + '" stroke="' + INKC + '" stroke-width="2"/><path d="M144 26h44" stroke="' + INKC + '" stroke-width="4" stroke-linecap="round"/><path d="M130 38h96" stroke="' + RULE + '" stroke-width="2"/><circle cx="150" cy="54" r="8" fill="' + Y + '"/><circle cx="173" cy="54" r="8" fill="#ffd3a0" stroke="' + A + '" stroke-width="3"/><circle cx="196" cy="54" r="8" fill="#bfe3ff"/><circle cx="150" cy="80" r="8" fill="#f4b6a6"/><circle cx="173" cy="80" r="8" fill="#b9d3c0"/><circle cx="196" cy="80" r="8" fill="none" stroke="' + MUT + '" stroke-width="1.600" stroke-dasharray="3 2.400"/><path d="M196 76.500v7M192.500 80h7" stroke="' + MUT + '" stroke-width="1.800"/><path d="M148 102h50M157 110h32M148 118h50" stroke="' + MUT + '" stroke-width="3" stroke-linecap="round"/>') },
     { t: 'Pick words with the lasso', d: 'With Select, draw a loop inside a text and it takes the words in it. + adds more, from the same text or another card, − takes some out, and a tap on a word works too. The new Words button makes every loop take words, across several cards. The row that comes up copies or cuts them, moves them out as one card or a card for each line, or widens to the whole sentence or line; ••• has Collect, highlight, colour, the kind of card, and a place for the row near your thumb. Or hold the picked words and pull them onto the page or into another card.',
