@@ -284,6 +284,16 @@ It asks Google only for the files it makes (`drive.file`), never the rest of Dri
   mirrored: its own angle), in their colour, and removes the outline lines it listed (lines rubbed into pieces since stay).
   Older versions keep `xo` unchanged.
   (3.73) **Tables and raised/lowered letters in text boxes.** Formatting bar (and the Text card): x² (superscript), x₂
+  (3.95) **More for tables (#315).** While typing in a table, handles on it (a tap picks a column or row and opens its bar, a pull
+  moves it, a pull between two columns changes the width) and, from the table button, a card with Rows and columns, Sums and
+  Look; Settings › Look › Tables switches the handles off. **Sums:** pick from a list (sum, average, smallest, largest, multiply,
+  how many; of the numbers above, in the row, or in the whole column), or type `=` and tap cells: + − × ÷ %, brackets, SUM,
+  AVERAGE, MIN, MAX, PRODUCT, COUNT, ROUND, ranges (`B2:B4`), `$` for a cell that stays when filling down; row 1 is the heading
+  row. Numbers may have ₹, $, €, £, commas (also 1,20,000) and %. Results follow the numbers; a small ƒ marks them; typing over
+  one makes it an ordinary number. A sum keeps meaning the same cells when rows or columns are added, moved, sorted or deleted.
+  Not in tables with joined cells. **Looks:** Grid, Lines, Stripes, Plain, Colour head; colours of heading, cell, row, column;
+  heading column, total row, lines. **--- lines (#317):** tap one while typing for kind, colour, thickness, short. **Connectors:**
+  colour, solid / dashed / dotted, thickness, and "Use this look for new connectors".
   (subscript), and a table button: outside a table it adds one (2×2, 3×3, 4×3, 3×5; first row = heading row), inside one it
   adds a row above/below or a column left/right, or deletes a row, a column or the table. Tab: next cell; Enter: a new line in
   the same cell. Saved as Markdown: a pipe table (each column's alignment kept as `:---`, `---:`, `:---:`; a `|` in a cell
@@ -513,6 +523,16 @@ Checklists are `- [ ]` / `- [x]` lines; underline, highlight, colour and size ar
 box, or, where paragraphs differ, a list of `[which paragraph, how, a short mark of its words]`; the mark finds the paragraph again after a merge or
 an edit in another app. Without `ta` everything is at the left, as before. Older versions drop the field when they save the note.
 
+(3.95) `tb` on a `qn:box`: how its tables look and what they work out, `[{ "i": which table, "m": a mark of its heading row, "l": look,
+"c": [[row, a mark of its first cell, column, { "b": "#colour", "f": "SUM(ABOVE)" }]] }]`; look: `n` lines (`across`, `outer`,
+`none`; all when missing), `st` stripes, `hc` heading colour (`-` none), `tr` total row, `fc` heading column, `nh` heading row not shown as one, `lc` / `lw`
+line colour and thickness, `w` column widths in %. `hr`: the look of `---` lines, `[[which line, a mark of the words before it,
+{ "k": "line|dash|dot|double|wave", "c", "w", "s": short }]]`. The table itself stays Markdown and each result an ordinary number in
+it, so any app can read it; a number changed elsewhere is worked out again when the note opens here. When two devices changed the
+same text box, sums are taken out before the texts are combined and worked out again afterwards (`QNTab.mask` / `unmask`,
+merge.js), so a total is there once. A connector in `qn:links` may have `c` colour, `s` (`dash`, `dot`), `w` thickness. Versions
+before 3.95 drop `tb` and `hr` when they save the note (the numbers stay) and keep a connector's fields.
+
 A drawing may hold things this version does not know (3.46): item types, extra fields on an item or a layer, extra keys next to `layers` in the block.
 Opening and saving a note keeps them and writes them back unchanged (items of an unknown type stay out of sight: not drawn, picked or erased), so an
 older version never strips a newer version's drawing. A drawing with none of these is written exactly as before. Extra keys next to `layers`
@@ -679,7 +699,7 @@ unchanged. Versions: Tiptap 3.34.0 (`@tiptap/core`, `pm`, `starter-kit`, `extens
 perfect-freehand 1.2.3; install with `npm i --before=2026-11-16T23:59:00Z …` so the ProseMirror packages are the ones of the
 first bundle. The entry file imports those, defines `makeEditor` (the same options as before, plus Table with
 `resizable: false` and a Markdown serializer for alignment and `\|`, TableRow, TableHeader and TableCell with an `align`
-attribute, Superscript, Subscript, and Enter = line break in a cell), `getMarkdown`, and sets `window.QNLib = { makeEditor,
+attribute, Superscript, Subscript, and Enter = line break in a cell; since 3.95 also `look` on tables and --- lines (`@tiptap/extension-horizontal-rule`), `bg`, `f`, `v` on cells, drawn by `window.QNTab`), `getMarkdown`, and sets `window.QNLib = { makeEditor,
 getMarkdown, getStroke, md: new MarkdownIt({ html: false, linkify: true, breaks: true }) }`; bundle with
 `esbuild entry.js --bundle --minify --format=iife`, then put the result in place of everything before
 `/*! Bundled license information`. Built without the new extensions, it matches the pre-3.73 bundle (same code, other

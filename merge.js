@@ -174,7 +174,10 @@
   }
   function mergeBox(o, a, b, ctx) {
     var r = mergeFields(o, a, b, ctx, { md: 1 });
-    r.md = mergeText(o ? o.md : null, a.md || '', b.md || '', ctx);
+    // (3.95) Results in tables aren't compared: they are worked out again from the combined numbers, or a total would be there twice.
+    var T = window.QNTab, sums = !!T && [o, a, b].some(function (x) { return x && T.hasF(x.tb); }), words = function (x) { return sums ? T.mask(x.md || '', x.tb) : x.md || ''; };
+    r.md = mergeText(o ? (sums ? words(o) : o.md) : null, words(a), words(b), ctx);
+    if (sums) { var u = T.unmask(r.md, r.tb); r.md = u.md; if (u.tb) r.tb = u.tb; else delete r.tb; }
     return r;
   }
   function mergeLayer(o, a, b, ctx) {

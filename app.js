@@ -320,7 +320,7 @@
     var parts = [];
     p.bx.slice().sort(function (a, b) { return (b.P ? b.w * b.h : 0) - (a.P ? a.w * a.h : 0); }).forEach(function (r) { // paper under plain text, bigger paper under smaller
       parts.push('<foreignObject x="' + r.x + '" y="' + r.y + '" width="' + r.w + '" height="' + r.h + '"><div xmlns="http://www.w3.org/1999/xhtml" class="mp-box' + (r.P ? ' pp' + (r.P.dk ? ' dk' : '') + '" style="background:' + esc(r.P.col) : '') + '">' +
-        taHtml(r.b.ta, LIB.md.render(String(r.b.md || '').slice(0, 1500).replace(/<\/?(u|mark|span|s|sub|sup)[^>]*>/gi, '')).replace(/<img[^>]*>/g, '')) + '</div></foreignObject>');
+        window.QNTab.html(r.b.tb, r.b.hr, taHtml(r.b.ta, LIB.md.render(String(r.b.md || '').slice(0, 1500).replace(/<\/?(u|mark|span|s|sub|sup)[^>]*>/gi, '')).replace(/<img[^>]*>/g, ''))) + '</div></foreignObject>');
     });
     return parts.join('') + window.QNInk.svgFor(p.layers, 'mp' + (++pagePreview.n) + '-', 0, 0, true);
   }
@@ -1249,8 +1249,10 @@
       if (!(S.canvas && S.canvas.lineage()) && { pen: 1, curve: 1, vector: 1, erase: 1, nudge: 1, fill: 1, guide: 1, artboard: 1 }[PREF.tool]) { var ae = document.activeElement; if (ae && ae.blur && ae.closest && ae.closest('.ProseMirror')) ae.blur(); return; }
       showFmt(true);
     },
-    blur: function () { setTimeout(function left() { var ae = document.activeElement; if (ae && ae.closest && ae.closest('#pop')) { ae.addEventListener('focusout', function () { setTimeout(left, 120); }, { once: true }); return; } /* (3.83.2, A6) typing a size in its card: the card stays; once it is left, look again */ if (!S.canvas || !S.canvas.active() || !ae || !ae.closest || !ae.closest('.ProseMirror')) showFmt(false); }, 120); },
-    selection: function (ed) { updateFmt(ed); },
+    blur: function () { setTimeout(function left() { var ae = document.activeElement; if (ae && ae.closest && ae.closest('#pop')) { ae.addEventListener('focusout', function () { setTimeout(left, 120); }, { once: true }); return; } /* (3.83.2, A6) typing a size in its card: the card stays; once it is left, look again */ if (!S.canvas || !S.canvas.active() || !ae || !ae.closest || !ae.closest('.ProseMirror')) showFmt(false); tabSel(); }, 120); },
+    selection: function (ed) { updateFmt(ed); tabSel(); },
+    tabOver: function () { toast('You typed over a sum: it is an ordinary number now. Undo brings the sum back.'); }, // (3.95)
+    linkLook: function (l) { PREF.linkE = l.e; PREF.linkK = l.k; PREF.linkL = { c: l.c, s: l.s, w: l.w }; savePref(); },
     boxPicked: function () { if (PREF.tool === 'type' && $('tools').classList.contains('opts') && !S.typing) setTool('type'); }, // (3.83.2, A4) the Text card shows the box just picked
     penSeen: function () {
       PREF.penSeen = true; savePref(); updatePenQuick();
@@ -1269,7 +1271,7 @@
       return a && a !== 'none' ? a : null;
     },
     head: function () { return $('noteHead'); },
-    linkStyle: function () { return { e: PREF.linkE == null ? '>' : PREF.linkE, k: PREF.linkK || 'curve' }; },
+    linkStyle: function () { return Object.assign({}, PREF.linkL, { e: PREF.linkE == null ? '>' : PREF.linkE, k: PREF.linkK || 'curve' }); }, // (3.95) linkL: colour, kind and thickness
     // (3.33, #90) The top buttons and tabs float over the page; the page keeps its title clear of them.
     shake: function () { if (V.on || !$('sheetBack').classList.contains('hidden')) return; if (navigator.vibrate) try { navigator.vibrate(12); } catch (x) {} viewOnly(!S.vo); }, // (3.81, #290) not while recording: walking with the phone shakes it too
     topInset: function () { var b = document.querySelector('#topChrome .bar'), t = $('tabBar'); var inRow = t && getComputedStyle(t).position === 'absolute' || tabLay() === 'list' && (innerWidth >= 700 || !pinTabs().length); /* (3.81) no pinned tabs: nothing under the top row */ var w = (PREF.tl || 'rail') === 'ws' && $('tools').querySelector('.tl-wstop'); // (#272) the workspace row floats there too
@@ -4245,7 +4247,7 @@
   function colourPop(anchor, T) {
     var old = document.querySelector('.tl-colpop'), kk = T ? T.k : ''; if (old) { old.remove(); if (old._k === kk) return; }
     if (T) { $('pop').classList.add('hidden'); if (!$('layersPanel').classList.contains('hidden')) { $('layersPanel').classList.add('hidden'); layersBtn(); } } else oneCard('col'); S.palEdit = false;
-    var p = tlAdd('', 'tl-colpop'); S.cp = null; S.cpT = T || null; p._k = kk; if (T) p.classList.add('for'); if (document.body.classList.contains('lin-on') || getComputedStyle($('tools')).display === 'none' || T && (T.k === 'words' || T.k === 'hl') && !anchor.closest('#tools')) document.body.appendChild(p); fillColourPop(p); cpWire(p); // (3.91.1, #306) Nest hides #tools; (3.92.2) so does a hidden palette
+    var p = tlAdd('', 'tl-colpop'); S.cp = null; S.cpT = T || null; p._k = kk; if (T) p.classList.add('for'); if (document.body.classList.contains('lin-on') || getComputedStyle($('tools')).display === 'none' || T && /^(words|hl|tab|hr|lnk)$/.test(T.k) && !anchor.closest('#tools')) document.body.appendChild(p); fillColourPop(p); cpWire(p); // (3.91.1, #306) Nest hides #tools; (3.92.2) so does a hidden palette
     p.addEventListener('change', function (e) {
       if (!e.target.hasAttribute('data-palsel')) return;
       var v = e.target.value, P = palState(), mp = myPalette();
@@ -5457,6 +5459,237 @@
   // (3.28, #80) The formatting, shared by the bar above the keyboard and the Text tool's card. quiet = not typing:
   // no caret and no keyboard; letter changes (bold, font, size, colour…) then go on the whole box.
   var CHAR_F = { bold: 1, italic: 1, underline: 1, strike: 1, highlight: 1, color: 1, font: 1, size: 1, left: 1, center: 1, right: 1, justify: 1, clear: 1 };
+  // ---------- Tables (3.95, #315): their buttons, sums and looks; --- lines (#317) ----------
+  // The work itself is QNTab's (canvas.js). Here: TB, the table with the caret { ed, i: which table, r, c: the cell, kind: what is picked
+  // ('cell', 'row', 'col'), card, tab: its card is out, eq: a sum is being written in the cell }, the handles on it (PREF.tabWay 'on',
+  // or only the card), and TH, the --- line that was tapped.
+  var QT = window.QNTab, TB = null, TH = null, tbRaf = 0, TBC = ['#3d6b4f', '#f3c9a8', '#f7d774', '#a9cdea', '#d9b8e6'], REFC = ['#2f6fd0', '#2f8f57', '#b0621a', '#8a4fbf', '#c2375f'];
+  var TBI = { sum: '<path d="M17 5H7l6 7-6 7h10"/>', fill: '<path d="M5 12l7-7 7 7-7 7z"/><path d="M5 12h14"/>', al: '<path d="M4 6h16M10 12h10M6 18h14"/>', more: '<circle cx="5" cy="12" r="1.3"/><circle cx="12" cy="12" r="1.3"/><circle cx="19" cy="12" r="1.3"/>',
+    cl: '<rect x="11" y="4" width="9" height="16" rx="1.5"/><path d="M5 9v6M2 12h6"/>', cr: '<rect x="4" y="4" width="9" height="16" rx="1.5"/><path d="M19 9v6M16 12h6"/>', ru: '<rect x="4" y="11" width="16" height="9" rx="1.5"/><path d="M9 5h6M12 2v6"/>', rd: '<rect x="4" y="4" width="16" height="9" rx="1.5"/><path d="M9 19h6M12 16v6"/>', sort: '<path d="M7 5v14M4 16l3 3 3-3M13 7h8M13 12h6M13 17h4"/>', del: '<path d="M5 7h14M10 7V4h4v3M7 7l1 13h8l1-13"/>' };
+  function tbIc(k) { return '<svg viewBox="0 0 24 24" width="21" height="21" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">' + TBI[k] + '</svg>'; }
+  function tbEl(id, cls, to) { var e = $(id); if (!e) { e = document.createElement('div'); e.id = id; e.className = cls; to.appendChild(e); } return e; }
+  function tbGet() { return TB && !TB.ed.isDestroyed ? QT.get(TB.ed, TB.i) : null; }
+  function tbDom(t) { var d = TB.ed.view.nodeDOM(t.p); return d && d.rows ? d : d && d.querySelector ? d.querySelector('table') : null; }
+  function tabSel() { if (!tbRaf) tbRaf = requestAnimationFrame(function () { tbRaf = 0; tabSync(); }); }
+  function tabSync() {
+    var ed = S.canvas && S.canvas.active(), was = TB, foc = !!ed && !ed.isDestroyed && ed.view.hasFocus();
+    if (TB && (!S.canvas || TB.ed.isDestroyed)) TB = null;
+    if (!foc) { if (TB && TB.card) tabDraw(); else tabOff(); return; }
+    var q = ed.isActive('table') ? QT.at(ed) : null; if (!q) return tabOff();
+    if (!TB || TB.ed !== ed || TB.i !== q.i) TB = { ed: ed, i: q.i, r: q.r, c: q.c, kind: 'cell', card: !!(was && was.card), tab: was && was.tab || 'rows', raf: TB && TB.raf };
+    else if (TB.r !== q.r || TB.c !== q.c) { TB.r = q.r; TB.c = q.c; TB.kind = 'cell'; TB.src = null; TB.was = null; }
+    var t = tbGet(), x = t && t.g[TB.r][TB.c]; TB.eq = !!(x && !t.joined && /^\s*=(?![>=])/.test(x.t)); tabDraw();
+  }
+  function tabOff() { if (TB) cancelAnimationFrame(TB.raf); TB = null; ['tabUi', 'tabCard'].forEach(function (k) { var e = $(k); if (e) e.remove(); }); if (document.body.classList.contains('tab-low')) { document.body.classList.remove('tab-low'); placeFmt(); } }
+  function tabDraw() { if (!TB) return; TB.key = ''; if (!TB.raf) tabLoop(); else tabPlace(); }
+  function tabLoop() { TB.raf = requestAnimationFrame(function f() { if (!TB) return; TB.raf = requestAnimationFrame(f); tabPlace(); }); }
+  function tabPlace() { // the page may move, zoom or scroll under it: looked at once a frame, drawn again only when something moved
+    if (TB.drag) return; var t = tbGet(), el = t && tbDom(t); if (!el || !el.isConnected) { return TB.ed.isDestroyed || !t ? tabOff() : undefined; }
+    var R = el.getBoundingClientRect(), key = [R.left, R.top, R.width, R.height, innerWidth, innerHeight, shKb(), $('fmtBar').offsetHeight].join(); if (key === TB.key) return; TB.key = key; TB.el = el;
+    var ui = tbEl('tabUi', 'tabui', $('editorView')), h = '', row = function (r) { return el.rows[r].getBoundingClientRect(); }, cr = function (r, c) { return el.rows[r].cells[c].getBoundingClientRect(); };
+    var box = function (cls, l, tp, w, hh, a, inn) { return '<' + (a ? 'button type="button"' : 'i') + ' class="' + cls + '" style="left:' + l.toFixed(1) + 'px;top:' + tp.toFixed(1) + 'px;width:' + w.toFixed(1) + 'px;height:' + hh.toFixed(1) + 'px"' + (a || '') + '>' + (inn || '') + '</' + (a ? 'button' : 'i') + '>'; };
+    TB.r = Math.min(TB.r, t.R - 1); TB.c = Math.min(TB.c, t.g[TB.r].length - 1); var turned = S.canvas.tabTurned(), W = innerWidth, flat = !turned && !t.joined && R.width > 90, z = Math.min(1, cr(0, 0).height / 26);
+    if (flat && TB.eq) { // letters and numbers round it while a sum is written
+      for (var c = 0; c < t.C; c++) { var a = cr(0, c); h += '<b class="ltr" style="left:' + a.left + 'px;top:' + (R.top - 18) + 'px;width:' + a.width + 'px">' + QT.col(c) + '</b>'; }
+      for (var r = 0; r < t.R; r++) { var b = row(r); h += '<b class="ltr" style="left:' + (R.left - 19) + 'px;top:' + (b.top + b.height / 2 - 8) + 'px;width:16px">' + (r + 1) + '</b>'; }
+      tbRefs(t).forEach(function (q) { if (!t.g[q.r1] || !t.g[q.r2] || q.c2 >= t.C) return; var a = cr(q.r1, q.c1), b = cr(q.r2, q.c2); h += '<i class="pick ref" style="--rc:' + q.col + ';left:' + (a.left - 1) + 'px;top:' + (a.top - 1) + 'px;width:' + (b.right - a.left + 2) + 'px;height:' + (b.bottom - a.top + 2) + 'px"></i>'; });
+      var own = cr(TB.r, TB.c); h += box('pick own', own.left - 1, own.top - 1, own.width + 2, own.height + 2);
+    } else if (flat) {
+      if (TB.kind === 'col') { var p = cr(0, TB.c); h += box('pick', p.left - 1, R.top - 1, p.width + 2, R.height + 2); }
+      else if (TB.kind === 'row') { var p2 = row(TB.r); h += box('pick', R.left - 1, p2.top - 1, R.width + 2, p2.height + 2); }
+      else if (TB.card) { var p3 = cr(TB.r, TB.c); h += box('pick', p3.left - 1, p3.top - 1, p3.width + 2, p3.height + 2); }
+      if ((PREF.tabWay || 'on') === 'on' && z > 0.55 && TB.ed.view.hasFocus()) {
+        for (c = 0; c < t.C; c++) { a = cr(0, c); h += box('han col' + (TB.kind === 'col' && TB.c === c ? ' on' : ''), a.left + 2, R.top - 27, a.width - 4, 26, ' data-hc="' + c + '" aria-label="Column ' + QT.col(c) + ': tap to pick it, pull to move it"', '<b></b>'); }
+        for (r = 0; r < t.R; r++) { b = row(r); h += box('han row' + (TB.kind === 'row' && TB.r === r ? ' on' : ''), R.left - 27, b.top + 2, 26, b.height - 4, ' data-hr2="' + r + '" aria-label="Row ' + (r + 1) + ': tap to pick it, pull to move it"', '<b></b>'); }
+        for (c = 0; c < t.C - 1; c++) { a = cr(0, c); h += box('han wid' + (TB.kind === 'col' && (TB.c === c || TB.c === c + 1) ? ' on' : ''), a.right - 11, R.top - 29, 22, 28, ' data-hw="' + c + '" aria-label="Pull to change the width of column ' + QT.col(c) + '"', '<b></b>'); }
+      }
+    }
+    if (TB.html !== h) { ui.innerHTML = TB.html = h; TB.bar = null; }
+    var B = ui.querySelector('.tbar'); if (flat && !TB.eq && !TB.card && TB.kind !== 'cell') {
+      if (!B) { B = document.createElement('div'); B.className = 'tbar'; var cl = TB.kind === 'col', q = function (k, i, n) { return '<button type="button" data-tb="' + k + '" aria-label="' + n + '" title="' + n + '">' + tbIc(i) + '</button>'; };
+        B.innerHTML = (cl ? q('cl', 'cl', 'New column at the left') + q('cr', 'cr', 'New column at the right') : q('ru', 'ru', 'New row above') + q('rd', 'rd', 'New row below')) + '<i></i>' + q('sums', 'sum', 'Sums') + q('fill', 'fill', 'Colour') + (cl ? q('al', 'al', 'Left, middle or right') + q('sort', 'sort', 'Sort by this column; again: the other way round') : '') + q(cl ? 'dc' : 'dr', 'del', cl ? 'Delete this column' : 'Delete this row') + '<i></i>' + q('more', 'more', 'More'); ui.appendChild(B); }
+      var k = TB.kind === 'col' ? cr(0, TB.c) : row(TB.r), top = $('topChrome').getBoundingClientRect(), lo = 60, hi = innerHeight - shKb() - ($('fmtBar').offsetHeight || 0) - 8, y = TB.kind === 'col' ? R.bottom + 10 : k.bottom + 10, bh = B.offsetHeight;
+      if (y + bh > hi) y = (TB.kind === 'col' ? R.top - 32 : k.top - 10) - bh; y = Math.max(lo, Math.min(hi - bh, y)); B.style.left = Math.max(8, Math.min(W - B.offsetWidth - 8, k.left + k.width / 2 - B.offsetWidth / 2)) + 'px'; B.style.top = y + 'px';
+    } else if (B) B.remove();
+    tabCard(t, R);
+  }
+  function tbRefs(t) { // the cells a sum being written uses, each with its colour
+    var L = [], tk = QT.lex(t.g[TB.r][TB.c].t.replace(/^\s*=/, '')) || [], seen = {}, n = 0;
+    for (var i = 0; i < tk.length; i++) { var a = tk[i], b = tk[i + 1] && tk[i + 1].s === ':' && tk[i + 2] && tk[i + 2].t === 'ref' ? tk[i + 2] : null; if (a.t !== 'ref') continue; if (b) i += 2; b = b || a; var o = { r1: Math.min(a.r, b.r), r2: Math.max(a.r, b.r), c1: Math.min(a.c, b.c), c2: Math.max(a.c, b.c) }, k = [o.r1, o.c1, o.r2, o.c2].join(); if (seen[k] == null) seen[k] = n++; o.col = REFC[seen[k] % REFC.length]; o.n = QT.col(a.c) + (a.r + 1) + (b === a ? '' : ':' + QT.col(b.c) + (b.r + 1)); L.push(o); }
+    return L;
+  }
+  function tabCard(t, R) {
+    var on = TB.card || TB.eq, c = $('tabCard'); if (!on) { if (c) { c.remove(); document.body.classList.remove('tab-low'); placeFmt(); } return; }
+    c = tbEl('tabCard', 'tabcard', document.body); var h = TB.eq ? tabWriteHtml(t) : tabCardHtml(t); if (c._h !== h) { var st = c.scrollTop; c.innerHTML = c._h = h; c.scrollTop = st; }
+    var W = innerWidth, kb = shKb(), w = Math.min(W - 16, TB.eq ? 480 : 460), low = W < 700; c.classList.toggle('low', low); c.style.width = low && W < 700 ? W - 16 + 'px' : w + 'px'; c.style.maxHeight = Math.max(180, innerHeight - kb - 70) + 'px';
+    if (document.body.classList.contains('tab-low') !== low) { document.body.classList.toggle('tab-low', low); placeFmt(); }
+    var x, y, H = c.offsetHeight, floor = innerHeight - kb - 8;
+    if (low) { x = (W - c.offsetWidth) / 2; y = floor - H; }
+    else { floor -= $('fmtBar').offsetHeight || 0; if (TB.eq && R.bottom + 12 + H < floor) { x = R.left; y = R.bottom + 12; } else if (R.right + 20 + w < W - 8) { x = R.right + 20; y = R.top - 20; } else if (R.left - 20 - w > 80) { x = R.left - 44 - w; y = R.top - 20; } else { x = W - w - 12; y = floor - H; } y = Math.max(60, Math.min(floor - H, y)); x = Math.max(8, Math.min(W - w - 8, x)); }
+    c.style.left = Math.round(x) + 'px'; c.style.top = Math.round(y) + 'px'; if (low && c._t !== Math.round(y)) { c._t = Math.round(y); if (TB.ed.view.hasFocus()) S.canvas.tabCaret(); }
+  }
+  function tbB(a, label, on, cls) { return '<button type="button" data-tb="' + a + '"' + (on == null ? '' : ' aria-pressed="' + !!on + '"') + (cls ? ' class="' + cls + '"' : '') + '>' + label + '</button>'; }
+  function tbDots(a, cur, none) { var cs = TBC.concat(cur && cur !== '-' && TBC.indexOf(cur) < 0 ? [cur] : []); return '<div class="dots">' + tbB(a + '|', '<b class="none"></b>', none, 'dot" aria-label="No colour" title="No colour') + cs.map(function (x) { return tbB(a + '|' + x, '<b style="background:' + (x === 'ink' ? 'var(--ink)' : x) + '"></b>', x === cur, 'dot" aria-label="Colour ' + x); }).join('') + tbB(a + 'any', '<b class="any"></b>', null, 'dot" aria-label="Any colour" title="Any colour') + '</div>'; }
+  function tbTarget(t) { // where a sum from the list goes: the cell in hand; for a picked column its foot (a new row when that is taken), for a row its end
+    var r = TB.r, c = TB.c, add = false, free = function (x) { return x.f || !x.t.trim(); };
+    if (TB.kind === 'col') { r = t.R - 1; if (!free(t.g[r][c]) || t.g[r][0].h) { r = t.R; add = true; } } else if (TB.kind === 'row' && free(t.g[r][t.C - 1])) c = t.C - 1;
+    return { r: r, c: c, add: add, g: add ? t.g.concat([t.g[0].map(function () { return { t: '', h: false }; })]) : t.g };
+  }
+  var PRE = [['Grid', {}], ['Lines', { n: 'across', hc: '-' }], ['Stripes', { n: 'none', st: 1, hc: '#3d6b4f' }], ['Plain', { n: 'none', hc: '-' }], ['Colour head', { n: 'across', hc: '#f3c9a8' }]];
+  function tbThumb(l) {
+    var s = ''; for (var r = 0; r < 4; r++) { var y = r * 13, hd = !r && l.hc !== '-'; s += '<path d="M0 ' + y + 'h72v13H0z" fill="' + (hd ? l.hc || '#e7e1d4' : l.st && r % 2 === 0 ? '#e6ede7' : '#fff') + '"/><path d="M6 ' + (y + 6.5) + 'h' + (r ? 17 : 21) + 'M48 ' + (y + 6.5) + 'h16" stroke="' + (hd && l.st ? '#fff' : '#8a8378') + '" stroke-width="3" stroke-linecap="round"/>' + (r && l.n !== 'none' ? '<path d="M0 ' + y + 'h72" stroke="#c4bcab"/>' : ''); }
+    return '<svg viewBox="0 0 72 52" width="60" height="43">' + s + (l.n ? '' : '<path d="M36 0v52" stroke="#c4bcab"/>') + '</svg>';
+  }
+  function tabCardHtml(t) {
+    var tab = t.joined && TB.tab === 'sums' ? 'rows' : TB.tab, l = t.look || {}, P = TB.kind, h = '<div class="tabs" role="tablist">' + [['rows', 'Rows, columns'], ['sums', 'Sums'], ['look', 'Look']].map(function (x) { return '<button type="button" role="tab" data-tb="tab|' + x[0] + '" aria-selected="' + (x[0] === tab) + '">' + x[1] + '</button>'; }).join('') + tbB('x', '×', null, 'x" aria-label="Close') + '</div>';
+    if (tab === 'rows') {
+      h += '<div class="chips">' + tbB('ru', tbIc('ru') + 'Row above') + tbB('rd', tbIc('rd') + 'Row below') + tbB('cl', tbIc('cl') + 'Column left') + tbB('cr', tbIc('cr') + 'Column right') + '</div>' +
+        (t.joined ? '<p>Some cells here are joined, so moving, sorting and sums aren’t possible in this table.</p>' : '<div class="chips"><span>Move row</span>' + tbB('mu', '∧', null, 'sq" aria-label="Move the row up') + tbB('md', '∨', null, 'sq" aria-label="Move the row down') + '<span>Move column</span>' + tbB('ml', '‹', null, 'sq" aria-label="Move the column to the left') + tbB('mr', '›', null, 'sq" aria-label="Move the column to the right') + '</div>' +
+        '<h4>This column</h4><div class="chips">' + tbB('sa', 'Sort A–Z, 1–9') + tbB('sd', 'Z–A, 9–1') + ['left', 'center', 'right'].map(function (a, i) { return tbB('al|' + a, ['Left', 'Middle', 'Right'][i], (t.g[0][Math.min(TB.c, t.C - 1)].n.attrs.align || 'left') === a); }).join('') + '<span>Width</span>' + tbB('w-', '−', null, 'sq" aria-label="Narrower') + tbB('w+', '+', null, 'sq" aria-label="Wider') + (l.w ? tbB('w0', 'All the same') : '') + '</div>') +
+        '<div class="chips">' + tbB('dr', 'Delete row', null, 'danger') + tbB('dc', 'Delete column', null, 'danger') + tbB('dt', 'Delete table', null, 'danger') + '</div><div class="chips">' + tbB('way', 'Handles on the table', (PREF.tabWay || 'on') === 'on') + '</div>';
+    } else if (tab === 'sums') {
+      var q = tbTarget(t), n = function (k) { return +QT.peek(q.g, q.r, q.c, 'COUNT(' + k + ')').s || 0; }, src = TB.src || (n('ABOVE') ? 'ABOVE' : n('LEFT') ? 'LEFT' : 'ABOVE'), N = n(src), f = !q.add && t.g[q.r][q.c].f;
+      if (f) { var fr = QT.calc(t.g).filter(function (z) { return z.r === q.r && z.c === q.c; })[0]; h += '<div class="now"><b>= ' + esc(QT.nice(f)) + '</b>' + (fr && fr.er ? '<small>' + esc(fr.er) + '</small>' : '') + '</div><div class="chips">' + tbB('edit', 'Change it') + (q.r < QT.feet(t) - 1 ? tbB('fd', 'Fill down') : '') + tbB('keep', 'Keep only the number') + '</div>'; }
+      h += '<h4>' + (N ? { ABOVE: N === 1 ? 'The number above' : 'The ' + N + ' numbers above', LEFT: 'The ' + N + ' numbers in this row', COLUMN: 'The ' + N + ' numbers in the column' }[src] : 'No numbers ' + { ABOVE: 'above', LEFT: 'at the left', COLUMN: 'in the column' }[src]) + (q.add ? ', in a new row' : ', in ' + QT.col(q.c) + (q.r + 1)) + '</h4><div class="res">' +
+        [['SUM', 'Sum'], ['AVERAGE', 'Average'], ['MIN', 'Smallest'], ['MAX', 'Largest'], ['PRODUCT', 'Multiply'], ['COUNT', 'How many']].map(function (x) { var g = x[0] + '(' + src + ')', v = QT.peek(q.g, q.r, q.c, g); return tbB('put|' + g, '<span>' + x[1] + '</span><b>' + esc(v.s || '–') + '</b>', f === g); }).join('') + '</div>' +
+        '<h4>Or</h4><div class="chips">' + [['ABOVE', 'Above'], ['LEFT', 'This row'], ['COLUMN', 'Whole column']].map(function (x) { return tbB('src|' + x[0], x[1], src === x[0]); }).join('') + tbB('pof', '% of…') + tbB('write', '= Write it yourself') + '</div>';
+    } else {
+      var F = TB.fill || (P === 'col' ? 'col' : P === 'row' ? 'row' : 'head'), bg = F === 'head' ? l.hc : (tbList(t, F).map(function (z) { return t.g[z[0]][z[1]].n.attrs.bg; }).filter(function (z, i, a) { return a[0] === z; }).length === tbList(t, F).length ? t.g[tbList(t, F)[0][0]][tbList(t, F)[0][1]].n.attrs.bg : null), same = function (p) { return (p.n || '') === (l.n || '') && !!p.st === !!l.st && (p.hc || '') === (l.hc || ''); };
+      h += '<div class="pre">' + PRE.map(function (x, i) { return tbB('pre|' + i, tbThumb(x[1]) + '<span>' + x[0] + '</span>', same(x[1])); }).join('') + '</div>' +
+        '<h4>Colour of</h4><div class="chips">' + [['head', 'Heading row'], ['cell', 'This cell'], ['row', 'This row'], ['col', 'This column']].map(function (x) { return tbB('of|' + x[0], x[1], F === x[0]); }).join('') + '</div>' + tbDots('bg', bg, !bg || bg === '-') +
+        '<h4>Show</h4><div class="chips">' + tbB('nh', 'Heading row', !l.nh) + tbB('fc', 'Heading column', l.fc) + tbB('tr', 'Total row', l.tr) + tbB('st', 'Stripes', l.st) + tbB('lines', 'Lines…', TB.lines) + '</div>' +
+        (TB.lines ? '<h4>Lines</h4><div class="chips">' + [['', 'All'], ['across', 'Across'], ['outer', 'Outline'], ['none', 'None']].map(function (x) { return tbB('ln|' + x[0], x[1], (l.n || '') === x[0]); }).join('') + '<span></span>' + tbB('lw-', '−', null, 'sq" aria-label="Thinner lines') + '<b>' + (l.lw || 1) + '</b>' + tbB('lw+', '+', null, 'sq" aria-label="Thicker lines') + '</div>' + tbDots('lc', l.lc, !l.lc) : '');
+    }
+    return h;
+  }
+  function tbList(t, F) { var L = [], r, c; if (F === 'cell') return [[TB.r, TB.c]]; if (F === 'row') { for (c = 0; c < t.g[TB.r].length; c++) L.push([TB.r, c]); return L; } for (r = 0; r < t.R; r++) if (t.g[r][TB.c] && !(F === 'col' && t.g[r][TB.c].h && t.R > 1)) L.push([r, TB.c]); return L; }
+  function tabWriteHtml(t) {
+    var s = t.g[TB.r][TB.c].t.replace(/^\s*=\s*/, ''), f = QT.norm(s), v = f && QT.peek(t.g, TB.r, TB.c, f), refs = tbRefs(t), i = 0, tk = QT.lex(s), txt = !tk ? esc(s) : '';
+    if (tk) for (var n = 0; n < tk.length; n++) { var x = tk[n], q; if (x.t === 'ref') { q = refs[i++]; if (q && q.n.indexOf(':') > 0) n += 2; txt += '<i style="color:' + (q ? 'color-mix(in srgb, ' + q.col + ' 62%, var(--ink))' : '') + '">' + (q ? q.n : '') + '</i>'; } else txt += x.t === 'name' ? x.s[0] + x.s.slice(1).toLowerCase() : x.t === 'gone' ? '#' : esc({ '*': ' × ', '/': ' ÷ ', '+': ' + ', '-': ' − ', ',': ', ' }[x.s] || x.s); }
+    return '<div class="wr"><b>= ' + txt + '</b><em>' + (v ? v.er ? esc(v.er) : '= ' + esc(v.s || 'empty') : '') + '</em></div><div class="keys">' + [['+', '+'], ['-', '−'], ['*', '×'], ['/', '÷'], ['%', '%'], ['(', '('], [')', ')'], ['SUM(', 'Sum'], ['AVERAGE(', 'Average']].map(function (x) { return tbB('ins|' + x[0], x[1]); }).join('') + tbB('no', '×', null, 'no" aria-label="Leave it as it was') + tbB('ok', '✓', null, 'ok" aria-label="Done') + '</div><small>Tap a cell to put it in, pull over several for a range.</small>';
+  }
+  function tbStep() { if (TB && S.canvas) S.canvas.tabStep(TB.ed); tabDraw(); }
+  function tbWrite(s) { var t = tbGet(), q = tbTarget(t); if (q.add) { q.r = t.R - 1; q.c = TB.c; if (t.g[q.r][q.c].t.trim()) { QT.addRow(TB.ed, TB.i, t.R - 1, true); q.r++; } } var x = tbGet().g[q.r][q.c]; TB.was = { f: x.f, t: x.t, r: q.r, c: q.c }; var was = TB.was, ed = TB.ed; QT.write(ed, TB.i, q.r, q.c, s == null ? '=' + (x.f || '') : s); ed.commands.focus(); TB.r = q.r; TB.c = q.c; TB.kind = 'cell'; TB.was = was; TB.card = false; tabSync(); }
+  function tbDone(no) { // the sum is written, or left as it was
+    var ed = TB.ed, i = TB.i, r = TB.r, c = TB.c, w = TB.was;
+    if (no) { if (w && w.f) QT.setF(ed, i, r, c, w.f); else QT.write(ed, i, r, c, w ? w.t : ''); TB.was = null; tbStep(); return tabSync(); }
+    var s = tbGet().g[r][c].t; if (!QT.norm(s)) return toast('That can’t be read as a sum yet. It looks like =B2*C2 or =SUM(B2:B4).');
+    QT.work(ed, { end: true }); QT.caret(ed, i, r, c); TB.was = null; tbStep(); tabSync(); var t = tbGet(), x = t && t.g[r][c]; if (!x || !x.f) return;
+    var er = (QT.calc(t.g).filter(function (z) { return z.r === r && z.c === c; })[0] || {}).er; if (er) return toast(er + '.');
+    if (r < QT.feet(t) - 1) toast('Worked out: ' + (x.t || 'empty until there are numbers') + '. The same for the rows below?', 'Fill down', function () { if (ed.isDestroyed) return; QT.fill(ed, i, r, c); if (S.canvas) S.canvas.tabStep(ed); }, 7000);
+  }
+  function tbIns(s) { TB.ed.view.dispatch(TB.ed.state.tr.insertText(s)); tabSync(); }
+  function tbRef(a, b) { // a cell, or the cells from a to b, at the caret; in place of the one just put there
+    var L = function (q) { return QT.col(q.c) + (q.r + 1); }, s = !b || a.r === b.r && a.c === b.c ? L(a) : L({ r: Math.min(a.r, b.r), c: Math.min(a.c, b.c) }) + ':' + L({ r: Math.max(a.r, b.r), c: Math.max(a.c, b.c) });
+    var ed = TB.ed, $f = ed.state.selection.$from, was = $f.parent.textBetween(0, $f.parentOffset, ' ', ' '), m = /\$?[A-Z]{1,2}\$?\d{1,3}(?::\$?[A-Z]{1,2}\$?\d{1,3})?$/i.exec(was); ed.view.dispatch(ed.state.tr.insertText(s, $f.pos - (m ? m[0].length : 0), $f.pos)); tabSync();
+  }
+  function tbLook(k, v) { var t = tbGet(), l = Object.assign({}, t.look || {}); if (v) l[k] = v; else delete l[k]; QT.setLook(TB.ed, TB.i, l); tbStep(); }
+  function tbBg(c, done) {
+    var t = tbGet(), F = TB.fill || (TB.kind === 'col' ? 'col' : TB.kind === 'row' ? 'row' : 'head'); if (F === 'head') { var l = Object.assign({}, t.look || {}, { hc: c || '-' }); if (c) delete l.nh; QT.setLook(TB.ed, TB.i, l); } else QT.cells(TB.ed, TB.i, tbList(t, F), function (a) { a.bg = c || null; });
+    if (done) tbStep(); else tabDraw();
+  }
+  function tbAct(k, v, b) {
+    var ed = TB.ed, i = TB.i, r = TB.r, c = TB.c, kind = TB.kind, t = tbGet(), done = function (r2, c2) { TB.r = r2; TB.c = c2; TB.kind = kind; TB.key = ''; tbStep(); }; if (!t) return;
+    if (t.joined && /^(ru|rd|cl|cr|dr|dc)$/.test(k)) { QT.caret(ed, i, r, c); try { ed.commands[{ ru: 'addRowBefore', rd: 'addRowAfter', cl: 'addColumnBefore', cr: 'addColumnAfter', dr: 'deleteRow', dc: 'deleteColumn' }[k]](); } catch (x) {} return tbStep(); }
+    switch (k) {
+      case 'x': TB.card = false; if (TB.ed.view.hasFocus()) return tabDraw(); return tabOff();
+      case 'tab': TB.tab = v; if (v === 'look' && shKb() > 120 && document.activeElement) document.activeElement.blur(); return tabDraw(); // the keyboard makes room for the table
+      case 'way': PREF.tabWay = (PREF.tabWay || 'on') === 'on' ? 'card' : 'on'; savePref(); return tabDraw();
+      case 'ru': QT.addRow(ed, i, r, false); return done(r, 0); case 'rd': QT.addRow(ed, i, r, true); return done(r + 1, 0);
+      case 'cl': QT.addCol(ed, i, c, false); return done(0, c); case 'cr': QT.addCol(ed, i, c, true); return done(0, c + 1);
+      case 'dr': if (!QT.delRow(ed, i, r)) return tbAct('dt'); return done(Math.min(r, t.R - 2), 0);
+      case 'dc': if (!QT.delCol(ed, i, c)) return tbAct('dt'); return done(0, Math.min(c, t.C - 2));
+      case 'dt': QT.caret(ed, i, r, c); ed.commands.deleteTable(); if (S.canvas) S.canvas.tabStep(ed); return tabOff();
+      case 'mu': case 'md': var r2 = r + (k === 'mu' ? -1 : 1); if (QT.move(ed, i, 'row', r, r2, c)) done(r2, c); return;
+      case 'ml': case 'mr': var c2 = c + (k === 'ml' ? -1 : 1); if (QT.move(ed, i, 'col', c, c2, r)) done(r, c2); return;
+      case 'sa': case 'sd': QT.sort(ed, i, c, k === 'sd'); return done(t.g[0][0].h ? 1 : 0, c);
+      case 'sort': TB.desc = TB.sorted === c ? !TB.desc : false; TB.sorted = c; QT.sort(ed, i, c, TB.desc); done(t.g[0][0].h ? 1 : 0, c); return toast(TB.desc ? 'Sorted Z–A, 9–1.' : 'Sorted A–Z, 1–9. Tap again for the other way round.', null, null, 2500);
+      case 'al': var A = ['left', 'center', 'right']; QT.align(ed, i, c, v || A[(A.indexOf(t.g[0][c].n.attrs.align || 'left') + 1) % 3]); return tbStep();
+      case 'w-': case 'w+': case 'w0': var l = Object.assign({}, t.look || {}), w = l.w ? l.w.slice() : t.g[0].map(function () { return 100 / t.C; }); if (k === 'w0') delete l.w; else { w[c] = Math.max(6, w[c] * (k === 'w+' ? 1.2 : 1 / 1.2)); var sum = w.reduce(function (p, q) { return p + q; }, 0); l.w = w.map(function (x) { return x * 100 / sum; }); } QT.setLook(ed, i, l); return tbStep();
+      case 'sums': TB.card = true; TB.tab = 'sums'; return tabDraw();
+      case 'fill': TB.card = true; TB.tab = 'look'; TB.fill = kind === 'row' ? 'row' : 'col'; return tabDraw();
+      case 'more': TB.card = true; TB.tab = 'rows'; return tabDraw();
+      case 'src': TB.src = v; return tabDraw();
+      case 'put': var q = tbTarget(t), old = !q.add && !t.g[q.r][q.c].f && t.g[q.r][q.c].t.trim(); if (q.add) { QT.addRow(ed, i, t.R - 1, true); if (q.c) QT.write(ed, i, q.r, 0, 'Total'); } QT.setF(ed, i, q.r, q.c, v); QT.caret(ed, i, q.r, q.c); kind = 'cell'; done(q.r, q.c); if (old) toast('“' + old + '” made room for the sum. Undo brings it back.'); return;
+      case 'edit': return tbWrite(null); case 'write': return tbWrite('=');
+      case 'pof': var g = tbTarget(t), x = g.c > 0 && !g.add ? t.g[g.r][g.c - 1] : null, nm = x && QT.num(x.t); return tbWrite('=' + (nm ? QT.col(g.c - 1) + (g.r + 1) + (nm.pct ? ' of ' : '% of ') : ''));
+      case 'fd': var qf = tbTarget(t), n = QT.fill(ed, i, qf.r, qf.c); tbStep(); return toast('The same sum in ' + n + (n === 1 ? ' row' : ' rows') + ' below.', null, null, 2500);
+      case 'keep': var qk = tbTarget(t); QT.unF(ed, i, qk.r, qk.c); return tbStep();
+      case 'pre': var L = t.look || {}, o = Object.assign({}, PRE[+v][1]); ['w', 'tr', 'fc'].forEach(function (z) { if (L[z]) o[z] = L[z]; }); QT.setLook(ed, i, o); return tbStep();
+      case 'of': TB.fill = v; return tabDraw();
+      case 'bg': return tbBg(v, true); case 'bgany': return colourPop(b, { k: 'tab', get: function () { return '#a9cdea'; }, set: function (z, fin) { if (fin && TB) tbBg(z === 'ink' ? cpHex('ink') : z, true); } });
+      case 'nh': case 'fc': case 'tr': case 'st': return tbLook(k, !(t.look || {})[k]);
+      case 'lines': TB.lines = !TB.lines; return tabDraw(); case 'ln': return tbLook('n', v);
+      case 'lw-': case 'lw+': return tbLook('lw', Math.max(1, Math.min(6, ((t.look || {}).lw || 1) + (k === 'lw+' ? 1 : -1))));
+      case 'lc': return tbLook('lc', v); case 'lcany': return colourPop(b, { k: 'tab', get: function () { return (t.look || {}).lc || '#888888'; }, set: function (z, fin) { if (fin && TB) tbLook('lc', z); } });
+      case 'ins': return tbIns(v); case 'ok': return tbDone(); case 'no': return tbDone(true);
+    }
+  }
+  document.addEventListener('click', function (e) { var b = TB && e.target.closest && e.target.closest('#tabUi [data-tb], #tabCard [data-tb]'); if (!b) return; var k = b.dataset.tb.split('|'); tbAct(k[0], k.slice(1).join('|'), b); });
+  $('toastBtn').addEventListener('pointerdown', function (e) { if (TB) e.preventDefault(); }); // Fill down from the message keeps the caret
+  function tabOpen() { if (TB && TB.card) return tbAct('x'); tabSync(); if (TB) { TB.card = true; if (TB.kind === 'cell' && !TB.tab) TB.tab = 'rows'; tabDraw(); } }
+  // The handles: a tap picks, a pull moves a row or column, or changes a width. Everything here keeps the caret, and so the keyboard.
+  document.addEventListener('pointerdown', function (e) {
+    if (!TB || !e.target.closest) return; var inn = e.target.closest('#tabUi, #tabCard');
+    if (!inn) { if (TB.card && !(TB.el && TB.el.contains(e.target)) && !e.target.closest('.tl-colpop, #pop, #fmtBar, #toast, #topChrome, .shelf, #tools')) { TB.card = false; tabSel(); } return; }
+    if (e.target.closest('button') || inn.id === 'tabUi') e.preventDefault(); var h = e.target.closest('.han'); if (!h) return; e.stopPropagation();
+    var d = h.dataset, D = { k: d.hc != null ? 'col' : d.hr2 != null ? 'row' : 'wid', n: +(d.hc || d.hr2 || d.hw || 0), x: e.clientX, y: e.clientY, h: h }, t = tbGet(), el = TB.el; if (!t || !el) return; try { h.setPointerCapture(e.pointerId); } catch (x) {}
+    var rs = [].map.call(D.k === 'row' ? el.rows : el.rows[0].cells, function (x) { var q = x.getBoundingClientRect(); return D.k === 'row' ? [q.top, q.bottom] : [q.left, q.right]; }), R = el.getBoundingClientRect(), mark = null, w0 = null;
+    function mv(ev) {
+      var dx = ev.clientX - D.x, dy = ev.clientY - D.y; if (!D.on && Math.hypot(dx, dy) < 7) return; if (!D.on) { D.on = TB.drag = true; mark = document.createElement('i'); mark.className = 'mark'; h.parentNode.appendChild(mark); h.classList.add('on'); }
+      if (D.k === 'wid') { var a = rs[D.n][0], b = rs[D.n + 1][1], x = Math.max(a + 24, Math.min(b - 24, ev.clientX)); D.w = rs.map(function (q, i) { return i === D.n ? x - a : i === D.n + 1 ? b - x : q[1] - q[0]; }); h.style.left = x - 11 + 'px'; mark.style.cssText = 'left:' + (x - 1) + 'px;top:' + (R.top - 2) + 'px;width:2px;height:' + (R.height + 4) + 'px'; return; }
+      var p = D.k === 'row' ? ev.clientY : ev.clientX, to = 0; rs.forEach(function (q, i) { if (p > (q[0] + q[1]) / 2) to = i + 1; }); D.to = to > D.n ? to - 1 : to; var at = to < rs.length ? rs[to][0] : rs[rs.length - 1][1];
+      h.style.transform = D.k === 'row' ? 'translateY(' + dy + 'px)' : 'translateX(' + dx + 'px)'; mark.style.cssText = D.k === 'row' ? 'left:' + R.left + 'px;top:' + (at - 1.5) + 'px;width:' + R.width + 'px;height:3px' : 'left:' + (at - 1.5) + 'px;top:' + R.top + 'px;width:3px;height:' + R.height + 'px';
+    }
+    function up(ev) {
+      h.removeEventListener('pointermove', mv); h.removeEventListener('pointerup', up); h.removeEventListener('pointercancel', up); if (mark) mark.remove(); if (!TB) return; TB.drag = false; TB.html = '';
+      if (ev.type === 'pointercancel') return tabDraw(); var ed = TB.ed, i = TB.i;
+      if (!D.on) { if (D.k === 'wid') return tabDraw(); var same = TB.kind === D.k && (D.k === 'col' ? TB.c : TB.r) === D.n; if (D.k === 'col') QT.caret(ed, i, TB.r, D.n); else QT.caret(ed, i, D.n, TB.c); if (D.k === 'col') TB.c = D.n; else TB.r = D.n; TB.kind = same ? 'cell' : D.k; return tabDraw(); }
+      if (D.k === 'wid') { if (D.w) { var s = D.w.reduce(function (p, q) { return p + q; }, 0), l = Object.assign({}, tbGet().look || {}); l.w = D.w.map(function (x) { return x * 100 / s; }); QT.setLook(ed, i, l); tbStep(); } return; }
+      if (D.to != null && D.to !== D.n && QT.move(ed, i, D.k, D.n, D.to, D.k === 'col' ? TB.r : TB.c)) { if (D.k === 'col') TB.c = D.to; else TB.r = D.to; TB.kind = D.k; tbStep(); } else tabDraw();
+    }
+    h.addEventListener('pointermove', mv); h.addEventListener('pointerup', up); h.addEventListener('pointercancel', up);
+  }, true);
+  // While a sum is written, a tap on another cell puts that cell in it and the caret stays; a pull over cells makes a range.
+  (function () {
+    var P = null, stop = function (e) { if (e.cancelable) e.preventDefault(); e.stopImmediatePropagation(); };
+    function cell(x, y, n) { n = n || document.elementFromPoint(x, y); var d = n && n.closest && n.closest('td, th'); return d && TB.el && TB.el.contains(d) ? { r: d.parentNode.rowIndex, c: d.cellIndex } : null; }
+    function on(e) {
+      if (!TB || !TB.eq && !P) return; var ty = e.type;
+      if (ty === 'pointerdown' && TB.eq) { var q = cell(0, 0, e.target); P = q && !(q.r === TB.r && q.c === TB.c) ? { a: q, t: Date.now() } : null; if (P) { stop(e); tbRef(q); } return; }
+      if (!P) return; if (Date.now() - P.t > 700 && P.up) { P = null; return; } stop(e);
+      if (ty === 'pointermove' && !P.up) { var z = cell(e.clientX, e.clientY); if (z && !(z.r === TB.r && z.c === TB.c) && (!P.b || z.r !== P.b.r || z.c !== P.b.c)) { P.b = z; tbRef(P.a, z); } }
+      if (ty === 'pointerup' || ty === 'pointercancel') { P.up = true; P.t = Date.now(); } if (ty === 'click') P = null;
+    }
+    ['pointerdown', 'pointermove', 'pointerup', 'pointercancel', 'mousedown', 'mouseup', 'touchstart', 'touchmove', 'touchend', 'click'].forEach(function (k) { window.addEventListener(k, on, { capture: true, passive: false }); });
+    window.addEventListener('keydown', function (e) { if (!TB || e.isComposing) return; if (TB.eq && (e.key === 'Enter' || e.key === 'Escape')) { stop(e); tbDone(e.key === 'Escape'); } else if (e.key === 'Escape' && TB.card) { stop(e); tbAct('x'); } }, true);
+    window.addEventListener('beforeinput', function (e) { if (TB && TB.eq && /^insert(Paragraph|LineBreak)$/.test(e.inputType)) { stop(e); tbDone(); } }, true); // keyboards on Android that send no key
+  })();
+  // ---- A --- line, tapped while its text is typed in: kind, colour, thickness ----
+  function hrLook() { var h = TH && !TH.ed.isDestroyed && QT.hrs(TH.ed.state.doc)[TH.n]; return h ? { p: h.p, l: h.n.attrs.look || {} } : null; }
+  function hrPut(k, v) { var q = hrLook(); if (!q) return hrOff(); var l = Object.assign({}, q.l); if (v) l[k] = v; else delete l[k]; if (!l.k && (l.c || l.w || l.s)) l.k = 'line'; if (l.k === 'line' && !l.c && !l.w && !l.s) delete l.k; TH.ed.view.dispatch(TH.ed.state.tr.setNodeMarkup(q.p, null, { look: QT.hrOk(l) })); if (S.canvas) S.canvas.tabStep(TH.ed); hrDraw(); }
+  function hrOff() { if (TH) cancelAnimationFrame(TH.raf); TH = null; var b = $('hrBar'); if (b) b.remove(); }
+  function hrDraw() {
+    var q = hrLook(); if (!q) return hrOff(); var b = tbEl('hrBar', 'hrbar', document.body), l = q.l, K = [['line', 'Solid', '<path d="M2 7h34" stroke-width="2.2"/>'], ['dash', 'Dashed', '<path d="M2 7h34" stroke-width="2.4" stroke-dasharray="6 5"/>'], ['dot', 'Dotted', '<path d="M3 7h34" stroke-width="3.4" stroke-dasharray=".1 6.6"/>'], ['double', 'Double', '<path d="M2 4.5h34M2 9.5h34" stroke-width="1.6"/>'], ['wave', 'Wavy', '<path d="M2 7q3-6 6 0t6 0 6 0 6 0 6 0 6 0" stroke-width="1.8"/>']];
+    b.innerHTML = '<div>' + K.map(function (x) { return '<button type="button" data-hk="' + x[0] + '" aria-label="' + x[1] + '" title="' + x[1] + '" aria-pressed="' + ((l.k || 'line') === x[0]) + '"><svg width="38" height="14" viewBox="0 0 38 14" fill="none" stroke="currentColor" stroke-linecap="round">' + x[2] + '</svg></button>'; }).join('') + '<i></i><button type="button" data-hs aria-pressed="' + !!l.s + '">Short</button></div><div>' +
+      ['', '#c8452d', '#3d6b4f', '#2f6fd0'].concat(l.c && l.c !== 'ink' && ['#c8452d', '#3d6b4f', '#2f6fd0'].indexOf(l.c) < 0 ? [l.c] : []).map(function (x) { return '<button type="button" class="dot" data-hcl="' + x + '" aria-label="' + (x ? 'Colour ' + x : 'The colour of the text') + '" aria-pressed="' + ((l.c || '') === x) + '"><b style="background:' + (x || 'var(--ink)') + '"></b></button>'; }).join('') + '<button type="button" class="dot" data-hany aria-label="Any colour"><b class="any"></b></button><i></i><button type="button" data-hwd="-1" aria-label="Thinner">−</button><span>' + (l.w || 2) + '</span><button type="button" data-hwd="1" aria-label="Thicker">+</button><i></i><button type="button" data-hx aria-label="Delete this line" title="Delete this line">' + tbIc('del') + '</button></div>';
+    TH.key = ''; hrPlace();
+  }
+  function hrPlace() {
+    var d = TH && !TH.ed.isDestroyed && TH.ed.view.dom.isConnected && TH.ed.view.dom.querySelectorAll('hr')[TH.n], b = $('hrBar'); if (!d || !b) return hrOff(); var r = d.getBoundingClientRect(), hi = innerHeight - shKb() - ($('fmtBar').offsetHeight || 0) - 8, k = [r.left, r.top, r.width, hi].join(); if (k === TH.key) return; TH.key = k;
+    var h = b.offsetHeight, y = r.bottom + 16; if (y + h > hi) y = r.top - 16 - h; b.style.top = Math.max(8, y) + 'px'; b.style.left = Math.max(8, Math.min(innerWidth - b.offsetWidth - 8, r.left + r.width / 2 - b.offsetWidth / 2)) + 'px';
+  }
+  document.addEventListener('click', function (e) {
+    var b = e.target.closest && e.target.closest('#hrBar button'); if (b && TH) { var d = b.dataset, q = hrLook(); if (!q) return hrOff();
+      if (d.hk) return hrPut('k', d.hk === 'line' ? '' : d.hk); if (d.hs != null) return hrPut('s', !q.l.s); if (d.hcl != null) return hrPut('c', d.hcl);
+      if (d.hwd) return hrPut('w', Math.max(1, Math.min(12, (q.l.w || 2) + +d.hwd))); if (d.hany != null) return colourPop(b, { k: 'hr', get: function () { return q.l.c || '#888888'; }, set: function (z, fin) { if (fin && TH) hrPut('c', z); } });
+      if (d.hx != null) { TH.ed.view.dispatch(TH.ed.state.tr.delete(q.p, q.p + 1)); if (S.canvas) S.canvas.tabStep(TH.ed); return hrOff(); } return; }
+    var ed = S.canvas && S.canvas.active(); if (!ed || ed.isDestroyed || !ed.view.hasFocus() || !ed.view.dom.contains(e.target)) return;
+    var n = -1; [].forEach.call(ed.view.dom.querySelectorAll('hr'), function (h, i) { var r = h.getBoundingClientRect(); if (e.clientX >= r.left - 6 && e.clientX <= r.right + 6 && Math.abs(e.clientY - (r.top + r.bottom) / 2) <= Math.max(11, r.height / 2 + 5)) n = i; }); if (n < 0) return;
+    hrOff(); TH = { ed: ed, n: n }; hrDraw(); (function f() { if (!TH) return; TH.raf = requestAnimationFrame(function () { if (TH) { hrPlace(); f(); } }); })();
+  }, true);
+  document.addEventListener('pointerdown', function (e) { if (!TH || !e.target.closest) return; if (e.target.closest('#hrBar')) return e.preventDefault(); if (!e.target.closest('.tl-colpop, #pop')) hrOff(); }, true);
+
   function fmtDo(f, b, ed, quiet) {
     function chain() {
       var x = quiet ? ed.chain() : ed.chain().focus();
@@ -5489,11 +5722,7 @@
       case 'sub': c.unsetSuperscript().toggleSubscript().run(); break;
       case 'table': // (3.73) a table in the text box: add one; inside one, rows and columns
         if (ed.isActive('table')) {
-          var TA = [['addRowBefore', 'Row above'], ['addRowAfter', 'Row below'], ['addColumnBefore', 'Column left'], ['addColumnAfter', 'Column right'], ['deleteRow', 'Delete row'], ['deleteColumn', 'Delete column'], ['deleteTable', 'Delete table']];
-          popAt(b, TA.map(function (x) { return '<button data-v="' + x[0] + '"' + (x[0] === 'deleteTable' ? ' class="danger"' : '') + '>' + x[1] + '</button>'; }).join(''), function (p) {
-            try { ed.chain().focus()[p.dataset.v]().run(); } catch (e2) { /* not possible here */ }
-            $('pop').classList.add('hidden'); updateFmt(ed);
-          });
+          tabOpen(); // (3.95) its card: rows and columns, sums, look
           return;
         }
         popAt(b, [[2, 2], [3, 3], [4, 3], [3, 5]].map(function (x) { return '<button data-r="' + x[1] + '" data-c="' + x[0] + '">' + x[0] + ' × ' + x[1] + '</button>'; }).join('') + '<span style="width:100%;font-size:12px;color:var(--muted)">columns × rows; the first row is the heading row</span>', function (p) {
@@ -7421,6 +7650,8 @@
       '<p style="margin-top:10px !important">Folder names (the tiles above your notes)</p><div class="pick" style="margin:0">' +
         [['top', 'Icon on top', 'the whole name under the icon'], ['two', 'Two across', 'wider tiles'], ['fit', 'As wide as the name', 'each tile fits its own name'], ['old', 'As before', 'long names are cut']]
           .map(function (o) { return opt('folders', o[0], o[1], (PREF.folderLook || 'top') === o[0], o[2]); }).join('') + '</div>' + // (3.94.1, #335)
+      '<p style="margin-top:10px !important">Tables: where their buttons are</p><div class="pick" style="margin:0">' +
+        opt('tabway', 'on', 'On the table', (PREF.tabWay || 'on') === 'on', 'strips above the columns and beside the rows; the table button opens the card as well') + opt('tabway', 'card', 'Only in a card', PREF.tabWay === 'card', 'from the table button in the formatting bar') + '</div>' + // (3.95, #315)
       '<p style="margin-top:10px !important">The \u00d7 that closes a note (Back keeps it among the open notes)</p><div class="pick" style="margin:0">' +
         opt('notex', 'left', 'After the open notes button', PREF.noteX !== 'right') + opt('notex', 'right', 'At the far right', PREF.noteX === 'right') + '</div>' + // (3.93.2, #312)
       (function (L) { // (3.84) Lineage
@@ -7544,6 +7775,7 @@
       if (act === 'skin' || act === 'shade' || act === 'motion') { PREF[act] = b.dataset.v; savePref(); applyLook(); settingsSheet(); return; }
       if (act === 'rings') { PREF.rings = b.dataset.v; savePref(); settingsSheet(); return; }
       if (act === 'osmenu') { PREF.osMenu = b.dataset.v; savePref(); settingsSheet(); return; } // (3.76, item 8)
+      if (act === 'tabway') { PREF.tabWay = b.dataset.v; savePref(); var st7 = $('sheet'), yt7 = st7 ? st7.scrollTop : 0; settingsSheet(); st7 = $('sheet'); if (st7) st7.scrollTop = yt7; return; } // (3.95, #315)
       if (act === 'folders') { PREF.folderLook = b.dataset.v; savePref(); folderLook(); var sf = $('sheet'), yf = sf ? sf.scrollTop : 0; settingsSheet(); sf = $('sheet'); if (sf) sf.scrollTop = yf; return; } // (3.94.1, #335)
       if (act === 'notex') { PREF.noteX = b.dataset.v; savePref(); xPlace(); renderTabs(); settingsSheet(); return; } // (3.93.2, #312)
       if (act === 'tablay') { PREF.tabLay = b.dataset.v; savePref(); renderTabs(); if (S.canvas && S.canvas.relayout) S.canvas.relayout(); settingsSheet(); return; } // (3.81, #292)
@@ -7794,6 +8026,8 @@
   var A = 'var(--accent)', Y = '#f2c94c', INKC = 'var(--ink)', MUT = 'var(--muted)', SOFT = 'var(--accent-soft)', SURF = 'var(--surface)', RULE = 'var(--rule)';
   function art(inner) { return '<svg viewBox="0 0 240 140" class="wn-art" aria-hidden="true">' + inner + '</svg>'; }
   var SLIDES = [
+    { t: 'Tables that work things out, and look the way you want', d: 'Type in a table: strips show above its columns and beside its rows. Tap one to add, sort, colour or delete; pull it to move; pull between two for the width. \u03a3 gives the sum, average and more of the numbers above, or type = and tap the cells, as in =B2\u00d7C2. Results change with the numbers. The table button opens it all as a card, with ready looks. Tap a --- line, or a connector, for its colour, kind and thickness.',
+      a: art('<rect x="36" y="26" width="168" height="98" rx="6" fill="' + SURF + '" stroke="' + RULE + '"/><path d="M36 32a6 6 0 0 1 6-6h156a6 6 0 0 1 6 6v18H36z" fill="' + A + '" opacity=".85"/><path d="M36 74h168M36 98h168M148 50v74" stroke="' + RULE + '" stroke-width="1.5"/><rect x="40" y="13" width="104" height="7" rx="3.5" fill="' + RULE + '"/><rect x="150" y="13" width="52" height="7" rx="3.5" fill="' + A + '"/><path d="M48 62h50M48 86h36M48 111h44" stroke="' + INKC + '" stroke-width="4" stroke-linecap="round" opacity=".6"/><g font-size="13" font-weight="700" fill="' + INKC + '" text-anchor="end"><text x="196" y="67">1200</text><text x="196" y="91">2400</text><text x="196" y="116">3600</text></g><rect x="150" y="100" width="53" height="23" rx="3" fill="none" stroke="' + A + '" stroke-width="2.5"/><text x="140" y="117" font-size="17" font-weight="700" text-anchor="end" fill="' + A + '">\u03a3</text>') },
     { t: 'Folder names in full', d: 'Folder tiles now show the whole name, under the icon. Settings \u203a Look \u203a Folder names also has Two across, As wide as the name, and As before. Settings stands in its own shaded band at the foot of the side menu. The \u00d7 that closes a note now comes after the open notes button.',
       a: art('<rect x="24" y="30" width="58" height="72" rx="9" fill="' + SURF + '" stroke="' + RULE + '"/><rect x="91" y="30" width="58" height="72" rx="9" fill="' + SURF + '" stroke="' + RULE + '"/><rect x="158" y="30" width="58" height="72" rx="9" fill="' + SURF + '" stroke="' + RULE + '"/><path d="M34 42h7l3 3h10v11H34zM101 42h7l3 3h10v11h-20zM168 42h7l3 3h10v11h-20z" fill="none" stroke="' + A + '" stroke-width="2.5" stroke-linejoin="round"/><path d="M34 72h38M34 86h26M101 72h38M101 86h32M168 72h38M168 86h20" stroke="' + INKC + '" stroke-width="4" stroke-linecap="round"/>') },
     { t: 'Moving and turning, with numbers', d: 'With Select, the box now turns along with the thing, and it is still turned when you pick it again later. While you turn, the degrees show; while you move, how far it is from the edges of its artboard. Things are held for a moment at edges, middles and straight angles; pull on and they let go. Select, shelf 3 (Move and turn) sets how strongly, and what shows where.',
