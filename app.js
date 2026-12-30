@@ -2110,8 +2110,8 @@
     function ch(attr, v, label, pressed) { return '<button type="button" class="ochip' + (dim ? ' dim' : '') + '" ' + attr + '="' + v + '" aria-pressed="' + !!pressed + '"' + (dim ? ' aria-disabled="true"' : '') + '>' + label + '</button>'; }
     var ts = ed ? ed.getAttributes('textStyle') : {}, ff = ts.fontFamily || '', fn = (allFonts().filter(function (x) { return x[0] === ff; })[0] || ['', 'Sans'])[1].replace(' (standard)', '');
     var fs = ed ? fontSizeOf(ed, ts) : 17, ls = (tt && tt.ls) || 1.55, ps = !tt || tt.ps == null ? 0.35 : tt.ps, tk = (tt && tt.tk) || 0;
-    var h3 = act({ n: 'heading', a: { level: 3 } }), cb = act('codeBlock'), just = act({ n: { textAlign: 'justify' } });
-    var para = !on('h1') && !on('h2') && !h3 && !on('quote') && !cb;
+    var h = [3, 4, 5, 6].map(function (l) { return act({ n: 'heading', a: { level: l } }); }), cb = act('codeBlock'), just = act({ n: { textAlign: 'justify' } });
+    var para = !on('h1') && !on('h2') && h.indexOf(true) < 0 && !on('quote') && !cb;
     return (dim ? G(HINT('Double tap a text box (or empty space for new text): these tools then change it.')) : '') +
       '<div class="olabel">Character</div>' +
       G(tc('font', '<span style="font-family:' + esc(ff || 'var(--font)') + '">' + esc(fn) + '</span> ▾', 'Font') + tc('size', fs + ' ▾', 'Size')) +
@@ -2122,7 +2122,7 @@
       G(tc('link', '<span style="text-decoration:underline;color:var(--accent)">Link</span>', 'Link (on the words picked)', !!ed && act('link')) + tc('image', 'Picture', 'Picture or file (at the cursor, on the page, beside the text)')) + // (3.71, #145) the formatting bar's Link and Picture here too
       G(tc('clear', 'Clear formatting', 'Clear formatting') + tc('collect', '＋ Collect the words picked', 'Collect the words picked (passages from several cards, made into one card)')) +
       '<div class="olabel">Paragraph</div>' +
-      G(tc('para', 'Body', 'Body text', para) + tc('h1', 'H1', 'Heading', on('h1')) + tc('h2', 'H2', 'Subheading', on('h2')) + tc('h3', 'H3', 'Small heading', h3) + tc('quote', '❝', 'Quote', on('quote')) + tc('code', '{ }', 'Code', cb) + tc('table', 'Table ▾', 'Table: add one, or add and take away rows and columns', on('table'))) + // (3.73)
+      G(tc('para', 'Body', 'Body text', para) + tc('h1', 'H1', 'Heading', on('h1')) + tc('h2', 'H2', 'Subheading', on('h2')) + tc('h3', 'H3', 'Small heading', h[0]) + tc('h4', 'H4', 'Heading 4', h[1]) + tc('h5', 'H5', 'Heading 5', h[2]) + tc('h6', 'H6', 'Heading 6', h[3]) + tc('quote', '❝', 'Quote', on('quote')) + tc('code', '{ }', 'Code', cb) + tc('table', 'Table ▾', 'Table: add one, or add and take away rows and columns', on('table'))) + // (3.73)
       G(tc('left', '⇤', 'Align left', !!ed && !on('center') && !on('right') && !just) + tc('center', '↔', 'Centre', on('center')) + tc('right', '⇥', 'Align right', on('right')) + tc('justify', '☰', 'Justify', just)) +
       G(tc('bullet', '•≡', 'Bulleted list', on('bullet')) + tc('ordered', '1.', 'Numbered list', on('ordered')) + tc('task', '☑', 'Checklist', on('task')) + tc('outdent', '⇠', 'Less indent') + tc('indent', '⇢', 'More indent')) +
       G('<span class="olab2">Line spacing</span>' + [[1.2, 'Tight'], [1.55, 'Normal'], [1.9, 'Airy'], [2.3, 'Double']].map(function (o) { return ch('data-tls', o[0], o[1], Math.abs(ls - o[0]) < 0.01); }).join('')) +
@@ -3067,6 +3067,9 @@
     h1: '<text x="12" y="16.32" text-anchor="middle" font-size="12" font-weight="700" fill="currentColor" stroke="none" >H1</text>',
     h2: '<text x="12" y="15.96" text-anchor="middle" font-size="11" font-weight="700" fill="currentColor" stroke="none" >H2</text>',
     h3: '<text x="12" y="15.42" text-anchor="middle" font-size="9.5" font-weight="700" fill="currentColor" stroke="none" >H3</text>',
+    h4: '<text x="12" y="15.42" text-anchor="middle" font-size="9.5" font-weight="700" fill="currentColor" stroke="none" >H4</text>',
+    h5: '<text x="12" y="15.42" text-anchor="middle" font-size="9.5" font-weight="700" fill="currentColor" stroke="none" >H5</text>',
+    h6: '<text x="12" y="15.42" text-anchor="middle" font-size="9.5" font-weight="700" fill="currentColor" stroke="none" >H6</text>',
     quote: '<path d="M5 5v14" stroke-width="3"/><path d="M10 8h10M10 12h10M10 16h6"/>',
     code: '<path d="M8 7l-5 5 5 5M16 7l5 5-5 5"/>',
     table: '<rect x="3" y="4.5" width="18" height="15" rx="1.5"/><path d="M3 9.5h18M3 14.5h18M9 4.5v15M15 4.5v15"/>',
@@ -3191,7 +3194,7 @@
     curve: [['Curve', 1, [['', 'curve.k=line curve.k=catmull curve.k=bezier curve.k=bspline curve.k=nurbs curve.k=tspline'], ['', 'curve.how=points curve.how=trace']]],
       ['This curve', 3, [['', 'cact:del cact:break cact:join cact:close cact:topen ~cw']], 'Tap a curve: what you can do with it shows here.']],
     type: [['Text', 1, [['', 'tf:font tf:size'], ['', 'tf:bold tf:italic tf:underline tf:color tf:highlight'], ['', 'tf:bullet tf:task']]],
-      ['Headings, layout', 4, [['Style and table', 'tf:para tf:h1 tf:h2 tf:h3 tf:quote tf:code tf:table'], ['Align', 'tf:left tf:center tf:right tf:justify']]],
+      ['Headings, layout', 4, [['Style and table', 'tf:para tf:h1 tf:h2 tf:h3 tf:h4 tf:h5 tf:h6 tf:quote tf:code tf:table'], ['Align', 'tf:left tf:center tf:right tf:justify']]],
       ['Lists and spacing', 4, [['Lists', 'tf:ordered tf:outdent tf:indent'], ['Line spacing', 'tls:*'], ['Between paragraphs', 'tps:*']]],
       ['Letters and insert', 4, [['Letters', 'tf:strike tf:sup tf:sub tf:clear'], ['Letter spacing', 'ttk:*'], ['Insert', 'tf:link tf:image tf:collect']]]],
     text: [['Text art', 1, [['', 'tfont:*'], ['', '@text ~text.fs ~text.o']]]],
@@ -5326,7 +5329,7 @@
     bold: function (ed) { return ed.isActive('bold'); }, italic: function (ed) { return ed.isActive('italic'); },
     underline: function (ed) { return ed.isActive('underline'); }, strike: function (ed) { return ed.isActive('strike'); },
     highlight: function (ed) { return ed.isActive('highlight'); }, h1: function (ed) { return ed.isActive('heading', { level: 1 }); },
-    h2: function (ed) { return ed.isActive('heading', { level: 2 }); }, bullet: function (ed) { return ed.isActive('bulletList'); },
+    h2: function (ed) { return ed.isActive('heading', { level: 2 }); }, hmore: function (ed) { return [3, 4, 5, 6].some(function (l) { return ed.isActive('heading', { level: l }); }); }, bullet: function (ed) { return ed.isActive('bulletList'); },
     ordered: function (ed) { return ed.isActive('orderedList'); }, task: function (ed) { return ed.isActive('taskList'); },
     quote: function (ed) { return ed.isActive('blockquote'); }, center: function (ed) { return ed.isActive({ textAlign: 'center' }); },
     right: function (ed) { return ed.isActive({ textAlign: 'right' }); }, link: function (ed) { return ed.isActive('link'); },
@@ -5452,6 +5455,13 @@
       case 'justify': c.setTextAlign('justify').run(); break;
       case 'para': c.setParagraph().run(); break;
       case 'h3': c.toggleHeading({ level: 3 }).run(); break;
+      case 'h4': case 'h5': case 'h6': c.toggleHeading({ level: +f[1] }).run(); break;
+      case 'hmore': // (3.93.3, #334) the formatting bar has room for one button: it lists H3 to H6
+        popAt(b, [3, 4, 5, 6].map(function (l) { return '<button type="button" data-l="' + l + '" aria-pressed="' + ed.isActive('heading', { level: l }) + '">H' + l + '</button>'; }).join(''), function (p) {
+          if (!p.dataset.l) return;
+          ed.chain().focus().toggleHeading({ level: +p.dataset.l }).run(); $('pop').classList.add('hidden'); updateFmt(ed);
+        });
+        return;
       case 'code': c.toggleCodeBlock().run(); break;
       case 'indent': c.sinkListItem(ed.isActive('taskList') ? 'taskItem' : 'listItem').run(); break;
       case 'outdent': c.liftListItem(ed.isActive('taskList') ? 'taskItem' : 'listItem').run(); break;
