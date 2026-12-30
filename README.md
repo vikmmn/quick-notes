@@ -110,6 +110,8 @@ It asks Google only for the files it makes (`drive.file`), never the rest of Dri
   - (3.96, #326, #329) In Lineage and Middle, at the same place: **Stop at the end** (off at first; fingers and pen, not a mouse wheel): a swipe scrolls between
     the first and the last card of a group and no further; a new swipe there pulls against an elastic (3.97), and when it gives way the next parent and its
     cards are the active ones; **Faint** and **Set back** for cards of other branches. Kept on the device in `PREF.lineage`.
+  - (3.97.1) In Lineage and Middle the first and the last column can be moved sideways as far as the middle of the screen, with one finger or two, and stay
+    there; two fingers that only move, without changing the size, move the columns (they sprang back before).
   - (3.93, #311) **Size.** Two fingers on the cards, Ctrl and the wheel, or the zoom button: everything in Nest gets smaller or larger, 30 to 200%
     (`PREF.lineage.z`); in Lineage more columns fit when it is smaller. The columns get the CSS `zoom` of that size (`LN.z`, `lnZoomTo`); while the fingers
     move, only the picture is scaled. The + and a card's settings keep about their size.
