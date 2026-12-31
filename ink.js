@@ -134,7 +134,7 @@
   function validAb(a) { return !!a && typeof a === 'object' && !Array.isArray(a) && typeof a.id === 'string' && a.id && [a.x, a.y, a.w, a.h].every(function (v) { return typeof v === 'number' && isFinite(v); }) && a.w > 0 && a.h > 0; }
   function abFrom(list, into) { (Array.isArray(list) ? list : []).forEach(function (a) { if (validAb(a) && !into.some(function (b) { return b.id === a.id; })) into.push(a); }); return into; }
   // Every key this version puts on an item. pc and cva stay on this device (they are not written to Drive); the rest is what toJSON writes.
-  var ITEM_KEYS = { id: 1, t: 1, c: 1, L: 1, cs: 1, pt: 1, o: 1, g: 1, co: 1, lk: 1, d: 1, ps: 1, pd: 1, pr: 1, pc: 1, op: 1, k: 1, src: 1, x: 1, y: 1, w: 1, h: 1, r: 1, cp: 1, mk: 1, ttl: 1, pg: 1, of: 1, txt: 1, fs: 1, font: 1, b: 1, s: 1, f: 1, st: 1, th: 1, cv: 1, cva: 1, p: 1, dk: 1, ab: 1, mi: 1, mh: 1, vs: 1, sh: 1, sp: 1, tp: 1, tl: 1, xo: 1, fx: 1, ra: 1, hp: 1 };
+  var ITEM_KEYS = { id: 1, t: 1, c: 1, L: 1, cs: 1, pt: 1, o: 1, g: 1, co: 1, lk: 1, d: 1, ps: 1, pd: 1, pr: 1, pc: 1, op: 1, k: 1, src: 1, x: 1, y: 1, w: 1, h: 1, r: 1, cp: 1, mk: 1, ttl: 1, pg: 1, of: 1, txt: 1, fs: 1, font: 1, b: 1, s: 1, f: 1, st: 1, th: 1, cv: 1, cva: 1, p: 1, dk: 1, ab: 1, mi: 1, mh: 1, vs: 1, sh: 1, sp: 1, tp: 1, tl: 1, xo: 1, fx: 1, ra: 1, hp: 1, gp: 1 };
   function has(o, k) { return Object.prototype.hasOwnProperty.call(o, k); }
   function setKey(o, k, v) { Object.defineProperty(o, k, { value: v, writable: true, enumerable: true, configurable: true }); } // also safe for a key named __proto__
   function unknownType(it) { return !!it && typeof it === 'object' && !Array.isArray(it) && ((it.t != null && !has(KNOWN_T, it.t)) || (it.t === 'b' && Array.isArray(it.k) && it.k.some(unknownType))); }
@@ -234,6 +234,7 @@
         }
         if (it.fx && typeof it.fx === 'object') x.fx = shSave(it.fx); // (3.87) soft edge and shadow: after the known fields, where 3.46 to 3.86 write it back unchanged
         if (typeof it.ra === 'number' && it.ra && isFinite(it.ra)) x.ra = Math.round(it.ra * 1e4) / 1e4; // (3.94, Founder OK 30 Dec) how far a line, a path or a fill has been turned (radians): only the box round it reads it; 3.46 to 3.93 write it back unchanged
+        if (+it.gp > 0) x.gp = Math.min(5, Math.round(+it.gp)); // (3.100, Founder OK 31 Dec) in Nest: space above this card
         if (it.hp) x.hp = 1; // (3.98, Founder OK 31 Dec) a picture placed by hand: Tidy leaves it; older versions write it back unchanged
         for (var uk in it) if (has(it, uk) && !has(ITEM_KEYS, uk) && !has(x, uk)) setKey(x, uk, it[uk]); // (3.46) fields from a newer version, unchanged
         return x;
@@ -3700,7 +3701,7 @@
     self.abDragEnd = function (d) { var r = d ? abMoveEnd(d) : false; drawUi(); return r; };
     self.abDragCancel = function (d) { if (d) abMoveCancel(d); drawUi(); };
     // ---- (3.84) Lineage: what canvas.js asks of the artboards and drawings. None of these saves a step; linDone does, once.
-    self.linAbs = function () { var mp = abMap(); return abList().map(function (a) { var r = abR(a); return { id: a.id, n: a.n || '', nm: abNm(a), p: a.p && mp[a.p] ? a.p : null, tb: a.tb || null, st: a.st || '', lk: abLk(a), hp: !!a.hp, hs: !!a.hs, r: { x: r.x, y: r.y, w: r.w, h: r.h } }; }); };
+    self.linAbs = function () { var mp = abMap(); return abList().map(function (a) { var r = abR(a); return { id: a.id, n: a.n || '', nm: abNm(a), p: a.p && mp[a.p] ? a.p : null, tb: a.tb || null, st: a.st || '', lk: abLk(a), hp: !!a.hp, hs: !!a.hs, gp: +a.gp || 0, r: { x: r.x, y: r.y, w: r.w, h: r.h } }; }); };
     self.linItems = function () { // every visible drawing item: the artboard it is in; card: a picture, video, sound or link standing on its own
       var mp = abMap(), out = [];
       layers.forEach(function (l) { if (l.vis === false) return; l.items.forEach(function (it) { out.push({ it: it, id: it.id, ab: it.ab && mp[it.ab] ? it.ab : null, card: it.t === 'i' && !it.g && !it.mi && !it.mh, lock: !!(l.lock || it.lk), r: itemBox(it) }); }); });
@@ -3749,6 +3750,7 @@
     self.paperHand = paperHand;
     self.paperHs = function (tbId) { return abList().some(function (a) { return a.tb === tbId && !!a.hs; }); };
     self.linSet = function (id, ch) { abPut(abList().map(function (a) { return a.id === id ? abWith(a, ch) : a; })); };
+    self.linGp = function (x, v) { if (typeof x === 'string') self.linSet(x, { gp: v || null }); else if (v) own(x).gp = v; else delete own(x).gp; }; // (3.100, #359) the space above a card in Nest: an entry's id, or a picture
     self.linNew = function (r, p, n) { var id = uid('a'); abPut(abList().concat([abWith({ id: id, n: n || abName(), x: r1(r.x), y: r1(r.y), w: r1(r.w), h: r1(r.h), v: 2 }, p ? { p: p } : {})])); return id; };
     self.linPaper = function (b, p) { // a text box that is paper now: its entry, in the artboard told (not where it lies)
       var id = 'p' + b.id; while (abGet(id)) id = uid('p');

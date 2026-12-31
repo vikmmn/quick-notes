@@ -178,7 +178,7 @@
   // (3.89, #303) The copy of the page starts every scrolled list at its top. In Nest that showed other cards than the screen did: for the
   // time of the picture its columns are not scrolled but moved by the same amount, which looks the same. Returns the way back.
   function still() {
-    var L = [].map.call(document.querySelectorAll('.lin-body, .lin-col, .lin-cr'), function (e) { return { e: e, x: e.scrollLeft, y: e.scrollTop }; }).filter(function (q) { return q.x || q.y; });
+    var L = [].map.call(document.querySelectorAll('.lin-body, .lin-col, .lin-cr, .lin-trail'), function (e) { return { e: e, x: e.scrollLeft, y: e.scrollTop }; }).filter(function (q) { return q.x || q.y; });
     // (3.97.7, #364) What sticks to an edge (Show less, the + at a card's sides) would be placed as if nothing were scrolled: for the
     // picture it stops sticking, and is put where it stands on the screen.
     var S = [];

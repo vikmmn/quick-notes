@@ -109,7 +109,7 @@ It asks Google only for the files it makes (`drive.file`), never the rest of Dri
     of Nest. Cards are built only when they come near the screen (`lg…` in canvas.js).
   - (3.96, #327) **Middle**, the third look: the columns of Lineage, with one wide column in the middle and the levels before and after it small at the
     edges. A card taken in hand comes to the middle, at the height where it was; a swipe sideways brings the next level and picks nothing. The Nest button ›
-    Widths, stop, faint: one slider for the main column, or Each level (how many before and after, up to 3, and the share of each).
+    Widths, focus, stop, faint: one slider for the main column, or Each level (how many before and after, up to 3, and the share of each).
   - (3.96, #326, #329) In Lineage and Middle, at the same place: **Stop at the end** (off at first; fingers and pen, not a mouse wheel): a swipe scrolls between
     the first and the last card of a group and no further; a new swipe there pulls against an elastic (3.97), and when it gives way the next parent and its
     cards are the active ones; **Faint** and **Set back** for cards of other branches. Kept on the device in `PREF.lineage`.
@@ -122,6 +122,15 @@ It asks Google only for the files it makes (`drive.file`), never the rest of Dri
     move, only the picture is scaled. The + and a card's settings keep about their size.
   - (3.93, #324) **Long cards** show 8 lines at first. A tap opens one (the next tap types) and it stays open until Show less, which stays in sight while you
     read, or a double tap on empty space, which makes all of them short. How many lines, or Whole: the Nest button or Settings › Look (`PREF.lineage.lines`, 0 is Whole).
+  - (3.100, #355, #356) **The card in focus**, before it is picked, shows by corners; the others of its group can be fainter and it can be
+    lifted, any of the three, with how much: the Nest button › Widths, focus, stop, faint (`PREF.lineage` fc, ff, fl, ffv, flv).
+  - (3.100, #351, #352) Every card has its kind at its foot (picture and word); ••• shows only on the card in hand.
+  - (3.100, #359) **Space between cards**, to show sets without a parent: pull the + above or below the card in hand away from it, or •••
+    › Space above, Space below. Five steps, saved with the card as `gp` (on a text box, a picture, or an entry of paper or an artboard);
+    on the page the cards from there on move along, and Tidy keeps it. The space belongs to the place: a card moved away leaves it to the
+    next one, and a card put right above or below it joins that side (`lnGap…` in canvas.js). A 3.99 device drops it from plain text boxes and pictures.
+  - (3.100, #360) Back, forward and **the strip of cards opened** stand at the right of Nest's bar, at its left, or on a small bar by the
+    thumb that is held to move it or to stand it up. A swipe along the strip takes Nest along; a tap goes there (`lnTrail`).
   - (3.90, #299) **A card's own settings.** Shown on request (3.92, #305, #307): the button beside ••• on the card in hand brings
     them out, and they stay out from card to card until it is tapped again. As a row under the card (it waits at the bottom of the screen when the
     card is longer, and stays at the edge with the card's name once the card is scrolled away), or as a panel at the side with every setting; the
