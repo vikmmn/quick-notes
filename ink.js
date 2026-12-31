@@ -2421,7 +2421,8 @@
     stage.insertBefore(clipEl, stage.firstChild);
     var bar = document.createElement('div'); bar.className = 'inkbar hidden'; (o.uiHost || stage).appendChild(bar);
     // Handles, tool circles and tap distances stay the same size on screen at any zoom.
-    function Z() { return o.zoom ? o.zoom() : 1; }
+    var uiZ = 0; // (3.97.6) while the marks on the page are drawn: the zoom they are sized for
+    function Z() { return uiZ || (o.zoom ? o.zoom() : 1); }
     var tool = 'pen', opt = { pen: { b: 'pen', c: 'ink', s: 3, o: 1 }, erase: { m: 'stroke', s: 14 }, nudge: { m: 'nudge', r: 48, k: 0.8 }, fill: { m: 'tap', c: '#f2c94c', o: 1 },
       lasso: { m: 'most', how: 'loop', sc: 'all' }, guide: { snap: true }, curve: { k: 'bspline', how: 'points' }, vector: { m: 'pen' }, artboard: { m: 'mid' }, snap: { on: false },
       text: { font: '"Google Sans", Roboto, system-ui, sans-serif', fs: 32, c: 'ink', o: 1 } };
@@ -3033,8 +3034,7 @@
     var movT = 0;
     function moving() {
       if (picCount() < PIC_MIN) return;
-      stage.classList.add('qn-moving'); clearTimeout(movT);
-      movT = setTimeout(function () { stage.classList.remove('qn-moving'); PIC.no = false; }, 300);
+      clearTimeout(movT); movT = setTimeout(function () { PIC.no = false; }, 300); // (3.97.6) the layer itself: liftView in canvas.js, for every page
     }
     function picView() {
       if (drag || editing) { picEnd(); return; }
@@ -3060,7 +3060,12 @@
     // ---- Overlay: lasso line, tool circle, selection frame and handles ----
     var cursor = null, uiRaf = 0, uiLast = null;
     function uiSoon() { if (!uiRaf) uiRaf = requestAnimationFrame(function () { uiRaf = 0; drawUi(); }); }
+    self.drawUi = function () { drawUi(); };
     function drawUi() {
+      uiZ = o.zoomUi ? o.zoomUi() : 0; try { drawPage(); } finally { uiZ = 0; } // (3.97.6, #341) kept while the page moves
+      mvNums(); placeBar(); abPlaceBar(); placeNodeBar(); mirPlace(); glPlace();
+    }
+    function drawPage() {
       var h = '', k = 1 / Z(), fillLp = null;
       if (drag && drag.lasso && drag.lasso.length > 1) {
         var lp = 'M' + drag.lasso.map(function (q) { return (q[0] + M) + ' ' + (q[1] + M); }).join('L');
@@ -3111,7 +3116,7 @@
       h = abSvg() + h; // (3.52, #145) artboard edges under the rest of the overlay
       fillPreview(fillLp);
       if (h !== uiLast) { ui.innerHTML = h; uiLast = h; } // (3.44.4, #175) unchanged: not written again (this runs on every frame the view moves)
-      mvNums(); placeBar(); abLabels(); abBgs(); abPlaceBar(); placeNodeBar(); mirPlace(); glPlace();
+      abLabels(); abBgs();
     }
     // (3.48.0, #175) Only when the size really changes: setting the same width again still made the browser lay out every
     // line of the page at the next measurement (after each layer tap, stroke or undo on a busy page).
