@@ -68,6 +68,16 @@ It asks Google only for the files it makes (`drive.file`), never the rest of Dri
   puts them in collecting order into one new card beside their cards, each followed by a link back to its card
   (`qn://note/<id>#x,y,w,h&c=<card id>`, an ordinary link in the text: nothing new is saved; tapping it brings the card
   to the middle of the screen with a flash, or opens the other note there; versions before 3.59 go to where the card was).
+- **Linked duplicates** (3.101, #362): Linked duplicate stands beside Duplicate (the row of a picked thing, a picked text's or paper's •••, a card's
+  row and ••• in Nest; the Artboard bar's Duplicate asks), or Duplicate asks Plain or Linked (Settings › Look). Texts, paper and voice cards: every
+  copy is a box of its own with the same mark `ld`, and has the same words (`md`, `ta`, `tb`, `hr`, `au`, `au2`); place, size, colour and kind are its
+  own. Each copy keeps its words whole in the file. Pictures, videos and links: the same mark on the item; Replace in one replaces it in all. Lines,
+  shapes and Text art: the copy is an item `mk: "note"` with the link `qn://note/<this note>#x,y,w,h&d=<mark>`, drawn live from the lines that have
+  the mark in `ld`; when the original is deleted, or on Unlink, it becomes the drawing itself. An artboard's linked duplicate is a new artboard with
+  linked duplicates of what is on it (cards added later aren't copied). A mark shows in how many places it is (always, or when picked): a tap lists
+  them, with Go there, Unlink this one, Pick all. Emptying a plain text takes only that copy away; emptying paper empties the others.
+  On two devices each copy is combined as any box; a copy made on one while the words changed on the other takes the changed words (`merge.js`
+  `mergeLinked`). 3.100 and older show everything, but drop the mark of all texts and paper in a note they save, so those copies are then plain.
   Undo keeps a card's recording parts; Finish sends the recording to Drive only after the last words are
   written, so their card plays its part too.
   Transcribe (3.57, Talk and All tools): a sound clip already on the page (Add › Files) is written as cards, beside the

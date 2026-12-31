@@ -90,6 +90,7 @@
         if (o.lk) cur.lk = 1; // (3.90, #299, Founder OK 29 Dec) locked: can't be moved, typed in or deleted (artboards keep it in their own entry)
         if (o.hp) cur.hp = 1; // (3.98, #337, Founder OK 31 Dec) placed by hand: Tidy leaves it where it is (paper and artboards keep it in their own entry)
         if (+o.gp > 0) cur.gp = Math.min(5, Math.round(+o.gp)); // (3.100, #359, Founder OK 31 Dec) in Nest: space above this card, 1 to 5 (pictures, paper and artboards keep it in their own entry)
+        if (o.ld) cur.ld = String(o.ld); // (3.101, #362, Founder OK 31 Dec) a linked duplicate: boxes with the same mark have the same words
         if (o.l) cur.l = String(o.l); // the drawing layer the text belongs to (hidden, locked and faded with it)
         if (o.z != null) cur.z = String(o.z); // the drawing item it sits just in front of ('' = the back of its layer)
         if (o.au && typeof o.au === 'object') cur.au = { f: String(o.au.f || ''), s: +o.au.s || 0, e: +o.au.e || 0 }; // (3.53) a card from a voice note: its part of the recording (file in Attachments, start, end in seconds)
@@ -156,6 +157,7 @@
       if (b.lk) meta.lk = 1; // (3.90)
       if (b.hp) meta.hp = 1; // (3.98)
       if (b.gp) meta.gp = b.gp; // (3.100)
+      if (b.ld) meta.ld = b.ld; // (3.101)
       if (b.r) meta.r = Math.round(b.r * 1000) / 1000;
       if (b.g) meta.g = b.g;
       if (b.co) meta.co = Math.round(b.co * 100) / 100;
