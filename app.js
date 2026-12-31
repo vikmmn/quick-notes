@@ -5797,7 +5797,26 @@
   }, true);
   document.addEventListener('pointerdown', function (e) { if (!TH || !e.target.closest) return; if (e.target.closest('#hrBar')) return e.preventDefault(); if (!e.target.closest('.tl-colpop, #pop')) hrOff(); }, true);
 
+  // (3.97.5, #353) A heading can't be a line of a list, so making one out of "3. …" takes it out of its list. The number was the
+  // list's, not in the words, and was lost: it is written into the words, and what is left of the list below counts on.
+  function toHead(ed, level, quiet) {
+    var st = ed.state, sl = st.selection, L = [], maps = [];
+    if (!ed.isActive('heading', { level: level })) st.doc.nodesBetween(sl.from, sl.to, function (nd, pos, par, i) {
+      if (nd.type.name === 'listItem' && par.type.name === 'orderedList' && sl.from <= pos + 1 + nd.firstChild.nodeSize && sl.to >= pos + 1) L.push([pos + 2, (par.attrs.start == null ? 1 : par.attrs.start) + i]);
+    });
+    function on(e) { maps.push(e.transaction.mapping); }
+    if (L.length) ed.on('transaction', on);
+    (quiet ? ed.chain() : ed.chain().focus()).toggleHeading({ level: level }).run(); if (!L.length) return; ed.off('transaction', on);
+    var tr = ed.state.tr, end = null; L.reverse().forEach(function (q) { // from the last one up; only what did become a heading
+      var $p = ed.state.doc.resolve(maps.reduce(function (x, m) { return m.map(x); }, q[0])), at, nx; if ($p.parent.type.name !== 'heading') return;
+      if (end === null) { end = at = $p.after(); nx = tr.doc.nodeAt(at); if (nx && nx.type.name === 'orderedList') tr.setNodeMarkup(at, null, Object.assign({}, nx.attrs, { start: q[1] + 1 })); }
+      tr.insertText(q[1] + '. ', $p.start());
+    });
+    if (tr.docChanged) ed.view.dispatch(tr);
+  }
+
   function fmtDo(f, b, ed, quiet) {
+    if (/^h[1-6]$/.test(f)) { toHead(ed, +f[1], quiet); if (!quiet) updateFmt(ed); return; }
     function chain() {
       var x = quiet ? ed.chain() : ed.chain().focus();
       if (!(quiet && CHAR_F[f])) return x;
@@ -5810,12 +5829,10 @@
     switch (f) {
       case 'justify': c.setTextAlign('justify').run(); break;
       case 'para': c.setParagraph().run(); break;
-      case 'h3': c.toggleHeading({ level: 3 }).run(); break;
-      case 'h4': case 'h5': case 'h6': c.toggleHeading({ level: +f[1] }).run(); break;
       case 'hmore': // (3.93.3, #334) the formatting bar has room for one button: it lists H3 to H6
         popAt(b, [3, 4, 5, 6].map(function (l) { return '<button type="button" data-l="' + l + '" aria-pressed="' + ed.isActive('heading', { level: l }) + '">H' + l + '</button>'; }).join(''), function (p) {
           if (!p.dataset.l) return;
-          ed.chain().focus().toggleHeading({ level: +p.dataset.l }).run(); $('pop').classList.add('hidden'); updateFmt(ed);
+          toHead(ed, +p.dataset.l); $('pop').classList.add('hidden'); updateFmt(ed);
         });
         return;
       case 'code': c.toggleCodeBlock().run(); break;
@@ -5838,8 +5855,6 @@
           $('pop').classList.add('hidden'); updateFmt(ed);
         });
         return;
-      case 'h1': c.toggleHeading({ level: 1 }).run(); break;
-      case 'h2': c.toggleHeading({ level: 2 }).run(); break;
       case 'bullet': c.toggleBulletList().run(); break;
       case 'ordered': c.toggleOrderedList().run(); break;
       case 'task': c.toggleTaskList().run(); break;
