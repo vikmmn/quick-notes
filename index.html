@@ -793,7 +793,7 @@ try { (function () { var p = JSON.parse(localStorage.getItem('qn-pen') || '{}'),
   body:not(.x-right) .xnote.xr, body.x-right .xnote.xl { display: none; } /* (3.93.2, #312) x that closes the note: beside Back, or at the far right */
   #tabCntW { display: flex; align-items: center; flex: none; }
   #tabCntW.hidden { display: none; }
-  #tabCntW > i { width: 2px; height: 24px; border-radius: 1px; background: var(--muted); opacity: .55; margin: 0 5px 0 3px; }
+  #tabCntW > i { width: 2px; height: 24px; border-radius: 1px; background: var(--muted); opacity: .55; margin: 0 5px 0 3px; } #tabCntW > i.r { margin: 0 3px; } body.x-right #tabCntW > i.r { display: none; } /* (3.97.3, #339) and one before the x */
   #tabCnt { display: inline-flex; align-items: center; justify-content: center; gap: 5px; min-width: 44px; min-height: 44px; padding: 0 10px; border: 0; border-radius: 22px; background: var(--paper); color: var(--ink); font-size: 15px; font-weight: 700; }
   #tabCnt[aria-expanded=true] { background: var(--accent-soft); color: var(--accent); }
   #tabCnt b { font-weight: 700; }
@@ -823,7 +823,7 @@ try { (function () { var p = JSON.parse(localStorage.getItem('qn-pen') || '{}'),
   .tabbar.pins .tab svg { flex: none; width: 15px; height: 15px; color: var(--accent); }
   .tabbar.pins .tab { gap: 6px; min-height: 38px; padding: 4px 13px 4px 10px; position: relative; }
   .tabbar.pins .tab::after { content: ''; position: absolute; inset: -4px 0; }
-  @media (min-width: 700px) { #topChrome .tabbar.pins { left: 182px; max-width: calc(100% - 182px - 330px); } body.x-right #topChrome .tabbar.pins { left: 138px; max-width: calc(100% - 138px - 374px); } }
+  @media (min-width: 700px) { #topChrome .tabbar.pins { left: 190px; max-width: calc(100% - 190px - 330px); } body.x-right #topChrome .tabbar.pins { left: 138px; max-width: calc(100% - 138px - 374px); } }
   @media (max-width: 459px) { /* no room for the icon: the number in a little square, and no gaps between the buttons */
     #topChrome .bar { gap: 0; }
     #topChrome .bar > .icon { flex: 0 1 44px; min-width: 0; padding: 0; }
@@ -1023,7 +1023,7 @@ try { (function () { var p = JSON.parse(localStorage.getItem('qn-pen') || '{}'),
   .sd .lin-ft { margin-top: 2px; min-height: 0; font-size: 1em; } .sd .lin-c.op:not(.typing) > .lin-ft { position: static; margin: 2px 0 0; padding: 0; border: 0; background: none; } .sd .lin-ft > :not(.cnt), .sd .lin-rl { display: none; } .lin .sd .lin-ft > button.cnt { min-height: 0; padding: 0; font-size: 1em; text-align: left; } .sd .lin-pic { padding: 4px 0 0; } .sd .lin-note { max-height: 8em; }
   .sd .lin-c.hand { outline-offset: 1px; outline-width: 2px; } .sd .lin-c.hand > :is(.lin-add, .lin-sd) { display: none; } .md > .lin-col.sd > .lg-w > .lin-g > .lin-setw { display: none; }
   /* (3.96, #326) the stop at the end of a group: three empty marks for the browser's scroll snapping, only while a finger moves the column */
-  .lg-w { box-sizing: border-box; padding: calc(var(--lg-line) - 27px) 0 var(--lg-pb); } .arm > .lg-w { overflow-y: clip; } .lin-col.arm { overflow-anchor: none; } /* (3.97, #326) everything in a column; while a finger moves it, cut to one group */
+  .lg-w { box-sizing: border-box; padding: var(--lg-pt) 0 var(--lg-pb); } .arm > .lg-w { overflow-y: clip; } .lin-col.arm { overflow-anchor: none; } /* (3.97, #326) everything in a column; while a finger moves it, cut to one group */
   .lin-pull { position: absolute; z-index: 7; max-width: min(300px, 60vw); box-sizing: border-box; padding: 7px 14px; border-radius: 17px; background: var(--surface); border: 1px solid var(--rule); box-shadow: var(--shadow); font-size: 13.5px; font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; transform: translateX(-50%); opacity: 0; pointer-events: none; } .lin-pull.on { opacity: 1; }
   .lin-pull::before { content: ""; position: absolute; inset: 0; background: var(--lin-acc); opacity: .28; transform-origin: 0 0; transform: scaleX(var(--k, 0)); } .lin-pull.gave { background: var(--accent); color: var(--accent-ink, #fff); border-color: transparent; }
   /* (3.96) widths, the stop, other branches */
@@ -1053,7 +1053,7 @@ try { (function () { var p = JSON.parse(localStorage.getItem('qn-pen') || '{}'),
   .lin-end { margin-left: auto; display: inline-flex; align-items: center; gap: 12px; flex: none; } .lin .lin-end button.lin-b { margin-left: 0; }
   .lin button.lin-b.set { min-width: 36px; min-height: 30px; justify-content: center; color: var(--muted); border-radius: 10px; } .lin button.lin-b.set[aria-pressed=true] { background: rgba(0,0,0,.12); color: var(--ink); } :root[data-shade=grey] .lin-c:not([data-st]) button.lin-b.set[aria-pressed=true], .lin-c[data-sc=dk] button.lin-b.set[aria-pressed=true] { background: rgba(255,255,255,.2) !important; }
   .lin.idle .lin-b.set, .lin.picking .lin-b.set { display: none; }
-  .lin-body.lg { --col-pb: var(--lg-pb); --col-pt: calc(var(--lg-line) - 27px); } .lin.low .lin-body:not(.lg) { --col-pb: calc(220px / var(--lz, 1)); }
+  .lin-body.lg { --col-pb: 0px; --col-pt: 0px; } /* (3.97.3) the room is in .lg-w, not in the column */ .lin.low .lin-body:not(.lg) { --col-pb: calc(220px / var(--lz, 1)); }
   .cr-row { display: flex; align-items: center; box-sizing: border-box; padding: 3px; background: var(--surface); border: 1px solid var(--rule); border-radius: 16px; box-shadow: 0 6px 20px rgba(0,0,0,.18); } .cr-sp { flex: 1; } .cr-dv { width: 1px; height: 28px; margin: 0 4px; background: var(--rule); flex: none; }
   .lin-set button { font: inherit; color: inherit; letter-spacing: 0; margin: 0; box-shadow: none; }
   .lin-set .cr-b { flex: none; width: 44px; height: 44px; min-height: 0; padding: 0; border: 0; border-radius: 12px; background: transparent; display: inline-flex; align-items: center; justify-content: center; } .lin-set .cr-b.w { width: 88px; gap: 6px; font-weight: 600; } .cr-b svg { width: 24px; height: 24px; }
@@ -1732,7 +1732,7 @@ try { (function () { var p = JSON.parse(localStorage.getItem('qn-pen') || '{}'),
   <div id="topChrome">
   <header class="bar">
     <button id="backBtn" class="icon" type="button" aria-label="Back to notes"><svg class="i"><use href="#i-back"/></svg></button>
-    <span id="tabCntW" class="hidden"><i aria-hidden="true"></i><button id="tabCnt" type="button" aria-haspopup="menu" aria-expanded="false"></button></span>
+    <span id="tabCntW" class="hidden"><i aria-hidden="true"></i><button id="tabCnt" type="button" aria-haspopup="menu" aria-expanded="false"></button><i class="r" aria-hidden="true"></i></span>
     <button class="icon xnote xl" type="button" data-xnote aria-label="Close this note" title="Close this note (Back keeps it among the open notes)"><svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18"/></svg></button>
     <span class="spacer"></span>
     <span id="fbSlotNote" class="fbslot"></span>
