@@ -11,6 +11,9 @@ It asks Google only for the files it makes (`drive.file`), never the rest of Dri
   The map is small and live: its frame is the screen, drag it and the page follows; a tap goes there with the zoom kept; pinch,
   two fingers or the wheel zoom and move the map; drag it by its name, pull its top left corner to resize; its place and size
   are kept per kind of screen (`PREF.mapBox`). Full screen it shows headings and a row of headings and artboards to jump to. Mouse wheel moves, Ctrl + wheel zooms.
+  (3.99, #343) How it is used, by a button in its top bar (or a row under it, Settings › Look): Look first (a tap or a pull moves
+  only the frame and the page waits; a tap on the frame goes there), Drag (only pulling the frame), Tap (only tapping; a pull moves
+  the map) or Both, as before. The small map in Nest follows it too. Kept on the device (`PREF.mapUse`).
 - Tools: the Hand only moves the page (double tap a thing to pick it with Select; triple tap to type there), Text
   types (tap text to type in it, double-tap empty space for new text). Two fingers move, zoom and turn with every tool. On a phone, a one-finger swipe that starts at the very left or right edge is left to Android's back gesture and doesn't move the page (3.54.1).
   Typing carries on after coming back from another app.

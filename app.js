@@ -1312,6 +1312,7 @@
     stickyColour: function () { return PREF.stickyC || STICKY_C[0]; },
     collect: function (l) { collectPut(l); }, wordColour: function (b, set) { var c = 'ink'; colourPop(b, { k: 'words', get: function () { return c; }, set: function (x, done) { if (done) { c = x; set(x); } } }); },
     wordHighlight: function (b, set) { colourPop(b, hlTarget('', set)); }, // (3.92.2)
+    mapUse: function (v) { if (v) { PREF.mapUse = Object.assign(PREF.mapUse || {}, v); savePref(); } return PREF.mapUse || null; }, // (3.99, #343) how the map is used: way, sw, fr
     linPref: function (v) { if (v) { PREF.lineage = Object.assign(PREF.lineage || {}, v); savePref(); } return PREF.lineage || null; },
     lineage: function (on) {
       if (on) { closeMenu(); closeViewMenu(); $('pop').classList.add('hidden'); showFmt(false); if (window.QNUsage) QNUsage.act('lineage'); }
@@ -4853,6 +4854,7 @@
   }
   window.QNPageMode = PREF.pageMode || 'auto';
   // (3.98, #342) Names on the page: which ones show, and what they do when the page is zoomed out. On this device (PREF.names).
+  function muP() { return Object.assign({ way: 'both', sw: 'head', fr: 'ghost' }, PREF.mapUse); } // (3.99, #343) the map
   function nmP() { return Object.assign({ show: 'all', far: 'aside' }, PREF.names); }
   function nmSet(k, v) { PREF.names = nmP(); PREF.names[k] = v; savePref(); if (S.canvas) S.canvas.ink().abNames(PREF.names); applyViewPrefs(); }
   function nmOff() { var c = $('nmCard'); if (c) c.remove(); }
@@ -7778,6 +7780,7 @@
   function lookHtml() {
     var sk = PREF.skin || 'paper', sh = PREF.shade || 'auto', mo = PREF.motion || 'gentle';
     function opt(act, v, label, on, note) { return '<button type="button" data-act="' + act + '" data-v="' + v + '" aria-pressed="' + on + '">' + (on ? '◉ ' : '○ ') + label + (note ? ' <span style="color:var(--muted);font-weight:400">· ' + note + '</span>' : '') + '</button>'; }
+    function muOpt(q) { var k = q[0].split(':'); return opt('mapuse', q[0], q[1], muP()[k[0]] === k[1], q[2]); }
     return '<div class="set"><b>Look</b><div class="pick" style="margin:0">' + LOOKS.map(function (l) { return opt('skin', l[0], l[1], sk === l[0], l[2]); }).join('') + '</div>' +
       '<p style="margin-top:10px !important">Shade</p><div class="pick" style="margin:0">' + opt('shade', 'auto', 'Follow the phone', sh === 'auto', 'light by day, grey when the phone is dark') +
       opt('shade', 'light', 'Light', sh === 'light') + opt('shade', 'grey', 'Grey', sh === 'grey') + '</div>' +
@@ -7805,6 +7808,10 @@
           .map(function (o) { return opt('folders', o[0], o[1], (PREF.folderLook || 'top') === o[0], o[2]); }).join('') + '</div>' + // (3.94.1, #335)
       '<p style="margin-top:10px !important">Names on the page: which ones show (also in the zoom menu)</p><div class="pick" style="margin:0">' + NM_SHOW.map(function (o) { return opt('names', 'show:' + o[0], o[1], nmP().show === o[0], o[2]); }).join('') + '</div>' +
       '<p style="margin-top:10px !important">Names when zoomed out</p><div class="pick" style="margin:0">' + NM_FAR.map(function (o) { return opt('names', 'far:' + o[0], o[1], nmP().far === o[0], o[2]); }).join('') + '</div>' + // (3.98, #342)
+      '<p style="margin-top:10px !important">Map: what a tap and a pull do</p><div class="pick" style="margin:0">' +
+        [['way:look', 'Look first', 'a tap moves the frame, the page waits; tap the frame to go there'], ['way:drag', 'Drag', 'pull the frame and the page moves along; a tap does nothing'], ['way:tap', 'Tap', 'a tap goes there at once; a pull only moves the map'], ['way:both', 'Both', 'as before: tap to go there, or pull the frame']].map(muOpt).join('') + '</div>' +
+      '<p style="margin-top:10px !important">Map: where its switch is</p><div class="pick" style="margin:0">' + [['sw:head', 'In the top bar', 'one button, it opens a list'], ['sw:row', 'A row under the map', 'all four in sight']].map(muOpt).join('') + '</div>' +
+      '<p style="margin-top:10px !important">Map, Look first: while the frame waits</p><div class="pick" style="margin:0">' + [['fr:ghost', 'Two frames', 'a dashed line shows where the screen is'], ['fr:one', 'One frame', 'only the new place']].map(muOpt).join('') + '</div>' + // (3.99, #343)
       '<p style="margin-top:10px !important">Tables: where their buttons are</p><div class="pick" style="margin:0">' +
         opt('tabway', 'on', 'On the table', (PREF.tabWay || 'on') === 'on', 'strips above the columns and beside the rows; the table button opens the card as well') + opt('tabway', 'card', 'Only in a card', PREF.tabWay === 'card', 'from the table button in the formatting bar') + '</div>' + // (3.95, #315)
       '<p style="margin-top:10px !important">The \u00d7 that closes a note (Back keeps it among the open notes)</p><div class="pick" style="margin:0">' +
@@ -7932,6 +7939,7 @@
       if (act === 'skin' || act === 'shade' || act === 'motion') { PREF[act] = b.dataset.v; savePref(); applyLook(); settingsSheet(); return; }
       if (act === 'rings') { PREF.rings = b.dataset.v; savePref(); settingsSheet(); return; }
       if (act === 'osmenu') { PREF.osMenu = b.dataset.v; savePref(); settingsSheet(); return; } // (3.76, item 8)
+      if (act === 'mapuse') { var mv = b.dataset.v.split(':'); PREF.mapUse = muP(); PREF.mapUse[mv[0]] = mv[1]; savePref(); if (S.canvas) S.canvas.viewOps.mapUse(); var s99 = $('sheet'), y99 = s99 ? s99.scrollTop : 0; settingsSheet(); s99 = $('sheet'); if (s99) s99.scrollTop = y99; return; } // (3.99, #343)
       if (act === 'names') { var nv = b.dataset.v.split(':'); nmSet(nv[0], nv[1]); var s98 = $('sheet'), y98 = s98 ? s98.scrollTop : 0; settingsSheet(); s98 = $('sheet'); if (s98) s98.scrollTop = y98; return; } // (3.98, #342)
       if (act === 'tabway') { PREF.tabWay = b.dataset.v; savePref(); var st7 = $('sheet'), yt7 = st7 ? st7.scrollTop : 0; settingsSheet(); st7 = $('sheet'); if (st7) st7.scrollTop = yt7; return; } // (3.95, #315)
       if (act === 'folders') { PREF.folderLook = b.dataset.v; savePref(); folderLook(); var sf = $('sheet'), yf = sf ? sf.scrollTop : 0; settingsSheet(); sf = $('sheet'); if (sf) sf.scrollTop = yf; return; } // (3.94.1, #335)
@@ -8185,6 +8193,8 @@
   var A = 'var(--accent)', Y = '#f2c94c', INKC = 'var(--ink)', MUT = 'var(--muted)', SOFT = 'var(--accent-soft)', SURF = 'var(--surface)', RULE = 'var(--rule)';
   function art(inner) { return '<svg viewBox="0 0 240 140" class="wn-art" aria-hidden="true">' + inner + '</svg>'; }
   var SLIDES = [
+    { t: 'The map, used your way', d: 'A new button on the map has four ways. Look first: a tap moves only the frame and the page waits; tap the frame to go there. Drag: only pulling the frame moves the page. Tap: a tap goes there at once, and a pull only moves the map. Both is as before. The small map in Nest follows them too. Settings \u203a Look puts the four in a row under the map, and shows one frame or two while you look.',
+      a: art('<rect x="30" y="14" width="180" height="112" rx="10" fill="' + SURF + '" stroke="' + RULE + '" stroke-width="2"/><rect x="44" y="28" width="58" height="40" rx="4" fill="' + SOFT + '"/><rect x="120" y="28" width="76" height="30" rx="4" fill="' + Y + '"/><rect x="44" y="82" width="44" height="30" rx="4" fill="' + Y + '"/><rect x="120" y="70" width="76" height="42" rx="4" fill="' + SOFT + '"/><rect x="50" y="34" width="50" height="62" rx="5" fill="none" stroke="' + A + '" stroke-width="2.5" stroke-dasharray="6 5"/><rect x="134" y="44" width="50" height="62" rx="5" fill="' + A + '" fill-opacity=".22" stroke="' + A + '" stroke-width="3.5"/><path d="M106 65h18M117 58l7 7-7 7" fill="none" stroke="' + INKC + '" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"/>') },
     { t: 'Tidy leaves what you placed by hand', d: 'What you move or size by hand now stays when you tidy the page, and the rest goes round it. In the Tidy card, Choose shows a tick box on each of those things, on the page or in a list, with All and None: tick what Tidy may put in order again. The zoom menu has a new line, Names: show all, only the ones you gave, only on what is picked, or never, and choose what they do when you zoom out.',
       a: art('<rect x="22" y="18" width="196" height="104" rx="8" fill="' + SOFT + '" stroke="' + MUT + '" stroke-width="2"/><rect x="40" y="38" width="48" height="42" rx="4" fill="' + Y + '"/><rect x="40" y="90" width="48" height="22" rx="4" fill="' + Y + '"/><rect x="112" y="40" width="74" height="58" rx="4" fill="' + Y + '" stroke="' + A + '" stroke-width="3" stroke-dasharray="6 4"/><rect x="173" y="27" width="26" height="26" rx="7" fill="' + A + '"/><path d="M179 40l5 5 9-10" fill="none" stroke="' + SURF + '" stroke-width="3.5" stroke-linecap="round" stroke-linejoin="round"/>') },
     { t: 'Hold a tool bar to move it, and lay it down', d: 'The short line on the bars is gone: hold a bar anywhere, then drag it. At the top or bottom of the screen it lies down, at the sides it stands up, and its shelves lie along it. Hold and let go for a menu: turn it, arrange its tools, put it back. To change the order of tools as before, choose \u201cThe tool, along the bar\u201d in Settings \u203a Look. In Nest, Stop at the end now keeps a swipe inside a group; swipe again at the end, against an elastic, and the next parent and its cards come.',

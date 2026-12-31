@@ -2043,6 +2043,47 @@ window.QNTab = (function () {
       var t = String(note.title || '').trim(); if (t && head && headH) out.title = { s: t, x: 12, y: -headH + 4, w: Math.min(head.offsetWidth, 480) };
       return (MP.parts = out);
     }
+    // (3.99, #343) How the map is used, on the device (PREF.mapUse). way: 'look' a tap or a pull moves only the frame and the page waits,
+    // a tap on that frame goes there; 'drag' only pulling the frame moves the page; 'tap' only a tap does, a pull always moves the map;
+    // 'both' as before. When the frame fills most of the map ('big'), 'look' lets a pull move the map and a tap put the frame inside it. sw: the switch in the map's top bar ('head') or as a row under it ('row'). fr: while the frame waits, a dashed
+    // line shows where the screen is ('ghost') or not ('one'). In Nest the small map follows them too, card by card; its full screen has
+    // its own way (a first tap picks, a second opens). MP.wait: the frame that waits { k: mapKey() then, x, y } or in Nest { k, id }.
+    var MWAYS = [
+      ['look', 'Look first', 'A tap moves the frame, the page waits. Tap the frame to go there.', '<rect x="3" y="4" width="11" height="9" rx="1.500" stroke-dasharray="2.500 2.800"/><rect x="10" y="11" width="11" height="9" rx="1.500"/>'],
+      ['drag', 'Drag', 'Pull the frame and the page moves along. A tap does nothing.', '<rect x="6.500" y="7.500" width="11" height="9" rx="1.500"/><path d="M12 1.500v3M12 19.500v3M1.500 12h2.500M20 12h2.500"/>'],
+      ['tap', 'Tap', 'A tap goes there at once. A pull only moves the map.', '<circle cx="12" cy="12" r="3"/><circle cx="12" cy="12" r="8.500"/>'],
+      ['both', 'Both', 'As before: tap to go there, or pull the frame.', '<rect x="3.500" y="5" width="17" height="14" rx="2"/><circle cx="12" cy="12" r="2.500"/>']], mwEl = null;
+    function mapUse(v) { return Object.assign({ way: 'both', sw: 'head', fr: 'ghost' }, hooks.mapUse ? hooks.mapUse(v) : null); }
+    function mapWay() { return mapNest() ? 'both' : mapUse().way; }
+    function mapKey() { return LN ? 'n' + (LN.over || lnCur()) : [view.x, view.y, view.z, view.r].join(); } // another place on the page, or another card in hand: the frame waits no longer
+    function mapFrame(S) { // where the frame is: on the screen, or waiting
+      var w = MP.wait; if (!w) return S; if (w.k !== mapKey() || mapNest()) { MP.wait = null; return S; }
+      if (!LN) return Object.assign({}, S, { x: w.x, y: w.y });
+      var n = lnModel().N[w.id]; if (!n) { MP.wait = null; return S; } return { x: n.r.x + M + n.r.w / 2, y: n.r.y + M + n.r.h / 2, w: n.r.w, h: n.r.h, bw: n.r.w, bh: n.r.h, r: 0 };
+    }
+    function mapWait(x, y) { // the frame goes there, the page stays
+      if (!LN) { var B = mapParts().box; if (B) { x = Math.max(B.x, Math.min(B.x + B.w, x)); y = Math.max(B.y, Math.min(B.y + B.h, y)); } MP.wait = { k: mapKey(), x: x, y: y }; return; }
+      var id = lnNearest(x - M, y - M, 30 / MP.s, MP.wait && MP.wait.id); if (id) MP.wait = id === lnCur() ? null : { k: mapKey(), id: id };
+    }
+    function mapHd() { return MHEAD + (MP && !MP.full && mapUse().sw === 'row' ? 56 : 0); } // what the small map has beside the page's picture
+    function mapWays() { // the switch, in the one place or the other
+      if (!MP) return; var u = mapUse(), nest = MP.full && !!LN, w = MWAYS.filter(function (q) { return q[0] === u.way; })[0] || MWAYS[3];
+      MP.wayBtn.classList.toggle('hidden', nest || u.sw === 'row'); MP.ways.classList.toggle('hidden', nest || u.sw !== 'row'); MP.el.classList.toggle('wh', !nest && u.sw !== 'row');
+      if (MP.wayBtn.dataset.v !== w[0]) { MP.wayBtn.dataset.v = w[0]; MP.wayBtn.innerHTML = mapIcon(w[3]); MP.wayBtn.title = 'How the map works: ' + w[1]; MP.wayBtn.setAttribute('aria-label', MP.wayBtn.title); }
+      [].forEach.call(MP.ways.children, function (b) { b.setAttribute('aria-pressed', String(b.dataset.mway === w[0])); });
+    }
+    function mapUseSet(v) { mapUse(v); if (!MP) return; MP.wait = null; mapWays(); mapPlace(); mapSoon(); }
+    function mwOff() { if (!mwEl) return false; document.removeEventListener('pointerdown', mwAway, true); mwEl.remove(); mwEl = null; if (MP) MP.wayBtn.setAttribute('aria-expanded', 'false'); return true; }
+    function mwAway(ev) { if (mwEl && !mwEl.contains(ev.target) && !(MP && MP.wayBtn.contains(ev.target))) mwOff(); }
+    function mwOpen() { // the list of the four ways
+      if (mwOff()) return; var u = mapUse(), r = MP.wayBtn.getBoundingClientRect(), m = mwEl = el('div', 'qn-mapways', document.body); m.setAttribute('role', 'menu'); m.setAttribute('aria-label', 'How the map works');
+      m.innerHTML = MWAYS.map(function (q) { return '<button type="button" role="menuitemradio" data-mway="' + q[0] + '" aria-checked="' + (q[0] === u.way) + '">' + mapIcon(q[3]) + '<span>' + q[1] + '<small>' + q[2] + '</small></span></button>'; }).join('');
+      var w = m.offsetWidth, h = m.offsetHeight; m.style.left = Math.max(8, Math.min(innerWidth - w - 8, r.right - w)) + 'px'; m.style.top = (r.bottom + 4 + h < innerHeight - 8 ? r.bottom + 4 : Math.max(8, r.top - h - 4)) + 'px';
+      m.addEventListener('pointerdown', function (ev) { ev.stopPropagation(); }); m.addEventListener('mousedown', function (ev) { ev.preventDefault(); });
+      m.addEventListener('click', function (ev) { var b = ev.target.closest('[data-mway]'); if (!b) return; mwOff(); mapUseSet({ way: b.dataset.mway }); });
+      m.addEventListener('keydown', function (ev) { var L = [].slice.call(m.children), i = L.indexOf(document.activeElement), d = { ArrowDown: 1, ArrowUp: -1 }[ev.key]; if (ev.key === 'Escape') { ev.preventDefault(); ev.stopPropagation(); mwOff(); if (MP) MP.wayBtn.focus(); } else if (d) { ev.preventDefault(); L[(i + d + L.length) % L.length].focus(); } });
+      MP.wayBtn.setAttribute('aria-expanded', 'true'); document.addEventListener('pointerdown', mwAway, true);
+    }
     function mapScreen() { // the screen on the page: its middle, size and the box around it when the page is turned. In Nest (3.87.1, #301): the card in hand
       if (LN) { var T = lnModel(), n = T.N[mapNest() ? mapCard() : LN.over] || T.N[lnCur()], B = mapParts().box, q = n ? n.r : null; if (q) return { x: q.x + M + q.w / 2, y: q.y + M + q.h / 2, w: q.w, h: q.h, bw: q.w, bh: q.h, r: 0 }; return { x: B ? B.x + B.w / 2 : 0, y: B ? B.y + B.h / 2 : 0, w: 0, h: 0, bw: B ? 0 : 400, bh: B ? 0 : 400, r: 0, none: true }; }
       var W = MP.W / view.z, H = MP.H / view.z, c = toWorld(MP.W / 2, MP.H / 2), a = Math.abs(Math.cos(view.r)), b = Math.abs(Math.sin(view.r));
@@ -2067,11 +2108,16 @@ window.QNTab = (function () {
         var hx = MP.w / MP.s * 0.35, hy = MP.h / MP.s * 0.35;
         MP.x = Math.max(S.x - hx, Math.min(S.x + hx, MP.x)); MP.y = Math.max(S.y - hy, Math.min(S.y + hy, MP.y));
       }
-      var s = MP.s, P = MP.pic, ox = MP.w / 2 - MP.x * s, oy = MP.h / 2 - MP.y * s;
+      var s = MP.s, P = MP.pic, ox = MP.w / 2 - MP.x * s, oy = MP.h / 2 - MP.y * s, S0 = S; S = mapFrame(S);
       if (P) mapSet(P.el, 'transform', 'translate(' + (ox + P.x * s).toFixed(2) + 'px,' + (oy + P.y * s).toFixed(2) + 'px) scale(' + (s / P.s).toFixed(5) + ')');
       var fw = Math.max(12, S.w * s), fh = Math.max(12, S.h * s);
       mapSet(MP.fr, 'width', fw.toFixed(1) + 'px'); mapSet(MP.fr, 'height', fh.toFixed(1) + 'px'); mapSet(MP.fr, 'transform', 'translate(' + (ox + S.x * s - fw / 2).toFixed(2) + 'px,' + (oy + S.y * s - fh / 2).toFixed(2) + 'px) rotate(' + (-S.r) + 'rad)'); mapSet(MP.fr, 'visibility', S.none ? 'hidden' : 'visible'); MP.fr.classList.toggle('nest', !!LN);
       MP.fr.classList.toggle('big', Math.min(fw, MP.w) * Math.min(fh, MP.h) > MP.w * MP.h * 0.55); // it covers most of the map: only its edge
+      var wt = !!MP.wait; MP.fr.classList.toggle('wait', wt); mapSet(MP.go, 'visibility', wt ? 'visible' : 'hidden'); var gh = wt && !S0.none && mapUse().fr === 'ghost'; mapSet(MP.gh, 'visibility', gh ? 'visible' : 'hidden'); // (3.99, #343)
+      if (wt) { // the words under the frame, or in its foot when it is a big one
+        var bh = Math.max(12, S.bh * s), gx = Math.max(4, Math.min(MP.w - 98, ox + S.x * s - 47)), gy = Math.max(4, Math.min(MP.h - 32, oy + S.y * s + bh / 2 + (bh > 110 ? -36 : 5))); MP.gp = [gx, gy]; mapSet(MP.go, 'transform', 'translate(' + gx.toFixed(1) + 'px,' + gy.toFixed(1) + 'px)');
+        if (gh) { var gw = Math.max(12, S0.w * s), g2 = Math.max(12, S0.h * s); mapSet(MP.gh, 'width', gw.toFixed(1) + 'px'); mapSet(MP.gh, 'height', g2.toFixed(1) + 'px'); mapSet(MP.gh, 'transform', 'translate(' + (ox + S0.x * s - gw / 2).toFixed(2) + 'px,' + (oy + S0.y * s - g2 / 2).toFixed(2) + 'px) rotate(' + (-S0.r) + 'rad)'); }
+      }
       MP.fitBtn.classList.toggle('hidden', MP.auto);
       if (!P || Math.abs(s / P.s - 1) > 0.02 || MP.x - MP.w / 2 / s < P.x || MP.y - MP.h / 2 / s < P.y || MP.x + MP.w / 2 / s > P.x + P.w || MP.y + MP.h / 2 / s > P.y + P.h) mapPaintSoon(MP.act ? 90 : 60);
     }
@@ -2097,7 +2143,7 @@ window.QNTab = (function () {
         if (!step(7)) { job.t = setTimeout(go, 4); return; }
         c.setTransform(dpr, 0, 0, dpr, 0, 0); mapNames(c, D, R, s, C, pw, ph);
         if (MP.pic) MP.pic.el.remove();
-        cv.className = 'mp-pic'; MP.view.insertBefore(cv, MP.fr); MP.pic = { el: cv, x: R.x, y: R.y, w: R.w, h: R.h, s: s }; MP.job = null; mapShow();
+        cv.className = 'mp-pic'; MP.view.insertBefore(cv, MP.gh); MP.pic = { el: cv, x: R.x, y: R.y, w: R.w, h: R.h, s: s }; MP.job = null; mapShow();
         if (st.miss && (MP.tries = (MP.tries || 0) + 1) < 12) mapPaintSoon(1200); else if (!st.miss) MP.tries = 0; // pictures still on their way
       }
       go();
@@ -2206,6 +2252,13 @@ window.QNTab = (function () {
     }
     function mapStop() { if (MP) MP.to = null; panV = null; cancelAnimationFrame(anim); }
     function mapGo(x, y) { if (mapNest()) { var hit = lnNearest(x - M, y - M, 30 / MP.s, null); if (hit) mapPick(hit === mapCard() ? MP.sel : lnPathTo(hit), hit === mapCard()); return; } if (LN) { mapStop(); lnAt(x - M, y - M); if (MP.full) mapFull(false, true); return; } mapStop(); MP.to = [x, y, performance.now() + 900]; animateView(view.z, view.r, [x, y]); if (MP.full) mapFull(false, true); }
+    function mapTap(a, w) { // (3.99, #343) a tap on the map, in the way chosen
+      if (a.way === 'drag') return; if (a.way !== 'look') { MP.wait = null; mapGo(w[0], w[1]); return; }
+      mapFrame(mapScreen()); var q = MP.wait, pill = q && MP.gp && a.p0[0] >= MP.gp[0] - 4 && a.p0[0] <= MP.gp[0] + 98 && a.p0[1] >= MP.gp[1] - 6 && a.p0[1] <= MP.gp[1] + 36; // (a frame that no longer waits is let go; its words are a button too)
+      if (LN) { var id = pill ? q.id : lnNearest(w[0] - M, w[1] - M, 30 / MP.s, q && q.id); if (q && id === q.id) { MP.wait = null; mapStop(); lnGo(lnPathTo(id)); } else mapWait(w[0], w[1]); mapSoon(); return; }
+      if (!a.fr && !pill) { mapWait(w[0], w[1]); mapSoon(); return; }
+      MP.wait = null; if (q) mapGo(q.x, q.y); else if (MP.full) mapFull(false, true); // on the frame: the page goes there; it is there already: only the full map goes
+    }
     function mapPlace() { // the small map: where it was put, or the bottom right corner clear of the bars and buttons
       if (!MP) return;
       var W = innerWidth, H = innerHeight, sv = hooks.mapBox && hooks.mapBox() || {}, el0 = MP.el, vc = document.getElementById('viewCtl'), vr = vc && vc.getBoundingClientRect(), base = vr && vr.height ? vr.top - 8 : H - 80;
@@ -2214,13 +2267,13 @@ window.QNTab = (function () {
       var aside = !MP.full && MP.kh - H > 120; // the keyboard is up: the small map steps aside
       if (aside !== MP.aside) { MP.aside = aside; el0.classList.toggle('aside', aside); }
       if (MP.full) { el0.style.cssText = ''; if (LN && MP.sel && el0.classList.contains('wide') !== innerWidth >= 700) mapNestSet(); mapSize(); return; }
-      var w = Math.max(176, Math.min(W - 16, sv.w || (W < 700 ? Math.min(206, Math.round(W * 0.44)) : 270))), h = Math.max(120, Math.min(H - 170 - MHEAD, sv.h || (W < 700 ? 206 : 190))), fullH = h + MHEAD, x, y;
+      var hd = mapHd(), w = Math.max(188, Math.min(W - 16, sv.w || (W < 700 ? Math.min(206, Math.round(W * 0.44)) : 270))), h = Math.max(120, Math.min(H - 170 - hd, sv.h || (W < 700 ? 206 : 190))), fullH = h + hd, x, y;
       if (sv.x != null) { x = 8 + Math.max(0, Math.min(1, sv.x)) * Math.max(0, W - 16 - w); y = 8 + Math.max(0, Math.min(1, sv.y)) * Math.max(0, H - 16 - fullH); }
       else {
         var obs = [].map.call(document.querySelectorAll('#tools .tool-row, .tl-wscol, .tl-wslayers, .tl-wstop, .tl-pal, .tl-pucks-l, .tl-pucks-r, .tl-wheel, .tl-corner, #menuFab, .qn-tidybtn, .qn-modebtn, .qn-scrollbtn, .qn-linpill, .lin-side'), function (e) { return e.getBoundingClientRect(); }).filter(function (r) { return r.width && r.height; });
         var clear = function (a, b) { return !obs.some(function (r) { return a < r.right + 4 && a + w > r.left - 4 && b < r.bottom + 4 && b + fullH > r.top - 4; }); };
         var found = [h, Math.min(h, 160), 120].some(function (hh) { // less high when a low screen has no room for it
-          h = hh; fullH = h + MHEAD; y = Math.max(8, base - fullH);
+          h = hh; fullH = h + hd; y = Math.max(8, base - fullH);
           for (var dy = 0; y - dy > 56 || !dy; dy += 12) for (x = W - 12 - w; x >= 8; x -= 8) if (clear(x, y - dy)) { y -= dy; return true; }
           return false;
         });
@@ -2239,25 +2292,26 @@ window.QNTab = (function () {
       MP.nm.textContent = MP.full && String(note.title || '').trim() ? 'Map · ' + String(note.title).trim() : 'Map';
       if (MP.full && document.activeElement && document.activeElement.blur) document.activeElement.blur(); // the keyboard goes
       if (MP.pic) { MP.pic.el.remove(); MP.pic = null; }
-      mapRow(); mapNestSet(); MP.w = MP.h = 0; mapPlace(); mapShow(); mapPaint(true);
+      mwOff(); mapRow(); mapNestSet(); mapWays(); MP.w = MP.h = 0; mapPlace(); mapShow(); mapPaint(true);
       return true;
     }
     function mapClose() {
-      if (!MP) return;
+      mwOff(); if (!MP) return;
       clearTimeout(MP.pt); clearTimeout(MP.nt); if (MP.job) clearTimeout(MP.job.t); cancelAnimationFrame(MP.raf); if (MP.mo) MP.mo.disconnect(); clearTimeout(MP.mt); MP.el.remove(); MP = null;
     }
     function mapOpen() {
       mapClose();
       var e = el('div', 'qn-map', document.body), icF = mapIcon('<path d="M4 9V4h5M20 9V4h-5M4 15v5h5M20 15v5h-5"/>'), icS = mapIcon('<path d="M9 4v5H4M15 4v5h5M9 20v-5H4M15 20v-5h5"/>');
       e.setAttribute('role', 'region'); e.setAttribute('aria-label', 'Map of the page');
-      e.innerHTML = '<div class="mp-head"><b>Map</b><div class="mp-seg hidden" role="group" aria-label="What the map shows"><button type="button" data-way="page">Page</button><button type="button" data-way="cols">Columns</button></div><button type="button" class="mp-fit hidden" aria-label="Show the whole page" title="Show the whole page">' + mapIcon('<rect x="3.5" y="5.5" width="17" height="13" rx="2"/><path d="M7.5 12h9M9.5 10l-2 2 2 2M14.5 10l2 2-2 2"/>') + '</button>' +
+      e.innerHTML = '<div class="mp-head"><b>Map</b><div class="mp-seg hidden" role="group" aria-label="What the map shows"><button type="button" data-way="page">Page</button><button type="button" data-way="cols">Columns</button></div><button type="button" class="mp-fit hidden" aria-label="Show the whole page" title="Show the whole page">' + mapIcon('<rect x="3.5" y="5.5" width="17" height="13" rx="2"/><path d="M7.5 12h9M9.5 10l-2 2 2 2M14.5 10l2 2-2 2"/>') + '</button><button type="button" class="mp-way" aria-haspopup="menu" aria-expanded="false"></button>' +
         '<button type="button" class="mp-size" aria-label="Map on the full screen" title="Map on the full screen">' + icF + '</button><button type="button" class="mp-x" aria-label="Close the map" title="Close the map">' + mapIcon('<path d="M6 6l12 12M18 6L6 18"/>') + '</button></div>' +
-        '<div class="mp-trail" role="navigation" aria-label="Where this card is"></div><div class="mp-cols"></div><div class="mp-view"><div class="mp-frame"></div></div><div class="mp-card"></div><div class="mp-row hidden"></div>';
-      MP = { el: e, nm: e.querySelector('b'), view: e.querySelector('.mp-view'), fr: e.querySelector('.mp-frame'), row: e.querySelector('.mp-row'), seg: e.querySelector('.mp-seg'), trail: e.querySelector('.mp-trail'), cols: e.querySelector('.mp-cols'), card: e.querySelector('.mp-card'), sel: null, off: false, fitBtn: e.querySelector('.mp-fit'), sizeBtn: e.querySelector('.mp-size'), icF: icF, icS: icS, full: false, auto: true, w: 0, h: 0, x: 0, y: 0, s: 0.1, act: null, aside: false };
+        '<div class="mp-trail" role="navigation" aria-label="Where this card is"></div><div class="mp-cols"></div><div class="mp-view"><div class="mp-ghost"></div><div class="mp-frame"></div><div class="mp-go">Tap to go</div></div><div class="mp-card"></div><div class="mp-row hidden"></div><div class="mp-ways hidden" role="group" aria-label="How the map works">' + MWAYS.map(function (q) { return '<button type="button" data-mway="' + q[0] + '" title="' + q[2] + '">' + mapIcon(q[3]) + '<span>' + q[1] + '</span></button>'; }).join('') + '</div>';
+      MP = { el: e, nm: e.querySelector('b'), view: e.querySelector('.mp-view'), fr: e.querySelector('.mp-frame'), gh: e.querySelector('.mp-ghost'), go: e.querySelector('.mp-go'), wayBtn: e.querySelector('.mp-way'), ways: e.querySelector('.mp-ways'), wait: null, row: e.querySelector('.mp-row'), seg: e.querySelector('.mp-seg'), trail: e.querySelector('.mp-trail'), cols: e.querySelector('.mp-cols'), card: e.querySelector('.mp-card'), sel: null, off: false, fitBtn: e.querySelector('.mp-fit'), sizeBtn: e.querySelector('.mp-size'), icF: icF, icS: icS, full: false, auto: true, w: 0, h: 0, x: 0, y: 0, s: 0.1, act: null, aside: false };
       e.addEventListener('pointerdown', function (ev) { ev.stopPropagation(); });
       e.addEventListener('mousedown', function (ev) { if (!ev.target.closest('button')) ev.preventDefault(); }); // what is being typed keeps the caret
       e.querySelector('.mp-x').addEventListener('click', function () { setNav(false); });
       MP.sizeBtn.addEventListener('click', function () { mapFull(!MP.full); });
+      MP.wayBtn.addEventListener('click', mwOpen); MP.ways.addEventListener('click', function (ev) { var b = ev.target.closest('[data-mway]'); if (b) mapUseSet({ way: b.dataset.mway }); });
       MP.fitBtn.addEventListener('click', function () { MP.auto = true; mapSoon(); });
       MP.seg.addEventListener('click', function (ev) { var b = ev.target.closest('[data-way]'); if (!b || !LN) return; lnP({ map: b.dataset.way }); if (MP.pic) { MP.pic.el.remove(); MP.pic = null; } MP.auto = true; mapNestSet(); MP.w = MP.h = 0; mapPlace(); if (!MP.off) mapPaint(true); });
       MP.trail.addEventListener('click', function (ev) { var b = ev.target.closest('[data-tr]'); if (b && MP.sel) mapPick(MP.sel.slice(0, Math.max(0, +b.dataset.tr) + 1)); });
@@ -2276,7 +2330,7 @@ window.QNTab = (function () {
       // The bars may move (another workspace or layout, the voice bar) and the colours change while it is open.
       if (window.MutationObserver) { MP.mo = new MutationObserver(function () { clearTimeout(MP.mt); MP.mt = setTimeout(function again() { if (!MP) return; if (mapBusy() || MP.act) { MP.mt = setTimeout(again, 300); return; } mapPlace(); var sig = getComputedStyle(stage).getPropertyValue('--ink') + getComputedStyle(stage).getPropertyValue('--paper'); if (sig !== MP.sig) { MP.sig = sig; mapPaintSoon(10); } }, 220); }); MP.mo.observe(document.documentElement, { attributes: true, attributeFilter: ['class', 'data-tl', 'data-dev', 'data-skin', 'data-shade', 'data-ws'] }); }
       MP.sig = getComputedStyle(stage).getPropertyValue('--ink') + getComputedStyle(stage).getPropertyValue('--paper');
-      mapPlace(); mapShow();
+      mapWays(); mapPlace(); mapShow();
       var me = MP; [260, 900].forEach(function (ms) { setTimeout(function () { if (MP === me && !MP.act && MP.el.className.indexOf('dragging') < 0) mapPlace(); }, ms); }); // a note that opens is still rising for a moment, its buttons with it
     }
     function mapTouch(vw) { // fingers, pen, mouse and wheel on the map
@@ -2284,7 +2338,7 @@ window.QNTab = (function () {
       function at(ev) { var r = MP.rect; return [ev.clientX - r.left, ev.clientY - r.top]; }
       function world(p) { return [MP.x + (p[0] - MP.w / 2) / MP.s, MP.y + (p[1] - MP.h / 2) / MP.s]; }
       function onFrame(p) { // the frame, at least as big as a fingertip
-        var S = mapScreen(), w = world(p), dx = w[0] - S.x, dy = w[1] - S.y, c = Math.cos(S.r), s = Math.sin(S.r), x = dx * c - dy * s, y = dx * s + dy * c, g = 22 / MP.s;
+        var S = mapFrame(mapScreen()), w = world(p), dx = w[0] - S.x, dy = w[1] - S.y, c = Math.cos(S.r), s = Math.sin(S.r), x = dx * c - dy * s, y = dx * s + dy * c, g = 22 / MP.s;
         return Math.abs(x) <= Math.max(g, S.w / 2) && Math.abs(y) <= Math.max(g, S.h / 2);
       }
       function pair() { var k = Object.keys(pt), a = pt[k[0]], b = pt[k[1]]; return { d: Math.max(10, Math.hypot(a[0] - b[0], a[1] - b[1])), m: [(a[0] + b[0]) / 2, (a[1] + b[1]) / 2] }; }
@@ -2297,14 +2351,14 @@ window.QNTab = (function () {
         var a = MP && MP.act; raf = 0; if (!a || a.k !== 'frame' || !a.on) return;
         var p = a.p, e = 22, ex = p[0] < e ? p[0] - e : p[0] > MP.w - e ? p[0] - MP.w + e : 0, ey = p[1] < e ? p[1] - e : p[1] > MP.h - e ? p[1] - MP.h + e : 0;
         if (!MP.auto && (ex || ey)) { MP.x += Math.max(-9, Math.min(9, ex / 2)) / MP.s; MP.y += Math.max(-9, Math.min(9, ey / 2)) / MP.s; raf = requestAnimationFrame(dragFrame); }
-        var w = world(p); if (mapNest()) mapHover(w[0] - M, w[1] - M); else if (LN) lnHover(w[0] - M, w[1] - M, 30 / MP.s); else centerOn(w[0] - a.o[0], w[1] - a.o[1]); cancelAnimationFrame(MP.raf); MP.raf = 0; mapShow();
+        var w = world(p); if (a.way === 'look') mapWait(LN ? w[0] : w[0] - a.o[0], LN ? w[1] : w[1] - a.o[1]); else if (mapNest()) mapHover(w[0] - M, w[1] - M); else if (LN) lnHover(w[0] - M, w[1] - M, 30 / MP.s); else centerOn(w[0] - a.o[0], w[1] - a.o[1]); cancelAnimationFrame(MP.raf); MP.raf = 0; mapShow();
       }
       vw.addEventListener('pointerdown', function (ev) {
         if (ev.button > 0 || n() >= 2) return; ev.preventDefault();
         MP.rect = vw.getBoundingClientRect(); var p = at(ev); pt[ev.pointerId] = p; try { vw.setPointerCapture(ev.pointerId); } catch (x) {}
         mapStop();
         if (n() === 2) { start2(); return; }
-        var S = mapScreen(), w = world(p); MP.act = { k: onFrame(p) || LN && MP.auto ? 'frame' : 'pan', p0: p, p: p, o: [w[0] - S.x, w[1] - S.y], x: MP.x, y: MP.y, on: false };
+        var S = mapFrame(mapScreen()), w = world(p), way = mapWay(), fr = onFrame(p); if (way === 'look' && !(LN && MP.auto) && MP.fr.classList.contains('big')) way = 'lookbig'; MP.act = { k: way !== 'tap' && way !== 'lookbig' && (fr || LN && MP.auto) ? 'frame' : 'pan', way: way === 'lookbig' ? 'look' : way, fr: fr && (way !== 'lookbig' || !!MP.wait), p0: p, p: p, o: [w[0] - S.x, w[1] - S.y], x: MP.x, y: MP.y, on: false };
       });
       vw.addEventListener('pointermove', function (ev) {
         if (!pt[ev.pointerId] || !MP.act) return; ev.preventDefault(); var p = at(ev), a = MP.act; pt[ev.pointerId] = p;
@@ -2318,7 +2372,8 @@ window.QNTab = (function () {
         if (!pt[ev.pointerId]) return; delete pt[ev.pointerId]; var a = MP.act; if (!a) return;
         if (a.k === 'pinch') { if (n()) return; if (MP.s <= mapFit().s * 1.06) MP.auto = true; else keep(); MP.act = null; mapSoon(); return; }
         if (n()) return; MP.act = null;
-        if (!a.on && ev.type === 'pointerup') { var w = world(a.p0); mapGo(w[0], w[1]); return; }
+        if (!a.on && ev.type === 'pointerup') { mapTap(a, world(a.p0)); return; }
+        if (a.way === 'look') { if (a.k === 'frame' && a.on) { cancelAnimationFrame(raf); raf = 0; var q = world(a.p); mapWait(LN ? q[0] : q[0] - a.o[0], LN ? q[1] : q[1] - a.o[1]); } mapSoon(); return; }
         if (a.k === 'frame' && a.on && mapNest()) { cancelAnimationFrame(raf); raf = 0; var v = world(a.p); mapHover(v[0] - M, v[1] - M); }
         else if (a.k === 'frame' && a.on && LN) { cancelAnimationFrame(raf); raf = 0; var u = world(a.p); lnHover(u[0] - M, u[1] - M, 30 / MP.s); lnPeekEnd(); }
         else if (a.k === 'frame' && a.on) { cancelAnimationFrame(raf); raf = 0; var e = world(a.p); centerOn(e[0] - a.o[0], e[1] - a.o[1]); }
@@ -2336,14 +2391,14 @@ window.QNTab = (function () {
       hd.addEventListener('pointermove', function (ev) {
         if (!d || ev.pointerId !== d.id) return; var dx = ev.clientX - d.x, dy = ev.clientY - d.y, st = MP.el.style; if (!d.on && Math.hypot(dx, dy) < 5) return; d.on = true;
         if (d.size) {
-          var w = Math.max(176, Math.min(d.l + d.w - 8, d.w - dx)), h = Math.max(120 + MHEAD, Math.min(d.t + d.h - 8, innerHeight - 126, d.h - dy));
+          var w = Math.max(188, Math.min(d.l + d.w - 8, d.w - dx)), h = Math.max(120 + mapHd(), Math.min(d.t + d.h - 8, innerHeight - 126, d.h - dy));
           st.left = (d.l + d.w - w) + 'px'; st.top = (d.t + d.h - h) + 'px'; st.width = w + 'px'; st.height = h + 'px'; MP.w = MP.view.clientWidth; MP.h = MP.view.clientHeight; mapSoon();
         } else { st.left = Math.max(8, Math.min(innerWidth - 8 - d.w, d.l + dx)) + 'px'; st.top = Math.max(8, Math.min(innerHeight - 8 - d.h, d.t + dy)) + 'px'; }
       });
       function up(ev) {
         if (!d || ev.pointerId !== d.id) return; var on = d.on, sz = d.size; d = null; if (!on) return;
         var r = MP.el.getBoundingClientRect(), W = innerWidth - 16 - r.width, H = innerHeight - 16 - r.height, v = { x: W > 0 ? (r.left - 8) / W : 0, y: H > 0 ? (r.top - 8) / H : 0 };
-        if (sz) { v.w = Math.round(r.width); v.h = Math.round(r.height - MHEAD); }
+        if (sz) { v.w = Math.round(r.width); v.h = Math.round(r.height - mapHd()); }
         if (hooks.mapBox) hooks.mapBox(v); mapPlace();
       }
       hd.addEventListener('pointerup', up); hd.addEventListener('pointercancel', up);
@@ -4420,7 +4475,7 @@ window.QNTab = (function () {
       zoomOut: function () { if (lnZoom(-0.1)) return; animateView(view.z / 1.5, view.r, toWorld(host.clientWidth / 2, host.clientHeight / 2)); },
       area: function () { areaMode = true; host.classList.add('picking'); },
       map: function (on) { if (navOpen !== !!on) setNav(on); }, // left open, it is open in the next note too
-      mapFull: function (on) { return mapFull(on); }, mapPlace: function () { mapPlace(); },
+      mapFull: function (on) { return !on && mwOff() || mapFull(on); }, mapUse: function () { mapUseSet(); }, mapPlace: function () { mapPlace(); },
       gestures: function () { return 'pinch to zoom, two fingers to move, twist to turn, two-finger double tap to undo, three-finger double tap to redo'; },
       rotate: function (on) { rotateOn = !!on; },
       tidyOff: function () { if (!TC) return false; tcOff(); return true; }, // (3.98) the phone's Back
