@@ -112,6 +112,8 @@ It asks Google only for the files it makes (`drive.file`), never the rest of Dri
     cards are the active ones; **Faint** and **Set back** for cards of other branches. Kept on the device in `PREF.lineage`.
   - (3.97.1) In Lineage and Middle the first and the last column can be moved sideways as far as the middle of the screen, with one finger or two, and stay
     there; two fingers that only move, without changing the size, move the columns (they sprang back before).
+  - (3.97.4, #347, #348) Cards keep their place on the screen: when a tap on another card ends the typing and the keyboard goes (`lnTall` counts with the height from
+    before it came; `lnHold` in the Cards look), and when a card is dropped in another place of its group (`dropAt`), which also keeps that group the active one.
   - (3.93, #311) **Size.** Two fingers on the cards, Ctrl and the wheel, or the zoom button: everything in Nest gets smaller or larger, 30 to 200%
     (`PREF.lineage.z`); in Lineage more columns fit when it is smaller. The columns get the CSS `zoom` of that size (`LN.z`, `lnZoomTo`); while the fingers
     move, only the picture is scaled. The + and a card's settings keep about their size.
