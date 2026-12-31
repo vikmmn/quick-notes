@@ -757,6 +757,7 @@ window.QNTab = (function () {
     }
     function autoWidth() { return Math.max(240, hostWH()[0] - 2 * M); }
     var TEXT_W = 620;
+    function byDepth() { return boxes.map(function (b, i) { return [b, zIdx[b.id] == null ? 1e9 : zIdx[b.id], i]; }).sort(function (a, b) { return a[1] - b[1] || a[2] - b[2]; }).map(function (q) { return q[0]; }); } // (3.98.1, #365) from the back to the front, as on the page
     function layout() {
       boxes.forEach(function (b) {
         var e = editors[b.id];
@@ -943,7 +944,7 @@ window.QNTab = (function () {
         setZ: function (id, z) { zIdx[id] = z; var e = editors[id]; if (e) e.el.style.zIndex = z; },
         rect: function (id) { var b = byId(id); return b ? rect(b) : null; },
         at: function (x, y, okL) {
-          for (var i = boxes.length - 1; i >= 0; i--) { var b = boxes[i]; if (!usable(b) || okL && !okL(lid(b))) continue; var r = rect(b), q = unturn(r, x, y); if (q[0] >= r.x && q[0] <= r.x + r.w && q[1] >= r.y && q[1] <= r.y + r.h) return b.id; }
+          for (var bz = byDepth(), i = bz.length - 1; i >= 0; i--) { var b = bz[i]; if (!usable(b) || okL && !okL(lid(b))) continue; var r = rect(b), q = unturn(r, x, y); if (q[0] >= r.x && q[0] <= r.x + r.w && q[1] >= r.y && q[1] <= r.y + r.h) return b.id; }
           return null;
         },
         pick: function (poly, inPoly, m, okL) {
@@ -2022,7 +2023,7 @@ window.QNTab = (function () {
     function mapParts() { // what is on the page, in stage coordinates; worked out again only after a change
       if (MP.parts) return MP.parts;
       var out = { box: contentBox(), boxes: [], abs: [], links: [], places: [], title: null };
-      boxes.forEach(function (b) {
+      byDepth().forEach(function (b) {
         var e = editors[b.id]; if (!e || !(b.st || b.md && b.md.trim())) return;
         var L = layerOfBox(b); if (L && L.vis === false) return;
         var q = { x: b.x + M, y: b.y + M, w: e.el.offsetWidth, h: e.el.offsetHeight, st: b.st || '', col: b.st ? (b.sc || PAPER_C[b.st] || '#fffefa') : '', t: [], im: [] };
@@ -3727,7 +3728,7 @@ window.QNTab = (function () {
         }
         if (dx || dy) lnMove(id, n.r.x + dx, n.r.y + dy);
         if (kind === 'ab') { pid = eng.linNew({ x: x, y: y, w: w, h: h }, n.c, ''); LN.M = null; }
-        else { pid = lnBorn(kind, x, y, n.c); lnSize(pid, w, h); backPaper(editors[lnModel().N[pid].b.id].el); }
+        else { pid = lnBorn(kind, x, y, n.c); lnSize(pid, w, h); var pb = lnModel().N[pid].b; pb.z = ''; backPaper(editors[pb.id].el); } // (3.98.1, #365) behind what is drawn on the card; over the paper it lies on by itself (makePlan)
         lnSlip(pid, id); lnSetC(id, pid); lnFits(pid, { x: n.r.x + dx, y: n.r.y + dy, w: n.r.w, h: n.r.h }); lnGrow(pid, lnModel().N[id].r);
         if (i0 >= 0) lnReorder(pk0, pid, i0, true); // (3.93, #322) in the place the card had
       } else { if (n.k === 'item') { var f = lnFrame(id); LN.path = up.concat(f); id = f; } var s = lnLeft(id, S.w, S.h); pid = lnBorn(kind, s.x, s.y, lnModel().N[id].c); lnSlip(pid, id); lnLink(pid, id); }
