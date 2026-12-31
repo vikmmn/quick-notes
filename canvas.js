@@ -454,7 +454,7 @@ window.QNTab = (function () {
     // so each note opened in a session added another copy that handled every touch and pen movement again.)
     var offs = [];
     function on(t, type, fn, opt) { t.addEventListener(type, fn, opt); offs.push(function () { t.removeEventListener(type, fn, opt); }); }
-    var stage = el('div', 'stage', host);
+    var lift = el('div', 'stage-lift', host), stage = el('div', 'stage', lift); // (3.97.6, #341) lift: carries the page while it moves, see liftView
     on(host, 'pointerdown', function (ev) { hostR = null; hostDown[ev.pointerId] = 1; hostRect(); }, true);
     on(host, 'pointerup', hostUp, true); on(host, 'pointercancel', hostUp, true);
     on(window, 'resize', function () { hostR = null; });
@@ -575,8 +575,37 @@ window.QNTab = (function () {
       return pref === 'on' || (pref === 'auto' && phoneNow() && innerHeight > innerWidth);
     }
     self.scrollMode = scrollMode;
+    // (3.97.6, #341) While the page moves or zooms, the browser keeps it as a picture and only moves and scales that. A picture
+    // of a layer that will change is never painted smaller than full size (Chrome), so at 35% every pinch painted about eight
+    // screens' worth, and again on every frame, because names and edges were kept at their size on screen all along. So the
+    // page keeps the view it was last painted for (LF), at its size on screen, and the box around it (lift) does the moving.
+    // It is painted anew once the zoom has changed by a good step, and when the page rests; names and edges follow then.
+    var LF = null, liftT = 0, liftAt = 0;
+    function stageAt() { stage.style.transform = 'translate(' + view.x + 'px,' + view.y + 'px) rotate(' + view.r + 'rad) scale(' + view.z + ')'; }
+    function liftBase() { LF = { x: view.x, y: view.y, z: view.z, r: view.r, at: performance.now() }; stageAt(); lift.style.transform = 'none'; }
+    function liftView() {
+      var now = performance.now(), run = !!gest || now - liftAt < 120; liftAt = now; // one jump to a place needs no picture
+      clearTimeout(liftT);
+      if (!LF) {
+        if (!run || !shown) { stageAt(); shown = { x: view.x, y: view.y, z: view.z, r: view.r }; return; }
+        LF = { x: shown.x, y: shown.y, z: shown.z, r: shown.r, at: now }; lift.style.willChange = 'transform';
+      }
+      var q = view.z / LF.z;
+      var still = !gest && (q !== 1 || view.r !== LF.r) && view.z === shown.z && view.r === shown.r; // the zoom is done, the page only glides on: sharp again
+      if ((q > 1.6 || q < 1 / 1.6 || still) && now - LF.at > 90) liftBase();
+      else lift.style.transform = 'translate(' + view.x + 'px,' + view.y + 'px) rotate(' + (view.r - LF.r) + 'rad) scale(' + q + ') translate(' + -LF.x + 'px,' + -LF.y + 'px)';
+      shown = { x: view.x, y: view.y, z: view.z, r: view.r };
+      liftT = setTimeout(liftRest, 240); // as long as the drawing's own picture stays (PIC in ink.js)
+    }
+    function liftRest() { // the page rests: sharp at its zoom; with fingers still on it, it stays a picture
+      clearTimeout(liftT); if (!LF) return;
+      var z = LF.z; if (LF.z !== view.z || LF.r !== view.r || !gest) liftBase();
+      if (!gest) { LF = null; lift.style.willChange = lift.style.transform = ''; }
+      if (z !== view.z) eng.drawUi();
+    }
+    var shown = null;
     function applyView() {
-      stage.style.transform = 'translate(' + view.x + 'px,' + view.y + 'px) rotate(' + view.r + 'rad) scale(' + view.z + ')';
+      liftView();
       if (eng) eng.viewChanged();
       var sr = selected && itemRect(selected); if (sr) placeSelBar(sr); else if (active) markSize(); if (selLink) placeLinkBar();
       if (hooks.view && !LN) hooks.view({ z: view.z, r: view.r }); // (3.93) in Nest the button shows the size of Nest (lnZoomPut), not of the hidden page
@@ -587,7 +616,7 @@ window.QNTab = (function () {
     var eng = null;
     eng = new window.QNInk.Engine({
       center: function () { var w = toWorld(host.clientWidth / 2, host.clientHeight / 2); return [w[0] - M, w[1] - M, -(view.r || 0)]; }, // the middle of the screen, and the page's turn
-      uiHost: host, toScreen: function (x, y) { return toScreen(x + M, y + M); }, zoom: function () { return view.z; },
+      uiHost: host, toScreen: function (x, y) { return toScreen(x + M, y + M); }, zoom: function () { return view.z; }, zoomUi: function () { return LF ? LF.z : view.z; }, // (3.97.6) the zoom that what is drawn on the page itself is sized for
       zoomTo: function (b) { fitRect(b, true); },
       linPicked: function (on) { if (lnMk && lnMk.classList.contains('hidden') === on) { lnMk.classList.toggle('hidden', !on); lnPillAt(); } }, // (3.84) on the page from Lineage, something picked: Make a card, by name, beside the way back
       layers: ink, svg: svg, stage: stage, margin: M, boxes: boxApi(),
@@ -1221,7 +1250,7 @@ window.QNTab = (function () {
     }
     // (3.93.2, #319, #320) The corner curve that shows a text or paper can be resized keeps its size on the screen (--sk on the box itself).
     function markSize() {
-      var k = String(Math.round(Math.min(4, 1 / Math.max(0.05, view.z)) * 100) / 100);
+      var k = String(Math.round(Math.min(4, 1 / Math.max(0.05, LF ? LF.z : view.z)) * 100) / 100);
       [selected && selected.id, active && active.box.id].forEach(function (id) { var e = id && editors[id]; if (e && e.sk !== k) { e.sk = k; e.el.style.setProperty('--sk', k); } });
     }
     function selName() { var b = selected && boxes.filter(function (x) { return x.id === selected.id; })[0]; return b && { sticky: 'sticky', card: 'card', sheet: 'sheet', kraft: 'cardboard' }[b.st] || 'text'; }
@@ -1751,9 +1780,6 @@ window.QNTab = (function () {
       var t1 = Date.now(), t0 = t1; for (var tk in touches) t0 = Math.min(t0, touches[tk].t0 || t1);
       // first / last: when the first and the latest finger came down (for the tap test); pen: a pen stroke is going on
       gest = { t: t1, first: t0, last: t1, max: tcount(), moved: false, transformed: false, pen: !!(drag && drag.type === 'ink' && !drag.finger) };
-      // While two fingers move and zoom, the page is drawn once and the picture moved and scaled (it sharpens again
-      // when the fingers lift), so big drawings don't have to be redrawn at every step of a pinch.
-      stage.style.willChange = 'transform';
       startPair();
     }
     function moveGesture() {
@@ -1786,8 +1812,8 @@ window.QNTab = (function () {
       gest.transformed = true; applyView();
     }
     function endGesture() {
-      var g = gest; gest = null;
-      stage.style.willChange = '';
+      var g = gest; gest = null; cancelAnimationFrame(g.raf);
+      if (LF) { if (LF.z !== view.z || LF.r !== view.r) { liftBase(); eng.drawUi(); } clearTimeout(liftT); liftT = setTimeout(liftRest, 240); } // sharp at once
       // (3.44.1, #185) One tap: two fingers undo, three redo (a double tap, from 3.18, was not what was asked for). It is a
       // tap only if every finger came down together (within 200 ms), nothing moved or zoomed, all lifted within 400 ms,
       // no pen stroke is going on or ended just now (a hand resting by the pen), and the system did not cancel the touches.
@@ -1820,6 +1846,7 @@ window.QNTab = (function () {
         ev.stopImmediatePropagation(); ev.preventDefault(); modCount(); return;
       }
       if (ev.pointerType === 'pen') penAt = Date.now(); // (3.44.1) a hand resting by the pen is not a tap
+      if (LF && !gest && ev.pointerType !== 'touch') liftRest(); // (3.97.6) before a stroke starts, not in the middle of it
       if (ev.pointerType !== 'touch' || ev.target.closest('.inkbar, .pkbar, .selbar, .selmenu, .qn-scrollbtn, .qn-modebtn')) return;
       touches[ev.pointerId] = { x0: ev.clientX, y0: ev.clientY, x: ev.clientX, y: ev.clientY, t0: Date.now() };
       if (tcount() >= 2) {
@@ -1831,10 +1858,13 @@ window.QNTab = (function () {
     on(host, 'pointermove', function (ev) {
       if (ev.pointerType !== 'touch' || !touches[ev.pointerId]) return;
       touches[ev.pointerId].x = ev.clientX; touches[ev.pointerId].y = ev.clientY;
-      if (gest) { moveGesture(); ev.stopImmediatePropagation(); ev.preventDefault(); }
+      if (gest) { moveSoon(); ev.stopImmediatePropagation(); ev.preventDefault(); }
     }, true);
+    // (3.97.6, #341) each finger sends its own event: the page moves once a frame, not once for each
+    function moveSoon() { var g = gest; if (!g.raf) g.raf = requestAnimationFrame(function () { g.raf = 0; if (gest === g) moveGesture(); }); }
     function touchUp(ev) {
       if (ev.pointerType !== 'touch' || !touches[ev.pointerId]) return;
+      if (gest && gest.raf) { cancelAnimationFrame(gest.raf); gest.raf = 0; moveGesture(); }
       delete touches[ev.pointerId];
       if (gest) {
         if (ev.type === 'pointercancel') gest.bad = true; // the system took the touch (a system gesture): never a tap
@@ -5057,7 +5087,7 @@ window.QNTab = (function () {
       flushAll();
       dropEditors();
       if (head) { if (headRO) headRO.disconnect(); head.classList.remove('in-page'); head.style.width = head.style.top = ''; wrap.insertBefore(head, host); }
-      mapClose(); clearTimeout(viewTimer);
+      mapClose(); clearTimeout(viewTimer); clearTimeout(liftT); LF = null;
       if (eng && eng.destroy) eng.destroy();
       try { localStorage.setItem(VKEY, JSON.stringify(view)); } catch (e) {} // the view as left, Linear or free (3.27)
       editors = {}; host.innerHTML = ''; if (self._unbind) self._unbind();
