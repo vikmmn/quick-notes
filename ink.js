@@ -134,7 +134,7 @@
   function validAb(a) { return !!a && typeof a === 'object' && !Array.isArray(a) && typeof a.id === 'string' && a.id && [a.x, a.y, a.w, a.h].every(function (v) { return typeof v === 'number' && isFinite(v); }) && a.w > 0 && a.h > 0; }
   function abFrom(list, into) { (Array.isArray(list) ? list : []).forEach(function (a) { if (validAb(a) && !into.some(function (b) { return b.id === a.id; })) into.push(a); }); return into; }
   // Every key this version puts on an item. pc and cva stay on this device (they are not written to Drive); the rest is what toJSON writes.
-  var ITEM_KEYS = { id: 1, t: 1, c: 1, L: 1, cs: 1, pt: 1, o: 1, g: 1, co: 1, lk: 1, d: 1, ps: 1, pd: 1, pr: 1, pc: 1, op: 1, k: 1, src: 1, x: 1, y: 1, w: 1, h: 1, r: 1, cp: 1, mk: 1, ttl: 1, pg: 1, of: 1, txt: 1, fs: 1, font: 1, b: 1, s: 1, f: 1, st: 1, th: 1, cv: 1, cva: 1, p: 1, dk: 1, ab: 1, mi: 1, mh: 1, vs: 1, sh: 1, sp: 1, tp: 1, tl: 1, xo: 1, fx: 1, ra: 1 };
+  var ITEM_KEYS = { id: 1, t: 1, c: 1, L: 1, cs: 1, pt: 1, o: 1, g: 1, co: 1, lk: 1, d: 1, ps: 1, pd: 1, pr: 1, pc: 1, op: 1, k: 1, src: 1, x: 1, y: 1, w: 1, h: 1, r: 1, cp: 1, mk: 1, ttl: 1, pg: 1, of: 1, txt: 1, fs: 1, font: 1, b: 1, s: 1, f: 1, st: 1, th: 1, cv: 1, cva: 1, p: 1, dk: 1, ab: 1, mi: 1, mh: 1, vs: 1, sh: 1, sp: 1, tp: 1, tl: 1, xo: 1, fx: 1, ra: 1, hp: 1 };
   function has(o, k) { return Object.prototype.hasOwnProperty.call(o, k); }
   function setKey(o, k, v) { Object.defineProperty(o, k, { value: v, writable: true, enumerable: true, configurable: true }); } // also safe for a key named __proto__
   function unknownType(it) { return !!it && typeof it === 'object' && !Array.isArray(it) && ((it.t != null && !has(KNOWN_T, it.t)) || (it.t === 'b' && Array.isArray(it.k) && it.k.some(unknownType))); }
@@ -234,6 +234,7 @@
         }
         if (it.fx && typeof it.fx === 'object') x.fx = shSave(it.fx); // (3.87) soft edge and shadow: after the known fields, where 3.46 to 3.86 write it back unchanged
         if (typeof it.ra === 'number' && it.ra && isFinite(it.ra)) x.ra = Math.round(it.ra * 1e4) / 1e4; // (3.94, Founder OK 30 Dec) how far a line, a path or a fill has been turned (radians): only the box round it reads it; 3.46 to 3.93 write it back unchanged
+        if (it.hp) x.hp = 1; // (3.98, Founder OK 31 Dec) a picture placed by hand: Tidy leaves it; older versions write it back unchanged
         for (var uk in it) if (has(it, uk) && !has(ITEM_KEYS, uk) && !has(x, uk)) setKey(x, uk, it[uk]); // (3.46) fields from a newer version, unchanged
         return x;
     }
@@ -3371,7 +3372,7 @@
       d.m.abs.forEach(function (x) { ids[x] = 1; });
       abPut(abList().map(function (a) { return ids[a.id] ? abWith(a, { x: a.x + dx, y: a.y + dy }) : a; }));
       var mv = abGet(d.abMove); if (mv) { var np = abParent(mv); if ((mv.p || null) !== np) abPut(abList().map(function (a) { return a.id === mv.id ? abWith(a, { p: np }) : a; })); } // (3.63) dragged in or out of another artboard; it takes nothing new in
-      render(); commit();
+      byHand([], [], d.abMove); render(); commit();
       return true;
     }
     function abMoveCancel(d) { abUnshift(d); d.m.boxes.forEach(function (bid, j) { var r = d.br[j]; if (r) BX.place(bid, r.x, r.y); }); abMv = null; snapHit = null; uiSoon(); }
@@ -3426,22 +3427,36 @@
       }
       return h;
     }
-    function abLabels() { // the name labels, the same size on screen at any zoom; kept and changed in place (one being dragged keeps the pointer)
+    // (3.98, #342) Which names show (all, mine: only names he gave, pick: only of what is picked, never), and zoomed out: aside (as before),
+    // short (first letters where the name has no room), page (as large as at 100%, smaller and larger with the page).
+    var abNmP = { show: 'all', far: 'aside' };
+    self.abNames = function (v) { abNmP = { show: v && v.show || 'all', far: v && v.far || 'aside' }; drawUi(); };
+    function abMine(a) { return !!a.n && !(!a.tb && /^Artboard( \d+)?$/.test(a.n)); }
+    function abPicked(a) { return a.id === abSel && abTool() && !(sel && tool === 'lasso') || !!a.tb && (!!sel && sel.boxes.indexOf(a.tb) > -1 || !!BX && !!BX.picked && BX.picked(a.tb)); }
+    var abSeg = typeof Intl !== 'undefined' && Intl.Segmenter ? new Intl.Segmenter() : null;
+    function abFirst(w, n) { return (abSeg ? Array.from(abSeg.segment(w), function (q) { return q.segment; }) : Array.from(w)).slice(0, n).join(''); }
+    function abShort(nm) { // Autumn and winter: AW; one word: its first three letters
+      var w = nm.split(/[\s\/,;:&+\-\u2013]+/).filter(Boolean), m = w.filter(function (x) { return !/^(and|or|of|the|a|an|to|in|on|for)$/i.test(x); }); if (m.length) w = m;
+      return w.length > 1 ? w.slice(0, 3).map(function (x) { return abFirst(x, 1).toUpperCase(); }).join('') : abFirst(w[0] || nm, 3);
+    }
+    function abLabels() { // the name labels, the same size on screen at any zoom (but for \u201cpage\u201d); kept and changed in place (one being dragged keeps the pointer)
       if (!abHostEl) return;
-      var z = Math.max(0.02, Z()), k = 1 / z, have = {}, kids = abHostEl.children, i, labs = [], lvs = abLevels(), nest = abHasIn();
+      var z = abNmP.far === 'page' ? 1 : Math.max(0.02, Z()), shrt = abNmP.far === 'short', k = 1 / z, have = {}, kids = abHostEl.children, i, labs = [], lvs = abLevels(), nest = abHasIn();
       for (i = 0; i < kids.length; i++) have[kids[i].dataset.ab] = kids[i];
       abList().forEach(function (a) {
-        var r = abLive(a), e = have[a.id], nm = abNm(a), on = a.id === abSel && abTool();
+        var r = abLive(a), e = have[a.id], full = abNm(a), nm = full, on = a.id === abSel && abTool();
+        if (abNmP.show !== 'all' && !(abLab && abLab.id === a.id) && (abNmP.show === 'never' || !(abNmP.show === 'mine' && abMine(a)) && !abPicked(a))) return; // (not shown: taken away below)
         delete have[a.id];
+        var cut = shrt && !on && nm.length * (nest && !a.tb && lvs[a.id] === 1 ? 8.2 : 6.8) + 15 > r.w * z; if (cut) nm = abShort(nm); // no room for the whole name over its artboard
         if (!e) { e = document.createElement('button'); e.type = 'button'; e.className = 'ab-label'; e.dataset.ab = a.id; abHostEl.appendChild(e); }
-        if (e._nm !== nm) { if (!e.firstChild) e.appendChild(document.createElement('span')); e.firstChild.textContent = nm; e.title = nm + ': hold and drag to move it with everything on it'; e._nm = nm; e._w = 0; }
+        if (e._nm !== nm) { if (!e.firstChild) e.appendChild(document.createElement('span')); e.firstChild.textContent = nm; e.title = full + ': hold and drag to move it with everything on it'; e._nm = nm; e._w = 0; }
         if (e.classList.contains('on') !== on) e.classList.toggle('on', on);
         // (3.88, #300) in a page with levels: a bigger name for the top ones, a smaller one for each level below, none wider than
         // its artboard; far out, the names that say nothing (Sticky, Card) and those with no room step aside
-        var lv = nest && !a.tb ? Math.min(3, lvs[a.id]) : 0, mw = nest && !(lv === 1) ? Math.max(24, r.w * z) : lv === 1 ? Math.max(110, r.w * z) : 0, off = nest && !on && (a.tb && !a.n && z < 0.5 || lv > 1 && r.w * z < 34);
+        var lv = nest && !a.tb ? Math.min(3, lvs[a.id]) : 0, mw = nest && !(lv === 1) ? Math.max(24, r.w * z) : lv === 1 ? Math.max(110, r.w * z) : 0, off = nest && !on && (a.tb && !a.n && z < 0.5 || lv > 1 && r.w * z < (cut ? 20 : 34));
         if (e._lv !== lv) { e.classList.remove('l1', 'l2', 'l3'); if (lv) e.classList.add('l' + lv); e._lv = lv; e._w = 0; }
         if (!e._w && e._st) { e.removeAttribute('style'); e._st = ''; }
-        labs.push({ e: e, x: r.x + M, y: r.y + M, area: r.w * r.h, mw: mw, off: off, end: lv > 1 && !on ? r.x + M + r.w : 0 });
+        labs.push({ e: e, x: r.x + M, y: r.y + M, area: r.w * r.h, mw: mw, off: off, end: lv > 1 && !on ? r.x + M + r.w : 0, need: cut ? 16 : 24 });
       });
       // (#265) a name that would cover another moves along to its right; the bigger artboard's stays put
       labs.forEach(function (l) { if (!l.e._w) l.e._w = l.e.offsetWidth; l.w = l.mw ? Math.min(l.e._w, l.mw) : l.e._w; }); // measured once per name, before any is moved
@@ -3454,7 +3469,7 @@
             if (Math.abs(q.y - l.y) < (l.end ? 20 : 22) * k && l.x < q.x + q.w * k && l.x + l.w * k > q.x) { l.x = q.x + (q.w + 4) * k; moved = true; }
           }
         }
-        if (l.end && l.x + 24 * k > l.end) l.off = true; // no room left over its own artboard
+        if (l.end && l.x + l.need * k > l.end) l.off = true; // no room left over its own artboard
         var st = 'left:' + l.x.toFixed(1) + 'px;top:' + l.y.toFixed(1) + 'px;transform:scale(' + k.toFixed(4) + ') translateY(-100%)' + (l.w < l.e._w ? ';max-width:' + l.w.toFixed(0) + 'px' : '') + (l.off ? ';visibility:hidden' : '');
         if (l.e._st !== st) { l.e.setAttribute('style', st); l.e._st = st; }
       });
@@ -3488,7 +3503,7 @@
         }
         abPut(abList().map(function (b) { return inn[b.id] && !b.tb ? abWith(b, { x: r1(a.x + (b.x - a.x) * k), y: r1(a.y + (b.y - a.y) * k), w: Math.max(1, r1(b.w * k)), h: Math.max(1, r1(b.h * k)) }) : b; })); abPaperSync();
       }
-      abPut(abList().map(function (b) { return b.id === id ? abWith(b, { w: w, h: h }) : b; }));
+      abPut(abList().map(function (b) { return b.id === id ? abWith(b, { w: w, h: h, hs: 1 }) : b; }));
       if (quiet) return true; // (3.90) from Nest: what is on it stays its own, linDone draws and saves
       if (!grow) abReframe(id); // over things it takes them in, as when its corner is dragged
       if (sel) setSel(null); abSel = id; render(); commit(); return true;
@@ -3588,7 +3603,8 @@
       if (d.abSize) {
         if (d.cur) {
           var r = abSized(d), za = abGet(d.abSize), zc = { x: r1(r.x), y: r1(r.y), w: r1(r.w), h: r1(r.h) };
-          if (za && za.tb) { BX.place(za.tb, r.x, r.y, r.w, r.h); var zb = BX.rect(za.tb); if (zb) { zc.w = r1(zb.w); zc.mh = Math.round(Math.max(60, r.h)); zc.h = zc.mh; if (Math.abs(r.h - d.a0.h) > 1) zc.hs = 1; } }
+          if (za && za.tb) { BX.place(za.tb, r.x, r.y, r.w, r.h); var zb = BX.rect(za.tb); if (zb) { zc.w = r1(zb.w); zc.mh = Math.round(Math.max(60, r.h)); zc.h = zc.mh; } }
+          if (Math.abs(r.h - d.a0.h) > 1 || Math.abs(r.w - d.a0.w) > 1) zc.hs = 1; // (3.97.2 the height of paper; 3.98 width too, and artboards)
           abPut(abList().map(function (a) { return a.id === d.abSize ? abWith(a, zc) : a; }));
           abReframe(d.abSize); commit(); // (3.63, #238) resizing over things takes them in, and lets go of what is left outside
         }
@@ -3669,7 +3685,7 @@
     self.abDragEnd = function (d) { var r = d ? abMoveEnd(d) : false; drawUi(); return r; };
     self.abDragCancel = function (d) { if (d) abMoveCancel(d); drawUi(); };
     // ---- (3.84) Lineage: what canvas.js asks of the artboards and drawings. None of these saves a step; linDone does, once.
-    self.linAbs = function () { var mp = abMap(); return abList().map(function (a) { var r = abR(a); return { id: a.id, n: a.n || '', nm: abNm(a), p: a.p && mp[a.p] ? a.p : null, tb: a.tb || null, st: a.st || '', lk: abLk(a), r: { x: r.x, y: r.y, w: r.w, h: r.h } }; }); };
+    self.linAbs = function () { var mp = abMap(); return abList().map(function (a) { var r = abR(a); return { id: a.id, n: a.n || '', nm: abNm(a), p: a.p && mp[a.p] ? a.p : null, tb: a.tb || null, st: a.st || '', lk: abLk(a), hp: !!a.hp, hs: !!a.hs, r: { x: r.x, y: r.y, w: r.w, h: r.h } }; }); };
     self.linItems = function () { // every visible drawing item: the artboard it is in; card: a picture, video, sound or link standing on its own
       var mp = abMap(), out = [];
       layers.forEach(function (l) { if (l.vis === false) return; l.items.forEach(function (it) { out.push({ it: it, id: it.id, ab: it.ab && mp[it.ab] ? it.ab : null, card: it.t === 'i' && !it.g && !it.mi && !it.mh, lock: !!(l.lock || it.lk), r: itemBox(it) }); }); });
@@ -3696,8 +3712,24 @@
       abPut(abList().map(function (a) { var d = ids[a.id]; return d ? abWith(a, { x: r1(a.x + d[0]), y: r1(a.y + d[1]) }) : a; }));
     };
     self.linTag = function (items, ab) { var ch = new Map(); items.forEach(function (it) { ch.set(it, ab || null); }); abRetag(ch); };
-    // (3.97.2, Founder OK 31 Dec) `hs` on a paper's entry: its height was set by hand, so Tidy leaves it. Every version
-    // keeps the entry's fields as they are.
+    // (3.98, #337, #338, Founder OK 31 Dec) `hp`: placed by hand (an artboard, paper, a text box, a picture), so Tidy leaves it where it is
+    // unless he ticks it. Every way of moving things on the page ends here; what only came along with an artboard or paper gets no mark.
+    function byHand(items, boxes, ab) {
+      var tbs = abTbs(), mp = abMap(), inn = {}, put = {}, n = 0, list = {};
+      boxes.forEach(function (id) { if (tbs[id]) inn[tbs[id].id] = 1; }); if (ab) inn[ab] = 1;
+      function on(x) { for (var i = 0; x && mp[x] && i++ < 60; x = mp[x].p) if (inn[x]) return true; return false; }
+      Object.keys(inn).forEach(function (x) { if (mp[x] && !mp[x].hp && !on(mp[x].p)) { put[x] = 1; n++; } });
+      if (n) abPut(abList().map(function (a) { return put[a.id] ? abWith(a, { hp: 1 }) : a; }));
+      if (boxes.length && BX && BX.hand) { BX.list().forEach(function (b) { list[b.id] = b.ab; }); boxes.forEach(function (id) { if (!tbs[id] && !on(list[id])) BX.hand(id); }); }
+      items.slice().forEach(function (it) { if (it.t === 'i' && !it.hp && !on(it.ab)) own(it).hp = 1; });
+    }
+    self.handOff = function (abs, items) { // back to automatic: abs [id], items (pictures); text boxes are canvas.js's own
+      var ids = {}; abs.forEach(function (x) { ids[x] = 1; });
+      if (abs.length) abPut(abList().map(function (a) { return ids[a.id] && (a.hp || a.hs) ? abWith(a, { hp: null, hs: null }) : a; }));
+      items.forEach(function (it) { delete own(it).hp; });
+    };
+    // (3.97.2, Founder OK 31 Dec) `hs` on a paper's entry: its height was set by hand, so Tidy leaves it (3.98: its width too, and an
+    // artboard's size). Every version keeps the entry's fields as they are.
     function paperHand(tbId) { abPut(abList().map(function (a) { return a.tb === tbId && !a.hs ? abWith(a, { hs: 1 }) : a; })); }
     self.paperHand = paperHand;
     self.paperHs = function (tbId) { return abList().some(function (a) { return a.tb === tbId && !!a.hs; }); };
@@ -3744,10 +3776,10 @@
     self.linDup = function (q) { // copies of things and artboards with everything on them: { items, abs, box: old text box id -> new, dx, dy }; the ids of the new artboards
       var ab = {}, idm = {}, g = {}, L = [], made = new Set();
       q.abs.forEach(function (id) { ab[id] = uid('a'); });
-      abList().forEach(function (a) { if (!ab[a.id]) return; var c = abWith(a, { id: ab[a.id], x: r1(a.x + q.dx), y: r1(a.y + q.dy), lk: null }); if (a.p && ab[a.p]) c.p = ab[a.p]; if (a.tb) c.tb = q.box[a.tb]; L.push(c); });
+      abList().forEach(function (a) { if (!ab[a.id]) return; var c = abWith(a, { id: ab[a.id], x: r1(a.x + q.dx), y: r1(a.y + q.dy), lk: null, hp: null }); if (a.p && ab[a.p]) c.p = ab[a.p]; if (a.tb) c.tb = q.box[a.tb]; L.push(c); });
       if (L.length) abPut(abList().concat(L));
       layers.forEach(function (l) { var add = []; l.items.forEach(function (it) {
-        if (q.items.indexOf(it) < 0) return; var c = JSON.parse(JSON.stringify(it)); c.id = idm[it.id] = uid(it.t); delete c.lk; if (c.ab && ab[c.ab]) c.ab = ab[c.ab]; if (c.g) c.g = g[c.g] || (g[c.g] = uid('g')); shiftItem(c, q.dx, q.dy); abSeenI.add(c.id); add.push(c); made.add(c);
+        if (q.items.indexOf(it) < 0) return; var c = JSON.parse(JSON.stringify(it)); c.id = idm[it.id] = uid(it.t); delete c.lk; delete c.hp; if (c.ab && ab[c.ab]) c.ab = ab[c.ab]; if (c.g) c.g = g[c.g] || (g[c.g] = uid('g')); shiftItem(c, q.dx, q.dy); abSeenI.add(c.id); add.push(c); made.add(c);
       }); if (add.length) l.items = l.items.concat(add); });
       made.forEach(function (c) { if (c.mi && idm[c.mi]) c.mi = idm[c.mi]; if (xoOk(c)) { c.xo.ids = c.xo.ids.map(function (id) { return idm[id] || id; }); c.xo.k = 'xo' + Math.random().toString(36).slice(2, 9); } });
       Object.keys(q.box).forEach(function (k) { abSeenB.add(q.box[k]); });
@@ -4940,7 +4972,7 @@
         else if (xfOn()) { var sc = k === 'w' ? v / g.w : v / g.h; startTransform('scale', outA(A, [L.x + L.w, L.y + L.h]), false, L); applyTransform(outA(A, [L.x + L.w * sc, L.y + L.h * sc])); }
         else if (k === 'w') { startTransform('sx1', outA(A, [L.x + L.w, L.y]), false, L); applyTransform(outA(A, [L.x + v, L.y])); }
         else { startTransform('sy1', outA(A, [L.x, L.y + L.h]), false, L); applyTransform(outA(A, [L.x, L.y + v])); }
-        refreshBox(); flushPatch(); commit();
+        refreshBox(); flushPatch(); if ((k === 'x' || k === 'y') && sel) byHand(sel.items, sel.boxes); commit();
       } finally { drag = kd; if (tmp) sel = keep; }
       vXfShow(where);
     }
@@ -5959,7 +5991,7 @@
       if (act === 'del') { sel.items.forEach(function (it) { var l = layerOf(it); if (l) l.items.splice(l.items.indexOf(it), 1); }); if (sel.boxes.length) BX.remove(sel.boxes); setSel(null); done(); return; }
       if (act === 'dup') {
         var map = {}, idm = {}, copies = sel.items.map(function (it) {
-          var c = JSON.parse(JSON.stringify(it)); c.id = uid(it.t); delete c.ab; // (3.63) the copy joins where it lands
+          var c = JSON.parse(JSON.stringify(it)); c.id = uid(it.t); delete c.ab; delete c.hp; // (3.63) the copy joins where it lands
           idm[it.id] = c.id;
           if (c.g) c.g = map[c.g] || (map[c.g] = uid('g'));
           shiftItem(c, 20, 20);
@@ -6376,7 +6408,7 @@
         if (a === 'b') move(u, 0, B.y + B.h - r0.y - r0.h);
         if (a === 'cy') move(u, 0, B.y + B.h / 2 - r0.y - r0.h / 2);
       });
-      refreshBox(); render(); commit(); renderBar('align');
+      byHand(sel.items, sel.boxes); refreshBox(); render(); commit(); renderBar('align');
     }
 
     // (3.68) Align › To: the selection itself, or the artboard (or paper) the picked things are on.
@@ -6746,7 +6778,7 @@
         else if (r0.r && d.kind !== 'move' && !(BX.isPaper && BX.isPaper(id))) mvTurnedBox(id, r0, d, map, side ? sx : s); // (3.94) a turned one, along its own sides
         else if (side) { // a text box gets wider or narrower (its height follows its text); up and down it just moves
           var e1 = map([r0.x, r0.y]), e2 = map([r0.x + r0.w, r0.y + r0.h]);
-          if (sx !== 1) BX.place(id, Math.min(e1[0], e2[0]), r0.y, Math.max(60, Math.abs(e2[0] - e1[0])));
+          if (sx !== 1) { BX.place(id, Math.min(e1[0], e2[0]), r0.y, Math.max(60, Math.abs(e2[0] - e1[0]))); if (BX.isPaper && BX.isPaper(id)) paperHand(id); }
           else if (BX.isPaper && BX.isPaper(id)) BX.place(id, r0.x, Math.min(e1[1], e2[1]), null, Math.max(60, Math.abs(e2[1] - e1[1]))), paperHand(id); // (3.60, #230, #233) paper gets taller or shorter
           else { var cy1 = map([0, r0.y + r0.h / 2])[1]; BX.place(id, r0.x, cy1 - r0.h / 2); }
         }
@@ -7142,7 +7174,7 @@
       if (d.crop) { if (d.far) { refreshBox(); commit(); } drawUi(); return; }
       if (d.kind && !d.far && (opt.lasso.how === 'tap' || opt.lasso.how === 'both') && d.kind === 'move') { if (d.held) return; tapPick(d.start); return; } // a quick tap: just that
       if (d.kind === 'move' && !d.far && (opt.lasso.op || 'new') !== 'new') { var th = pickAt(d.start); if (th) combineSel({ items: sel ? sel.items.slice() : [], boxes: sel ? sel.boxes.slice() : [] }, th.it ? [th.it] : [], th.box ? [th.box] : []); return; } // (3.83.1) Adds / Takes away: a tap inside the dashed box adds (or takes away) the thing there, as outside it
-      if (d.kind) { if (!d.far) return; refreshBox(); flushPatch(); if (sel) { abPaperSync(); abPlace(sel.items, sel.boxes); } commit(); return; } // (3.63) dragged in or out of an artboard
+      if (d.kind) { if (!d.far) return; refreshBox(); flushPatch(); if (sel) { abPaperSync(); abPlace(sel.items, sel.boxes); if (d.kind === 'move') byHand(sel.items, sel.boxes); } commit(); return; } // (3.63) dragged in or out of an artboard
       if (d.pick) { if (!d.far) tapPick(d.pick); return; }
       if (d.stroke) {
         cancelAnimationFrame(liveRaf); liveRaf = 0;

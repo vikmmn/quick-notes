@@ -1306,6 +1306,7 @@
     },
     // (3.84) Lineage: its choices, kept on this device (look, how a card is added, the last kind, the size of the words); the tools step aside while it is on.
     tidyPref: function (v) { if (v) { PREF.tidy = Object.assign(PREF.tidy || {}, v); savePref(); } return PREF.tidy || null; }, // (3.88, #300) the way last used, the shades
+    names: function () { return PREF.names || null; }, // (3.98, #342) which names show on the page, and how far out
     // (3.91, #297) Words picked with the lasso: where their row is, what a new card is, whether they stay in the text; Collect; the Colours card.
     wordPref: function (v) { if (v) { PREF.words = Object.assign(PREF.words || {}, v); savePref(); } return PREF.words || null; },
     stickyColour: function () { return PREF.stickyC || STICKY_C[0]; },
@@ -1671,7 +1672,7 @@
     if (!n.isDraft && N.isEmpty(n) && !n.fileId) { delete notes[n.id]; store.del(n.id); }
     S.cur = null;
     updatePenQuick();
-    showFmt(false); closeMenu(); closeViewMenu(); $('pop').classList.add('hidden');
+    showFmt(false); closeMenu(); closeViewMenu(); nmOff(); $('pop').classList.add('hidden');
     sync.run();
   }
   function showList() {
@@ -1697,6 +1698,7 @@
       return;
     }
     if (S.view === 'note' && S.vo) { viewOnly(false); try { history.pushState({ v: 'note' }, ''); } catch (x) {} return; } // (3.81, #290) back leaves View only and stays in the note
+    if (S.view === 'note' && S.canvas && S.canvas.viewOps.tidyOff()) { try { history.pushState({ v: 'note' }, ''); } catch (x) {} return; } // (3.98) back from choosing what Tidy may change
     if (S.view === 'note' && S.canvas && S.canvas.viewOps.mapFull(false)) { try { history.pushState({ v: 'note' }, ''); } catch (x) {} return; } // (3.82, #290) back from the full-screen map: the small one
     if (S.view === 'note') { closeNote(); showList(); }
     if (st.v === 'list') { if ((st.f || null) !== S.folder || (st.l || null) !== S.label || !!st.r !== !!S.recent) nav(st.f, st.l, undefined, st.r); return; }
@@ -4838,6 +4840,8 @@
   }
 
   // ---------- Zoom, navigator and turning ----------
+  var NM_SHOW = [['all', 'All', 'as before'], ['mine', 'Only mine', 'names you gave; Sticky, Card, Sheet and Artboard 1 go'], ['pick', 'When picked', 'only on what is picked'], ['never', 'Never', 'an artboard is still picked and moved by its edge']];
+  var NM_FAR = [['aside', 'Step aside', 'as before: the same size on the screen, cut or hidden without room'], ['short', 'Short', 'first letters where the whole name has no room'], ['page', 'Shrink with the page', 'smaller and larger as the page is']];
   function applyViewPrefs() {
     if (!S.canvas) return;
     S.canvas.viewOps.map(!!PREF.nav); S.canvas.viewOps.rotate(PREF.rotate !== false);
@@ -4845,8 +4849,24 @@
     window.QNPageMode = PREF.pageMode || 'auto';
     $('pageState').textContent = { auto: 'Phone upright', on: 'Always', off: 'Never (free canvas)' }[window.QNPageMode];
     $('lockState').textContent = S.canvas.viewOps.locked() ? 'On' : 'Off';
+    $('namesState').textContent = NM_SHOW.filter(function (q) { return q[0] === nmP().show; })[0][1];
   }
   window.QNPageMode = PREF.pageMode || 'auto';
+  // (3.98, #342) Names on the page: which ones show, and what they do when the page is zoomed out. On this device (PREF.names).
+  function nmP() { return Object.assign({ show: 'all', far: 'aside' }, PREF.names); }
+  function nmSet(k, v) { PREF.names = nmP(); PREF.names[k] = v; savePref(); if (S.canvas) S.canvas.ink().abNames(PREF.names); applyViewPrefs(); }
+  function nmOff() { var c = $('nmCard'); if (c) c.remove(); }
+  function nmCard() {
+    nmOff(); var c = document.createElement('div'); c.id = 'nmCard'; c.className = 'td-card nm-card'; c.setAttribute('role', 'dialog'); c.setAttribute('aria-label', 'Names on the page'); document.body.appendChild(c);
+    var row = function (k, L) { return '<div class="nmr" role="group">' + L.map(function (q) { return '<button type="button" data-nk="' + k + '" data-v="' + q[0] + '" title="' + q[2] + '" aria-pressed="' + (nmP()[k] === q[0]) + '">' + q[1] + '</button>'; }).join('') + '</div>'; };
+    c.innerHTML = '<div class="tdh"><b>Names on the page</b><button type="button" data-nk="x" aria-label="Close"><svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18"/></svg></button></div><p>Show</p>' + row('show', NM_SHOW) + '<p>Zoomed out</p>' + row('far', NM_FAR);
+    c.addEventListener('click', function (e) {
+      var b = e.target.closest('[data-nk]'); if (!b) return; if (b.dataset.nk === 'x') { nmOff(); return; }
+      nmSet(b.dataset.nk, b.dataset.v); [].forEach.call(c.querySelectorAll('[data-nk=' + b.dataset.nk + ']'), function (x) { x.setAttribute('aria-pressed', String(x === b)); });
+    });
+  }
+  document.addEventListener('pointerdown', function (e) { if ($('nmCard') && e.target.closest('button, .card') && !e.target.closest('#nmCard')) nmOff(); }, true); // (it stays while the page is moved and zoomed, to see what it does)
+  window.addEventListener('keydown', function (e) { if (e.key === 'Escape' && $('nmCard')) { e.preventDefault(); nmOff(); } });
   function closeViewMenu() { $('viewMenu').classList.add('hidden'); $('zoomBtn').setAttribute('aria-expanded', 'false'); }
   $('zoomBtn').onclick = function () {
     var open = $('viewMenu').classList.contains('hidden');
@@ -4895,6 +4915,7 @@
     if (v === 'page') { var nx = { auto: 'off', off: 'on', on: 'auto' }; PREF.pageMode = nx[PREF.pageMode || 'auto']; savePref(); applyViewPrefs(); ops.followPref(); ops.actual(); return; }
     if (v === 'lock') { var lk = ops.lock(); applyViewPrefs(); closeViewMenu(); toast(lk ? 'Zoom and turn locked for this note: fingers only scroll.' : 'Zoom and turn unlocked.', null, null, 2500); return; }
     if (v === 'viewonly') { viewOnly(true); return; }
+    if (v === 'names') { closeViewMenu(); nmCard(); return; } // (3.98, #342)
     if (v === 'area') { closeViewMenu(); ops.area(); toast('Drag across the part you want to zoom into', null, null, 2500); return; }
     ops[v]();
     if (v !== 'zoomIn' && v !== 'zoomOut') closeViewMenu();
@@ -7782,6 +7803,8 @@
       '<p style="margin-top:10px !important">Folder names (the tiles above your notes)</p><div class="pick" style="margin:0">' +
         [['top', 'Icon on top', 'the whole name under the icon'], ['two', 'Two across', 'wider tiles'], ['fit', 'As wide as the name', 'each tile fits its own name'], ['old', 'As before', 'long names are cut']]
           .map(function (o) { return opt('folders', o[0], o[1], (PREF.folderLook || 'top') === o[0], o[2]); }).join('') + '</div>' + // (3.94.1, #335)
+      '<p style="margin-top:10px !important">Names on the page: which ones show (also in the zoom menu)</p><div class="pick" style="margin:0">' + NM_SHOW.map(function (o) { return opt('names', 'show:' + o[0], o[1], nmP().show === o[0], o[2]); }).join('') + '</div>' +
+      '<p style="margin-top:10px !important">Names when zoomed out</p><div class="pick" style="margin:0">' + NM_FAR.map(function (o) { return opt('names', 'far:' + o[0], o[1], nmP().far === o[0], o[2]); }).join('') + '</div>' + // (3.98, #342)
       '<p style="margin-top:10px !important">Tables: where their buttons are</p><div class="pick" style="margin:0">' +
         opt('tabway', 'on', 'On the table', (PREF.tabWay || 'on') === 'on', 'strips above the columns and beside the rows; the table button opens the card as well') + opt('tabway', 'card', 'Only in a card', PREF.tabWay === 'card', 'from the table button in the formatting bar') + '</div>' + // (3.95, #315)
       '<p style="margin-top:10px !important">The \u00d7 that closes a note (Back keeps it among the open notes)</p><div class="pick" style="margin:0">' +
@@ -7909,6 +7932,7 @@
       if (act === 'skin' || act === 'shade' || act === 'motion') { PREF[act] = b.dataset.v; savePref(); applyLook(); settingsSheet(); return; }
       if (act === 'rings') { PREF.rings = b.dataset.v; savePref(); settingsSheet(); return; }
       if (act === 'osmenu') { PREF.osMenu = b.dataset.v; savePref(); settingsSheet(); return; } // (3.76, item 8)
+      if (act === 'names') { var nv = b.dataset.v.split(':'); nmSet(nv[0], nv[1]); var s98 = $('sheet'), y98 = s98 ? s98.scrollTop : 0; settingsSheet(); s98 = $('sheet'); if (s98) s98.scrollTop = y98; return; } // (3.98, #342)
       if (act === 'tabway') { PREF.tabWay = b.dataset.v; savePref(); var st7 = $('sheet'), yt7 = st7 ? st7.scrollTop : 0; settingsSheet(); st7 = $('sheet'); if (st7) st7.scrollTop = yt7; return; } // (3.95, #315)
       if (act === 'folders') { PREF.folderLook = b.dataset.v; savePref(); folderLook(); var sf = $('sheet'), yf = sf ? sf.scrollTop : 0; settingsSheet(); sf = $('sheet'); if (sf) sf.scrollTop = yf; return; } // (3.94.1, #335)
       if (act === 'bars') { var bv = b.dataset.v.split(':'), bo = {}; bo[bv[0]] = /^\d$/.test(bv[1]) ? +bv[1] : bv[1]; barsP(bo); mvAfter(); var sb = $('sheet'), yb = sb ? sb.scrollTop : 0; settingsSheet(); sb = $('sheet'); if (sb) sb.scrollTop = yb; return; } // (3.97, #331)
@@ -8161,6 +8185,8 @@
   var A = 'var(--accent)', Y = '#f2c94c', INKC = 'var(--ink)', MUT = 'var(--muted)', SOFT = 'var(--accent-soft)', SURF = 'var(--surface)', RULE = 'var(--rule)';
   function art(inner) { return '<svg viewBox="0 0 240 140" class="wn-art" aria-hidden="true">' + inner + '</svg>'; }
   var SLIDES = [
+    { t: 'Tidy leaves what you placed by hand', d: 'What you move or size by hand now stays when you tidy the page, and the rest goes round it. In the Tidy card, Choose shows a tick box on each of those things, on the page or in a list, with All and None: tick what Tidy may put in order again. The zoom menu has a new line, Names: show all, only the ones you gave, only on what is picked, or never, and choose what they do when you zoom out.',
+      a: art('<rect x="22" y="18" width="196" height="104" rx="8" fill="' + SOFT + '" stroke="' + MUT + '" stroke-width="2"/><rect x="40" y="38" width="48" height="42" rx="4" fill="' + Y + '"/><rect x="40" y="90" width="48" height="22" rx="4" fill="' + Y + '"/><rect x="112" y="40" width="74" height="58" rx="4" fill="' + Y + '" stroke="' + A + '" stroke-width="3" stroke-dasharray="6 4"/><rect x="173" y="27" width="26" height="26" rx="7" fill="' + A + '"/><path d="M179 40l5 5 9-10" fill="none" stroke="' + SURF + '" stroke-width="3.5" stroke-linecap="round" stroke-linejoin="round"/>') },
     { t: 'Hold a tool bar to move it, and lay it down', d: 'The short line on the bars is gone: hold a bar anywhere, then drag it. At the top or bottom of the screen it lies down, at the sides it stands up, and its shelves lie along it. Hold and let go for a menu: turn it, arrange its tools, put it back. To change the order of tools as before, choose \u201cThe tool, along the bar\u201d in Settings \u203a Look. In Nest, Stop at the end now keeps a swipe inside a group; swipe again at the end, against an elastic, and the next parent and its cards come.',
       a: art('<rect x="30" y="14" width="26" height="92" rx="13" fill="none" stroke="' + MUT + '" stroke-width="2" stroke-dasharray="5 4"/><rect x="72" y="96" width="140" height="30" rx="15" fill="' + INKC + '"/>' + [0, 1, 2, 3, 4].map(function (i) { return '<circle cx="' + (88 + i * 27) + '" cy="111" r="' + (i === 1 ? 11 : 6) + '" fill="' + (i === 1 ? A : SURF) + '" opacity="' + (i === 1 ? 1 : .6) + '"/>'; }).join('') + '<rect x="84" y="64" width="116" height="24" rx="8" fill="' + SURF + '" stroke="' + RULE + '" stroke-width="2"/><path d="M94 80c8-14 12 6 22-6" fill="none" stroke="' + INKC + '" stroke-width="3" stroke-linecap="round"/><circle cx="140" cy="76" r="6" fill="' + Y + '"/><circle cx="164" cy="76" r="4" fill="' + INKC + '"/><path d="M62 40c30 0 60 8 74 18M128 48l9 11-14 2" fill="none" stroke="' + A + '" stroke-width="3.5" stroke-linecap="round" stroke-linejoin="round"/>') },
     { t: 'Nest: one wide column in the middle', d: 'Middle is a third look for Nest: the level you are in is wide and in the middle, its parents and children are small at the edges. Tap one of those and it comes to the middle. The Nest button \u203a Widths, stop, faint: set the widths with one slider, or share the screen between the levels. Lineage and Middle can also stop at the last card of a group, until you pull a little further, and you choose how faint other branches are and how far back they sit.',
