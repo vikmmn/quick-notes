@@ -179,11 +179,22 @@
   // time of the picture its columns are not scrolled but moved by the same amount, which looks the same. Returns the way back.
   function still() {
     var L = [].map.call(document.querySelectorAll('.lin-body, .lin-col, .lin-cr'), function (e) { return { e: e, x: e.scrollLeft, y: e.scrollTop }; }).filter(function (q) { return q.x || q.y; });
+    // (3.97.7, #364) What sticks to an edge (Show less, the + at a card's sides) would be placed as if nothing were scrolled: for the
+    // picture it stops sticking, and is put where it stands on the screen.
+    var S = [];
+    L.forEach(function (q) { [].forEach.call(q.e.querySelectorAll('.lin-ft, .lin-sd > button, .lin-setw'), function (e) {
+      if (getComputedStyle(e).position === 'sticky' && !S.some(function (s) { return s.e === e; })) S.push({ e: e, r: e.getBoundingClientRect(), css: e.style.cssText });
+    }); });
+    S.forEach(function (s) { s.e.style.position = 'relative'; s.e.style.top = s.e.style.bottom = 'auto'; });
     L.forEach(function (q) {
       q.e._pic = true; q.k = [].filter.call(q.e.children, function (c) { return getComputedStyle(c).position !== 'sticky'; });
       q.k.forEach(function (c) { c.style.transform = 'translate(' + -q.x + 'px,' + -q.y + 'px)'; }); q.snap = q.e.style.scrollSnapType; q.e.style.scrollSnapType = 'none'; q.e.scrollLeft = 0; q.e.scrollTop = 0;
     });
-    return function () { L.forEach(function (q) { q.k.forEach(function (c) { c.style.transform = ''; }); q.e.scrollLeft = q.x; q.e.scrollTop = q.y; q.e.style.scrollSnapType = q.snap; setTimeout(function () { q.e._pic = false; }, 200); }); };
+    S.forEach(function (s) {
+      var r = s.e.getBoundingClientRect(), z = s.e.offsetWidth ? r.width / s.e.offsetWidth : 1; if (!r.width || !z) return;
+      s.e.style.left = (s.r.left - r.left) / z + 'px'; s.e.style.top = (s.r.top - r.top) / z + 'px';
+    });
+    return function () { S.forEach(function (s) { s.e.style.cssText = s.css; }); L.forEach(function (q) { q.k.forEach(function (c) { c.style.transform = ''; }); q.e.scrollLeft = q.x; q.e.scrollTop = q.y; q.e.style.scrollSnapType = q.snap; setTimeout(function () { q.e._pic = false; }, 200); }); };
   }
   async function capture() {
     if (!window.htmlToImage) {
