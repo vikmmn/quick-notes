@@ -787,9 +787,23 @@
   // mk: 'video' | 'audio' | 'link' | 'web' (a PDF's pages are images with mk 'pdf'). Files are fetched like images.
   function noteEmbed(it) { return window.QNInk && window.QNInk.noteView ? window.QNInk.noteView(it.src) : ''; }
   function hostOf(u) { try { return new URL(u).hostname.replace(/^www\./, ''); } catch (e) { return u; } }
+  // ---- A drawing shown live in a second place (3.101, #362) ----
+  // A picture-like thing (mk 'note') whose link points at this note: qn://note/<id>#x,y,w,h&d=<mark>. The lines with that mark in `ld`
+  // are the original; here they are drawn again, as they are now. x,y,w,h is where the original was last (3.100 and older show that part
+  // of the page). LIVEL: the layers being drawn (another note's, in the list), else those of the open page.
+  var LIVEL = null, LIVEE = null, liveDeep = 0;
+  function liveFam(it) { var m = it && it.t === 'i' && it.mk === 'note' && /[#&]d=([\w-]+)/.exec(it.src || ''); return m ? m[1] : null; }
+  function ldHas(it, f) { return !!(it.ld && it.t !== 'i' && (' ' + it.ld + ' ').indexOf(' ' + f + ' ') > -1); }
+  function liveItems(f, ls) { var out = []; (ls || LIVEL || LIVEE || []).forEach(function (l) { (l && l.items || []).forEach(function (it) { if (it.ld && ldHas(it, f)) out.push(it); }); }); return out; }
+  function liveSvg(it, plain) { // null: the original isn't on this page
+    var f = liveFam(it), L = f && liveDeep < 3 ? liveItems(f) : [], b = L.length && unionBox(L); if (!b) return null;
+    liveDeep++; var h; try { h = L.map(function (q) { return itemSvg(q, plain); }).join(''); } finally { liveDeep--; }
+    return '<svg width="' + it.w.toFixed(1) + '" height="' + it.h.toFixed(1) + '" viewBox="' + [b.x, b.y, Math.max(1, b.w), Math.max(1, b.h)].map(function (v) { return v.toFixed(1); }).join(' ') + '" preserveAspectRatio="none" overflow="visible">' + h.replace(/ data-i="/g, ' data-o="') + '</svg><rect width="' + it.w.toFixed(1) + '" height="' + it.h.toFixed(1) + '" fill="transparent"/>';
+  }
   function embedSvg(it, plain) {
     var o = (it.o == null ? 1 : it.o) * (it.co || 1), deg = (it.r || 0) * 180 / Math.PI, w = it.w.toFixed(1), h = it.h.toFixed(1);
     var tr = 'translate(' + it.x.toFixed(1) + ' ' + it.y.toFixed(1) + ')' + (deg ? ' rotate(' + deg.toFixed(2) + ')' : '');
+    var lv = liveFam(it) && liveSvg(it, plain); if (lv) return '<g data-i="' + it.id + '" transform="' + tr + '"' + (o !== 1 ? ' opacity="' + o + '"' : '') + '>' + lv + '</g>';
     var web = it.mk === 'link' || it.mk === 'web' || it.mk === 'thumb' || it.mk === 'note' || it.mk === 'notecard', url = web ? it.src : imageUrl(it.src), ttl = xmlEsc(it.ttl || (web ? hostOf(it.src) : it.mk === 'audio' ? 'Sound' : 'Video'));
     var head = '<g data-i="' + it.id + '" transform="' + tr + '"' + (o !== 1 ? ' opacity="' + o + '"' : '') + '>';
     if (plain || (!web && !url)) { // a little picture (or the file not here yet): a card with its name
@@ -1701,11 +1715,11 @@
   function markup(layers, prefix, dx, dy, plain) {
     // (3.65) masks and clipping artboards in the copy: its own clip paths, inside the moved group (they are in page units)
     var cd = clipDefs(layers), keepA = CLIPAB, keepS = CLIPSH, keepI = INKAB; CLIPAB = cd.ab; CLIPSH = cd.sh; INKAB = inkAbs(layers);
-    var out;
+    var out, keepL = LIVEL; LIVEL = layers; // (3.101) drawings shown live
     try {
       out = defsSvg(layers, prefix) + '<g transform="translate(' + dx + ' ' + dy + ')">' + (cd.svg ? '<defs>' + cd.svg + '</defs>' : '') + bgSvg(layers) +
         layers.map(function (l, i) { return layerSvg(l, layers[i - 1], prefix, plain); }).join('') + '</g>';
-    } finally { CLIPAB = keepA; CLIPSH = keepS; INKAB = keepI; }
+    } finally { CLIPAB = keepA; CLIPSH = keepS; INKAB = keepI; LIVEL = keepL; }
     // (3.38) Every pattern, tip, fade and shape inside gets this copy's own name. They had the same names as on the
     // page itself, so a note's patterned fills could point at the copy in its (hidden) card in the list and show
     // nothing: fills "gone" after leaving a note and opening it again (#95, 24 Nov).
@@ -2388,6 +2402,7 @@
     var layers = o.layers;           // the note's own array (kept, changed in place)
     var svg = o.svg, stage = o.stage, M = o.margin;
     if (o.imageUrl) IMG.resolve = o.imageUrl;
+    LIVEE = layers; // (3.101) the open page, for drawings shown live
     // An image file has arrived: draw it. (3.43, #159) The redraw reuses what is already on the page for items that
     // didn't change, so pictures still showing their empty frame are marked to be made afresh.
     IMG.ready = function () {
@@ -2671,6 +2686,7 @@
     }
     // (3.44.1) the speed log: how long a redraw of the page takes (those over 2 ms), and how much was on the page then
     function render() {
+      if (!LDS) ldLive(); // (3.101)
       var t0 = performance.now(); renderPage();
       var P = window.QNPerf; if (P) { var dt = performance.now() - t0; P.count('redrawAll'); if (dt >= 2) { var n = 0; for (var q = 0; q < layers.length; q++) n += layers[q].items.length; P.rec(2, dt); P.rec(3, n); } }
     }
@@ -2786,7 +2802,7 @@
       if (sel) { var k = sel.items.indexOf(it); if (k > -1) sel.items[k] = c; }
       return c;
     }
-    function commit(kind) { picEnd(); resolveAnchors(); o.changed(kind || 'ink'); owned = new WeakSet(); for (var lo in EFFLOW) { effFine(); break; } }
+    function commit(kind) { picEnd(); ldLive(); resolveAnchors(); o.changed(kind || 'ink'); owned = new WeakSet(); for (var lo in EFFLOW) { effFine(); break; } }
     function effFine() { // (3.87) things changed just now whose soft edge or shadow was drawn roughly meanwhile
       var L = []; Object.keys(EFFLOW).forEach(function (id) { var it = itemById(id); if (it) { EFFK.delete(it); L.push(it); } }); EFFLOW = {}; if (L.length) patchSoon(L);
     }
@@ -3539,7 +3555,7 @@
       if (abSel !== abSelWas && !drag) { abSelWas = abSel; if (tool === 'artboard' && o.artboard) setTimeout(function () { if (tool === 'artboard') o.artboard('pick', { id: abSel }); }, 0); }
       var a = abSel && abTool() && !drag && !abMv ? abGet(abSel) : null;
       if (!a) { if (!abBar.classList.contains('hidden')) abBar.classList.add('hidden'); return; }
-      if (!abBar.firstChild) abBar.innerHTML = '<button type="button" data-ab="name">Name</button><button type="button" data-ab="size">Size</button><button type="button" data-ab="bg"><i></i>Background</button><button type="button" data-ab="clip" aria-pressed="false" title="Show only what is inside its edge (the rest stays, hidden)">Clip contents</button><button type="button" data-ab="lk" title="Locked: it can\'t be moved, sized, changed or deleted">Lock</button><button type="button" data-ab="export">Export</button><button type="button" data-ab="del">Delete artboard</button><button type="button" data-ab="delall">Delete with contents</button>';
+      if (!abBar.firstChild) abBar.innerHTML = '<button type="button" data-ab="name">Name</button><button type="button" data-ab="size">Size</button><button type="button" data-ab="bg"><i></i>Background</button><button type="button" data-ab="clip" aria-pressed="false" title="Show only what is inside its edge (the rest stays, hidden)">Clip contents</button><button type="button" data-ab="dup" title="A copy with everything on it: plain, or linked">Duplicate</button><button type="button" data-ab="lk" title="Locked: it can\'t be moved, sized, changed or deleted">Lock</button><button type="button" data-ab="export">Export</button><button type="button" data-ab="del">Delete artboard</button><button type="button" data-ab="delall">Delete with contents</button>';
       abBar.classList.remove('hidden');
       var cb = abBar.querySelector('[data-ab=clip]'), cp = String(!!a.cl); if (cb && cb.getAttribute('aria-pressed') !== cp) cb.setAttribute('aria-pressed', cp); // (3.65, #147)
       var dl = abBar.querySelector('[data-ab=del]'), dt = a.tb ? 'Delete ' + (PAPER_NM[a.st] || 'paper').toLowerCase() : 'Delete artboard'; if (dl.textContent !== dt) dl.textContent = dt; // (3.63) paper: its own text goes with it, what is on it stays
@@ -3796,12 +3812,96 @@
       abList().forEach(function (a) { if (!ab[a.id]) return; var c = abWith(a, { id: ab[a.id], x: r1(a.x + q.dx), y: r1(a.y + q.dy), lk: null, hp: null }); if (a.p && ab[a.p]) c.p = ab[a.p]; if (a.tb) c.tb = q.box[a.tb]; L.push(c); });
       if (L.length) abPut(abList().concat(L));
       layers.forEach(function (l) { var add = []; l.items.forEach(function (it) {
-        if (q.items.indexOf(it) < 0) return; var c = JSON.parse(JSON.stringify(it)); c.id = idm[it.id] = uid(it.t); delete c.lk; delete c.hp; if (c.ab && ab[c.ab]) c.ab = ab[c.ab]; if (c.g) c.g = g[c.g] || (g[c.g] = uid('g')); shiftItem(c, q.dx, q.dy); abSeenI.add(c.id); add.push(c); made.add(c);
+        if (q.linked || q.items.indexOf(it) < 0) return; var c = JSON.parse(JSON.stringify(it)); delete c.ld; c.id = idm[it.id] = uid(it.t); delete c.lk; delete c.hp; if (c.ab && ab[c.ab]) c.ab = ab[c.ab]; if (c.g) c.g = g[c.g] || (g[c.g] = uid('g')); shiftItem(c, q.dx, q.dy); abSeenI.add(c.id); add.push(c); made.add(c);
       }); if (add.length) l.items = l.items.concat(add); });
+      if (q.linked) ldCopy(q.items, q.dx, q.dy, ab, idm); // (3.101)
       made.forEach(function (c) { if (c.mi && idm[c.mi]) c.mi = idm[c.mi]; if (xoOk(c)) { c.xo.ids = c.xo.ids.map(function (id) { return idm[id] || id; }); c.xo.k = 'xo' + Math.random().toString(36).slice(2, 9); } });
       Object.keys(q.box).forEach(function (k) { abSeenB.add(q.box[k]); });
       return { ab: ab, it: idm, g: g };
     };
+    // ---- Linked duplicates of what is drawn (3.101, #362) ----
+    // Pictures (and videos, sounds, links): each copy is a thing of its own with the same mark (ld); a new picture in one is a new one in
+    // all. Lines, shapes, fills and Text art: the copy shows the original live (liveSvg). LDS: each original as last seen, so that its
+    // copies are drawn again, keep their scale when it grows, and become the drawing itself when it is deleted.
+    var LDS = null, ldGo = '', LDI = '<rect x="8" y="8" width="12" height="12" rx="2"/><path d="M16 8V5a1 1 0 0 0-1-1H5a1 1 0 0 0-1 1v10a1 1 0 0 0 1 1h3"/><path d="M12 14h4"/><circle cx="11.800" cy="14" r="1.300" fill="currentColor"/><circle cx="16.200" cy="14" r="1.300" fill="currentColor"/>';
+    function ldViews() { var out = []; layers.forEach(function (l) { for (var i = 0; i < l.items.length; i++) { var f = liveFam(l.items[i]); if (f) out.push({ it: l.items[i], f: f }); } }); return out; }
+    function ldSrc(f, b) { return 'qn://note/' + encodeURIComponent(o.noteId ? o.noteId() : '') + '#' + [b.x, b.y, Math.max(1, b.w), Math.max(1, b.h)].map(function (v) { return Math.round(v); }).join(',') + '&d=' + f; }
+    function ldLive() {
+      var V = ldViews(); ldPics(); if (!V.length) { LDS = {}; return; }
+      var was = LDS, now = {}, redo = [];
+      V.forEach(function (v) { if (!now[v.f]) { var L = liveItems(v.f, layers); now[v.f] = { L: L, b: L.length ? unionBox(L) : null }; } });
+      LDS = now; if (!was) return;
+      Object.keys(now).forEach(function (f) {
+        var n = now[f], p = was[f]; if (!p) return;
+        if (!n.b) { if (p.b) V.forEach(function (v) { if (v.f === f) ldReal(v.it, p); }); return; }
+        if (p.b && p.L.length === n.L.length && n.L.every(function (it, i) { return p.L[i] === it ; })) return;
+        V.forEach(function (v) {
+          if (v.f !== f) return; var t = own(v.it);
+          if (p.b) { t.w = Math.max(1, t.w * n.b.w / Math.max(1, p.b.w)); t.h = Math.max(1, t.h * n.b.h / Math.max(1, p.b.h)); }
+          t.src = ldSrc(f, n.b); invalidate(t); redo.push(t);
+        });
+      });
+      if (redo.length) { patchSoon(redo); if (sel && redo.some(function (t) { return sel.items.indexOf(t) > -1; })) refreshBox(); }
+    }
+    var LDP = {};
+    function ldPics() { // a picture replaced in one place is replaced in the others
+      var F = null; layers.forEach(function (l) { for (var i = 0; i < l.items.length; i++) { var it = l.items[i]; if (it.t === 'i' && it.ld) ((F = F || {})[it.ld] = F[it.ld] || []).push(it); } });
+      if (F) Object.keys(F).forEach(function (k) {
+        var L = F[k], ch = LDP[k] && L.filter(function (it) { return it.src !== LDP[k]; })[0]; if (!ch) { LDP[k] = L[0].src; return; }
+        LDP[k] = ch.src; L.forEach(function (it) { if (it.src === ch.src) return; var t = own(it); t.src = ch.src; if (ch.ttl) t.ttl = ch.ttl; else delete t.ttl; delete t.cp; invalidate(t); patchSoon([t]); });
+      });
+    }
+    function ldReal(it, p) { // a copy becomes the drawing itself: the original's lines, where the copy is, at its size
+      var l = layerOf(it); if (!l) return []; var b = p.b, g = {}, idm = {}, kx = it.w / Math.max(1, b.w), ky = it.h / Math.max(1, b.h);
+      var C = p.L.map(function (q) { var c = JSON.parse(JSON.stringify(q)); c.id = idm[q.id] = uid(q.t); ['ld', 'lk', 'hp', 'ab', 'gp'].forEach(function (k) { delete c[k]; }); if (it.ab) c.ab = it.ab; if (c.g) c.g = g[c.g] || (g[c.g] = uid('g')); return c; });
+      C.forEach(function (c) { if (c.mi) { if (idm[c.mi]) c.mi = idm[c.mi]; else delete c.mi; } if (it.o != null && it.o !== 1) c.o = (c.o == null ? 1 : c.o) * it.o; abSeenI.add(c.id); });
+      l.items = l.items.slice(); Array.prototype.splice.apply(l.items, [l.items.indexOf(it), 1].concat(C));
+      var keep = sel, kd = drag, a = it.r || 0;
+      sel = { items: C.slice(), boxes: [], box: { x: b.x, y: b.y, w: b.w, h: b.h } };
+      try {
+        startTransform('move', [b.x, b.y]); applyTransform([it.x, it.y]);
+        var S = function (kind, from, to, f) { sel.box = { x: it.x, y: it.y, w: b.w, h: b.h }; startTransform(kind, from); f(drag); applyTransform(to); };
+        if (Math.abs(kx - ky) < 0.01) { if (Math.abs(kx - 1) > 0.001) S('scale', [it.x + b.w, it.y + b.h], [it.x + b.w * kx, it.y + b.h * kx], function (d) { d.tl = [it.x, it.y]; }); }
+        else { S('sx1', [it.x + b.w, it.y], [it.x + b.w * kx, it.y], function (d) { d.b = { x: it.x, y: it.y, w: b.w, h: b.h }; }); S('sy1', [it.x, it.y + b.h], [it.x, it.y + b.h * ky], function (d) { d.b = { x: it.x, y: it.y, w: b.w, h: b.h }; }); }
+        if (Math.abs(a) > 0.001) { startTransform('rotate', [it.x + 100, it.y]); drag.c = [it.x, it.y]; applyTransform([it.x + 100 * Math.cos(a), it.y + 100 * Math.sin(a)]); }
+        C = sel.items.slice();
+      } finally { drag = kd; sel = keep && keep.items.indexOf(it) < 0 ? keep : null; }
+      C.forEach(invalidate); if (!sel) { bar.classList.add('hidden'); if (o.shelves) o.shelves.off(); } soon(); return C;
+    }
+    // Copies of these things as linked duplicates, dx and dy away; ab: old artboard id -> new. Returns the copies.
+    function ldCopy(items, dx, dy, ab, map) {
+      var out = [], by = {}; map = map || {};
+      items.forEach(function (it) {
+        var l = layerOf(it); if (!l) return;
+        if (it.t !== 'i') { var k = it.ab && ab && ab[it.ab] ? it.ab : ''; (by[k] = by[k] || []).push(it); return; }
+        var t = it; if (!liveFam(it) && !it.ld) { t = own(it); t.ld = uid('p'); }
+        var c = JSON.parse(JSON.stringify(t)); c.id = uid('i'); delete c.lk; delete c.hp; delete c.g; delete c.mi; if (ab && ab[c.ab]) c.ab = ab[c.ab]; else if (!ab) delete c.ab; shiftItem(c, dx, dy); l.items = l.items.concat(c); if (ab) abSeenI.add(c.id); map[it.id] = c.id; out.push(c);
+      });
+      Object.keys(by).forEach(function (k) {
+        var L = by[k], l = layerOf(L[L.length - 1]), f = null, b = unionBox(L); if (!b) return;
+        String(L[0].ld || '').split(' ').forEach(function (q) { if (q && !f && L.every(function (it) { return ldHas(it, q); }) && liveItems(q, layers).length === L.length) f = q; }); // the same lines again: the same mark
+        if (!f) { f = uid('d'); L.forEach(function (it) { var t = own(it); t.ld = (t.ld ? t.ld + ' ' : '') + f; }); }
+        var c = { id: uid('i'), t: 'i', src: ldSrc(f, b), mk: 'note', ttl: 'Drawing', x: b.x + dx, y: b.y + dy, w: Math.max(1, b.w), h: Math.max(1, b.h), c: 'ink', o: 1 }; if (k) { c.ab = ab[k]; } if (ab) abSeenI.add(c.id);
+        l.items = l.items.concat(c); L.forEach(function (it) { map[it.id] = c.id; }); out.push(c);
+      });
+      return out;
+    }
+    self.ldList = function () { // everything drawn that is in several places: { mark: [{ id, kind: 'src' | 'live' | 'pic', items, box, ab }] }
+      var F = {}, any = false;
+      layers.forEach(function (l) { if (!l.vis) return; for (var i = 0; i < l.items.length; i++) { var it = l.items[i], f = it.t === 'i' ? liveFam(it) : null; if (it.t === 'i' && (f || it.ld)) { any = true; var k = f || it.ld; (F[k] = F[k] || []).push({ id: it.id, kind: f ? 'live' : 'pic', items: [it], ab: it.ab || null, top: it }); } } });
+      if (!any) return F;
+      Object.keys(F).forEach(function (k) { if (F[k][0].kind === 'live') { var L = liveItems(k, layers); if (L.length) F[k].unshift({ id: L[0].id, kind: 'src', items: L, ab: L.every(function (it) { return it.ab === L[0].ab; }) ? L[0].ab || null : null }); } if (F[k].length < 2) delete F[k]; else F[k].forEach(function (q) { q.box = unionBox(q.items); }); });
+      return F;
+    };
+    self.ldOff = function (k, q) { // this one goes its own way
+      if (q.kind === 'pic') delete own(itemById(q.id)).ld;
+      else { var L = liveItems(k, layers), p = { L: L, b: unionBox(L) }; ldViews().forEach(function (v) { if (v.f === k && (q.kind === 'src' || v.it.id === q.id)) ldReal(v.it, p); }); }
+      if (!ldViews().some(function (v) { return v.f === k; })) liveItems(k, layers).forEach(function (it) { var t = own(it); t.ld = t.ld.split(' ').filter(function (x) { return x !== k; }).join(' '); if (!t.ld) delete t.ld; });
+      if (LDS) delete LDS[k]; setSel(null); render(); commit();
+    };
+    self.ldPick = function (items, bids) { setSel(items.map(function (it) { return itemById(it.id); }).filter(Boolean), bids || []); drawUi(); };
+    self.picked = function () { return sel ? { items: sel.items, boxes: sel.boxes, box: sel.box } : null; };
+    self.linLive = function (it) { return liveFam(it); };
     self.linDone = function () { setSel(null); abSel = null; render(); drawUi(); commit(); };
     // What is picked becomes a card of its own: an artboard round exactly those things, inside the artboard they were in.
     function makeCard() {
@@ -5608,6 +5708,7 @@
         // Symbols; the name shows when the pen hovers over one, or on a long press.
         var B = function (act, name, d) { return '<button type="button" class="ib" data-act="' + act + '" data-tip="' + name + '" aria-label="' + name + '"><svg viewBox="0 0 24 24" width="21" height="21" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">' + d + '</svg></button>'; };
         h = B('dup', 'Duplicate', '<rect x="8" y="8" width="12" height="12" rx="2"/><path d="M16 8V5a1 1 0 0 0-1-1H5a1 1 0 0 0-1 1v10a1 1 0 0 0 1 1h3"/>') +
+          (o.dupOwn && o.dupOwn() ? B('lkdup', 'Linked duplicate (change one and the other changes)', LDI) : '') + // (3.101, #362)
           (effItems().length ? B('lookcopy', 'Copy look (fill, line, shadow, soft edge)', BRUSHI + '<path d="M15.500 16h6M18.500 13v6" stroke-width="1.700"/>') + (o.look && o.look() ? B('lookpaste', 'Paste look', BRUSHI + '<path d="M15 17l2.200 2.200L21.500 15"/>') : '') : '') + // (3.87)
           B('del', 'Delete', '<path d="M4 7h16M10 11v6M14 11v6M6 7l1 13h10l1-13M9 7V4h6v3"/>') +
           (grouped ? B('ungroup', 'Break collective (back to separate things)', '<path d="M2 8V2h6M16 2h6v6M22 16v6h-6M8 22H2v-6"/><circle cx="8.5" cy="8.5" r="3"/><rect x="13" y="13" width="6" height="6" rx="1"/>') +
@@ -6006,9 +6107,13 @@
         render(); commit(); setSel(sel.items.filter(function (it) { return arts.indexOf(it) < 0; }), sel.boxes.concat(nb)); return;
       }
       if (act === 'del') { sel.items.forEach(function (it) { var l = layerOf(it); if (l) l.items.splice(l.items.indexOf(it), 1); }); if (sel.boxes.length) BX.remove(sel.boxes); setSel(null); done(); return; }
+      if (act === 'dup' && !ldGo && o.dupAsk && o.dupAsk(b, function (l) { ldGo = l ? 'l' : 'p'; try { b.click(); } finally { ldGo = ''; } })) return; // (3.101, #362) Plain or Linked is asked first
+      if (act === 'lkdup' || act === 'dup' && ldGo === 'l') { { // a linked duplicate
+        var lb = sel.boxes.length ? BX.dup(sel.boxes, 20, 20, true) : [], lc = ldCopy(sel.items.slice(), 20, 20); done(); setSel(lc, lb); o.notice(!lb.length && lc.every(liveFam) ? 'A linked duplicate: change the original and this one changes.' : 'A linked duplicate: change one and the other changes.'); return; }
+      }
       if (act === 'dup') {
         var map = {}, idm = {}, copies = sel.items.map(function (it) {
-          var c = JSON.parse(JSON.stringify(it)); c.id = uid(it.t); delete c.ab; delete c.hp; // (3.63) the copy joins where it lands
+          var c = JSON.parse(JSON.stringify(it)); c.id = uid(it.t); delete c.ld; delete c.ab; delete c.hp; // (3.63) the copy joins where it lands
           idm[it.id] = c.id;
           if (c.g) c.g = map[c.g] || (map[c.g] = uid('g'));
           shiftItem(c, 20, 20);
@@ -6664,7 +6769,8 @@
       if (mi && ids[mi]) mi = null;
       layers.forEach(function (l) { l.items.forEach(function (it, i) { before[it.id] = 1; if (ids[it.id] && (!L || l === L)) { if (!L) L = l; at = Math.min(at, i); } }); });
       if (!L) return;
-      repl = { ids: ids, before: before, layer: L.id, at: at, g: g, mi: mi, mh: mh }; // (3.65) inside a mask: the new version goes inside too
+      var ld0 = sel.items[0].ld || null; if (!sel.items.every(function (it) { return (it.ld || null) === ld0; })) ld0 = null;
+      repl = { ld: ld0, ids: ids, before: before, layer: L.id, at: at, g: g, mi: mi, mh: mh }; // (3.65) inside a mask: the new version goes inside too
       setSel(null); replaceBar();
       if (o.toTool) o.toTool('pen');
     }
@@ -6690,6 +6796,7 @@
       if (!L) { o.notice('Its layer is gone, so there is nothing to replace.'); repl = null; replaceBar(); return; }
       layers.forEach(function (l) { l.items = l.items.filter(function (it) { return !R.ids[it.id] && fresh.indexOf(it) < 0; }); });
       var at = Math.min(R.at, L.items.length);
+      if (R.ld) fresh = fresh.map(function (it) { if ((it.t === 'i') !== (R.ld[0] === 'p')) return it; var c = JSON.parse(JSON.stringify(it)); c.ld = R.ld; return c; }); // (3.101) linked duplicates follow the new version (a copy: Undo keeps the one without the mark)
       fresh.forEach(function (it) { if (R.g) it.g = R.g; else delete it.g; if (R.mi) it.mi = R.mi; invalidate(it); });
       // (3.65, #148) A mask's shape replaced: what it clipped is clipped by the new version (its first line or fill).
       var ns = fresh.filter(canMask)[0];
@@ -6724,6 +6831,7 @@
     }
     function applyTransform(p) {
       var d = drag, ang = 0, s = 1;
+      if (d.live && o.ldMove) o.ldMove(); // (3.101) the marks of linked pictures wait until it is let go
       if (d.kind === 'move' && d.live) { mvFrom(d); p = snapMove(d, p); } // (3.68) lines up with other things' edges and middles, nodes, the grid
       if (d.kind === 'rotate') ang = Math.atan2(p[1] - d.c[1], p[0] - d.c[0]) - Math.atan2(d.start[1] - d.c[1], d.start[0] - d.c[0]);
       if (d.kind === 'rotate' && d.live) { ang = mvTurn(d, ang); d.at = p; }
@@ -7379,6 +7487,11 @@
         c.globalAlpha = a;
         if (it.t === 'i') {
           c.translate(it.x, it.y); if (it.r) c.rotate(it.r);
+          var lf = liveFam(it), ll = lf && liveDeep < 3 ? liveItems(lf, layers) : [], lb0 = ll.length && unionBox(ll);
+          if (lb0) { // (3.101) a drawing shown live
+            c.scale(it.w / Math.max(1, lb0.w), it.h / Math.max(1, lb0.h)); c.translate(-lb0.x, -lb0.y); liveDeep++;
+            try { ll.forEach(function (q) { c.save(); one(c, q, a); c.restore(); }); } finally { liveDeep--; } return;
+          }
           if (it.mk && it.mk !== 'pdf') { frame(c, it, it.ttl || ''); return; }
           var u = imageUrl(it.src), far = u && /^https?:/i.test(u) && u.indexOf(location.origin + '/') !== 0, im = u && !far && picImage(u); // (a picture from another site would lock the canvas, and the feedback picture with it)
           if (!im) { if (!far) st.miss = (st.miss || 0) + 1; frame(c, it); return; }
@@ -7607,7 +7720,7 @@
     self.reset = function () { // after undo/redo replaced the layers
       if (!layers.length) layers.push(newLayer());
       if (!active() || active().id !== activeId) activeId = layers.filter(function (l) { return l.id === activeId; }).length ? activeId : layers[layers.length - 1].id;
-      sel = null; bar.classList.add('hidden'); if (o.shelves) o.shelves.off(); owned = new WeakSet(); if (abSel && !abGet(abSel)) abSel = null; abMv = null; render(); drawUi();
+      sel = null; bar.classList.add('hidden'); if (o.shelves) o.shelves.off(); owned = new WeakSet(); if (abSel && !abGet(abSel)) abSel = null; abMv = null; LDS = null; LDP = {}; ldViews().forEach(function (v) { invalidate(v.it); }); ldLive(); render(); drawUi();
     };
     // Little pictures of each layer, all at the same scale, for the layers panel.
     // (3.44.6, #175) Each layer's picture is kept and given again (the same text) while the layer holds the same items,

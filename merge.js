@@ -204,12 +204,32 @@
     return clone(mineNewer ? a : b);
   }
 
+  // (3.101, #362, Founder OK 31 Dec) Linked duplicates (ld) have the same words. Each copy was combined by itself above, which gives
+  // the same words for all of them, but for one: a copy made on one device while the other changed the words still has the old ones.
+  // It takes those of the copies both sides had. Should several still differ, their words are put together, so nothing is lost.
+  var LDK = ['md', 'ta', 'tb', 'hr', 'au', 'au2'];
+  function mergeLinked(list, o, a, b, ctx) {
+    var F = {}, inA = {}, inB = {}, O = {};
+    list.forEach(function (x) { if (x.ld) (F[x.ld] = F[x.ld] || []).push(x); });
+    (a || []).forEach(function (x) { inA[x.id] = 1; }); (b || []).forEach(function (x) { inB[x.id] = 1; }); (o || []).forEach(function (x) { O[x.id] = x; });
+    function sig(x) { return canon(LDK.map(function (k) { return x[k] == null ? null : x[k]; })); }
+    Object.keys(F).forEach(function (k) {
+      var L = F[k], both = L.filter(function (x) { return inA[x.id] && inB[x.id]; }), from = both.length ? both : L, seen = {}, V;
+      if (L.length < 2 || L.every(function (x) { return sig(x) === sig(L[0]); })) return;
+      V = from.filter(function (x) { var s = sig(x); if (seen[s]) return false; seen[s] = 1; return true; });
+      var win = clone(V[0]), base = from.map(function (x) { return O[x.id]; }).filter(Boolean)[0];
+      V.slice(1).forEach(function (x) { win.md = mergeText(base ? base.md : null, win.md, x.md, ctx); });
+      L.forEach(function (x) { LDK.forEach(function (f) { if (win[f] == null) delete x[f]; else x[f] = clone(win[f]); }); });
+    });
+  }
+
   // The note: o (original, may be null), a (mine), b (theirs). Returns the combined fields and how many clashes.
   // opts: { mineNewer, labelA, labelB }
   function mergeNote(o, a, b, opts) {
     var ctx = { mineNewer: !!opts.mineNewer, labelA: opts.labelA, labelB: opts.labelB, clashes: 0 };
     var r = {};
     r.boxes = mergeById(o && o.boxes, a.boxes, b.boxes, mergeBox, ctx);
+    mergeLinked(r.boxes, o && o.boxes, a.boxes, b.boxes, ctx);
     if (!r.boxes.length) r.boxes = [{ id: 'b0', x: 0, y: 0, w: null, md: '' }];
     r.ink = mergeById(o && o.ink, a.ink, b.ink, mergeLayer, ctx);
     // An empty layer each side made on its own (every note starts with one): keep one, not two.
