@@ -2502,9 +2502,23 @@
       });
       return list;
     }
+    // (3.98.1, #365) What lies on paper is in front of that paper, whichever was made first: a box that would come before the
+    // paper it is in follows right after it. Only how it is drawn; nothing in the note changes. Layers keep their own order.
+    function nestOf(list) { // text box id -> the text box of the nearest paper it is in, on the same layer
+      var mp = abMap(), tbs = abTbs(), lay = {}, up = {};
+      list.forEach(function (b) { lay[b.id] = boxLayer(b).id; });
+      list.forEach(function (b) { for (var x = tbs[b.id] ? tbs[b.id].p : b.ab, n = 0; x && mp[x] && n++ < 60; x = mp[x].p) { var t = mp[x].tb; if (t && t !== b.id && has(lay, t) && lay[t] === lay[b.id]) { up[b.id] = t; break; } } });
+      return up;
+    }
+    function nestSig(up) { return Object.keys(up).map(function (k) { return k + '>' + up[k]; }).join(); }
     function makePlan() {
-      var list = resolveAnchors(), byPos = {};
-      list.map(function (b, i) { b.ix = i; return b; }).sort(function (a, b) { return a.pos - b.pos || (a.zt || 0) - (b.zt || 0) || a.ix - b.ix; }).forEach(function (b) { (byPos[b.pos] = byPos[b.pos] || []).push(b.id); });
+      var list = resolveAnchors(), byPos = {}, up = nestOf(list), wait = {}, done = {};
+      var put = function (b, pos) {
+        if (done[b.id]) return; done[b.id] = 1; if (pos != null) b.pos = pos; (byPos[b.pos] = byPos[b.pos] || []).push(b.id);
+        (wait[b.id] || []).forEach(function (c) { put(c, b.pos); });
+      };
+      list.map(function (b, i) { b.ix = i; return b; }).sort(function (a, b) { return a.pos - b.pos || (a.zt || 0) - (b.zt || 0) || a.ix - b.ix; }).forEach(function (b) { var u = up[b.id]; if (u && !done[u]) (wait[u] = wait[u] || []).push(b); else put(b); });
+      list.forEach(function (b) { put(b); }); // (never needed, unless paper were in itself)
       var out = [], cur = { parts: [] }, n = 0, zi = 1, boxZ = {}, endBox = {}, lastPart = {};
       out.push(cur);
       var flush = function (pos) {
@@ -2527,7 +2541,7 @@
       // A box right at the end of a layer: a new stroke on that layer needs a slice of its own above the box.
       var taken = {}, cnt = 0; list.forEach(function (b) { taken[b.pos] = 1; });
       layers.forEach(function (l) { cnt += l.items.length; endBox[l.id] = !!taken[cnt]; });
-      return { slices: out, boxZ: boxZ, endBox: endBox };
+      return { slices: out, boxZ: boxZ, endBox: endBox, nest: nestSig(up) };
     }
     // (3.44.5) a layer's look (opacity, blend, shown/hidden) is not part of the page's shape: changing it (a slider, the eye)
     // only touches that layer's group, instead of building every line again.
@@ -3653,6 +3667,7 @@
       BX.list().forEach(function (b) { if (abSeenB.has(b.id)) return; abSeenB.add(b.id); if (!tbs[b.id]) PB.push(b.id); });
       if (PI.length || PB.length) abPlace(PI, PB);
       if (any || PI.length || PB.length) drawUi();
+      if (plan && plan.nest !== nestSig(nestOf(BX.list()))) soon(); // (3.98.1, #365) put on other paper: its depth again
     };
     // (3.63, #238) On opening: what is already on the page is known (not new), paper has its entry, and artboards from before
     // 3.63 take once what lies in them now (the 3.52 rule), so nothing changes for them. Returns whether anything changed.
