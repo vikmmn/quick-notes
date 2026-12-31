@@ -3,7 +3,7 @@
 Kept up to date by the developer chat after each release. **This repo is public: no personal details, no quota or planning notes.**
 The Manager chat reads this file to stay informed. Newest first; keep the last 10 releases.
 
-**Latest release:** 3.97.5 (31 Dec 2026)
+**Latest release:** 3.97.6 (31 Dec 2026)
 
 ## Releases
 | Version | Date | Issues / PR | Verified | Not tested |
