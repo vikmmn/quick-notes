@@ -85,6 +85,16 @@ It asks Google only for the files it makes (`drive.file`), never the rest of Dri
   words go through the same spoken commands, and each card gets `au` pointing at the clip, so ▶ plays its part (no new
   saved field). Phone speech can only listen live: the clip is played into it at normal speed where the phone accepts a
   track that isn't the microphone; otherwise the app says so. Versions before 3.53 drop `au` when they re-save a note (the cards and text stay).
+- **The space** (3.102, #361): a small window over Nest or the page to bring cards together, connect them and write down what follows. It shows an
+  artboard of the note (mark `sp` on its entry), so what is in it is saved with the note, and Large (the four corners) opens that artboard on the
+  page with every tool. Cards, texts, pictures, drawings and artboards go in as linked duplicates, the originals stay: pulled over the window (in Nest
+  hold a card; on the page move what is picked), dropped on the Space button beside Nest and Map, or by To the space (a card's foot and ••• in Nest,
+  the row of a picked thing, the ••• of a picked text). In it: one finger moves a card or the view, two fingers zoom, a tap picks and each further tap
+  adds one, a tap on the only one picked types in it, its dot pulled to another card connects them (again: takes the connector away). New card, or What
+  follows: a new card below the ones picked, with a connector from each. Pulled out onto a card in Nest or onto the page, a card shows there too. Take
+  out removes it from the space only. Its name opens the list of spaces (new, name, show on the page) and Window or Drawer (also Settings › Look,
+  `PREF.space`): the window is moved by its top and sized at the corner; the drawer hangs from the top (at the side on a wide screen) and in Nest pushes
+  the note aside. Drawing itself is done in Large. Code: `canvas.js` "The space". Older versions keep the mark and show a plain artboard.
 - Nest (3.84, called Lineage until 3.86): the button beside Map opens a list with Free, Scroll and Nest. Nest shows the note as
   cards under cards: the card in hand, its parent, its siblings, and what is under it. The tree is read from the page, nothing is
   saved for it: what lies in an artboard or on paper is under it (Inside), a connector with an arrow from A to B puts B under A
