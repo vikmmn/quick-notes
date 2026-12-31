@@ -835,7 +835,7 @@ try { (function () { var p = JSON.parse(localStorage.getItem('qn-pen') || '{}'),
   /* (3.81, #290) View only: everything but the page and its way out is gone (hidden, not removed, so the page stays exactly where it is) */
   #canvasHost.view-only { cursor: grab; }
   #canvasHost.view-only * { pointer-events: none !important; }
-  body.view-only :is(.mv-menu, #topChrome, #tools, .tlx, #menuFab, #viewCtl, #viewMenu, #tabList, #toolQuick, #penQuick, #fmtBar, .tabui, .tabcard, .hrbar, #layersPanel, #histPanel, #noteMenu, #pop, #pickBar, #collectBar, #importBar, #conflict, .shelf, .shpop, .pal-pop, .tl-wheel, .tl-puck, .tl-corner, .tl-radial, .tl-wspop, .tl-colpop, .inkbar, .pkbar, .selbar, .selmenu, .linkbar, .wd-row, .wd-card, .qn-modebtn, .qn-scrollbtn, .qn-tidybtn, .td-card, .qn-linpill, .lin, .lin-menu, .qn-map, .ink-ui, .mirbar, .lookbar, .abcard, .qn-ruler, .glbar, .txt-menu, .inktip),
+  body.view-only :is(.mv-menu, #topChrome, #tools, .tlx, #menuFab, #viewCtl, #viewMenu, #tabList, #toolQuick, #penQuick, #fmtBar, .tabui, .tabcard, .hrbar, #layersPanel, #histPanel, #noteMenu, #pop, #pickBar, #collectBar, #importBar, #conflict, .shelf, .shpop, .pal-pop, .tl-wheel, .tl-puck, .tl-corner, .tl-radial, .tl-wspop, .tl-colpop, .inkbar, .pkbar, .selbar, .selmenu, .linkbar, .wd-row, .wd-card, .qn-modebtn, .qn-scrollbtn, .qn-tidybtn, .td-card, .tc-marks, .qn-linpill, .lin, .lin-menu, .qn-map, .ink-ui, .mirbar, .lookbar, .abcard, .qn-ruler, .glbar, .txt-menu, .inktip),
   body.view-only :is(#topChrome, #tools, .tlx, #viewCtl, #fmtBar, #layersPanel, #histPanel, .shelf, .qn-map) * { visibility: hidden !important; pointer-events: none !important; }
   body.view-only #noteHead :is(input, button, a) { pointer-events: none; }
   /* (3.87.1, #298) in the app's own colours, in a top corner: the right one, or the left one after dragging it there */
@@ -920,7 +920,7 @@ try { (function () { var p = JSON.parse(localStorage.getItem('qn-pen') || '{}'),
   /* ---- Lineage (3.84; Nest on screen since 3.86): the note as cards under cards, over the page (which stays laid out under it, unseen) ---- */
   #canvasHost.lineage > :not(.qn-modebtn):not(.qn-scrollbtn), #canvasHost.lineage .stage * { visibility: hidden !important; }
   body.lin-on:not(.lin-tools) :is(#tools, .tlx:not(.tl-colpop), .tl-wheel, .tl-puck, .tl-corner, .tl-radial), body.lin-on :is(#toolQuick, #penQuick, #layersPanel, #compass), body.lin-on #tools .shelf, body.lin-on #tools .tool-opts { display: none !important; }
-  body.lin-on #viewMenu :is([data-v=fit], [data-v=area], [data-v=straighten], [data-v=rot], [data-v=page], [data-v=lock], hr) { display: none; }
+  body.lin-on #viewMenu :is([data-v=names], [data-v=fit], [data-v=area], [data-v=straighten], [data-v=rot], [data-v=page], [data-v=lock], hr) { display: none; }
   .lin { position: absolute; z-index: 8; left: 0; right: 0; bottom: 0; background: var(--paper); color: var(--ink); font: 16px/1.42 var(--font); user-select: none; -webkit-user-select: none; -webkit-touch-callout: none; }
   .lin button { font: inherit; color: inherit; }
   .lin-sky { position: absolute; left: 0; right: 0; bottom: 100%; height: var(--lin-top, 0px); } /* (3.93.1) the space above Nest's bar: a tap there is a tap beside the cards, not one on the hidden page */
@@ -1518,6 +1518,28 @@ try { (function () { var p = JSON.parse(localStorage.getItem('qn-pen') || '{}'),
   .tds i { position: relative; flex: none; width: 44px; height: 26px; border-radius: 13px; background: var(--muted); } .tds i::after { content: ''; position: absolute; left: 3px; top: 3px; width: 20px; height: 20px; border-radius: 10px; background: #fff; transition: left .12s; }
   .tds[aria-checked=true] i { background: var(--accent); } .tds[aria-checked=true] i::after { left: 21px; }
   .td-card p { margin: 2px 4px 0; font-size: 13px; color: var(--muted); }
+  /* (3.98, #337, #338) Tidy: ticks on what was set by hand; the tools step aside meanwhile */
+  .tdq span { line-height: 1.25; } .tdq small { display: block; font-size: 13px; color: var(--muted); } .tdq em { flex: none; font-style: normal; font-weight: 600; color: var(--accent); }
+  .td-card.tc-card { width: min(420px, calc(100vw - 16px)); padding: 6px 12px 12px; z-index: 45; }
+  @media (max-width: 600px) { .td-card.tc-card { width: calc(100vw - 16px); } }
+  .tc-card .tdh b { flex: 1 1 auto; min-width: 0; font-size: 16px; } .tc-card p { margin: 0 4px 8px; }
+  .tcw { flex: none; display: flex; padding: 0 2px; } .tdh .tcw button { width: 44px; margin: 0; border-radius: 12px; color: var(--muted); } .tdh .tcw button[aria-pressed=true] { color: var(--accent); background: var(--accent-soft); }
+  .tcf { display: flex; gap: 8px; align-items: center; } .tcf span { flex: 1 1 auto; }
+  .tcf button { min-height: 44px; padding: 0 15px; border: 1.5px solid var(--rule); border-radius: 22px; font-size: 14.5px; font-weight: 600; white-space: nowrap; }
+  .td-card .tcf button.p { background: var(--accent); border-color: var(--accent); color: var(--accent-ink); }
+  .tcl { max-height: min(42vh, 330px); overflow-y: auto; overscroll-behavior: contain; margin: 0 0 10px; }
+  .tcl > div { display: flex; align-items: center; border-top: 1px solid var(--rule); } .tcl .tct { flex: none; }
+  .tcn { flex: 1 1 auto; min-width: 0; display: flex; align-items: center; gap: 10px; min-height: 46px; padding: 0 6px; border: 0; text-align: left; } .tcn b { flex: 1 1 auto; min-width: 0; font-size: 15px; font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; } .tcn small { flex: none; font-size: 13px; color: var(--muted); } .tcn.on b { color: var(--accent); }
+  .tct { display: grid; place-items: center; width: 44px; height: 44px; min-height: 0; padding: 0; border: 0; background: transparent; box-shadow: none; }
+  .tct i { box-sizing: border-box; display: grid; place-items: center; width: 26px; height: 26px; border: 2px solid var(--accent); border-radius: 8px; background: var(--surface); } .tct svg { width: 18px; height: 18px; fill: none; stroke: var(--accent-ink); stroke-width: 3.2; stroke-linecap: round; stroke-linejoin: round; opacity: 0; }
+  .tct[aria-checked=true] i { background: var(--accent); } .tct[aria-checked=true] svg { opacity: 1; }
+  .tc-marks { position: fixed; inset: 0; z-index: 24; overflow: hidden; pointer-events: none; } .tc-marks .tco { position: absolute; left: 0; top: 0; box-sizing: border-box; border: 2px dashed var(--accent); border-radius: 3px; transform-origin: 0 0; } .tc-marks .tco.hidden { display: none; }
+  .tc-marks .tct { position: absolute; left: -22px; top: -22px; pointer-events: auto; touch-action: none; } .tc-marks .tct i { box-shadow: 0 1px 5px rgba(0,0,0,.35); }
+  #canvasHost.td-on { cursor: grab; } #canvasHost.td-on * { pointer-events: none !important; }
+  body.td-pick :is(.mv-menu, #tools, .tlx, #toolQuick, #penQuick, #fmtBar, .tabcard, .hrbar, #layersPanel, #histPanel, #pop, .shelf, .shpop, .pal-pop, .tl-wheel, .tl-puck, .tl-corner, .tl-radial, .tl-wspop, .tl-colpop, .inkbar, .pkbar, .selbar, .selmenu, .linkbar, .wd-row, .wd-card, .mirbar, .lookbar, .abcard, .glbar, .txt-menu, .inktip, .nm-card), body.td-pick :is(#tools, .tlx, #fmtBar, #layersPanel, #histPanel, .shelf) * { visibility: hidden !important; pointer-events: none !important; }
+  /* (3.98, #342) Names on the page */
+  .td-card.nm-card { left: auto; right: calc(12px + env(safe-area-inset-right)); bottom: calc(72px + env(safe-area-inset-bottom)); }
+  .nm-card p { margin: 8px 4px 6px; } .nmr { display: flex; flex-wrap: wrap; gap: 8px; } .nmr button { min-height: 44px; padding: 0 15px; border: 1.5px solid var(--rule); border-radius: 22px; font-size: 14.5px; font-weight: 600; } .nmr button[aria-pressed=true] { border-color: var(--accent); background: var(--accent-soft); }
   #menuFab.lift { bottom: calc(66px + env(safe-area-inset-bottom) + var(--fmt-x, 0px)); }
   /* Feedback conversations */
   .fbc { border: 1px solid var(--rule); border-radius: 14px; padding: 10px 12px; margin: 0 0 10px; }
@@ -1805,6 +1827,7 @@ try { (function () { var p = JSON.parse(localStorage.getItem('qn-pen') || '{}'),
     <button type="button" data-v="fit">Fit everything on screen</button>
     <button type="button" data-v="area">Zoom into an area…</button>
     <button type="button" data-v="straighten">Straighten the page</button>
+    <button type="button" data-v="names" title="The names of artboards and paper on the page: which ones show, and what they do when zoomed out">Names <span id="namesState">All</span></button>
     <button type="button" data-v="viewonly" title="Hides every button; fingers only move, zoom and turn the page. A shake of the phone starts and leaves it too.">View only</button>
     <hr>
     <button type="button" data-v="rot">Turn with two fingers <span id="rotState">On</span></button>

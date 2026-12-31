@@ -144,9 +144,14 @@ It asks Google only for the files it makes (`drive.file`), never the rest of Dri
   of the cards in Nest stay. One step for Undo. A card moves with the lines drawn on it; a drawing from card to card holds them
   together; linked cards stand beside (Columns: under) the card they hang on. Left as they are: locked things, and what is on an
   artboard with a background or of a ready size (a slide, a web page: moved whole). Paper much taller than what it holds gets shorter (3.97.2), unless it was sized by hand (`hs` on its entry). In canvas.js: "Tidy".
+  (3.98, #337, #338) What was placed by hand (`hp` on a text box, a picture, or an entry of paper or an artboard) stays where it is, with the
+  drawings on it, and the rest goes round it; what was sized by hand keeps its size. **Choose** in the Tidy card puts a tick box on each of
+  them, on the page or in a list (All, None): ticked things are automatic again. Drawings and Nest's own moves get no mark.
 - (3.88, #300) On a page with things inside artboards each level has a shade of its own, and names get smaller level by level; far out,
   the names Sticky and Card, and names with no room, step aside. Only on screen: nothing in the note, not in exports. The Tidy card has
   a switch for the shades (`PREF.tidy`).
+- (3.98, #342) Names on the page: zoom menu › Names, or Settings › Look. Show All, Only mine (names you gave), When picked, Never; zoomed
+  out they step aside, become Short (first letters without room), or shrink with the page. On the device (`PREF.names`); in ink.js: `abLabels`.
 - Make a card (3.84), on the bar of picked things: an artboard round exactly what is picked.
 - (3.91) **Words with the lasso** (Select): a loop that stays inside one text takes the words in it (at least half of a word; Partly and
   Fully count here too); round all of a card, or of a plain text, it takes the thing as before, and a drawing in the loop goes first. The

@@ -580,6 +580,7 @@ window.QNTab = (function () {
     // screens' worth, and again on every frame, because names and edges were kept at their size on screen all along. So the
     // page keeps the view it was last painted for (LF), at its size on screen, and the box around it (lift) does the moving.
     // It is painted anew once the zoom has changed by a good step, and when the page rests; names and edges follow then.
+    var TC = null; // (3.98) choosing what Tidy may change (tcOpen)
     var LF = null, liftT = 0, liftAt = 0;
     function stageAt() { stage.style.transform = 'translate(' + view.x + 'px,' + view.y + 'px) rotate(' + view.r + 'rad) scale(' + view.z + ')'; }
     function liftBase() { LF = { x: view.x, y: view.y, z: view.z, r: view.r, at: performance.now() }; stageAt(); lift.style.transform = 'none'; }
@@ -612,6 +613,7 @@ window.QNTab = (function () {
       clearTimeout(viewTimer); viewTimer = setTimeout(function () { try { localStorage.setItem(VKEY, JSON.stringify(view)); } catch (e) {} }, 400);
       if (MP) { MP.vt = performance.now(); mapSoon(); }
       if (WD) wdSoon();
+      if (TC) tcSoon();
     }
     var eng = null;
     eng = new window.QNInk.Engine({
@@ -660,7 +662,7 @@ window.QNTab = (function () {
     // A version for undo: the text boxes as text, the drawing as its layers and the (unchanging) items in them.
     // Items are shared between versions, never copied: ink.js swaps in a copy before changing one.
     function copyLayers(ls) { return ls.map(function (l) { var c = {}; for (var k in l) c[k] = l[k]; c.items = l.items.slice(); return c; }); }
-    function snapshot() { return { boxes: JSON.stringify(boxes.map(function (b) { var o = { id: b.id, x: b.x, y: b.y, w: b.w, md: b.md }; if (b.l) o.l = b.l; if (b.r) o.r = b.r; if (b.lk) o.lk = 1; if (b.g) o.g = b.g; if (b.co) o.co = b.co; if (b.z != null) o.z = b.z; if (b.ls) o.ls = b.ls; if (b.ps != null) o.ps = b.ps; if (b.tk != null) o.tk = b.tk; if (b.ta) o.ta = b.ta; if (b.tb) o.tb = b.tb; if (b.hr) o.hr = b.hr; if (b.st) { o.st = b.st; o.sc = b.sc; o.h = b.h; } if (b.ab) o.ab = b.ab; if (b.au) { o.au = b.au; if (b.au2) o.au2 = b.au2; } return o; })), ink: copyLayers(ink), links: JSON.stringify(links) }; }
+    function snapshot() { return { boxes: JSON.stringify(boxes.map(function (b) { var o = { id: b.id, x: b.x, y: b.y, w: b.w, md: b.md }; if (b.l) o.l = b.l; if (b.r) o.r = b.r; if (b.lk) o.lk = 1; if (b.hp) o.hp = 1; if (b.g) o.g = b.g; if (b.co) o.co = b.co; if (b.z != null) o.z = b.z; if (b.ls) o.ls = b.ls; if (b.ps != null) o.ps = b.ps; if (b.tk != null) o.tk = b.tk; if (b.ta) o.ta = b.ta; if (b.tb) o.tb = b.tb; if (b.hr) o.hr = b.hr; if (b.st) { o.st = b.st; o.sc = b.sc; o.h = b.h; } if (b.ab) o.ab = b.ab; if (b.au) { o.au = b.au; if (b.au2) o.au2 = b.au2; } return o; })), ink: copyLayers(ink), links: JSON.stringify(links) }; }
     function sameAs(a, b) {
       if (!b || a.boxes !== b.boxes || a.links !== b.links || a.ink.length !== b.ink.length) return false;
       for (var i = 0; i < a.ink.length; i++) {
@@ -930,6 +932,8 @@ window.QNTab = (function () {
         // (3.63, #238) Paper on the page (each is an artboard with a paper look), and which artboard a text box belongs to.
         papers: function () { return boxes.filter(function (b) { return b.st; }).map(function (b) { var e = editors[b.id]; return { id: b.id, x: b.x, y: b.y, w: b.w || (e ? e.el.offsetWidth : PAPER[b.st].w), h: b.h || PAPER[b.st].h, st: b.st, sc: b.sc || '', hs: !!b.hsNew }; }); },
         dark: function (ids) { boxes.forEach(function (b) { var e = editors[b.id]; if (e) e.el.classList.toggle('on-bg', ids.indexOf(b.id) > -1); }); }, // (3.87) on an artboard with its own background: dark ink in the grey look too
+        hand: function (id) { var b = byId(id); if (b && !b.st) b.hp = 1; }, // (3.98)
+        picked: function (id) { return !!(selected && selected.id === id); },
         setAb: function (id, ab) { var b = byId(id); if (!b) return; if (ab && !b.st) b.ab = ab; else delete b.ab; },
         // (3.63, #239) Turning a text box (paper stays straight: it is an artboard).
         turn: function (id, r) { var b = byId(id), e = editors[id]; if (!b || b.st) return; r = Math.atan2(Math.sin(r), Math.cos(r)); if (Math.abs(r) < 0.002) delete b.r; else b.r = Math.round(r * 1000) / 1000; if (e) e.el.style.transform = b.r ? 'rotate(' + b.r + 'rad)' : ''; },
@@ -1436,7 +1440,7 @@ window.QNTab = (function () {
       }, 450) };
     }
     on(host, 'pointerdown', function (ev) {
-      if (viewOnly) { // (3.81, #290) View only: whatever is under it, a finger, the pen or the mouse moves the page and nothing else
+      if (viewOnly || TC) { // (3.98: also while choosing what Tidy may change) (3.81, #290) View only: whatever is under it, a finger, the pen or the mouse moves the page and nothing else
         if (ev.button && ev.pointerType === 'mouse') return;
         ev.preventDefault(); if (drag) return;
         startPan(ev, true); try { host.setPointerCapture(ev.pointerId); } catch (x) {}
@@ -1743,8 +1747,8 @@ window.QNTab = (function () {
           return;
         }
         var mv = d.item.x !== d.ox || d.item.y !== d.oy || d.item.w !== d.ow || d.item.h !== d.oh;
-        if (mv && d.type === 'move' && !d.item.st && eng.abPlace) eng.abPlace([], [d.item.id]); // (3.63) dragged in or out of an artboard
-        if (d.type === 'resize' && d.item.st && d.item.h !== d.oh) eng.paperHand(d.item.id); // (3.97.2) sized by hand: Tidy leaves it
+        if (mv && d.type === 'move' && !d.item.st && eng.abPlace) { eng.abPlace([], [d.item.id]); d.item.hp = 1; } // (3.63) dragged in or out of an artboard; (3.98) placed by hand
+        if (d.type === 'resize' && d.item.st && (d.item.h !== d.oh || d.item.w !== d.ow)) eng.paperHand(d.item.id); // (3.97.2) sized by hand: Tidy leaves it
         if (mv) changed('layout');
         if (d.typeTap) { if (mv) typeTaps = []; else typeTapUp(d.typeTap); }
       }
@@ -1820,7 +1824,7 @@ window.QNTab = (function () {
       // (Drawing with a finger and then adding another one is slower than 200 ms, so it is no tap either.)
       if (!g.moved && !g.transformed) {
         var now = Date.now(), n = Math.min(3, g.max);
-        if (n >= 2 && !viewOnly && !g.pen && !g.bad && g.last - g.first < 200 && now - g.first < 400 && now - penAt > 600) {
+        if (n >= 2 && !viewOnly && !TC && !g.pen && !g.bad && g.last - g.first < 200 && now - g.first < 400 && now - penAt > 600) {
           if (n === 2) { self.undo(); if (hooks.gesture) hooks.gesture('undo'); }
           else { self.redo(); if (hooks.gesture) hooks.gesture('redo'); }
         }
@@ -2430,15 +2434,15 @@ window.QNTab = (function () {
       if (LN && LN.M) return LN.M;
       var N = {}, tb = {}, loose = [], R = {}, by = {}, up = {}, kids = {}, ups = {}, rel = {};
       var keep = LN && LN.keep, now = LN && LN.E && LN.E.b.id;
-      eng.linAbs().forEach(function (a) { N[a.id] = { id: a.id, k: a.tb ? 'paper' : 'ab', c: a.p, tb: a.tb, st: a.st, r: a.r, nm: a.nm, named: a.n, lock: a.lk, pic: [] }; if (a.tb) tb[a.tb] = a.id; });
+      eng.linAbs().forEach(function (a) { N[a.id] = { id: a.id, k: a.tb ? 'paper' : 'ab', c: a.p, tb: a.tb, st: a.st, r: a.r, nm: a.nm, named: a.n, lock: a.lk, hp: a.hp, hs: a.hs, pic: [] }; if (a.tb) tb[a.tb] = a.id; });
       boxes.forEach(function (b) {
         if (tb[b.id]) { N[tb[b.id]].b = b; return; }
         var e = editors[b.id], L = layerOfBox(b); if (!e || L && L.vis === false) return;
         if (!String(b.md || '').trim() && b.id !== keep && b.id !== now) return;
-        N[b.id] = { id: b.id, k: 'text', c: b.ab && N[b.ab] ? b.ab : null, b: b, lock: !!b.lk, r: { x: b.x, y: b.y, w: e.el.offsetWidth, h: e.el.offsetHeight }, pic: [] };
+        N[b.id] = { id: b.id, k: 'text', c: b.ab && N[b.ab] ? b.ab : null, b: b, lock: !!b.lk, hp: !!b.hp, r: { x: b.x, y: b.y, w: e.el.offsetWidth, h: e.el.offsetHeight }, pic: [] };
       });
       eng.linItems().forEach(function (q) {
-        if (q.card) N[q.id] = { id: q.id, k: 'item', c: q.ab, it: q.it, lock: q.lock, r: q.r, pic: [q.it] };
+        if (q.card) N[q.id] = { id: q.id, k: 'item', c: q.ab, it: q.it, lock: q.lock, hp: !!q.it.hp, r: q.r, pic: [q.it] };
         else if (!q.ab) loose.push(q.it);
         for (var x = q.ab, n = 0; x && N[x] && n++ < 60; x = N[x].c) N[x].pic.push(q.it);
       });
@@ -3587,7 +3591,7 @@ window.QNTab = (function () {
       w = lnWith(id); w.boxes.forEach(function (b) { bx[b] = 'b' + window.Notes.shortId(); }); var tk = lnTaken(c), g = {}; while ((h = lnHit(r.x, y, r.w, r.h, tk, 15)) && i++ < 400) y = h.y + h.h + 24;
       var N1 = eng.linDup({ items: w.items, abs: w.abs, box: bx, dx: 0, dy: Math.round(y - r.y) }); g = N1.g;
       boxes.filter(function (b) { return bx[b.id]; }).forEach(function (b) {
-        var q = JSON.parse(JSON.stringify(b)); q.id = bx[b.id]; q.y += Math.round(y - r.y); delete q.lk; if (q.ab && N1.ab[q.ab]) q.ab = N1.ab[q.ab]; if (q.g) q.g = g[q.g] || (g[q.g] = 'g' + window.Notes.shortId()); if (q.z && N1.it[q.z]) q.z = N1.it[q.z];
+        var q = JSON.parse(JSON.stringify(b)); q.id = bx[b.id]; q.y += Math.round(y - r.y); delete q.lk; delete q.hp; if (q.ab && N1.ab[q.ab]) q.ab = N1.ab[q.ab]; if (q.g) q.g = g[q.g] || (g[q.g] = 'g' + window.Notes.shortId()); if (q.z && N1.it[q.z]) q.z = N1.it[q.z];
         boxes.push(q); var e = mountBox(q); if (q.st === 'sheet' || q.st === 'kraft') backPaper(e.el);
       });
       links.slice().forEach(function (l) { var A1 = bx[l.a] || N1.ab[l.a] || N1.it[l.a], B1 = bx[l.b] || N1.ab[l.b] || N1.it[l.b]; if (A1 && B1) { var q = JSON.parse(JSON.stringify(l)); q.id = 'k' + window.Notes.shortId(); q.a = A1; q.b = B1; links.push(q); } });
@@ -3628,7 +3632,7 @@ window.QNTab = (function () {
       else if (k === 'look') { if (v === 'copy') lnLookCopy(n); else if (n.lock) boxLocked({ lk: 1 }); else lnLookPaste(n); }
       else if (k === 'size') lnBatch(function () {
         var w = Math.max(20, Math.min(20000, Math.round(v.w || o.w))), h = Math.max(20, Math.min(20000, Math.round(v.h || o.h)));
-        if (n.k === 'item') { var z = v.w ? w / o.w : h / o.h; eng.linItem(id, 'size', { w: n.it.w * z, h: n.it.h * z }); } else if (n.k === 'text') { b.w = Math.max(60, w); delete fitW[b.id]; layout(); } else if (n.k === 'paper') { lnSize(id, Math.max(60, w), Math.max(60, h)); if (n.b && Math.abs(h - o.h) > 1) eng.paperHand(n.b.id); } else eng.abSetSize(id, w, h, !!v.grow, true);
+        if (n.k === 'item') { var z = v.w ? w / o.w : h / o.h; eng.linItem(id, 'size', { w: n.it.w * z, h: n.it.h * z }); } else if (n.k === 'text') { b.w = Math.max(60, w); delete fitW[b.id]; layout(); } else if (n.k === 'paper') { lnSize(id, Math.max(60, w), Math.max(60, h)); if (n.b && (Math.abs(h - o.h) > 1 || Math.abs(w - o.w) > 1)) eng.paperHand(n.b.id); } else eng.abSetSize(id, w, h, !!v.grow, true);
         LN.M = null; lnSettle(o);
       });
       else if (k === 'web') lnBatch(function () { eng.linClick(T, [], { wm: v }); LN.M = null; lnSettle(o); });
@@ -4076,18 +4080,20 @@ window.QNTab = (function () {
     // what is in it): words, looks, sizes of cards, connectors and what is in what stay, and so does the order of the cards in Nest.
     // A card and the lines drawn on it, or a line that joins two cards, move as one piece. Linked cards (A to B on one level) stand
     // beside A, in Columns below it. An artboard with a background or of a ready size is moved whole. Locked things stay where they are; the rest goes round them. One step for Undo.
+    // (3.98, #337) What was placed by hand (hp) stays too, with the drawings on it, and what is in it is still put in order; an artboard sized by hand (hs) keeps its size, or grows.
     var TD_GAP = [80, 40, 28, 20], TD_PAD = [40, 28, 20], TD_TOP = [0, 50, 34, 26], TD_LAB = 28, TD_LINK = 72;
     var TD_READY = [[412, 915], [1280, 800], [1440, 900], [1920, 1080], [794, 1123], [559, 794], [1080, 1080], [1080, 1920]]; // the ready sizes of an artboard (ABSIZE in app.js)
     function tdP(v) { return Object.assign({ way: '', shade: true }, hooks.tidyPref ? hooks.tidyPref(v) : v); }
+    function tdReady(r) { var w = Math.round(r.w), h = Math.round(r.h); return TD_READY.some(function (s) { return s[0] === w && s[1] === h || s[0] === h && s[1] === w; }); }
     function tdPlan(cols) {
       var T = lnModel(), all = eng.linAll(), bgs = {}, D = { c: {}, i: new Map(), size: {} }, inAb = {};
       eng.artboards().forEach(function (a) { if (a.bg) bgs[a.id] = 1; });
       all.forEach(function (q) { var k = q.ab && T.N[q.ab] ? q.ab : LN_TOP; (inAb[k] = inAb[k] || []).push(q); });
       function at(L, i) { return L[Math.min(i, L.length - 1)]; }
       function locked(n) { var L = n.b && layerOfBox(n.b); return !!(n.lock || L && L.lock); }
+      function whole(id) { return !!bgs[id] || tdReady(T.N[id].r); }
       function fits(id) { // it takes the size of what is in it. Paper only grows; an artboard with a background or a ready size (a slide, a web page) is a page of its own: moved whole, what is on it stays as it was made
-        var n = T.N[id], w = Math.round(n.r.w), h = Math.round(n.r.h);
-        return n.k === 'ab' && !bgs[id] && !TD_READY.some(function (s) { return s[0] === w && s[1] === h || s[0] === h && s[1] === w; });
+        return T.N[id].k === 'ab' && !T.N[id].hs && !whole(id);
       }
       function touch(a, b, g) { return a.x < b.x + b.w + g && a.x + a.w + g > b.x && a.y < b.y + b.h + g && a.y + a.h + g > b.y; }
       function holds(r, x, y) { return x >= r.x && x <= r.x + r.w && y >= r.y && y <= r.y + r.h; }
@@ -4098,7 +4104,7 @@ window.QNTab = (function () {
       function near(q, r, g) { if (!touch(q.r, r, g)) return false; var p = pts(q), R = { x: r.x - g, y: r.y - g, w: r.w + 2 * g, h: r.h + 2 * g }; return !p || p.some(function (z) { return holds(R, z[0], z[1]); }); }
       function level(c, lvl) { // puts what is directly in c in order; returns c's new size, or null when there is nothing to do
         var ck = c || LN_TOP, ids = T.by[ck] || [], C = c && T.N[c], par = {}, fixed = [], g = at(TD_GAP, lvl), pad = at(TD_PAD, lvl - 1);
-        if (c && (!ids.length || C.k === 'ab' && !fits(c)) || lvl > 40) return null;
+        if (c && (!ids.length || C.k === 'ab' && whole(c)) || lvl > 40) return null;
         function top(x) { while (par[x] !== x) x = par[x] = par[par[x]]; return x; }
         function join(a, b) { if (!(a in par)) par[a] = a; if (!(b in par)) par[b] = b; a = top(a); b = top(b); if (a !== b) par[b] = a; }
         var pins = [], lines = (inAb[ck] || []).filter(function (q) { if (!q.vis || T.N[q.id]) return false; if (q.lock) { fixed.push(q.r); pins.push(q.r); return false; } return true; });
@@ -4117,23 +4123,25 @@ window.QNTab = (function () {
           if (n.k === 'text') cards.forEach(function (p) { var q = T.N[p]; if (q.k === 'item' && holds(q.r, n.r.x + Math.min(20, n.r.w / 2), n.r.y + n.r.h / 2)) join('c' + p, 'c' + id); }); // words written over a picture
         });
         // the pieces: { cards, its, x, y, w, h (with the new sizes of its artboards), off: where each part goes inside it }
-        var P = {}, L = [];
+        var P = {}, L = [], stay = [];
         function piece(k) { k = top(k); if (!P[k]) { P[k] = { cards: [], its: [], off: {}, w: 0, h: 0 }; L.push(P[k]); } return P[k]; }
         cards.forEach(function (id) { piece('c' + id).cards.push(id); }); lines.forEach(function (q) { piece('i' + q.id).its.push(q); });
         var home = {};
         L.forEach(function (p) {
-          var parts = p.cards.map(function (id) { home[id] = p; return { id: id, r: T.N[id].r }; }).concat(p.its.map(function (q) { return { q: q, r: q.r }; })), grow = [];
+          var keep = p.keep = p.cards.some(function (id) { return T.N[id].hp; }), parts = p.cards.map(function (id) { if (!keep) home[id] = p; return { id: id, r: T.N[id].r }; }).concat(p.its.map(function (q) { return { q: q, r: q.r }; })), grow = [];
           p.cards.forEach(function (id) { var n = T.N[id], s = n.k === 'ab' || n.k === 'paper' ? level(id, lvl + 1) : null; if (s) { D.size[id] = s; grow.push([id, n.r, s.w - n.r.w, s.h - n.r.h]); } });
           var x0 = Infinity, y0 = Infinity, x1 = -Infinity, y1 = -Infinity;
           parts.forEach(function (z) {
-            var dx = 0, dy = 0; grow.forEach(function (q) { if (z.id === q[0]) return; if (z.r.x >= q[1].x + q[1].w - 1) dx += q[2]; if (z.r.y >= q[1].y + q[1].h - 1) dy += q[3]; });
+            var dx = 0, dy = 0; if (!keep) grow.forEach(function (q) { if (z.id === q[0]) return; if (z.r.x >= q[1].x + q[1].w - 1) dx += q[2]; if (z.r.y >= q[1].y + q[1].h - 1) dy += q[3]; });
             z.x = z.r.x + dx; z.y = z.r.y + dy; z.w = z.id && D.size[z.id] ? D.size[z.id].w : z.r.w; z.h = z.id && D.size[z.id] ? D.size[z.id].h : z.r.h;
             x0 = Math.min(x0, z.x); y0 = Math.min(y0, z.y); x1 = Math.max(x1, z.x + z.w); y1 = Math.max(y1, z.y + z.h);
           });
           p.x = x0; p.y = y0; p.w = x1 - x0; p.h = y1 - y0; p.parts = parts;
           p.lab = p.cards.some(function (id) { var n = T.N[id], z = parts.filter(function (q) { return q.id === id; })[0]; return n.k !== 'text' && n.k !== 'item' && z.y < y0 + TD_LAB; });
           p.col = p.cards.some(function (id) { return T.N[id].k === 'ab' || (T.by[id] || []).length; });
+          if (keep) { var up = p.lab ? TD_LAB : 0, sr = { x: p.x, y: p.y - up, w: p.w, h: p.h + up }; stay.push(sr); fixed.push(sr); } // the rest goes round it
         });
+        L = L.filter(function (p) { return !p.keep; });
         // their order: the cards as in Nest, linked ones after the card they hang under, drawings where they lie
         var tops = (T.kids[ck] || []).filter(function (k) { return k.how !== 'ln' && home[k.id]; }).map(function (k) { return k.id; }), isTop = {}, seen = [], order = [];
         tops.forEach(function (id) { if (seen.indexOf(home[id]) < 0) { seen.push(home[id]); order.push(home[id]); home[id].first = id; } isTop[id] = 1; });
@@ -4154,12 +4162,12 @@ window.QNTab = (function () {
           if (mix.filter(function (k) { return k[0] === 'k'; }).join() === was) S = mix.map(function (k) { return k[0] === 'k' ? S[+k.slice(1)] : dt[+k.slice(1)]; });
           else dt.sort(function (a, b) { return a.p.y - b.p.y || a.p.x - b.p.x; }).forEach(function (d) { var m = d.p.y + d.p.h / 2, n = 0; while (n < S.length && S[n].p.y + S[n].p.h / 2 <= m) n++; S.splice(n, 0, d); });
         }
-        if (!S.length) return null;
+        if (!S.length && !(c && stay.length)) return null;
         if (c && L.length === 1 && L[0].its.length && L[0].cards.length > 1 && !fixed.length && !L[0].cards.some(function (id) { return D.size[id]; }) && L[0].x >= C.r.x - 1 && L[0].y >= C.r.y - 1 && L[0].x + L[0].w <= C.r.x + C.r.w + 1 && L[0].y + L[0].h <= C.r.y + C.r.h + 1) return null; // all of it one drawing with words on it: a design
         // the rows
         var X0, Y0;
         if (c) { X0 = C.r.x + pad; Y0 = C.r.y + pad; if (C.b && String(C.b.md || '').trim()) { var pm = editors[C.b.id] && editors[C.b.id].el.querySelector('.ProseMirror'), last = pm && pm.lastElementChild; if (last) Y0 = Math.max(Y0, C.r.y + Math.min(C.r.h, last.offsetTop + last.offsetHeight + 16)); } }
-        else { X0 = Math.max(0, Math.min.apply(null, L.map(function (p) { return p.x; }))); Y0 = Math.max(S[0].lab ? 40 : 0, Math.min.apply(null, L.map(function (p) { return p.y; }))); }
+        else { X0 = Math.max(0, Math.min.apply(null, L.concat(stay).map(function (p) { return p.x; }))); Y0 = Math.max(S[0].lab ? 40 : 0, Math.min.apply(null, L.concat(stay).map(function (p) { return p.y; }))); }
         function rowsOf(list, W) { var out = [], r = null, x = 0; list.forEach(function (s) { if (!r || s.solo || r.solo || x + g + s.w > W + 0.5) { r = [s]; r.solo = s.solo; out.push(r); x = s.w; } else { r.push(s); x += g + s.w; } }); return out; }
         function rowW(r) { return r.reduce(function (a, s) { return a + s.w + g; }, -g); }
         function rowH(r) { var b = Math.max.apply(null, r.map(function (s) { return s.base; })); return Math.max.apply(null, r.map(function (s) { return b - s.base + s.h; })); }
@@ -4169,7 +4177,7 @@ window.QNTab = (function () {
           return best;
         }
         var rows = [];
-        if (!cols) rows = pack(S, c ? 1.15 : 1);
+        if (!S.length) rows = []; else if (!cols) rows = c && C.k === 'ab' && C.hs ? rowsOf(S, C.r.w - 2 * pad) : pack(S, c ? 1.15 : 1);
         else if (c) rows = S.map(function (s) { return [s]; });
         else { // the artboards of a run side by side; what stands between them in rows of its own
           var runs = [], wide = 0, dr = S.filter(function (s) { return !s.p.cards.length; }); S = S.filter(function (s) { return s.p.cards.length; }).concat(dr); // loose drawings at the end
@@ -4179,6 +4187,19 @@ window.QNTab = (function () {
           runs.forEach(function (r) { rows = rows.concat(r.col ? rowsOf(r, Infinity) : wide ? rowsOf(r, wide) : r.map(function (s) { return [s]; })); });
         }
         var y = Y0, right = X0, foot = Y0, put = [];
+        if (stay.length && !cols && S.length) { // (3.98) in Boxes the rest flows round what stays, in the same order: beside it where there is room, else below
+          var W = X0 + (c && C.k === 'ab' && C.hs ? C.r.w - 2 * pad : Math.max(Math.max.apply(null, rows.map(rowW)), Math.max.apply(null, stay.map(function (f) { return f.x + f.w; })) - X0)), i2 = 0, turns = 0; rows = [];
+          while (i2 < S.length && turns++ < 4000) {
+            var y1 = y + (S.slice(i2).some(function (s) { return s.lab; }) ? y > Y0 ? TD_LAB : Math.min(34, at(TD_TOP, lvl)) : 0), x2 = X0, low = -1, under = Infinity;
+            for (; i2 < S.length; i2++) {
+              var s2 = S[i2], up2 = s2.lab ? TD_LAB : 0, hit2, tr = 0; if (low >= 0 && (s2.solo || S[i2 - 1].solo)) break;
+              do { hit2 = fixed.filter(function (f) { return touch({ x: x2 - 10, y: y1 - up2, w: s2.w + 20, h: s2.h + up2 }, f, 2); })[0]; if (hit2) { under = Math.min(under, hit2.y + hit2.h); x2 = hit2.x + hit2.w + g; } } while (hit2 && tr++ < 400);
+              if (x2 + s2.w > W + 0.5 && (x2 > X0 || low >= 0)) break; // no room left in this row
+              put.push([s2, x2, y1]); right = Math.max(right, x2 + s2.w); low = Math.max(low, y1 + s2.h); x2 += s2.w + g;
+            }
+            if (low >= 0) { foot = Math.max(foot, low); y = low + g; } else y = Math.max(y + 1, under + g);
+          }
+        }
         rows.forEach(function (r) {
           if (r.some(function (s) { return s.lab; })) y += y > Y0 ? TD_LAB : at(TD_TOP, lvl);
           var b = Math.max.apply(null, r.map(function (s) { return s.base; })), n = 0, hit;
@@ -4242,9 +4263,33 @@ window.QNTab = (function () {
       }
       return any;
     }
-    function tidy(cols) { // returns whether anything moved
-      if (LN) return false; mapStop(); flushAll(); select(null); eng.finishText(); eng.clearSelection(); if (eng.curveStop) eng.curveStop(); if (eng.vectorStop) eng.vectorStop(); if (document.activeElement && host.contains(document.activeElement)) document.activeElement.blur();
-      record(); var any = tdRound(cols);
+    // (3.98, #337, #338) What was placed or sized by hand, in reading order, the artboard before what is in it. Locked things
+    // aren't in it: they stay anyway. Nor is the size of a page (a background, a ready size): Tidy never changes it.
+    function tdHand() {
+      var T = lnModel(), bg = {}, out = [], seen = {}; eng.artboards().forEach(function (a) { if (a.bg) bg[a.id] = 1; });
+      function add(id, lv) {
+        if (seen[id]) return; seen[id] = 1; var n = T.N[id], L = n.b && layerOfBox(n.b), hs = n.hs && (n.k === 'paper' || n.k === 'ab' && !bg[id] && !tdReady(n.r));
+        if (n.k !== 'draw' && !n.lock && !(L && L.lock) && (n.hp || hs)) out.push({ id: id, n: n, nm: lnTitle(n), hp: n.hp, hs: hs, r: n.r });
+        lnOrder(T.by[id] || [], T.R).forEach(function (x) { if (lv < 60) add(x, lv + 1); });
+      }
+      lnOrder(T.by[LN_TOP] || [], T.R).forEach(function (id) { add(id, 0); }); return out;
+    }
+    function tdAuto(list) { // these are automatic again: no marks, and paper has the usual size of its kind (or room for what is drawn on it; its words and cards make it taller by themselves)
+      var all = eng.linAll(), N = lnModel().N;
+      list.forEach(function (q) {
+        var b = q.n.b, r = q.r, P = b && b.st && PAPER[b.st], e = b && editors[b.id]; if (q.n.k === 'text') delete b.hp;
+        if (!q.hs || q.n.k !== 'paper' || !P || !e) return; if (e.pending) e.make();
+        var w = P.w, h = P.h; all.forEach(function (z) { var cx = z.r.x + z.r.w / 2, cy = z.r.y + z.r.h / 2; if (N[z.id] || !(z.ab === q.id || cx > r.x && cx < r.x + r.w && cy > r.y && cy < r.y + r.h)) return; w = Math.max(w, z.r.x + z.r.w + 20 - r.x); h = Math.max(h, z.r.y + z.r.h + 20 - r.y); });
+        w = Math.ceil(w); h = Math.ceil(h); b.w = w; b.h = h; e.el.style.setProperty('--qn-mh', h + 'px'); eng.linSet(q.id, { w: w, h: h, mh: h });
+      });
+      eng.handOff(list.filter(function (q) { return q.n.k === 'ab' || q.n.k === 'paper'; }).map(function (q) { return q.id; }), list.filter(function (q) { return q.n.k === 'item'; }).map(function (q) { return q.n.it; }));
+      layout();
+    }
+    function tdLetGo() { mapStop(); flushAll(); select(null); eng.finishText(); eng.clearSelection(); if (eng.curveStop) eng.curveStop(); if (eng.vectorStop) eng.vectorStop(); if (document.activeElement && host.contains(document.activeElement)) document.activeElement.blur(); }
+    function tidy(cols, on) { // on: what he ticked (by id), automatic again. Returns whether anything changed
+      if (LN) return false; tdLetGo();
+      record(); var off = on ? tdHand().filter(function (q) { return on[q.id]; }) : []; if (off.length) tdAuto(off);
+      var any = tdRound(cols) || !!off.length;
       if (tdShorten()) { any = true; tdRound(cols); } // shorter paper: the rest closes up
       if (any) eng.linDone(); tdFit(cols); return any;
     }
@@ -4259,36 +4304,96 @@ window.QNTab = (function () {
     tdBtn.type = 'button'; tdBtn.title = 'Tidy the page'; tdBtn.setAttribute('aria-label', 'Tidy the page'); tdBtn.setAttribute('aria-haspopup', 'dialog');
     tdBtn.innerHTML = lnSvg('<rect x="3" y="4" width="8" height="7" rx="1.500"/><rect x="3" y="14" width="8" height="6" rx="1.500"/><rect x="14" y="4" width="7" height="4" rx="1.500"/><rect x="14" y="11" width="7" height="9" rx="1.500"/>', 22);
     (function () { var f = document.getElementById('menuFab'); if (f) f.insertAdjacentElement('afterend', tdBtn); else host.appendChild(tdBtn); })();
-    tdBtn.addEventListener('click', function () { if (tdEl) tdOff(); else tdOpen(); });
+    tdBtn.addEventListener('click', function () { if (TC) tcOff(); else if (tdEl) tdOff(); else tdOpen(); });
     function tdSoon() { if (!tdT) tdT = setTimeout(tdSee, 250); }
-    function tdSee() { tdT = 0; var n = eng.abIds().length; if (n < 2) { var t = {}; eng.artboards().forEach(function (a) { if (a.paper) t[a.id] = 1; }); n -= Object.keys(t).length; n += boxes.filter(function (b) { return b.st || String(b.md || '').trim(); }).length; } if (n < 2) n += eng.linItems().filter(function (q) { return q.card; }).length; tdBtn.classList.toggle('hidden', !!LN || n < 2); if (LN || n < 2) tdOff(); }
+    function tdSee() { tdT = 0; var n = eng.abIds().length; if (n < 2) { var t = {}; eng.artboards().forEach(function (a) { if (a.paper) t[a.id] = 1; }); n -= Object.keys(t).length; n += boxes.filter(function (b) { return b.st || String(b.md || '').trim(); }).length; } if (n < 2) n += eng.linItems().filter(function (q) { return q.card; }).length; tdBtn.classList.toggle('hidden', !!LN || n < 2); if (LN || n < 2) { tdOff(); tcOff(); } else if (TC) tcDraw(); }
     function tdPic(k) { // the pictures of the two ways
       var b = 'fill="none" stroke="currentColor" stroke-width="2"', a = 'fill="var(--accent)"', s = 'fill="var(--ab-shade)" stroke="currentColor" stroke-width="2"';
       return '<svg viewBox="0 0 96 60" aria-hidden="true">' + (k === 'boxes' ? '<rect x="4" y="4" width="88" height="52" rx="4" ' + s + '/><rect x="11" y="11" width="46" height="38" rx="3" ' + s + '/><rect x="17" y="17" width="15" height="11" rx="2" ' + a + '/><rect x="36" y="17" width="15" height="11" rx="2" ' + a + '/><rect x="17" y="32" width="15" height="11" rx="2" ' + a + '/><rect x="63" y="11" width="22" height="16" rx="2" ' + a + '/><rect x="63" y="32" width="22" height="16" rx="2" ' + a + '/>'
         : [4, 36, 68].map(function (x, i) { return '<rect x="' + x + '" y="4" width="24" height="' + [52, 40, 46][i] + '" rx="4" ' + s + '/>' + [10, 22, 34, 46].slice(0, [4, 3, 3][i]).map(function (y) { return '<rect x="' + (x + 5) + '" y="' + y + '" width="14" height="' + (i === 2 && y === 34 ? 11 : 7) + '" rx="1.500" ' + a + '/>'; }).join(''); }).join('')) + '</svg>';
     }
     function tdOpen() {
-      tdOff(); var c = tdEl = el('div', 'td-card', document.body), P = tdP(); c.setAttribute('role', 'dialog'); c.setAttribute('aria-label', 'Tidy the page');
+      tdOff(); flushAll(); var c = tdEl = el('div', 'td-card', document.body), P = tdP(), hn = tdHand().length; c.setAttribute('role', 'dialog'); c.setAttribute('aria-label', 'Tidy the page');
       c.innerHTML = '<div class="tdh"><b>Tidy the page</b><button type="button" data-td="x" aria-label="Close">' + lnSvg(LNI.x, 18) + '</button></div><div class="tdw">' +
         [['boxes', 'Boxes', 'side by side, each inside its artboard'], ['cols', 'Columns', 'each big artboard a column, top to bottom']].map(function (q) { return '<button type="button" data-td="' + q[0] + '" aria-pressed="' + (P.way === q[0]) + '">' + tdPic(q[0]) + '<b>' + q[1] + '</b><small>' + q[2] + '</small></button>'; }).join('') +
-        '</div><button type="button" class="tds" role="switch" data-td="shade" aria-checked="' + !!P.shade + '"><span>A shade for each level</span><i></i></button><p>Paper much taller than what is on it gets shorter, unless you sized it by hand; artboards fit what is in them. Looks stay. Undo brings it all back.</p>';
+        '</div>' + (hn ? '<button type="button" class="tds tdq" data-td="pick"><span>' + (hn === 1 ? '1 thing set by hand stays' : hn + ' things set by hand stay') + '<small>placed or sized by you</small></span><em>Choose \u203a</em></button>' : '') + '<button type="button" class="tds" role="switch" data-td="shade" aria-checked="' + !!P.shade + '"><span>A shade for each level</span><i></i></button><p>Artboards fit what is in them, and paper much taller than what is on it gets shorter. Looks stay. Undo brings it all back.</p>';
       tdBtn.setAttribute('aria-expanded', 'true');
       c.addEventListener('click', function (e) {
         var b = e.target.closest('[data-td]'), k = b && b.dataset.td; if (!k) return;
         if (k === 'x') { tdOff(); return; }
+        if (k === 'pick') { tcOpen(); return; }
         if (k === 'shade') { var on = b.getAttribute('aria-checked') !== 'true'; tdP({ shade: on }); b.setAttribute('aria-checked', String(on)); tdShade(); return; }
         tdP({ way: k }); [].forEach.call(c.querySelectorAll('.tdw button'), function (x) { x.setAttribute('aria-pressed', String(x === b)); });
-        if (!tidy(k === 'cols')) lnSay('The page is tidy already.');
+        if (!tidy(k === 'cols')) lnSay(tdNone());
       });
       tdPlace();
     }
-    function tdPlace() { if (!tdEl) return; var r = tdBtn.getBoundingClientRect(), f = document.getElementById('menuFab'), l = f ? f.getBoundingClientRect().left : r.left; tdEl.style.left = Math.max(8, Math.min(innerWidth - tdEl.offsetWidth - 8, l)) + 'px'; tdEl.style.bottom = Math.max(8, innerHeight - r.top + 8) + 'px'; }
-    function tdOff() { if (tdEl) tdEl.remove(); tdEl = null; tdBtn.setAttribute('aria-expanded', 'false'); }
+    function tdNone() { return tdHand().length ? 'Nothing moved: what you placed by hand stays. Choose in this card what may change.' : 'The page is tidy already.'; }
+    // (3.98, #337, #338) Choosing what Tidy may change: a tick box on each thing set by hand, on the page or in a list. Ticked things are
+    // automatic again. Meanwhile the tools step aside, and fingers and the pen only move, zoom and turn the page.
+    function tcOpen() {
+      if (LN || TC || !tdHand().length) return; tdOff(); tdLetGo();
+      TC = { on: {}, look: null, raf: 0, m: {}, el: el('div', 'td-card tc-card', document.body), box: el('div', 'tc-marks', document.body) };
+      TC.el.setAttribute('role', 'dialog'); TC.el.setAttribute('aria-label', 'Choose what Tidy may change');
+      host.classList.add('td-on'); document.body.classList.add('td-pick'); tdBtn.setAttribute('aria-expanded', 'true');
+      TC.el.addEventListener('click', function (e) {
+        var b = e.target.closest('[data-tc]'), k = b && b.dataset.tc; if (!k || !TC) return;
+        if (k === 'x') tcOff();
+        else if (k === 'way') { tdP({ pick: b.dataset.v }); TC.look = null; tcDraw(); tcFit(); }
+        else if (k === 'all' || k === 'none') { TC.on = {}; if (k === 'all') TC.list.forEach(function (q) { TC.on[q.id] = 1; }); tcTicks(); }
+        else if (k === 'one') tcTick(b.dataset.id);
+        else if (k === 'go') tcGo(b.dataset.id);
+        else { var on = TC.on; tcOff(); tdP({ way: k }); if (!tidy(k === 'cols', on)) lnSay('Nothing moved: what you placed by hand stays.'); }
+      });
+      TC.box.addEventListener('click', function (e) { var b = e.target.closest('[data-id]'); if (b && TC) tcTick(b.dataset.id); });
+      tcDraw(); tcFit();
+    }
+    function tcOff() { if (!TC) return; cancelAnimationFrame(TC.raf); TC.el.remove(); TC.box.remove(); TC = null; host.classList.remove('td-on'); document.body.classList.remove('td-pick'); tdBtn.setAttribute('aria-expanded', 'false'); }
+    function tcTick(id) { if (TC.on[id]) delete TC.on[id]; else TC.on[id] = 1; tcTicks(); }
+    var TCV = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12.500l4.500 4.500L19 7.500"/></svg>';
+    function tcEsc(t) { return String(t).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/"/g, '&quot;'); }
+    function tcDraw() { // the card and the marks, from what is on the page now
+      var L = TC.list = tdHand(), li = tdP().pick === 'list', was = TC.el.querySelector('.tcl'), top = was ? was.scrollTop : 0; if (!L.length) { tcOff(); return; }
+      Object.keys(TC.on).forEach(function (id) { if (!L.some(function (q) { return q.id === id; })) delete TC.on[id]; });
+      TC.el.innerHTML = '<div class="tdh"><b></b><span class="tcw">' + [['page', 'On the page', '<path d="M12 6H6a2 2 0 0 0-2 2v10a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2v-5"/><path d="M14.500 6.500l2.500 2.500 4.500-5"/>'], ['list', 'In a list', '<path d="M4 7l1.500 1.500L8 5.500M4 15l1.500 1.500L8 13.500M12 7h8M12 15h8"/>']].map(function (q) { return '<button type="button" data-tc="way" data-v="' + q[0] + '" aria-pressed="' + ((q[0] === 'list') === li) + '" title="' + q[1] + '" aria-label="' + q[1] + '">' + lnSvg(q[2], 20) + '</button>'; }).join('') +
+        '</span><button type="button" data-tc="x" aria-label="Close">' + lnSvg(LNI.x, 18) + '</button></div><p>Ticked: automatic again. The others stay as you made them.</p>' +
+        (li ? '<div class="tcl">' + L.map(function (q) { return '<div><button type="button" class="tct" role="checkbox" data-tc="one" data-id="' + tcEsc(q.id) + '" aria-label="' + tcEsc(q.nm) + '"><i>' + TCV + '</i></button><button type="button" class="tcn" data-tc="go" data-id="' + tcEsc(q.id) + '" title="Show it on the page"><b>' + tcEsc(q.nm) + '</b><small>' + (q.hp && q.hs ? 'placed, sized' : q.hp ? 'placed' : 'sized') + '</small></button></div>'; }).join('') + '</div>' : '') +
+        '<div class="tcf"><button type="button" data-tc="all">All</button><button type="button" data-tc="none">None</button><span></span><button type="button" class="p" data-tc="boxes">Boxes</button><button type="button" class="p" data-tc="cols">Columns</button></div>';
+      if (li) TC.el.querySelector('.tcl').scrollTop = top;
+      TC.m = {}; TC.box.innerHTML = ''; L.slice().sort(function (a, b) { return b.r.w * b.r.h - a.r.w * a.r.h; }).forEach(function (q) { // small things in front
+        var o = el('div', 'tco', TC.box), t = null; if (!li) { t = el('button', 'tct', TC.box); t.type = 'button'; t.dataset.id = q.id; t.setAttribute('role', 'checkbox'); t.setAttribute('aria-label', q.nm); t.innerHTML = '<i>' + TCV + '</i>'; } TC.m[q.id] = { q: q, o: o, t: t };
+      });
+      tcTicks(); tdPlaceEl(TC.el); tcPlace();
+    }
+    function tcTicks() {
+      var n = Object.keys(TC.on).length; TC.el.querySelector('.tdh b').textContent = 'Set by hand: ' + TC.list.length + ', ticked: ' + n;
+      [TC.el, TC.box].forEach(function (p) { [].forEach.call(p.querySelectorAll('.tct'), function (b) { b.setAttribute('aria-checked', String(!!TC.on[b.dataset.id])); }); });
+      var li = tdP().pick === 'list'; Object.keys(TC.m).forEach(function (id) { TC.m[id].o.classList.toggle('hidden', li && !TC.on[id] && TC.look !== id); });
+    }
+    function tcSoon() { if (!TC.raf) TC.raf = requestAnimationFrame(function () { if (TC) { TC.raf = 0; tcPlace(); } }); }
+    function tcPlace() { // where the marks belong now
+      var h = hostRect(); Object.keys(TC.m).forEach(function (id) {
+        var m = TC.m[id], r = m.q.r, a = toScreen(r.x + M, r.y + M), c = toScreen(r.x + r.w + M, r.y + M);
+        m.o.style.cssText = 'width:' + (r.w * view.z + 6).toFixed(1) + 'px;height:' + (r.h * view.z + 6).toFixed(1) + 'px;transform:translate(' + (h.left + a[0]).toFixed(1) + 'px,' + (h.top + a[1]).toFixed(1) + 'px) rotate(' + view.r + 'rad) translate(-3px,-3px)';
+        if (m.t) m.t.style.transform = 'translate(' + (h.left + c[0]).toFixed(1) + 'px,' + (h.top + c[1]).toFixed(1) + 'px)';
+      });
+    }
+    function tcShow(B, big) { // this part of the page into the room the card leaves
+      var h = hostRect(), k = TC.el.getBoundingClientRect(), W = host.clientWidth, side = W > 900, x0 = side ? k.right - h.left + 16 : 0, y0 = topIn() + 34, x1 = W, y1 = side ? host.clientHeight - 70 : k.top - h.top - 12, w = Math.max(80, x1 - x0 - 44), H = Math.max(60, y1 - y0 - 8);
+      var c = Math.abs(Math.cos(view.r)), s = Math.abs(Math.sin(view.r)), z = Math.min(1, w / (B.w * c + B.h * s), H / (B.w * s + B.h * c)); if (big) z = Math.min(z, Math.max(view.z, 0.4));
+      animateView(z, view.r, [B.x + B.w / 2 + M, B.y + B.h / 2 + M], [(x0 + x1) / 2, (y0 + y1) / 2]);
+    }
+    function tcFit() { var x0 = Infinity, y0 = Infinity, x1 = -Infinity, y1 = -Infinity; TC.list.forEach(function (q) { x0 = Math.min(x0, q.r.x); y0 = Math.min(y0, q.r.y); x1 = Math.max(x1, q.r.x + q.r.w); y1 = Math.max(y1, q.r.y + q.r.h); }); tcShow({ x: x0, y: y0, w: x1 - x0, h: y1 - y0 }); }
+    function tcGo(id) { var m = TC.m[id]; if (!m) return; TC.look = id; tcTicks(); [].forEach.call(TC.el.querySelectorAll('.tcn'), function (b) { b.classList.toggle('on', b.dataset.id === id); }); tcShow(m.q.r, true); }
+    function tdPlace() { if (tdEl) tdPlaceEl(tdEl); if (TC) { tdPlaceEl(TC.el); tcPlace(); } }
+    function tdPlaceEl(c) { var r = tdBtn.getBoundingClientRect(), f = document.getElementById('menuFab'), l = f ? f.getBoundingClientRect().left : r.left; c.style.left = Math.max(8, Math.min(innerWidth - c.offsetWidth - 8, l)) + 'px'; c.style.bottom = Math.max(8, innerHeight - r.top + 8) + 'px'; }
+    function tdOff() { if (tdEl) tdEl.remove(); tdEl = null; if (!TC) tdBtn.setAttribute('aria-expanded', 'false'); }
     function tdShade() { stage.classList.toggle('no-ab-shade', !tdP().shade); if (MP) { mapChanged(); } }
     on(document, 'pointerdown', function (e) { if (tdEl && !e.target.closest('.td-card, .qn-tidybtn')) tdOff(); }, true);
-    on(document, 'keydown', function (e) { if (tdEl && e.key === 'Escape') { e.preventDefault(); tdOff(); } });
+    on(document, 'keydown', function (e) { if ((tdEl || TC) && e.key === 'Escape') { e.preventDefault(); tdOff(); tcOff(); } });
     on(window, 'resize', tdPlace);
     tdShade();
+    if (hooks.names) eng.abNames(hooks.names()); // (3.98, #342)
 
     drawBtnsSoon();
     var shk = { t: 0, n: 0, last: 0 };
@@ -4317,6 +4422,7 @@ window.QNTab = (function () {
       mapFull: function (on) { return mapFull(on); }, mapPlace: function () { mapPlace(); },
       gestures: function () { return 'pinch to zoom, two fingers to move, twist to turn, two-finger double tap to undo, three-finger double tap to redo'; },
       rotate: function (on) { rotateOn = !!on; },
+      tidyOff: function () { if (!TC) return false; tcOff(); return true; }, // (3.98) the phone's Back
       info: function () { return { z: view.z, r: view.r, lk: !!view.lk, scroll: scrollMode() }; },
       lock: function () { view.lk = !view.lk; applyView(); return view.lk; },
       locked: function () { return !!view.lk; },
@@ -4732,6 +4838,7 @@ window.QNTab = (function () {
     self.ink = function () { return eng; };
     // (3.81, #290) View only: the app hides its buttons; here nothing on the page can be touched. Picked things are let go first.
     self.viewOnly = function (on, back) {
+      if (on) tcOff();
       if (on && LN) lnClose(); // (3.84) just the page
       if (on) { mapFull(false); clearHold(); self.setTool('hand'); areaMode = false; host.classList.remove('picking'); if (document.activeElement && host.contains(document.activeElement)) document.activeElement.blur(); }
       viewOnly = !!on; host.classList.toggle('view-only', viewOnly);
@@ -5083,7 +5190,7 @@ window.QNTab = (function () {
     self.destroy = function () {
       wdOff();
       if (LN) { lnEditEnd(); cancelAnimationFrame(lnRaf); LN.el.remove(); LN = null; host.classList.remove('lineage'); if (hooks.lineage) hooks.lineage(false); } lnWatch(); lnMenuOff(); // (3.92.1, #313) the page area is shared: left hidden, the next note opened empty
-      lnPillOff(); clearTimeout(tdT); tdT = 1; tdOff(); tdBtn.remove();
+      lnPillOff(); clearTimeout(tdT); tdT = 1; tdOff(); tcOff(); tdBtn.remove();
       flushAll();
       dropEditors();
       if (head) { if (headRO) headRO.disconnect(); head.classList.remove('in-page'); head.style.width = head.style.top = ''; wrap.insertBefore(head, host); }
