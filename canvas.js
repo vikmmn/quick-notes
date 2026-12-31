@@ -2020,11 +2020,15 @@ window.QNTab = (function () {
     }
     function mapSoon() { if (MP && !MP.raf) MP.raf = requestAnimationFrame(function () { if (MP) { MP.raf = 0; mapShow(); } }); }
     function mapSet(e, k, v) { var o = e._mp || (e._mp = {}); if (o[k] !== v) { o[k] = v; e.style[k] = v; } } // only what changed
+    function mapMoved(S) { // has the screen moved on the page since the last time? On its way to a place tapped (MP.to) the map waits for it
+      var on = MP.sx !== S.x || MP.sy !== S.y; if (!on) return false; var t = MP.to; if (t && performance.now() < t[2] && Math.hypot(S.x - t[0], S.y - t[1]) * MP.s > 3) return false;
+      MP.to = null; MP.sx = S.x; MP.sy = S.y; return true;
+    }
     function mapShow() { // the picture and the frame where they belong now; nothing is painted or measured here
       if (MP.aside || MP.off) return;
       var S = mapScreen();
       if (MP.auto && !MP.act) { var f = mapFit(); MP.x = f.x; MP.y = f.y; MP.s = f.s; }
-      else if (!MP.act) { // zoomed in: the map goes along with the screen when it leaves
+      else if (!MP.act && mapMoved(S)) { // zoomed in: the map goes along with the screen when it leaves. (3.97.3, #343) Only when the screen moves: moved by hand, the map stays
         var hx = MP.w / MP.s * 0.35, hy = MP.h / MP.s * 0.35;
         MP.x = Math.max(S.x - hx, Math.min(S.x + hx, MP.x)); MP.y = Math.max(S.y - hy, Math.min(S.y + hy, MP.y));
       }
@@ -2165,8 +2169,8 @@ window.QNTab = (function () {
       var T = lnModel(), p = MP.sel, id = mapCard(), L = T.kids[p.length > 1 ? p[p.length - 2] : LN_TOP] || [], i = L.map(function (q) { return q.id; }).indexOf(id);
       if (k === 'up') { if (p.length > 1) mapPick(p.slice(0, -1)); } else if (k === 'down') { var q = (T.kids[id] || [])[0]; if (q && p.indexOf(q.id) < 0) mapPick(p.concat(q.id)); } else if (L[i + k]) mapPick(p.slice(0, -1).concat(L[i + k].id));
     }
-    function mapStop() { panV = null; cancelAnimationFrame(anim); }
-    function mapGo(x, y) { if (mapNest()) { var hit = lnNearest(x - M, y - M, 30 / MP.s, null); if (hit) mapPick(hit === mapCard() ? MP.sel : lnPathTo(hit), hit === mapCard()); return; } if (LN) { mapStop(); lnAt(x - M, y - M); if (MP.full) mapFull(false, true); return; } mapStop(); animateView(view.z, view.r, [x, y]); if (MP.full) mapFull(false, true); }
+    function mapStop() { if (MP) MP.to = null; panV = null; cancelAnimationFrame(anim); }
+    function mapGo(x, y) { if (mapNest()) { var hit = lnNearest(x - M, y - M, 30 / MP.s, null); if (hit) mapPick(hit === mapCard() ? MP.sel : lnPathTo(hit), hit === mapCard()); return; } if (LN) { mapStop(); lnAt(x - M, y - M); if (MP.full) mapFull(false, true); return; } mapStop(); MP.to = [x, y, performance.now() + 900]; animateView(view.z, view.r, [x, y]); if (MP.full) mapFull(false, true); }
     function mapPlace() { // the small map: where it was put, or the bottom right corner clear of the bars and buttons
       if (!MP) return;
       var W = innerWidth, H = innerHeight, sv = hooks.mapBox && hooks.mapBox() || {}, el0 = MP.el, vc = document.getElementById('viewCtl'), vr = vc && vc.getBoundingClientRect(), base = vr && vr.height ? vr.top - 8 : H - 80;
@@ -2630,13 +2634,15 @@ window.QNTab = (function () {
       if (!lgOn() || LN.old || LN.sel || !LN.lg.what || LN.lg.cols[0] && !LN.lg.cols[0].isConnected) return false; if (!LN.soon) return true;
       var a = lgWhat(), b = LN.lg.what; if (a.length !== b.length) return false; for (var i = 0; i < a.length; i++) if (a[i] !== b[i]) return false; LN.soon = false; return true;
     }
+    function lgTop(H, line) { return Math.max(line - 27, Math.round(H / 2) - 27); } // (3.97.3, #340) the room above the first card, so that it too can be read in the middle of the screen (pb: the same below the last)
+    function lgRest(c) { if (!c.scrollTop) c.scrollTop = LN.lg.pt - LN.lg.line + 27; } // a column nothing was brought to: its first card on the line, not below all that room
     function lgSize(nl) {
       if (lnP().look === 'mid') return lgMidSize(nl);
       var W0 = wrap.clientWidth, W = lnW(), sd = W < W0, z = lnZ(), H = LN.body.clientHeight, wide = lnWide(), full = wide ? (W0 < 1000 ? 2 : W0 < 1700 ? 3 : 4) : nl < 2 || sd || lnP().cols === '1' ? 1 : 2, n = Math.min(nl, full); // (3.92) beside the settings a phone has one column
       var cw = wide ? Math.min(460, Math.floor((W - 28) / full)) : sd ? W - 12 : full === 1 ? W - 70 : Math.floor((W - 12) / 2), line = Math.round(Math.max(56, Math.min(170, H * 0.16)));
       if (z !== 1) { W = W / z; cw = Math.min(cw, Math.floor(W - 12)); n = Math.max(1, Math.min(nl, Math.floor((W - 6) / cw))); } // (3.93, #311) smaller: more columns; the words stay on their lines
       var hp = wide || nl < 2 || z !== 1 && n === nl ? Math.max(6, Math.floor((W - n * cw) / 2)) : 6, pad = Math.max(hp, Math.ceil((W - cw) / 2)); // hp: where the first column rests. (3.97.1) pad: the room beside the first and the last column, so that each can be moved to the middle of the screen and stay there
-      return { cw: cw, n: n, peek: !wide && !sd && n === 1 && nl > 1 ? 24 : 0, pad: pad, off: pad - hp, mx: Math.max(0, nl * cw + 2 * hp - W), line: line, H: H, pb: Math.max(Math.round(220 / z), H - line - 40), z: z };
+      return { cw: cw, n: n, peek: !wide && !sd && n === 1 && nl > 1 ? 24 : 0, pad: pad, off: pad - hp, mx: Math.max(0, nl * cw + 2 * hp - W), line: line, pt: lgTop(H, line), H: H, pb: Math.max(Math.round(220 / z), H - line - 40), z: z };
     }
     function lgBuild(f) { // the columns, with an empty box for each card
       var T = lnModel(), old = LN.lg, L = [], on = {}, count = 0, last = LN.last = LN.last || {};
@@ -2667,7 +2673,7 @@ window.QNTab = (function () {
       return Math.min(lnLines() && n.b && !lnOp[n.id] ? 64 + lnLines() * 26 : 1600, 64 + (n.b ? Math.ceil(String(n.b.md || '').length * 8.2 / Math.max(80, g.cw - 48)) * 23 : n.pic.length ? 120 : 20));
     }
     function lgX(a) { var g = LN.lg; return g.off + Math.max(0, Math.min(g.mx, a * g.cw - g.peek)); } // (3.97.1) how far the row of columns is scrolled when column a is the first one and all stand in their places
-    function lgVars(g) { [['cw', g.cw], ['line', g.line], ['pb', g.pb], ['pad', g.pad], ['sp', g.peek ? 6 + g.peek : 6]].forEach(function (q) { LN.body.style.setProperty('--lg-' + q[0], q[1] + 'px'); }); }
+    function lgVars(g) { [['cw', g.cw], ['line', g.line], ['pt', g.pt], ['pb', g.pb], ['pad', g.pad], ['sp', g.peek ? 6 + g.peek : 6]].forEach(function (q) { LN.body.style.setProperty('--lg-' + q[0], q[1] + 'px'); }); }
     function lgFill(c, many) { // the real card in place of its empty box (many: one of several, the caller makes them short)
       var key = lnKey(c._p), n = lnCard(c._p, { hand: key === lnKey(LN.path), w: LN.lg.cw - 60 }); if (c.classList.contains('off')) n.classList.add('off'); c.replaceWith(n); LN.lg.el[key] = n; if (many !== true) lnShort([n]); return n;
     }
@@ -2685,7 +2691,7 @@ window.QNTab = (function () {
       var g = LN.lg, key = lnKey(LN.path), up = lnKey(LN.path.slice(0, -1)), last = LN.last = LN.last || {}; lgHere(null);
       LN.path.forEach(function (id, i) { last[i ? LN.path[i - 1] : LN_TOP] = id; });
       [].forEach.call(LN.body.querySelectorAll('.lin-c.hand'), function (c) { if (lnKey(c._p) === key) return; if (c.dataset.n === LN_DRAW) { lgFill(c).classList.remove('hand'); return; } c.classList.remove('hand'); [].forEach.call(c.querySelectorAll('.lin-sd, .lin-add, .lin-b.set'), function (b) { b.remove(); }); });
-      var h = g.el[key]; if (h && !h.classList.contains('hand')) { if (h.classList.contains('lz') || h.dataset.n === LN_DRAW) lgFill(h); else { h.classList.add('hand'); lnAdds(h); } }
+      var h = g.el[key]; if (h) h.closest('.lin-col')._g = h.parentNode; if (h && !h.classList.contains('hand')) { if (h.classList.contains('lz') || h.dataset.n === LN_DRAW) lgFill(h); else { h.classList.add('hand'); lnAdds(h); } }
       Object.keys(g.el).forEach(function (k) { var c = g.el[k]; c.classList.toggle('off', !(k === key || key.indexOf(k + '/') === 0 || k.indexOf(key + '/') === 0 || lnKey(c._p.slice(0, -1)) === up)); });
       [].forEach.call(LN.body.querySelectorAll('.lin-g'), function (q) { q.classList.toggle('off', !q.querySelector('.lin-c:not(.off)')); });
       lnRowPut();
@@ -2695,7 +2701,7 @@ window.QNTab = (function () {
       while (p.length < g.cols.length) { var id = p[p.length - 1], K = T.kids[id] || [], w = LN.last && LN.last[id], q = K.filter(function (k) { return k.id === w; })[0] || K[0]; if (!q || p.indexOf(id) < p.length - 1) break; p.push(q.id); }
       p.forEach(function (id, d) { var k = lnKey(p.slice(0, d + 1)); if (g.cols[d] && g.cols[d] !== skip && g.el[k]) out.push({ c: g.cols[d], k: k }); }); return out;
     }
-    function lgTo(q) { var c = LN.lg.up === q.k && q.c, L = c && c.querySelectorAll('.lin-g'); if (c && L.length) return lgRange(c, LN.lg.el[q.k].parentNode, { gs: L, bot: (lnFoot() + (LN.el.classList.contains('low') ? 66 : 4)) / lnZ() })[1]; // (3.97) pulled back over the end: the last card of the group before
+    function lgTo(q) { var c = LN.lg.up === q.k && q.c, L = c && c.querySelectorAll('.lin-g'); if (c && L.length) return lgRange(c, LN.lg.el[q.k].parentNode, { gs: L, bot: (lnFoot() + (LN.el.classList.contains('low') ? 66 : 4)) / lnZ() })[3]; // (3.97) pulled back over the end: the last card of the group before
       return Math.max(0, LN.lg.el[q.k].offsetTop - (LN.lg.stayY == null ? LN.lg.line : LN.lg.stayY)); }
     // (3.92.1, #318) A tapped card stays where it is: the next tap, to type, lands where it was aimed. Its column doesn't move; its
     // parent and what is under it come beside it, and the columns move sideways only when the card or what is under it isn't on the screen.
@@ -2720,7 +2726,7 @@ window.QNTab = (function () {
       var t0 = performance.now();
       g.stayY = LN.stay && lgStay() ? Math.max(g.line, Math.min(LN.stay.y, B.clientHeight * 0.5)) : null;
       B._u = false; g.cols.forEach(function (c) { c._u = false; }); g.run = true;
-      qs.forEach(function (q) { lgNear(q.c, lgTo(q)); var far = q.c.clientHeight * 1.4; q.d = Math.max(-far, Math.min(far, lgTo(q) - q.c.scrollTop)); }); // from far away only the last part is shown
+      qs.forEach(function (q) { q.c._g = LN.lg.el[q.k].parentNode; lgNear(q.c, lgTo(q)); var far = q.c.clientHeight * 1.4; q.d = Math.max(-far, Math.min(far, lgTo(q) - q.c.scrollTop)); }); // from far away only the last part is shown
       if (Math.abs(dx) > 1) B.style.scrollSnapType = 'none'; else dx = 0;
       g.end = function () { ms = 0; cancelAnimationFrame(g.an); step(t0); };
       function step(t) {
@@ -2734,9 +2740,9 @@ window.QNTab = (function () {
     }
     function lgEnd() { if (lgOn() && LN.lg.end) LN.lg.end(); }
     function lgShow(moved, old, tops, left) { // after the columns were built again
-      LN.lg.what = lgWhat(); LN.soon = false;
+      LN.lg.what = lgWhat(); LN.soon = false; LN.lg.cols.forEach(lgRest);
       var g = LN.lg, same = old && old.cw === g.cw && old.z === g.z && !old.mid === !g.mid && (!g.mid || old.m === g.m) && (LN.idle || Math.abs(old.H - g.H) < 80); lgHand(); // nothing in hand: the columns stay, also when the keyboard goes
-      if (same) { g.cols.forEach(function (c, d) { var w = old.at && old.at[d], y = function () { return w && g.el[w.k] ? Math.max(0, g.el[w.k].offsetTop - w.y) : tops[c.dataset.col] || 0; }; lgNear(c, y()); c.scrollTop = y(); lgNear(c); c.scrollTop = y(); }); LN.body.style.scrollSnapType = 'none'; LN.body.scrollLeft = left = g.mid ? lgLeft(g) : left; g.a = lgAt(left); if (!moved && (!old.run || LN.idle)) { LN.body.style.scrollSnapType = ''; LN.old = false; return; } }
+      if (same) { g.cols.forEach(function (c, d) { var w = old.at && old.at[d], y = function () { return w && g.el[w.k] ? Math.max(0, g.el[w.k].offsetTop - w.y) : tops[c.dataset.col] || c.scrollTop; }; lgNear(c, y()); c.scrollTop = y(); lgNear(c); c.scrollTop = y(); }); LN.body.style.scrollSnapType = 'none'; LN.body.scrollLeft = left = g.mid ? lgLeft(g) : left; g.a = lgAt(left); if (!moved && (!old.run || LN.idle)) { LN.body.style.scrollSnapType = ''; LN.old = false; return; } }
       LN.old = false; var st = same && LN.stay && lgStay(); if (!st) LN.stay = null; else st.scrollTop = Math.max(0, g.el[LN.stay.k].offsetTop - LN.stay.y); lgRun(lgGoals(st), st ? lgStaySide(st) : lgSideTo(), same ? 320 : 0);
     }
     function lgGo(o) { // to the card in hand without building anything again; false if that is needed
@@ -2749,8 +2755,13 @@ window.QNTab = (function () {
       var y = c.scrollTop + LN.lg.line + 26, best = null, bd = Infinity; [].forEach.call(c.querySelectorAll('.lin-c'), function (x) { if (x.classList.contains('loop')) return; var a = x.offsetTop, d = Math.max(a - y, 0, y - a - x.offsetHeight); if (d < bd) { bd = d; best = x; } }); return best;
     }
     function lgBusy() { return !LN || !LN.lg || LN.E || LN.D || LN.sel || LN.pop || LN.nm; }
+    // (3.97.3, #344 to #346) A finger that only taps moves nothing, but the stop at the end (lgArm) cuts the column under it, and that
+    // comes as a scroll too: it took the card on the line in hand, and the + under the finger was gone. c._y0: where the column was
+    // when the finger came down (null: a wheel, every scroll counts).
+    function lgPos(c) { return c.scrollTop + (c._a ? c._a.off : 0); }
+    function lgMoved(c) { return !c._u || c._y0 == null || Math.abs(lgPos(c) - c._y0) > 2 ? (c._y0 = null, true) : false; }
     function lgScrolled(c) { // a column moved by hand: near cards get built; with "While I scroll" the card on the line is taken in hand
-      if (!lgOn()) return; if (c._a) lgKeep(c); else if (!LN.lg.run) lgNear(c); lgPull(c); if (!c._u || lnP().follow !== 'scroll' || lgBusy() || LN.old || LN.pz || LN.pzT > Date.now()) return;
+      if (!lgOn()) return; var by = lgMoved(c); if (c._a) lgKeep(c); else if (!LN.lg.run) lgNear(c); if (!by) { c._y0 = lgPos(c); return; } lgPull(c); if (!c._u || lnP().follow !== 'scroll' || lgBusy() || LN.old || LN.pz || LN.pzT > Date.now()) return;
       var x = lgOnLine(c); if (x && lnKey(x._p) !== lnKey(LN.path)) { LN.path = x._p.slice(); lnIdle(); LN.peek = true; c._f = true; if (!lgGo({ keep: true, wait: true })) { LN.peek = false; lnRender(); return; } }
       clearTimeout(LN.lgT); LN.lgT = setTimeout(function () { if (!c._f || lgBusy() || !c.isConnected) return; c._f = false; LN.peek = false; if (!lgGo({ keep: true, skip: c, side: false })) lnRender(); }, 140); // it stands still: the other columns follow
     }
@@ -2765,7 +2776,7 @@ window.QNTab = (function () {
     function lnIdle() { LN.idle = true; LN.el.classList.add('idle'); }
     function lgWatch(B) {
       var raf = 0, L = [], sw = 0;
-      ['pointerdown', 'wheel'].forEach(function (k) { B.addEventListener(k, function (e) { if (LN) LN.hand1 = true; if (!lgOn()) return; var c = e.target.closest('.lin-col'); if (c) c._u = true; B._u = true; }, { capture: true, passive: true }); });
+      ['pointerdown', 'wheel'].forEach(function (k) { B.addEventListener(k, function (e) { if (LN) LN.hand1 = true; if (!lgOn()) return; var c = e.target.closest('.lin-col'); if (c) { c._u = true; c._y0 = k === 'wheel' ? null : lgPos(c); } B._u = true; }, { capture: true, passive: true }); });
       B.addEventListener('scroll', function (e) {
         if (!lgOn() || e.target._pic) return; var t = e.target; if (t === B && // (_pic: a feedback picture is being made, bug.js)
           !('onscrollend' in window)) { clearTimeout(sw); sw = setTimeout(lgSwiped, 160); }
@@ -2800,7 +2811,7 @@ window.QNTab = (function () {
       var ds = Object.keys(s).map(Number).sort(function (p, q) { return p - q; }), a0 = ds[0], a1 = ds[ds.length - 1], ws = [], x = 0; ds.forEach(function (d) { sum += s[d]; });
       ds.forEach(function (d) { ws[d] = Math.floor(W * s[d] / sum); x += ws[d]; }); ws[m] += Math.floor(W - x);
       for (var i = 0; i < nl; i++) if (ws[i] === undefined) ws[i] = Math.min(ws[i < a0 ? a0 : a1], Math.round(W * 0.4)); // off the screen
-      return { mid: true, m: m, ws: ws, a0: a0, cw: ws[m], n: ds.length, peek: 0, pad: nl < 2 ? 0 : Math.ceil(W / 2), tot: ws.reduce(function (a, b) { return a + b; }, 0), w: W, line: line, H: H, pb: Math.max(Math.round(220 / z), H - line - 40), z: z };
+      return { mid: true, m: m, ws: ws, a0: a0, cw: ws[m], n: ds.length, peek: 0, pad: nl < 2 ? 0 : Math.ceil(W / 2), tot: ws.reduce(function (a, b) { return a + b; }, 0), w: W, line: line, pt: lgTop(H, line), H: H, pb: Math.max(Math.round(220 / z), H - line - 40), z: z };
     }
     function lgLeft(g) { return g.pad + g.ws.slice(0, g.a0).reduce(function (a, b) { return a + b; }, 0) - lgShift(g); }
     // (3.97.1) The first level's column stands at the left edge, the last one's at the right. Moved by hand, each goes as far as the
@@ -2853,11 +2864,13 @@ window.QNTab = (function () {
     // c._a: { gs, i: the group, lo, hi: its ends, off: how far .lg-w is moved up, dl, dh: how far outside the column stood, dn, up: may be pulled }.
     function lgArm(c, t) {
       if (!+lnP().stop || LN.E || LN.D || LN.pz) return; if (LN.lg.run) lgEnd(); lgFree(c); LN.lg.up = null; var y = c.scrollTop, gs = [].slice.call(c.querySelectorAll('.lin-g')), a = { gs: gs, i: 0, off: 0, bot: (lnFoot() + (LN.el.classList.contains('low') ? 66 : 4)) / lnZ() }, bd = Infinity; if (!gs.length) return;
-      gs.forEach(function (q, k) { var r = lgRange(c, q, a), d = Math.max(r[0] - y, 0, y - r[1]); if (d < bd) { bd = d; a.i = k; a.dl = Math.max(0, r[0] - y); a.dh = Math.max(0, y - r[1]); } });
+      gs.forEach(function (q, k) { var r = lgRange(c, q, a), d = q === c._g && y > r[0] - 3 && y < r[1] + 3 ? -1 : Math.max(r[2] - y, 0, y - r[3]); if (d < bd) { bd = d; a.i = k; a.dl = Math.max(0, r[0] - y); a.dh = Math.max(0, y - r[1]); } }); // c._g: the group moved last; it stays the one while its cards can be where they are
+      c._g = gs[a.i];
       c._a = a; lgCap(c, y); c.classList.add('arm'); a.x = t.clientX; a.y = t.clientY; a.dn = y >= a.hi - 3 && !!gs[a.i + 1]; a.up = y <= a.lo + 3 && !!gs[a.i - 1];
     }
     function lgRange(c, q, a) { // the first and last place of a group, as if nothing was moved or cut
-      var o = a.off || 0, H = c.clientHeight, z = a.gs[a.gs.length - 1], mx = Math.max(0, z.offsetTop + o + z.offsetHeight + LN.lg.pb - H), lo = Math.max(0, Math.min(mx, q.firstChild.offsetTop + o - LN.lg.line + 27)); return [lo, Math.max(lo, Math.min(mx, q.offsetTop + o + q.offsetHeight - H + a.bot))];
+      var o = a.off || 0, H = c.clientHeight, z = a.gs[a.gs.length - 1], mx = Math.max(0, z.offsetTop + o + z.offsetHeight + LN.lg.pb - H), cut = function (v) { return Math.max(0, Math.min(mx, v)); }, top = q.firstChild.offsetTop + o, end = q.offsetTop + o + q.offsetHeight - H, lo = cut(top - LN.lg.line + 27), hi = Math.max(lo, cut(end + a.bot));
+      return [Math.min(lo, cut(top - LN.lg.pt)), Math.max(hi, cut(end + H / 2)), lo, hi]; // (3.97.3, #340) the first card comes down to the middle of the screen and the last one up to it; then where the group rests by itself
     }
     function lgCap(c, y) { var a = c._a, r = lgRange(c, a.gs[a.i], a), w = c.firstChild; a.lo = Math.max(0, r[0] - a.dl); a.hi = r[1] + a.dh; a.off = a.lo; w.style.marginTop = -a.lo + 'px'; w.style.height = a.hi + c.clientHeight + 'px'; if (y !== undefined) c.scrollTop = y - a.lo; }
     function lgKeep(c) { // cards get built while a finger moves the column: other heights, and nothing on the screen moves
@@ -2877,7 +2890,7 @@ window.QNTab = (function () {
     }
     function lgGive(c, q, dn, b) { // it gives way: the next (or the last) group glides in and is the active one, with its parent beside it; nothing in it is picked
       var L = q.querySelectorAll('.lin-c'), x = L[dn ? 0 : L.length - 1]; if (navigator.vibrate) try { navigator.vibrate(8); } catch (e) {}
-      lgFree(c); c.scrollTop += dn ? b : -b; c._gv = true; if (!x || lgBusy() || LN.old) return; LN.path = x._p.slice(); lnIdle(); LN.fresh = null; LN.stay = null; LN.lg.up = null; if (!dn) LN.lg.up = lnKey(x._p); if (!lgGo({ keep: true, side: false, up: true })) lnRender();
+      lgFree(c); c.scrollTop += dn ? b : -b; c._gv = true; c._g = q; if (!x || lgBusy() || LN.old) return; LN.path = x._p.slice(); lnIdle(); LN.fresh = null; LN.stay = null; LN.lg.up = null; if (!dn) LN.lg.up = lnKey(x._p); if (!lgGo({ keep: true, side: false, up: true })) lnRender();
     }
     function lgBack(c) { // let go too early
       var w = c.firstChild, a = c._a; if (LN.pull) LN.pull.className = 'lin-pull'; if (lnStill()) { lgFree(c); return; } w.style.transition = 'transform .3s cubic-bezier(.2, 1.5, .4, 1)'; w.style.transform = 'translateY(0)'; clearTimeout(c._t); c._t = setTimeout(function () { if (lgOn() && c._a === a) lgFree(c); }, 310);
@@ -2933,7 +2946,7 @@ window.QNTab = (function () {
     function lnZCut(z) { return Math.max(0.3, Math.min(2, z)); }
     function lnZoomPut(z) { LN.z = lnZCut(z || 1); LN.body.style.zoom = LN.z === 1 ? '' : LN.z; LN.el.style.setProperty('--lz', LN.z); LN.el.style.setProperty('--lzs', Math.min(1, LN.z)); LN.el.style.setProperty('--lzq', Math.max(0.62, Math.min(1, LN.z))); }
     function lnZoomTo(z, x0, y0, x1, y1) { // what lies at x0, y0 (from the corner of the columns, on the screen) goes to x1, y1, as far as the columns can scroll
-      var B = LN.body, z0 = lnZ(), g = LN.lg, cs = g ? g.cols : [].slice.call(B.querySelectorAll('.lin-col')), xs = B.scrollLeft, ys = cs.map(function (c) { return c.scrollTop; }), l0 = g ? g.line : 0, p0 = g ? g.pad : 0;
+      var B = LN.body, z0 = lnZ(), g = LN.lg, cs = g ? g.cols : [].slice.call(B.querySelectorAll('.lin-col')), xs = B.scrollLeft, ys = cs.map(function (c) { return c.scrollTop; }), l0 = g ? g.pt : 0, p0 = g ? g.pad : 0;
       if (z === z0) { // (3.97.1) two fingers that only move: the columns go along and stay (before, they sprang back)
         B._u = false; if (g && g.mid) { lgShift(g, lgShift(g) + (x1 - x0) / z); lgShift(g, lgShift(g)); B.scrollLeft = lgLeft(g); } else if (g) B.scrollLeft = xs + (x0 - x1) / z;
         cs.forEach(function (c, i) { c._u = true; c._q = null; c.scrollTop = ys[i] + (y0 - y1) / z; }); if (g) { clearTimeout(LN.seeT); LN.seeT = setTimeout(function () { if (lgOn() && LN.lg === g && !LN.lg.run) lgSeen(); }, 60); } return;
@@ -2941,7 +2954,7 @@ window.QNTab = (function () {
       B._u = false; if (g && g.mid) { var sh = lgShift(g) * z0 / z + (x1 - x0) / z; lnZoomPut(z); LN.sh = { m: g.m, v: sh }; lgLay(g.m); lgShift(g, lgShift(g)); clearTimeout(LN.seeT); LN.seeT = setTimeout(function () { if (lgOn() && LN.lg === g && !LN.lg.run) lgSeen(); }, 120); LN.pzT = Date.now() + 400; if (hooks.view) hooks.view({ z: z, r: 0 }); return; } // (3.96) Middle: the columns fill the screen at any size
       if (g) { cancelAnimationFrame(g.an); g.an = 0; g.run = false; g.end = null; B.style.scrollSnapType = 'none'; }
       lnZoomPut(z); if (g) { var q = lgSize(g.cols.length); if (q.cw !== g.cw) g.hs = {}; Object.keys(q).forEach(function (k) { g[k] = q[k]; }); lgVars(g); }
-      cs.forEach(function (c, i) { c._u = true; c._q = null; c.scrollTop = ys[i] + y0 / z0 - y1 / z + (g ? g.line - l0 : 0); });
+      cs.forEach(function (c, i) { c._u = true; c._q = null; c.scrollTop = ys[i] + y0 / z0 - y1 / z + (g ? g.pt - l0 : 0); });
       if (g) { B.scrollLeft = xs + x0 / z0 - x1 / z + g.pad - p0; var xl = B.scrollLeft, xr = xl + B.clientWidth; cs.forEach(function (c) { if (c.offsetLeft < xr && c.offsetLeft + c.offsetWidth > xl) lgNear(c, undefined, 0); }); clearTimeout(LN.seeT); LN.seeT = setTimeout(function () { if (lgOn() && LN.lg === g && !LN.lg.run) lgSeen(); }, 120); } // what shows now; the rest a moment later
       LN.pzT = Date.now() + 400; if (hooks.view) hooks.view({ z: z, r: 0 });
     }
