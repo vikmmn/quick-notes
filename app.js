@@ -20,10 +20,15 @@
   function appName() { return String(PREF.appName || '').trim() || CFG.APP_NAME; }
   var NAME_FACES = [['fr', 'Fraunces'], ['news', 'Newsreader'], ['inst', 'Instrument Serif'], ['frsharp', 'Fraunces sharp'], ['frsoft', 'Fraunces soft'], ['dm', 'DM Serif Display'], ['gloock', 'Gloock'], ['plain', 'Plain', 'the app\u2019s font']];
   function nameFace() { var f = PREF.nameFace; return NAME_FACES.some(function (x) { return x[0] === f; }) ? f : 'fr'; }
+  // (3.106.3, #371) "by motley" stands beside the name; each of its two words has a typeface of its own.
+  var BY_FACES = [['grot', 'Space Grotesk'], ['plain', 'Plain', 'the app\u2019s font'], ['fr', 'Fraunces'], ['news', 'Newsreader'], ['inst', 'Instrument Serif'], ['lora', 'Lora'], ['caveat', 'Caveat', 'handwriting'], ['mono', 'JetBrains Mono']];
+  function byFace(k) { var f = PREF[k]; return BY_FACES.some(function (x) { return x[0] === f; }) ? f : 'grot'; }
+  function byHtml() { return '<span class="byl"' + (PREF.byMotley === false ? ' hidden' : '') + '><span data-w="byFace" data-face="' + byFace('byFace') + '">by</span> <span data-w="motleyFace" data-face="' + byFace('motleyFace') + '">motley</span></span>'; }
   function nameApply() {
     document.title = appName();
     [].forEach.call(document.querySelectorAll('.appname'), function (e) { e.textContent = appName(); e.dataset.face = nameFace(); });
-    var by = document.querySelector('.byl'); if (by) by.hidden = PREF.byMotley === false;
+    [].forEach.call(document.querySelectorAll('.byl'), function (e) { e.hidden = PREF.byMotley === false; });
+    [].forEach.call(document.querySelectorAll('.byl [data-w]'), function (e) { e.dataset.face = byFace(e.dataset.w); });
   }
   function $(id) { return document.getElementById(id); }
   function esc(s) {
@@ -8206,9 +8211,10 @@
     function muOpt(q) { var k = q[0].split(':'); return opt('mapuse', q[0], q[1], muP()[k[0]] === k[1], q[2]); }
     var nameRows = '<p style="margin-top:0 !important">App name: to try names and looks while you use the app (the label on the home screen stays ' + esc(CFG.APP_NAME) + ')</p>' +
       '<div class="nametry"><input id="appNameIn" type="text" maxlength="30" autocomplete="off" aria-label="App name" placeholder="' + esc(CFG.APP_NAME) + '" value="' + esc(PREF.appName || '') + '"><button type="button" data-act="appname">Use this name</button></div>' +
-      '<p class="namesee appname" data-face="' + nameFace() + '">' + esc(appName()) + '</p>' +
+      '<p class="namesee"><b class="appname" data-face="' + nameFace() + '">' + esc(appName()) + '</b>' + byHtml() + '</p>' +
       '<p style="margin-top:10px !important">Typeface of the name</p><div class="pick" style="margin:0">' + NAME_FACES.map(function (o) { return opt('nameface', o[0], o[1], nameFace() === o[0], o[2]); }).join('') + '</div>' +
-      '<p style="margin-top:10px !important">\u201cby motley\u201d in the side menu</p><div class="pick" style="margin:0">' + opt('bymotley', '1', 'Show', PREF.byMotley !== false) + opt('bymotley', '0', 'Hide', PREF.byMotley === false) + '</div>';
+      '<p style="margin-top:10px !important">\u201cby motley\u201d beside the name</p><div class="pick" style="margin:0">' + opt('bymotley', '1', 'Show', PREF.byMotley !== false) + opt('bymotley', '0', 'Hide', PREF.byMotley === false) + '</div>' +
+      [['byFace', 'by'], ['motleyFace', 'motley']].map(function (w) { return '<p style="margin-top:10px !important">Typeface of \u201c' + w[1] + '\u201d</p><div class="pick" style="margin:0">' + BY_FACES.map(function (o) { return opt(w[0].toLowerCase(), o[0], o[1], byFace(w[0]) === o[0], o[2]); }).join('') + '</div>'; }).join('');
     return '<div class="set"><b>Look</b>' + nameRows + '<p style="margin-top:14px !important">Style</p><div class="pick" style="margin:0">' + LOOKS.map(function (l) { return opt('skin', l[0], l[1], sk === l[0], l[2]); }).join('') + '</div>' +
       '<p style="margin-top:10px !important">Shade</p><div class="pick" style="margin:0">' + opt('shade', 'auto', 'Follow the phone', sh === 'auto', 'light by day, grey when the phone is dark') +
       opt('shade', 'light', 'Light', sh === 'light') + opt('shade', 'grey', 'Grey', sh === 'grey') + '</div>' +
@@ -8385,8 +8391,8 @@
       if (act === 'treset') { delete PREF.toolOrder; savePref(); location.reload(); return; }
       if (act === 'curverail') { PREF.curveRail = !PREF.curveRail; if (!PREF.curveRail && PREF.tool === 'curve') { PREF.tool = 'vector'; INKOPT.vector.m = 'curve'; } savePref(); applyLayout(); b.setAttribute('aria-pressed', !!PREF.curveRail); b.textContent = 'Separate Curve tool: ' + (PREF.curveRail ? 'On' : 'Off'); return; }
       if (act === 'start') { PREF.start = b.dataset.v; savePref(); settingsSheet(); return; }
-      if (act === 'appname' || act === 'nameface' || act === 'bymotley') { // (3.106.2)
-        if (act === 'appname') { var nm = $('appNameIn').value.trim(); PREF.appName = nm === CFG.APP_NAME ? '' : nm; } else if (act === 'nameface') PREF.nameFace = b.dataset.v; else PREF.byMotley = b.dataset.v === '1';
+      if (act === 'appname' || act === 'nameface' || act === 'bymotley' || act === 'byface' || act === 'motleyface') { // (3.106.2)
+        if (act === 'appname') { var nm = $('appNameIn').value.trim(); PREF.appName = nm === CFG.APP_NAME ? '' : nm; } else if (act === 'nameface') PREF.nameFace = b.dataset.v; else if (act === 'byface') PREF.byFace = b.dataset.v; else if (act === 'motleyface') PREF.motleyFace = b.dataset.v; else PREF.byMotley = b.dataset.v === '1';
         savePref(); nameApply(); var sn = $('sheet'), yn = sn ? sn.scrollTop : 0; settingsSheet(); sn = $('sheet'); if (sn) sn.scrollTop = yn; return; }
       if (act === 'skin' || act === 'shade' || act === 'motion') { PREF[act] = b.dataset.v; savePref(); applyLook(); settingsSheet(); return; }
       if (act === 'rings') { PREF.rings = b.dataset.v; savePref(); settingsSheet(); return; }
