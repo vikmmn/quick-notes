@@ -348,12 +348,54 @@
   function bringPool() { return live().filter(function (n) { return n !== S.cur; }); }
   function bringParts(n, whole) {
     var sig = (n.v || 0) + '|' + n.updated, k = bringKept[n.id]; if (!k || k.sig !== sig) { if (++bringN > 400) { bringKept = {}; bringN = 0; } k = bringKept[n.id] = { sig: sig }; }
-    var nt = plainWords(n.title), of = { note: nt || 'Untitled', fo: folderName(folderOf(n)) };
-    if (whole) return k.W || (k.W = Object.assign({ title: nt || plainWords(n.body).slice(0, 60) || 'Untitled', text: nt ? plainWords(n.body).slice(0, 1500) : '', src: 'qn://note/' + encodeURIComponent(n.id), w: 460, h: 340, whole: true }, of));
+    var nt = plainWords(n.title), of = { note: nt || 'Untitled', fo: folderName(folderOf(n)), fid: folderOf(n) || '', at: n.created || n.updated };
+    if (whole && !k.W) { // without a name: its first line, as on a card (3.108)
+      var wl = nt ? [] : String(n.body || '').split('\n').map(plainWords).filter(Boolean), w0 = wl[0] || '', wg = w0.length > 110; of.ttl = nt || wl.join(' ').slice(0, 60) || 'Untitled';
+    }
+    if (whole) return k.W || (k.W = Object.assign({ title: nt || (wg ? '' : w0 || 'Untitled'), text: (nt ? plainWords(n.body) : (wg ? wl : wl.slice(1)).join(' ')).slice(0, 1500), src: 'qn://note/' + encodeURIComponent(n.id), w: 460, h: 340, whole: true }, of));
     if (!k.L) k.L = S.canvas ? bringOf(n.id, 1500).map(function (p) {
       var c = (/[#&]c=([\w-]+)/.exec(p.src) || [])[1], b = c && (n.boxes || []).filter(function (x) { return x.id === c; })[0], L = b ? String(window.QNPart.of(b)).split('\n').map(plainWords).filter(Boolean) : [p.title], t = L[0] || '', long = t.length > 110;
       return Object.assign({ title: long ? '' : t, text: (long ? L : L.slice(1)).join(' ').slice(0, 1500), src: p.src, ttl: p.title, w: p.w, h: p.h }, of);
     }) : []; return k.L;
+  }
+  // (3.108) Sparks. On the device: PREF.spark { when: pause | ask, show: card | mark, keep: in | link, dial: closer | mixed | far | off,
+  // page: off | on, out: folders kept out (with all in them), outl: labels, k: what was kept { close, side, wild } }; 'qn-sparks': the
+  // cards offered { key: [when, 's' seen | 'n' not again | 'k' kept] }, the newest 800.
+  var SPD = { when: 'pause', show: 'card', keep: 'in', dial: 'mixed', page: 'off' }, SPMIX = { closer: [0.85, 0.15, 0], mixed: [0.5, 0.33, 0.17], far: [0.1, 0.4, 0.5] }, sparkS = null;
+  function spkP() { return Object.assign({}, SPD, PREF.spark); }
+  function spkSeen() { if (!sparkS) try { sparkS = JSON.parse(localStorage.getItem('qn-sparks') || '{}') || {}; } catch (e) { sparkS = {}; } return sparkS; }
+  function spkMark(key, how) {
+    var o = spkSeen(), L; if (how === 's' && o[key] && o[key][1] === 'n') return; o[key] = [Date.now(), how]; L = Object.keys(o); if (L.length > 800) L.sort(function (a, b) { return o[a][0] - o[b][0]; }).slice(0, L.length - 800).forEach(function (k) { delete o[k]; });
+    try { localStorage.setItem('qn-sparks', JSON.stringify(o)); } catch (e) {}
+  }
+  function spkPool() { // the notes sparks may come from
+    var P = spkP(), F = {}, B = {}, t = tree(), memo = {}; (P.out || []).forEach(function (f) { F[f] = 1; }); (P.outl || []).forEach(function (l) { B[String(l).toLowerCase()] = 1; });
+    function shut(f) { if (!f) return false; if (memo[f] != null) return memo[f]; var i = f, n = 0, r = false; while (i && n++ < 40) { if (F[i]) { r = true; break; } i = t[i] && t[i].parentId; } return memo[f] = r; }
+    return bringPool().filter(function (n) { return !shut(folderOf(n)) && !(n.labels || []).some(function (l) { return B[String(l).toLowerCase()]; }); });
+  }
+  function spkPick(G, skip, key) {
+    var P = spkP(), m = SPMIX[P.dial] || SPMIX.mixed, K = P.k || {}, S0 = spkSeen(), now = Date.now(), f0 = S.cur && folderOf(S.cur), t0 = S.cur && Date.parse(S.cur.created) || now, mix = {};
+    ['close', 'side', 'wild'].forEach(function (k, i) { mix[k] = m[i] * Math.min(2, 1 + (K[k] || 0) * 0.1); }); // kinds that get kept come a little more often
+    return window.QNSearch.bring.spark(spkPool(), G, bringParts, { mix: mix, away: function (n) { return folderOf(n) !== f0 || Math.abs((Date.parse(n.created) || now) - t0) > 15552e6; },
+      skip: function (p) { var x = S0[key(p.src)]; return skip(p) || !!x && now - x[0] < (x[1] === 'n' ? 180 : 14) * 864e5; } });
+  }
+  function spkBusy() { return S.view !== 'note' || !!V.on || !$('sheetBack').classList.contains('hidden') || ['pop', 'noteMenu', 'viewMenu', 'tabList'].some(function (i) { var e = $(i); return e && !e.classList.contains('hidden') && e.getClientRects().length; }); }
+  function spkHtml(opt) { // Settings, Look
+    var P = spkP(), K = P.k || {}, t = tree(), D = { when: 1, show: 1, keep: 1, dial: 1, page: 1 };
+    function o(q) { var k = q[0].split(':'); return opt('spark', q[0], q[1], D[k[0]] && P[k[0]] === k[1], q[2]); }
+    function g(h, L) { return '<p style="margin-top:10px !important">' + h + '</p><div class="pick" style="margin:0">' + L.map(o).join('') + '</div>'; }
+    function chips(k, L, on) { return '<div class="lbl-pick spk-out" role="group">' + L.map(function (x) { var y = on.indexOf(x[0]) > -1; return '<button type="button" data-act="spark" data-v="' + k + ':' + esc(x[0]) + '" aria-pressed="' + y + '">' + esc(x[1]) + '</button>'; }).join('') + '</div>'; }
+    var fo = Object.keys(t).map(function (i) { return t[i]; }).filter(function (f) { return f.name !== 'Attachments' && f.name !== 'Fonts' && f.name.charAt(0) !== '.'; }).sort(function (a, b) { return a.name.localeCompare(b.name); }).map(function (f) { return [f.id, f.name]; }), la = allLabels().map(function (l) { return [l, l]; });
+    return g('Sparks: a card from another note, offered by itself', [['dial:mixed', 'Mixed', 'close ones, ones that share one word, and far ones'], ['dial:closer', 'Closer'], ['dial:far', 'More surprising'], ['dial:off', 'Off', 'none comes by itself']]) +
+      '<p class="spk-n">Kinds you keep come a little more often. Kept so far: ' + (K.close || 0) + ' close, ' + (K.side || 0) + ' with one word, ' + (K.wild || 0) + ' far.</p>' +
+      g('Sparks: when one comes', [['when:pause', 'By itself, at a pause', 'after about 20 seconds without a touch, never while you type, draw or move things'], ['when:ask', 'When I ask', 'a Spark button under the group in Nest']]) +
+      g('Sparks: how it shows itself', [['show:card', 'The card, faint', 'only the star if it would lie over the cards you are reading'], ['show:mark', 'Only a small star', 'tap it to read']]) +
+      g('Sparks: when you keep it', [['keep:in', 'It goes in'], ['keep:link', 'It goes in, and I write what links them']]) +
+      g('Sparks: on the page too', [['page:off', 'Only when I ask', 'the star in the row of what you picked'], ['page:on', 'By itself as well']]) +
+      '<p style="margin-top:10px !important">Sparks: never from these folders, and what is in them</p>' + chips('out', fo, P.out || []) + (la.length ? '<p style="margin-top:10px !important">Sparks: never from notes with these labels</p>' + chips('outl', la, P.outl || []) : '');
+  }
+  function spkSet(v) { // 'when:ask', 'out:<folder>', 'outl:<label>'
+    var i = v.indexOf(':'), k = v.slice(0, i), x = v.slice(i + 1), o = PREF.spark = Object.assign({}, PREF.spark); if (k === 'out' || k === 'outl') { var L = (o[k] || []).slice(), at = L.indexOf(x); if (at > -1) L.splice(at, 1); else L.push(x); o[k] = L; } else o[k] = x; savePref();
   }
   function plainWords(t) { return String(t || '').replace(/<[^>]*>/g, '').replace(/!?\[([^\]]*)\]\([^)]*\)/g, '$1').replace(/^\s*(?:#{1,6}|>|[-*+] \[[ xX]\]|[-*+]|\d+\.)\s+/gm, '').replace(/[*_`~=]{2}|`/g, '').replace(/\s+/g, ' ').trim(); }
   function taHtml(ta, h) { // (3.92) a preview's text aligned as on the page (ta: see notes.js)
@@ -1503,6 +1545,10 @@
       words: function (texts) { return window.QNSearch.bring.groupWords(texts.map(plainWords)); },
       find: function (q, G, skip, max) { return window.QNSearch.bring.cards(bringPool(), q, G, bringParts, skip, max); },
       mark: function (t, m, u, cut) { return window.QNSearch.bring.marked(t, m, u, cut); }
+    },
+    spark: { // (3.108)
+      pref: spkP, set: spkSet, busy: spkBusy, pick: spkPick, mark: spkMark,
+      kept: function (k) { var o = PREF.spark = Object.assign({}, PREF.spark); o.k = Object.assign({}, o.k); o.k[k] = (o.k[k] || 0) + 1; savePref(); }
     },
     spacePref: function (v) { if (v) { PREF.space = Object.assign(PREF.space || {}, v); savePref(); } return PREF.space || null; }, // (3.102, #361) the space: way 'win' | 'drw', box: where its window stands
     linPref: function (v) { if (v) { PREF.lineage = Object.assign(PREF.lineage || {}, v); savePref(); } return PREF.lineage || null; },
@@ -3452,7 +3498,7 @@
     fill: [['Fill', 1, [['', 'fill.m=lasso fill.m=tap'], ['', '@fill ~fill.o ~fill.sm']]], ['Pattern', 3, [['', 'pt:* editdef:* newdef:pat ~fill.ps ~fill.pd']]]],
     guide: [['Guides', 1, [['', 'guide:ruler guide:sq45 guide:sq30 guide:prot'], ['', 'mir:on mir:4'], ['', 'grul gl:x gl:y'], ['', 'gsnap gclear']]], ['Perspective and grids', 3, [['', 'guide:p1 guide:p2 guide:p3 guide:iso guide:ortho']]]],
     artboard: [['Artboard', 1, [['', 'abm:mid abm:full']]], ['Size and background', 6, [['Ready sizes', 'abs:*'], ['Exact', '#ab.w #ab.h abturn'], ['What is on it', 'abgrow:0 abgrow:1'], ['Background', 'abbg:* @ab']]], ['On this page', 3, [['', 'abgo:*']], 'No artboards on this page yet.']],
-    pick: [['Picked', 5, [['', 'pkways @p.c @p.f act:lctype act:lcwhere act:dup act:lkdup act:space act:bring act:lookcopy act:lookpaste act:del act:group act:ungroup act:mkcard act:editpath act:editcurve act:editpart act:pall act:pout act:pdel']]],
+    pick: [['Picked', 5, [['', 'pkways @p.c @p.f act:lctype act:lcwhere act:dup act:lkdup act:space act:bring act:spark act:lookcopy act:lookpaste act:del act:group act:ungroup act:mkcard act:editpath act:editcurve act:editpart act:pall act:pout act:pdel']]],
       ['Colour and line', 6, [['', '~p.op ~p.lw ~p.cop'], ['Pattern', 'spt:* act:newpat ~p.ps ~p.pr ~p.pd'], ['Look', 'vk:look=exact vk:look=brush'], ['Stroke', 'vk:st=1 vk:st=0 @v.c'], ['Stroke paint', 'vk:sgk=s vk:sgk=l vk:sgk=r @v.sg0 @v.sgm @v.sg1 ~sga vk:sgx=1 vk:sgmt=1 vk:sge=1'], ['', '~sw #sw ~o'],
         ['Fill', 'vk:fgk=none vk:fgk=s vk:fgk=l vk:fgk=r @v.fc @v.fg0 @v.fgm @v.fg1 ~fga vk:fgx=1 vk:fgmt=1 vk:fge=1 ~fo'], ['My gradients', 'gr:* gradd'], ['', '~fxe'], ['Shadow', 'vk:sd=0 vk:sd=1 @v.sdc ~sdo ~sdb ~sdf ~sda'], ['Ends', 'vk:cp=r vk:cp=b vk:cp=s'], ['Corners', 'vk:j=r vk:j=m vk:j=b'], ['Dashes', 'vk:da=none vk:da=dash vk:da=dot vk:da=dashdot ~dl ~dg'],
         ['Width along', 'vk:pp=none vk:pp=taper vk:pp=start vk:pp=end vk:pp=swell vk:pp=pinch ~p0 ~p1 ~p2']], 'Pick a line, a fill or a picture: its colour and line settings show here.'],
@@ -8415,6 +8461,7 @@
       '<p style="margin-top:10px !important">Bring in: the group\u2019s own words</p><div class="pick" style="margin:0">' + [['gw:quiet', 'Count by themselves', 'cards that suit the group come first'], ['gw:show', 'Shown', 'tap a word to leave it out']].map(biOpt).join('') + '</div>' +
       '<p style="margin-top:10px !important">Bring in: what + does</p><div class="pick" style="margin:0">' + [['to:group', 'Into the group at once'], ['to:space', 'Into the space first', 'gather several, then put them down together, here or in another note']].map(biOpt).join('') + '</div>' +
       '<p style="margin-top:10px !important">Bring in: a card of another note comes as</p><div class="pick" style="margin:0">' + [['as:live', 'A live card', 'change it in one place and it changes in both'], ['as:back', 'A copy with the way back'], ['as:copy', 'A plain copy']].map(biOpt).join('') + '</div>' +
+      spkHtml(opt) + // (3.108)
       '<p style="margin-top:10px !important">The space: how it stands (the Space button beside Map)</p><div class="pick" style="margin:0">' +
         opt('space', 'win', 'Window', (PREF.space || {}).way !== 'drw', 'lies over the note; move it by its top, size it at the corner') + opt('space', 'drw', 'Drawer', (PREF.space || {}).way === 'drw', 'in Nest it pushes the note aside; pull its edge') + '</div>' + // (3.102, #361)
       '<p style="margin-top:10px !important">The space in full screen: going through your notes</p><div class="pick" style="margin:0">' + [['lib:list', 'A list', 'each note opens to its cards'], ['lib:leaf', 'Note by note', 'one note at a time, its cards in full']].map(spOpt).join('') + '</div>' + // (3.106.1, #369)
@@ -8568,6 +8615,7 @@
       if (act === 'present') { var pv6 = b.dataset.v.split(':'); prSet(pv6[0], pv6[1]); settingsSheet(); return; } // (3.106)
       if (act === 'splay') { KleeSplash(true); return; } // (3.107)
       if (act === 'bring') { var bv = b.dataset.v.split(':'); PREF.bring = PREF.bring || {}; PREF.bring[bv[0]] = bv[1]; savePref(); if (S.canvas) S.canvas.viewOps.bringOff(); settingsSheet(); return; } // (3.107)
+      if (act === 'spark') { spkSet(b.dataset.v); if (S.canvas) S.canvas.viewOps.sparkOff(); var s08 = $('sheet'), y08 = s08 ? s08.scrollTop : 0; settingsSheet(); s08 = $('sheet'); if (s08) s08.scrollTop = y08; return; } // (3.108)
       if (act === 'cards') { var cd = b.dataset.v.split(':'); PREF.cards = PREF.cards || {}; PREF.cards[cd[0]] = cd[1]; savePref(); if (S.canvas && S.canvas.cards) S.canvas.cards(); settingsSheet(); return; } // (3.105)
       if (act === 'twin') { var tw = b.dataset.v.split(':'); PREF.twin = PREF.twin || {}; PREF.twin[tw[0]] = tw[1]; savePref(); if (S.canvas) S.canvas.relayout(); settingsSheet(); return; } // (3.101, #362)
       if (act === 'notex') { PREF.noteX = b.dataset.v; savePref(); xPlace(); renderTabs(); settingsSheet(); return; } // (3.93.2, #312)
@@ -8821,6 +8869,8 @@
   function art(inner) { return '<svg viewBox="0 0 240 140" class="wn-art" aria-hidden="true">' + inner + '</svg>'; }
   function wnText(s) { return String(s).split('{app}').join(appName()); }
   var SLIDES = [
+    { t: 'Sparks', d: 'When you pause, one card from another note may show faintly at the end of a group. Some are close, some share a single word, some come from far away. + keeps it as a live card, or pull it up; \u2039 \u203a go through others, \u00d7 means not this one again for a long while. Carry on and it fades; nothing is added unless you keep it. The dots on it set how surprising sparks are, and keep a folder out. On the page, the star in the row of what you picked brings one. Settings \u203a Look: only when you ask, only a small star, a line for what links them, folders and labels to leave out, or off.',
+      a: art('<rect x="28" y="12" width="92" height="34" rx="5" fill="' + Y + '"/><rect x="28" y="54" width="92" height="34" rx="5" fill="' + Y + '"/><path d="M38 24h52M38 34h34M38 66h46M38 76h58" stroke="#2b2723" stroke-width="3.5" stroke-linecap="round" opacity=".7"/><rect x="28" y="96" width="92" height="36" rx="7" fill="none" stroke="' + MUT + '" stroke-width="2" stroke-dasharray="5 4"/><path d="M58 108h46M58 120h30" stroke="' + INKC + '" stroke-width="3" stroke-linecap="round" opacity=".5"/><path d="M43 103l2.500 8.500 8.500 2.500-8.500 2.500-2.500 8.500-2.500-8.500-8.500-2.500 8.500-2.500z" fill="' + A + '"/><rect x="164" y="18" width="52" height="40" rx="5" fill="' + SURF + '" stroke="' + RULE + '" stroke-width="2"/><path d="M190 64C188 98 164 114 130 114" fill="none" stroke="' + A + '" stroke-width="2.5" stroke-dasharray="2 6" stroke-linecap="round"/>') },
     { t: 'Easier to get at', d: 'Resize what is picked from any of its four corners. Hold a folder for its options, or pull it onto another. Shelves and the Colours card have a \u00d7, and colours offer opacity and none. Nest\u2019s settings have their own button. Add image shows each way as a box, and takes several pictures at once.',
       a: art('<rect x="66" y="30" width="108" height="80" rx="4" fill="' + SOFT + '" stroke="' + A + '" stroke-width="2.5" stroke-dasharray="6 4"/>' + [[66, 30], [174, 30], [66, 110], [174, 110]].map(function (q) { return '<rect x="' + (q[0] - 8) + '" y="' + (q[1] - 8) + '" width="16" height="16" rx="4" fill="' + SURF + '" stroke="' + A + '" stroke-width="3"/>'; }).join('')) },
     { t: 'Bring in: find it, or write it', d: 'Every group can now draw in more. Tap Bring in, the arrow into a tray at the foot of the card in hand in Nest, or Bring in here under a group. Before you type, single cards from your other notes that share words with the group are offered. Type a word or a faint idea and cards with it come, the word marked; part of a word or a small typing mistake is enough. + puts one into the group as a live card. Nothing fits? Enter keeps what you typed as a card. On the page it is in the row of what you picked and in the bar of an artboard. Settings \u203a Look: type in a sheet, see the group\u2019s words, or gather in the space first.',

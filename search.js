@@ -167,6 +167,28 @@
     if (Q.length) open(out(A, 40), true, hit); if (!hit.length) open(out(B, 24), false, by);
     return { hit: out(hit, max + 1), near: out(by, 6), typed: Q.length };
   }
+  // (3.108) Sparks: one card from outside. G: the group's words; o: { mix: { close, side, wild } how often each kind, skip(p), away(n): another
+  // folder or time, last: kinds not to take now }. close: shares two words or more (the best few), side: exactly one, wild: none. { p, k, u } or null.
+  function spark(notes, G, parts, o) {
+    var L = { close: [], side: [], wild: [] }, w = {}, k, tries = 0;
+    notes.forEach(function (n) { var ix = CI[n.id] && cache[n.id], g = 0, c = 0; if (!ix) return; G.forEach(function (s) { if (ix.body[s] || ix.title[s] || ix.labels[s]) { c++; g += rare(s); } }); L[c > 1 ? 'close' : c ? 'side' : 'wild'].push({ n: n, g: g }); });
+    if (!L.close.length && L.side.length) L.close = L.side.slice();
+    function mix(a) { for (var i = a.length - 1, j, x; i > 0; i--) { j = Math.random() * (i + 1) | 0; x = a[i]; a[i] = a[j]; a[j] = x; } return a; }
+    function bag(q) { if (!q.bag) { q.bag = {}; q.tb = {}; words(q.title).forEach(function (x) { q.tb[stem(x)] = q.bag[stem(x)] = 1; }); words(q.text).forEach(function (x) { q.bag[stem(x)] = 1; }); } return q.bag; }
+    function good(q) { return !o.skip(q) && words(q.title + ' ' + q.text).filter(function (x) { return x.length > 2 && !COMMON[x] && !/^\d+$/.test(x); }).length > 2; } // enough to read
+    function of(n) { var ps = parts(n); return ps.length ? ps : [parts(n, true)]; }
+    function take(k) {
+      var A = L[k], out = []; if (k === 'close') A = A.sort(function (a, b) { return b.g - a.g; }).slice(0, 24); else { A = mix(A.slice()); if (k === 'side') A = A.filter(function (x) { return o.away(x.n); }).concat(A.filter(function (x) { return !o.away(x.n); })); A = A.slice(0, 40); }
+      for (var i = 0; i < A.length; i++) {
+        mix(of(A[i].n).slice()).forEach(function (q) { var b = bag(q), u = G.filter(function (s) { return b[s]; }); if (!(k === 'wild' ? !u.length : u.length) || !good(q)) return; out.push({ p: q, k: k, u: u, g: u.reduce(function (a, s) { return a + rare(s); }, 0) }); });
+        if (k !== 'close' && out.length) return out[0];
+      }
+      out.sort(function (a, b) { return b.g - a.g; }); return out.length ? out[Math.random() * Math.min(3, out.length) | 0] : null;
+    }
+    for (k in L) w[k] = L[k].length ? o.mix[k] || 0.001 : 0;
+    while (tries++ < 3) { var sum = w.close + w.side + w.wild, r = Math.random() * sum, got; if (!sum) return null; for (k in w) { r -= w[k]; if (w[k] && r <= 0) break; } got = take(k); if (got) return got; w[k] = 0; }
+    return null;
+  }
   function marked(t, m, u, cut) { // the words, with what was typed marked and the group's words underlined; cut: about so many letters, round the first word found
     t = String(t || ''); var at = -1, re = /[\p{L}\p{N}\p{M}]+/gu, x, a = 0, h = '', k, M = {}, U = {}; m.forEach(function (s) { M[s] = 1; }); u.forEach(function (s) { U[s] = 1; });
     function kind(w) { var q = words(w)[0]; if (!q) return 0; var s = stem(q); return M[s] ? 1 : U[s] && !COMMON[q] ? 2 : 0; }
@@ -174,5 +196,5 @@
     re.lastIndex = 0; a = 0; while ((x = re.exec(t))) { k = kind(x[0]); if (!k) continue; h += esc(t.slice(a, x.index)) + (k === 1 ? '<mark>' : '<u>') + esc(x[0]) + (k === 1 ? '</mark>' : '</u>'); a = x.index + x[0].length; } return h + esc(t.slice(a));
   }
 
-  window.QNSearch = { bring: { ready: ready, groupWords: groupWords, cards: cards, marked: marked, words: words, stem: stem }, run: run, recent: recent, remember: remember, forget: forget, stem: stem, near: near };
+  window.QNSearch = { bring: { ready: ready, groupWords: groupWords, cards: cards, spark: spark, marked: marked, words: words, stem: stem }, run: run, recent: recent, remember: remember, forget: forget, stem: stem, near: near };
 })();

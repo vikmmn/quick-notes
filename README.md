@@ -100,6 +100,13 @@ It asks Google only for the files it makes (`drive.file`), never the rest of Dri
   beginnings and small mistakes too). + brings one in as a live card (`PREF.bring.as`), Enter keeps what was typed as a card. It finds words, not meaning.
   Ways (`PREF.bring`, Settings › Look): `at` on a new card or in a sheet, `gw` the group's words quiet or shown, `to` the group or the space first. No new field
   in the note file. Code: `search.js` "Bring in" (`ready` counts all notes in small pieces, `cards`, `groupWords`), `canvas.js` "Bring in" (`bi…`), `app.js` `bringParts`.
+- **Sparks** (3.108): at a pause (20 s without a touch, never while typing, moving, recording, in View only or Present) one card of another note shows
+  faintly at the end of the group in hand in Nest. Close (shares two words or more with the group), sideways (one word, sooner from another folder or
+  time) or far (none, with a "What if" question); it compares words, not meaning. + or a pull up keeps it as a live card, ‹ › or a swipe go through
+  others, × keeps it away for 180 days (one only seen: 14 days), a tap elsewhere fades it. It lies over, so nothing moves; where it would cover the
+  group being read only a star shows. On the page: the star in the row of a picked thing; by itself there only if switched on. Ways (`PREF.spark`,
+  Settings › Look): `when`, `show`, `keep`, `dial`, `page`, `out` (folders, with what is in them), `outl` (labels). What was offered is on the device
+  (`qn-sparks`). No new field in the note file. Code: `search.js` `spark`, `app.js` `spk…`, `canvas.js` "Sparks" (`sk…`).
 - **The space** (3.102, #361): a small window over Nest or the page to bring cards together, connect them and write down what follows. It shows an
   artboard of the note (mark `sp` on its entry), so what is in it is saved with the note, and the place mark at its top opens that artboard on the
   page with every tool. The four corners make it fill the screen (3.106.1, #368 to #370): there Notes opens the other notes beside it, as a list or note
