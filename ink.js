@@ -3828,6 +3828,17 @@
       Object.keys(q.box).forEach(function (k) { abSeenB.add(q.box[k]); });
       return { ab: ab, it: idm, g: g };
     };
+    self.linPour = function (q) { // (3.104) things of another note, or copies of this one's: { items, abs: their entries, box: old text box id -> new, dx, dy }; loose on the page
+      var L = active(); if (!editable(L)) { o.notice('This layer is locked or hidden.'); return null; }
+      var ab = {}, idm = {}, g = {}, A = [], made = []; q.abs.forEach(function (a) { ab[a.id] = uid('a'); });
+      q.abs.forEach(function (a) { A.push(abWith(JSON.parse(JSON.stringify(a)), { id: ab[a.id], x: r1(a.x + q.dx), y: r1(a.y + q.dy), p: a.p && ab[a.p] || null, tb: a.tb ? q.box[a.tb] : null, lk: null, hp: null, sp: null, v: 2 })); }); if (A.length) abPut(abList().concat(A));
+      q.items.forEach(function (it) {
+        var c = JSON.parse(JSON.stringify(it)); ['ld', 'lk', 'hp', 'pc', 'cva'].forEach(function (k) { delete c[k]; }); c.id = idm[it.id] = uid(it.t); if (c.ab && ab[c.ab]) c.ab = ab[c.ab]; else delete c.ab; if (c.g) c.g = g[c.g] || (g[c.g] = uid('g'));
+        if (c.src) c.src = String(c.src).replace(/&d=[\w-]+/, ''); shiftItem(c, q.dx, q.dy); abSeenI.add(c.id); made.push(c);
+      });
+      made.forEach(function (c) { if (c.mi) { if (idm[c.mi]) c.mi = idm[c.mi]; else delete c.mi; } if (xoOk(c)) { c.xo.ids = c.xo.ids.map(function (id) { return idm[id] || id; }); c.xo.k = 'xo' + Math.random().toString(36).slice(2, 9); } });
+      if (made.length) L.items = L.items.concat(made); Object.keys(q.box).forEach(function (k) { abSeenB.add(q.box[k]); }); return { ab: ab, it: idm };
+    };
     // ---- Linked duplicates of what is drawn (3.101, #362) ----
     // Pictures (and videos, sounds, links): each copy is a thing of its own with the same mark (ld); a new picture in one is a new one in
     // all. Lines, shapes, fills and Text art: the copy shows the original live (liveSvg). LDS: each original as last seen, so that its
