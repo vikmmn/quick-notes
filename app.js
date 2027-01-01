@@ -1374,13 +1374,14 @@
     head: function () { return $('noteHead'); },
     linkStyle: function () { return Object.assign({}, PREF.linkL, { e: PREF.linkE == null ? '>' : PREF.linkE, k: PREF.linkK || 'curve' }); }, // (3.95) linkL: colour, kind and thickness
     // (3.33, #90) The top buttons and tabs float over the page; the page keeps its title clear of them.
-    shake: function () { if (V.on || !$('sheetBack').classList.contains('hidden')) return; if (navigator.vibrate) try { navigator.vibrate(12); } catch (x) {} viewOnly(!S.vo); }, // (3.81, #290) not while recording: walking with the phone shakes it too
+    shake: function () { if (S.pr || V.on || !$('sheetBack').classList.contains('hidden')) return; if (navigator.vibrate) try { navigator.vibrate(12); } catch (x) {} viewOnly(!S.vo); }, // (3.81, #290) not while recording: walking with the phone shakes it too
     topInset: function () { var b = document.querySelector('#topChrome .bar'), t = $('tabBar'); var inRow = t && getComputedStyle(t).position === 'absolute' || tabLay() === 'list' && (innerWidth >= 700 || !pinTabs().length); /* (3.81) no pinned tabs: nothing under the top row */ var w = (PREF.tl || 'rail') === 'ws' && $('tools').querySelector('.tl-wstop'); // (#272) the workspace row floats there too
       return (b ? b.offsetHeight : 0) + (inRow ? 0 : (t && t.offsetHeight ? t.offsetHeight : 38)) + 6 + (w && w.offsetHeight && !mvFree(w) ? w.offsetHeight + 8 : 0); }, // (3.39) tabs in the top row add nothing
     dodge: uiDodge,
     autoTool: function (t) { setTool(t); },
     artboard: function (k, a, b) { // (3.52, #145) the artboard bar's Name
-      if (k === 'name') artboardName(a); else if (k === 'size') abCard(b); else if (k === 'bg') colourPop(b, abTarget()); // (3.87)
+      if (k === 'present') prOn(a.id); else if (k === 'notes') prNoteSheet(a); // (3.106)
+      else if (k === 'name') artboardName(a); else if (k === 'size') abCard(b); else if (k === 'bg') colourPop(b, abTarget()); // (3.87)
       else if (PREF.tool === 'artboard' && $('tools').classList.contains('opts')) setTool('artboard'); // another one is picked: the shelf shows its size
     },
     curveInfo: function (st) { // (3.42) the curve being edited: its kind shows in the card and the quick panel (3.67: the Vector tool's too)
@@ -1523,7 +1524,7 @@
     $('undoBtn').disabled = true; $('redoBtn').disabled = true; cardIdle(); // (3.105)
     if (isNew) setTimeout(function () { S.canvas.focusStart(); }, 50);
   }
-  function reopen() { var n = S.cur, top = $('canvasWrap').scrollTop, oh = S.canvas.history && S.canvas.history(); S.canvas.destroy(); S.canvas = new window.QNCanvas.NoteCanvas($('canvasHost'), $('canvasWrap'), n, canvasHooks); if (S.canvas.adoptHistory) S.canvas.adoptHistory(oh); applyViewPrefs(); applyInk(); S.canvas.setTool(cvTool(PREF.tool)); if (S.vo) S.canvas.viewOnly(true); renderLayers(); $('noteTitle').value = n.title || ''; setPin(n.pinned); renderLabelsRow(); renderConflict(); renderMeta(); $('canvasWrap').scrollTop = top; }
+  function reopen() { var n = S.cur, top = $('canvasWrap').scrollTop, oh = S.canvas.history && S.canvas.history(); S.canvas.destroy(); S.canvas = new window.QNCanvas.NoteCanvas($('canvasHost'), $('canvasWrap'), n, canvasHooks); if (S.canvas.adoptHistory) S.canvas.adoptHistory(oh); applyViewPrefs(); applyInk(); S.canvas.setTool(cvTool(PREF.tool)); if (S.pr) prAgain(); else if (S.vo) S.canvas.viewOnly(true); renderLayers(); $('noteTitle').value = n.title || ''; setPin(n.pinned); renderLabelsRow(); renderConflict(); renderMeta(); $('canvasWrap').scrollTop = top; }
   var openNote0 = openNote, showList0 = null;
   openNote = function () { var r = openNote0.apply(this, arguments); renderImportBar(); return r; };
   // ---------- Tabs (3.29, #53): several notes open at once ----------
@@ -1788,6 +1789,7 @@
   function closeNote() {
     var n = S.cur;
     if (!n) return;
+    if (S.pr) prOff();
     if (S.vo) viewOnly(false);
     if (window.QNUsage) QNUsage.leave(); // (3.62, #242) the note's size as counts, before the page is taken down
     if (S.canvas) { S.canvas.flush(); S.canvas.destroy(); S.canvas = null; }
@@ -1821,6 +1823,7 @@
       try { history.pushState(navState(), ''); } catch (x) {}
       return;
     }
+    if (S.view === 'note' && S.pr) { if (!prShut()) prOff(); try { history.pushState({ v: 'note' }, ''); } catch (x) {} return; } // (3.106) back leaves Present, or closes what is open over the slide
     if (S.view === 'note' && S.vo) { viewOnly(false); try { history.pushState({ v: 'note' }, ''); } catch (x) {} return; } // (3.81, #290) back leaves View only and stays in the note
     if (S.view === 'note' && S.canvas && S.canvas.viewOps.spaceOff()) { try { history.pushState({ v: 'note' }, ''); } catch (x) {} return; } // (3.103) back from the list of notes
     if (S.view === 'note' && S.canvas && S.canvas.viewOps.tidyOff()) { try { history.pushState({ v: 'note' }, ''); } catch (x) {} return; } // (3.98) back from choosing what Tidy may change
@@ -5028,6 +5031,217 @@
     }
     b.addEventListener('pointerup', end); b.addEventListener('pointercancel', end);
   })();
+  // ---------- Present (3.106): the note as slides, full screen ----------
+  // What a slide is, where it is and what comes one after the other: canvas.js, self.present. Here: the screen over the page (#prs), the
+  // fingers, the bar, the notes only for the speaker, All slides, the PDF, and on a computer a second window for the projector.
+  // S.pr: { L: the slides, id, k: steps shown, F: where the slide is on the screen, el, D: the finger, ink: lines drawn (page places),
+  // t0: when it started, win: the second window }. On this device PREF.present { move, step, under, see }.
+  var PRI = { l: '<path d="M15 5l-7 7 7 7"/>', r: '<path d="M9 5l7 7-7 7"/>', all: '<rect x="4" y="5" width="7" height="6" rx="1"/><rect x="13" y="5" width="7" height="6" rx="1"/><rect x="4" y="13" width="7" height="6" rx="1"/><rect x="13" y="13" width="7" height="6" rx="1"/>', pen: '<path d="M4 20l1-5L16 4l4 4L9 19zM14 6l4 4"/>', x: '<path d="M6 6l12 12M18 6L6 18"/>', up: '<path d="M12 19V6M6 12l6-6 6 6"/>', dn: '<path d="M12 5v13M6 12l6 6 6-6"/>', way: '<path d="M4 8h3M12 8h8M4 16h9M18 16h2"/><circle cx="9.500" cy="8" r="2.500"/><circle cx="15.500" cy="16" r="2.500"/>', win: '<rect x="3" y="4" width="18" height="12" rx="2"/><path d="M8 20h8M12 16v4"/>' };
+  var PRW = [ // the ways, each with a switch (here and in Settings \u203a Look)
+    ['move', 'From slide to slide', [['slide', 'One after another', 'only the slide shows, the rest is dark'], ['travel', 'Over the page', 'the view moves over your note, so one sees where things lie']]],
+    ['step', 'What is on a slide', [['one', 'Card by card', 'each tap brings the next card, or the next line of a list'], ['all', 'All at once', 'a tap goes to the next slide']]],
+    ['under', 'What is under a card', [['tap', 'When you tap it', 'going on skips it; after its last slide you come back up'], ['line', 'In its turn', 'going on leads through it']]],
+    ['see', 'What your screen shows', [['mine', 'With my notes', 'your notes, the time and the next slide; on a mirrored screen people see them too'], ['only', 'Only the slide', 'for a mirrored phone or tablet; the small bar fades']]]
+  ];
+  function prP() { return Object.assign({ move: 'slide', step: 'one', under: 'tap', see: 'mine' }, PREF.present); }
+  function prIc(k) { return '<svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">' + PRI[k] + '</svg>'; }
+  function prQ(s) { return S.pr.el.querySelector(s); }
+  function prBy(id) { return S.pr.L.filter(function (q) { return q.id === id; })[0]; }
+  function prMates() { var P = S.pr; if (prP().under === 'line') return P.L; var me = prBy(P.id); return P.L.filter(function (q) { return q.up === me.up && (!me.up || q.via === me.via); }); } // the slides one goes through from here
+  function prOn(from) {
+    if (S.pr || S.view !== 'note' || !S.canvas) return;
+    if (S.vo) viewOnly(false); closeMenu(); closeViewMenu(); closeTabList(); $('pop').classList.add('hidden'); if (!$('sheetBack').classList.contains('hidden')) closeSheet();
+    if (document.activeElement && document.activeElement.blur) document.activeElement.blur(); showFmt(false); S.canvas.flush();
+    var at = S.canvas.present.on(), L = S.canvas.present.list(); if (!L.length) { S.canvas.present.off(null, cvTool(PREF.tool)); toast('There is nothing on this page to show yet.', null, null, 3000); return; }
+    if (from && L.some(function (q) { return q.id === from; })) at = from;
+    var el = document.createElement('div'); el.id = 'prs'; el.tabIndex = -1; el.setAttribute('role', 'dialog'); el.setAttribute('aria-label', 'Present');
+    el.innerHTML = '<div class="pr-hole"></div><div class="pr-fade"></div><div class="pr-marks"></div><svg class="pr-ink" aria-hidden="true"></svg><div class="pr-dot"></div><div class="pr-hit"></div><div class="pr-mine"></div><div class="pr-bar" role="toolbar" aria-label="Present"></div><div class="pr-say" role="status"></div><div class="pr-grid hidden"></div><div class="pr-ways hidden" role="dialog" aria-label="Ways to present"></div>';
+    document.body.appendChild(el); document.body.classList.add('view-only', 'presenting');
+    S.pr = { L: L, id: at, k: 0, el: el, ink: [], t0: Date.now(), draw: false, H: 0 };
+    var de = document.documentElement; S.pr.fs = !(document.fullscreenElement || document.webkitFullscreenElement); // this screen's own full screen, left again at the end
+    if (S.pr.fs) try { var rq = (de.requestFullscreen || de.webkitRequestFullscreen).call(de, { navigationUI: 'hide' }); if (rq && rq.catch) rq.catch(function () {}); } catch (x) {}
+    prAwake(); prWire(); prLay(); prShow(null); S.pr.clock = setInterval(prClock, 1000); el.focus({ preventScroll: true });
+    if (!PREF.prTold) { PREF.prTold = true; savePref(); prSay('Tap to go on, at the left edge to go back. Hold for a pointer. The arrows, the pencil and the way out are in the bar.'); }
+  }
+  function prOff() {
+    var P = S.pr; if (!P) return; prNoteEnd(); clearInterval(P.clock); clearTimeout(P.dim); clearTimeout(P.sayT); if (P.win && !P.win.closed) P.win.close(); if (P.lock) try { P.lock.release(); } catch (x) {}
+    S.pr = null; P.el.remove(); document.body.classList.remove('view-only', 'presenting'); if (S.canvas) S.canvas.present.off(P.id, cvTool(PREF.tool));
+    if (P.fs && !fsOn() && (document.fullscreenElement || document.webkitFullscreenElement)) try { var ex = (document.exitFullscreen || document.webkitExitFullscreen).call(document); if (ex && ex.catch) ex.catch(function () {}); } catch (x) {}
+  }
+  function prAgain() { // the page was made anew meanwhile (a change from another device)
+    var P = S.pr, id = P.id, k = P.k; S.canvas.present.on(); P.L = S.canvas.present.list(); if (!P.L.length) { prOff(); return; } if (!prBy(id)) { id = P.L[0].id; k = 0; } P.id = id; P.k = k; prLay(); prShow(null);
+  }
+  function prAwake() { var P = S.pr; if (navigator.wakeLock && document.visibilityState === 'visible') try { navigator.wakeLock.request('screen').then(function (l) { if (S.pr === P) P.lock = l; else l.release(); }, function () {}); } catch (x) {} }
+  document.addEventListener('visibilitychange', function () { if (S.pr && document.visibilityState === 'visible') prAwake(); });
+  function prLay() { // where the slide, the notes and the bar are
+    var P = S.pr, W = innerWidth, H = innerHeight, o = prP(), mine = o.see === 'mine', side = W > H, m = prQ('.pr-mine'), cs = getComputedStyle(P.el), it = parseFloat(cs.paddingTop) || 0, F;
+    P.el.className = o.move + (mine ? ' mine' : '') + (side ? ' side' : ''); 
+    if (!mine) { var g = o.move === 'travel' ? Math.round(Math.min(W, H) * 0.03) : 0; F = { x: g, y: it + g, w: W - 2 * g, h: H - it - 2 * g }; }
+    else if (side) { var sw = Math.round(W * 0.64); F = { x: 0, y: it, w: sw, h: H - it - 64 }; m.style.cssText = 'left:' + sw + 'px;top:' + it + 'px;right:0;bottom:64px'; }
+    else { var h = Math.round(Math.min(W * 9 / 16, H * 0.55)); F = { x: 0, y: it, w: W, h: h }; m.style.cssText = 'left:0;right:0;top:' + (it + h) + 'px;bottom:72px'; }
+    P.F = F; var hit = prQ('.pr-hit'); hit.style.cssText = mine ? 'left:0;top:0;width:' + (side ? F.w : W) + 'px;height:' + (F.y + F.h) + 'px' : 'inset:0';
+  }
+  function prShow(from, slow) { // the slide P.id with its first P.k steps
+    var P = S.pr, C = S.canvas.present, o = prP(), all = C.steps(P.id), travel = o.move === 'travel'; P.n = all; P.k = o.step === 'all' ? all : Math.min(P.k, all);
+    var hole = prQ('.pr-hole'), fade = prQ('.pr-fade'); C.show(P.id, P.k, !travel);
+    function settle() { if (S.pr !== P) return; var r = C.rect(P.id); hole.style.cssText = 'left:' + r.x + 'px;top:' + r.y + 'px;width:' + r.w + 'px;height:' + r.h + 'px'; hole.classList.remove('off'); P.R = r; P.going = false; prMarks(); prInk(); }
+    if (from !== P.id) { P.ink = []; prInk(); }
+    if (travel && from && slow && !(window.matchMedia && matchMedia('(prefers-reduced-motion: reduce)').matches)) { P.going = true; hole.classList.add('off'); prQ('.pr-marks').innerHTML = ''; C.go(P.id, P.F, true, settle); }
+    else { C.go(P.id, P.F, false); settle(); if (from && !travel) { fade.classList.add('on'); void fade.offsetWidth; fade.classList.remove('on'); } }
+    prSide(); prBar(); prWin();
+  }
+  function prTo(id, k) { var f = S.pr.id; if (S.pr.ed) prNoteEnd(); S.pr.id = id; S.pr.k = k === 'all' ? 1e6 : k || 0; prShow(f, true); }
+  function prStep() { S.canvas.present.show(S.pr.id, S.pr.k, prP().move !== 'travel'); prMarks(); prBar(); prWin(); }
+  function prNext() {
+    var P = S.pr, L = prMates(), i = L.findIndex(function (q) { return q.id === P.id; }), me = prBy(P.id); if (P.k < P.n) { P.k++; prStep(); return; }
+    if (L[i + 1]) prTo(L[i + 1].id); else if (me.up && prP().under === 'tap') prUp(); else prSay('That was the last slide.');
+  }
+  function prBack() {
+    var P = S.pr, L = prMates(), i = L.findIndex(function (q) { return q.id === P.id; }), me = prBy(P.id); if (prP().step === 'one' && P.k > 0) { P.k--; prStep(); return; }
+    if (L[i - 1]) prTo(L[i - 1].id, 'all'); else if (me.up) prUp();
+  }
+  function prUp() { var me = prBy(S.pr.id); if (me.up) prTo(me.up, 'all'); }
+  function prDown(via) { var P = S.pr, q = P.L.filter(function (q) { return q.up === P.id && (!via || q.via === via); })[0]; if (q) prTo(q.id); }
+  function prMarks() { // "2 under it", at the foot of each card one can go into
+    var P = S.pr; P.U = S.canvas.present.under(P.id, P.k); var h = ''; if (prP().under === 'tap' && !P.going) P.U.forEach(function (u) { if (u.via === P.id || u.hid || u.r.w < 30) return; h += '<span style="left:' + (u.r.x + u.r.w / 2) + 'px;top:' + (u.r.y + u.r.h) + 'px">' + prIc('dn') + u.ids.length + '</span>'; }); prQ('.pr-marks').innerHTML = h;
+  }
+  function prBar() {
+    var P = S.pr, L = prMates(), me = prBy(P.id), n = L.findIndex(function (q) { return q.id === P.id; }) + 1, o = prP(), dn = o.under === 'tap' && P.L.some(function (q) { return q.up === P.id; });
+    function b(a, i, t, on) { return '<button type="button" data-b="' + a + '" aria-label="' + t + '" title="' + t + '"' + (on == null ? '' : ' aria-pressed="' + on + '"') + '>' + prIc(i) + '</button>'; }
+    var h = (me.up && o.under === 'tap' ? b('up', 'up', 'Back up') : '') + b('back', 'l', 'Back') + '<span>' + n + ' / ' + L.length + '</span>' + b('next', 'r', 'Next') + (dn ? b('down', 'dn', 'Go into what is under it') : '') + b('all', 'all', 'All slides') + b('draw', 'pen', 'Draw on the slide', !!P.draw) + (prDesk() ? b('win', 'win', 'A window for the projector', !!(P.win && !P.win.closed)) : '') + b('ways', 'way', 'Ways to present') + b('x', 'x', 'Leave');
+    var e = prQ('.pr-bar'), f = e.contains(document.activeElement) && document.activeElement.dataset.b; e.innerHTML = h; if (f) { f = e.querySelector('[data-b="' + f + '"]'); if (f) f.focus({ preventScroll: true }); } prWake();
+  }
+  function prWake() { var P = S.pr, e = prQ('.pr-bar'); e.classList.remove('dim'); clearTimeout(P.dim); P.dim = setTimeout(function () { if (S.pr === P && !e.contains(document.activeElement)) e.classList.add('dim'); }, 2600); }
+  function prSay(t) { var P = S.pr, e = prQ('.pr-say'); e.textContent = t; e.classList.add('on'); clearTimeout(P.sayT); P.sayT = setTimeout(function () { e.classList.remove('on'); }, Math.max(2600, t.length * 55)); }
+  function prClock() { var c = S.pr && prQ('.pr-clk'); if (c) { var t = Math.floor((Date.now() - S.pr.t0) / 1000); c.textContent = (t >= 3600 ? Math.floor(t / 3600) + ':' + String(Math.floor(t / 60) % 60).padStart(2, '0') : Math.floor(t / 60)) + ':' + String(t % 60).padStart(2, '0'); } }
+  function prThumb(host, id, w, ratio) { // a small copy of a slide in host, w wide
+    var c = S.canvas.present.clone(id), h = w * ratio, z = Math.min(w / c._w, h / c._h); c.style.transform = 'translate(' + (w - c._w * z) / 2 + 'px,' + (h - c._h * z) / 2 + 'px) scale(' + z + ')'; host.style.height = h + 'px'; host.textContent = ''; host.appendChild(c);
+  }
+  function prSide() { // only for the speaker
+    var P = S.pr, m = prQ('.pr-mine'); if (prP().see !== 'mine') { m.innerHTML = ''; return; }
+    var me = prBy(P.id), L = prMates(), i = L.findIndex(function (q) { return q.id === P.id; }), nx = L[i + 1] || (me.up && prP().under === 'tap' ? prBy(me.up) : null);
+    m.innerHTML = '<h4><span>Only for you</span><button type="button" class="pr-clk" title="Tap to start the time again"></button></h4>' + (me.ab ? '<button type="button" class="pr-nt' + (me.sn ? '' : ' none') + '">' + (me.sn ? esc(me.sn) : 'No notes for this slide yet. Tap to write some.') + '</button>' : '<p class="pr-nt none">Notes can be written for artboards. This slide is a single card.</p>') +
+      (nx ? '<button type="button" class="pr-nx"><i></i><span>' + (me.up && nx.id === me.up ? 'Then back up to' : 'Next:') + ' ' + esc(nx.nm) + '</span></button>' : '');
+    m.scrollTop = 0; prClock(); if (nx) { clearTimeout(P.nxT); P.nxT = setTimeout(function () { var t = S.pr === P && P.id === me.id && m.querySelector('.pr-nx i'); if (t) prThumb(t, nx.id, 150, 9 / 16); }, P.ed ? 0 : 320); } // (after the movement)
+  }
+  function prNoteEdit() {
+    var P = S.pr, me = prBy(P.id), b = prQ('.pr-nt'), t = document.createElement('textarea'); if (!me.ab) return; t.className = 'pr-nt'; t.value = me.sn; t.setAttribute('aria-label', 'Notes for this slide, only for you'); t.placeholder = 'What you want to say here'; b.replaceWith(t); P.ed = { t: t, id: P.id, was: me.sn }; P.el.classList.add('typing');
+    function fit() { t.style.height = 'auto'; t.style.height = Math.max(90, t.scrollHeight + 4) + 'px'; } t.addEventListener('input', fit); t.addEventListener('blur', function () { setTimeout(function () { if (S.pr === P && P.ed && P.ed.t === t) { prNoteEnd(); prSide(); } }, 0); }); fit(); t.focus(); t.setSelectionRange(t.value.length, t.value.length);
+  }
+  function prNoteEnd() { var P = S.pr, E = P && P.ed; if (!E) return; P.ed = null; P.el.classList.remove('typing'); var v = E.t.value.replace(/\s+$/, ''); if (v !== E.was) { S.canvas.present.note(E.id, v); var q = prBy(E.id); if (q) q.sn = v; } if (!('ontouchstart' in window)) return; setTimeout(function () { if (S.pr === P) { prLay(); prShow(P.id); } }, 260); } // (the keyboard is gone by then)
+  function prInk() { // what was drawn on the slide; only on the screen, never in the note
+    var P = S.pr, h = '', r = P.R; if (r) P.ink.forEach(function (l) { var d = l.map(function (q, i) { return (i ? 'L' : 'M') + (r.x + (q[0] - r.r.x) * r.w / r.r.w).toFixed(1) + ' ' + (r.y + (q[1] - r.r.y) * r.h / r.r.h).toFixed(1); }).join(''); h += '<path d="' + d + '" stroke="#fff" stroke-width="9" opacity=".85"/><path d="' + d + '" stroke="#ff3b1f" stroke-width="5"/>'; }); prQ('.pr-ink').innerHTML = h;
+  }
+  function prDot(x, y) { var d = prQ('.pr-dot'); d.style.display = x == null ? '' : 'block'; if (x != null) { d.style.left = x + 'px'; d.style.top = y + 'px'; } prWinDot(x == null ? null : S.canvas.present.point(x, y)); }
+  function prWire() {
+    var P = S.pr, el = P.el, hit = prQ('.pr-hit'), D = null;
+    hit.addEventListener('contextmenu', function (e) { e.preventDefault(); });
+    hit.addEventListener('pointerdown', function (e) {
+      if (D || e.button > 0) return; e.preventDefault(); if (P.ed) { P.ed.t.blur(); return; } try { hit.setPointerCapture(e.pointerId); } catch (x) {}
+      D = { id: e.pointerId, x: e.clientX, y: e.clientY, qx: e.clientX, qy: e.clientY, up: e.pointerType === 'touch' ? 44 : 0 };
+      if ((P.draw || e.pointerType === 'pen') && P.R && !P.going) { D.l = [S.canvas.present.point(e.clientX, e.clientY)]; P.ink.push(D.l); } // the S Pen draws without the pencil
+      else D.h = setTimeout(function () { if (D && !D.mv) { D.dot = true; prDot(D.qx, D.qy - D.up); } }, 320); // held: a pointer, a little above the finger
+    });
+    hit.addEventListener('pointermove', function (e) {
+      if (!D) { if (e.pointerType === 'mouse') prWake(); return; } if (e.pointerId !== D.id) return; D.qx = e.clientX; D.qy = e.clientY;
+      if (D.l) { (e.getCoalescedEvents && e.getCoalescedEvents().length ? e.getCoalescedEvents() : [e]).forEach(function (q) { D.l.push(S.canvas.present.point(q.clientX, q.clientY)); }); if (!P.raf) P.raf = requestAnimationFrame(function () { P.raf = 0; if (S.pr === P) { prInk(); prWinInk(); } }); return; }
+      if (D.dot) { prDot(D.qx, D.qy - D.up); return; } if (Math.hypot(D.qx - D.x, D.qy - D.y) > 12) D.mv = true;
+    });
+    function end(e, ok) {
+      if (!D || e.pointerId !== D.id) return; var d = D, dx = d.qx - d.x, dy = d.qy - d.y; D = null; clearTimeout(d.h); if (d.dot) { prDot(null); return; }
+      if (d.l) { if (d.l.length < 3) P.ink.splice(P.ink.indexOf(d.l), 1); prInk(); prWinInk(); if (d.l.length >= 3 || P.draw) return; } // (a tap of the S Pen goes on)
+      if (!ok || P.going) return; if (d.mv) { if (Math.abs(dx) > 40 && Math.abs(dx) > Math.abs(dy)) { if (dx < 0) prNext(); else prBack(); } else if (dy > 60) prUp(); else if (dy < -60 && P.U && P.U.length) prDown(); return; }
+      var u = prP().under === 'tap' && (P.U || []).filter(function (u) { return u.via !== P.id && !u.hid && d.x >= u.r.x && d.x <= u.r.x + u.r.w && d.y >= u.r.y && d.y <= u.r.y + u.r.h + 24; }).sort(function (a, b) { return a.r.w * a.r.h - b.r.w * b.r.h; })[0];
+      if (u) prDown(u.via); else if (d.x < hit.clientWidth * 0.2) prBack(); else prNext();
+    }
+    hit.addEventListener('pointerup', function (e) { end(e, true); }); hit.addEventListener('pointercancel', function (e) { end(e, false); });
+    el.addEventListener('click', function (e) {
+      var b = e.target.closest('button'), w = prQ('.pr-ways'); if (!w.classList.contains('hidden') && !e.target.closest('.pr-ways, [data-b=ways]')) w.classList.add('hidden'); if (!b) return; var a = b.dataset.b; prWake();
+      if (b.classList.contains('pr-nt')) { prNoteEdit(); return; } if (b.classList.contains('pr-nx')) { P.k = P.n; prNext(); return; } if (b.classList.contains('pr-clk')) { P.t0 = Date.now(); prClock(); return; }
+      if (b.dataset.w) { var q = b.dataset.w.split(':'); prSet(q[0], q[1]); return; } if (b.dataset.g) { prGridDo(b.dataset.g, b); return; }
+      if (a === 'next') prNext(); else if (a === 'back') prBack(); else if (a === 'up') prUp(); else if (a === 'down') prDown(); else if (a === 'x') prOff(); else if (a === 'all') prGrid(); else if (a === 'win') prWinOpen();
+      else if (a === 'draw') { P.draw = !P.draw; prBar(); if (P.draw) prSay('Draw with a finger; it is gone at the next slide. The S Pen draws without this.'); } else if (a === 'ways') { w.classList.toggle('hidden'); if (!w.classList.contains('hidden')) prWays(); }
+    });
+  }
+  function prWays() { var o = prP(), w = prQ('.pr-ways'), y = w.scrollTop; w.innerHTML = PRW.map(function (g) { return '<h4>' + g[1] + '</h4><div>' + g[2].map(function (q) { return '<button type="button" data-w="' + g[0] + ':' + q[0] + '" aria-pressed="' + (o[g[0]] === q[0]) + '">' + q[1] + '</button>'; }).join('') + '</div><p>' + g[2].filter(function (q) { return o[g[0]] === q[0]; })[0][2].replace(/^./, function (c) { return c.toUpperCase(); }) + '.</p>'; }).join(''); w.scrollTop = y; }
+  function prSet(k, v) { PREF.present = prP(); PREF.present[k] = v; savePref(); if (!S.pr) return; if (k === 'step' && v === 'one') S.pr.k = 0; prWays(); prLay(); prShow(S.pr.id); }
+  // All slides, a few at a time so that the screen never stops
+  function prGrid() {
+    var P = S.pr, g = prQ('.pr-grid'); g.classList.remove('hidden');
+    g.innerHTML = '<div class="pr-hd"><h3>All slides</h3><button type="button" data-g="+new">New slide</button><button type="button" data-g="+pdf">Save as PDF</button><button type="button" data-g="+x">Close</button></div><div class="pr-gr">' + P.L.map(function (q) { return '<button type="button" data-g="' + esc(q.id) + '"' + (q.id === P.id ? ' aria-current="true"' : '') + (q.up ? ' class="k"' : '') + '><i></i><small>' + (q.up ? 'Under ' + esc(prBy(q.up).nm) + ': ' : '') + esc(q.nm) + '</small></button>'; }).join('') + '</div>';
+    var L = [].slice.call(g.querySelectorAll('.pr-gr > button')), w = L.length && L[0].querySelector('i').clientWidth; L.forEach(function (b) { b.querySelector('i').style.height = b.querySelector('i').clientWidth * 9 / 16 + 'px'; }); var c = g.querySelector('[aria-current]'); if (c) c.scrollIntoView({ block: 'center' });
+    var see = new IntersectionObserver(function (es) { es.forEach(function (e) { if (e.isIntersecting) { see.unobserve(e.target); var i = e.target.querySelector('i'); if (S.pr === P && w) prThumb(i, e.target.dataset.g, i.clientWidth, 9 / 16); } }); }, { root: g, rootMargin: '200px' }); L.forEach(function (b) { see.observe(b); });
+    g.querySelector('[data-g="+x"]').focus({ preventScroll: true });
+  }
+  function prGridDo(a, b) {
+    var P = S.pr, g = prQ('.pr-grid'); if (a === '+pdf') { prPdf(b); return; } if (a === '+new') { var id = P.id; prOff(); prLayouts(id); return; } g.classList.add('hidden'); g.textContent = ''; if (a !== '+x') prTo(a);
+  }
+  // The PDF: a picture of each slide, one on a page, written here without a library
+  function prPdf(b) {
+    var P = S.pr, L = P.L, pg = [], i = 0, was = b.textContent; if (P.pdf) return; P.pdf = true; b.disabled = true;
+    function bytes(s) { var u = new Uint8Array(s.length); for (var k = 0; k < s.length; k++) u[k] = s.charCodeAt(k) & 255; return u; }
+    (function one() {
+      if (S.pr !== P) return Promise.resolve(); if (i >= L.length) return Promise.resolve(make()); b.textContent = (i + 1) + ' of ' + L.length;
+      return S.canvas.present.shot(L[i].id).then(function (q) {
+        return createImageBitmap(q.blob).then(function (m) { var c = document.createElement('canvas'); c.width = m.width; c.height = m.height; var x = c.getContext('2d'); x.fillStyle = '#fff'; x.fillRect(0, 0, c.width, c.height); x.drawImage(m, 0, 0); return new Promise(function (ok) { c.toBlob(ok, 'image/jpeg', 0.9); }).then(function (j) { return j.arrayBuffer(); }).then(function (a) { pg.push({ j: new Uint8Array(a), W: c.width, H: c.height, w: 960, h: Math.round(960 * q.h / q.w) }); c.width = 0; }); });
+      }).then(function () { i++; return one(); });
+    })().catch(function (e) { if (S.pr === P) prSay('The PDF could not be made: ' + (e && e.message || e)); }).then(function () { P.pdf = false; b.disabled = false; b.textContent = was; });
+    function make() {
+      var out = [], at = [], n = 0; function put(x) { var u = typeof x === 'string' ? bytes(x) : x; out.push(u); n += u.length; } function obj(k, x, d) { at[k] = n; put(k + ' 0 obj\n' + x); if (d) { put('\nstream\n'); put(d); put('\nendstream'); } put('\nendobj\n'); }
+      put('%PDF-1.4\n%\u00e2\u00e3\u00cf\u00d3\n'); obj(1, '<< /Type /Catalog /Pages 2 0 R >>'); obj(2, '<< /Type /Pages /Count ' + pg.length + ' /Kids [' + pg.map(function (q, k) { return (3 + k * 3) + ' 0 R'; }).join(' ') + '] >>');
+      pg.forEach(function (q, k) { var o = 3 + k * 3, c = 'q ' + q.w + ' 0 0 ' + q.h + ' 0 0 cm /P Do Q'; obj(o, '<< /Type /Page /Parent 2 0 R /MediaBox [0 0 ' + q.w + ' ' + q.h + '] /Resources << /XObject << /P ' + (o + 2) + ' 0 R >> >> /Contents ' + (o + 1) + ' 0 R >>'); obj(o + 1, '<< /Length ' + c.length + ' >>', c); obj(o + 2, '<< /Type /XObject /Subtype /Image /Width ' + q.W + ' /Height ' + q.H + ' /ColorSpace /DeviceRGB /BitsPerComponent 8 /Filter /DCTDecode /Length ' + q.j.length + ' >>', q.j); });
+      var x = n, N = 3 + pg.length * 3, t = 'xref\n0 ' + N + '\n0000000000 65535 f \n'; for (var k = 1; k < N; k++) t += String(at[k]).padStart(10, '0') + ' 00000 n \n'; put(t + 'trailer\n<< /Size ' + N + ' /Root 1 0 R >>\nstartxref\n' + x + '\n%%EOF');
+      var url = URL.createObjectURL(new Blob(out, { type: 'application/pdf' })), a = document.createElement('a'); a.href = url; a.download = (String(S.cur.title || '').replace(/[\\/:*?"<>|#%&]+/g, ' ').replace(/\s+/g, ' ').trim() || 'Slides') + '.pdf'; document.body.appendChild(a); a.click(); a.remove(); setTimeout(function () { URL.revokeObjectURL(url); }, 60000); prSay('Saved as a PDF with ' + pg.length + (pg.length === 1 ? ' page.' : ' pages.'));
+    }
+  }
+  // On a computer: a window of its own for the projector. It gets a copy of each slide and follows; nothing can be changed in it.
+  function prDesk() { return !/Android|iPhone|iPad/i.test(navigator.userAgent) && !!(window.matchMedia && matchMedia('(pointer: fine)').matches); }
+  function prWinOpen() {
+    var P = S.pr; if (P.win && !P.win.closed) { P.win.focus(); return; } var w = P.win = window.open('', 'serendipity-slides', 'popup,width=1120,height=660'); if (!w) { prSay('The browser blocked the window. Allow pop-ups for this page, then tap again.'); return; }
+    var d = w.document; d.title = 'Slides'; d.head.innerHTML = '<base href="' + esc(location.href.split('#')[0]) + '">'; [].forEach.call(document.querySelectorAll('link[rel~=stylesheet], style:not(#prCss)'), function (x) { d.head.appendChild(d.importNode(x, true)); });
+    ['class', 'style', 'data-theme'].forEach(function (k) { [[document.documentElement, d.documentElement], [document.body, d.body]].forEach(function (q) { var v = q[0].getAttribute(k); if (v != null) q[1].setAttribute(k, v); }); }); d.body.className = document.body.className + ' pr-out'; [].forEach.call(document.documentElement.attributes, function (x) { d.documentElement.setAttribute(x.name, x.value); }); [].forEach.call(document.body.attributes, function (x) { if (x.name !== 'class') d.body.setAttribute(x.name, x.value); });
+    d.body.innerHTML = '<div id="out"></div><svg class="pr-ink"></svg><div class="pr-dot"></div><p>Put this window on the projector, then click it once: it fills the screen.</p>'; P.winS = d.createElement('style'); d.head.appendChild(P.winS);
+    d.addEventListener('click', function () { var p = d.querySelector('p'); if (p) p.remove(); try { d.documentElement.requestFullscreen(); } catch (x) {} }); d.addEventListener('keydown', function (e) { prKey(e); }); w.addEventListener('resize', function () { P.winId = null; prWin(); }); P.winId = null; prWin(); prBar(); prSay('The slides are in their own window now. Your notes stay here.');
+  }
+  function prWin() {
+    var P = S.pr, w = P.win; if (!w || w.closed) return; var d = w.document, o = d.getElementById('out'); P.winS.textContent = S.canvas.present.show(P.id, P.k, true);
+    if (prP().move === 'travel') S.canvas.present.show(P.id, P.k, false); if (P.winId !== P.id) { P.winId = P.id; var c = d.importNode(S.canvas.present.clone(P.id), true), r = S.canvas.present.rect(P.id).r, z = Math.min(w.innerWidth / r.w, w.innerHeight / r.h), W = { r: r, x: (w.innerWidth - r.w * z) / 2, y: (w.innerHeight - r.h * z) / 2, z: z }; c.style.transform = 'translate(' + W.x + 'px,' + W.y + 'px) scale(' + z + ')'; o.textContent = ''; o.appendChild(c); P.winR = W; } prWinInk();
+  }
+  function prWinInk() { var P = S.pr, w = P.win; if (!w || w.closed || !P.winR) return; var W = P.winR; w.document.querySelector('.pr-ink').innerHTML = P.ink.map(function (l) { var d = l.map(function (q, i) { return (i ? 'L' : 'M') + (W.x + (q[0] - W.r.x) * W.z).toFixed(1) + ' ' + (W.y + (q[1] - W.r.y) * W.z).toFixed(1); }).join(''); return '<path d="' + d + '" stroke="#fff" stroke-width="11" opacity=".85"/><path d="' + d + '" stroke="#ff3b1f" stroke-width="6"/>'; }).join(''); }
+  function prWinDot(q) { var P = S.pr, w = P.win; if (!w || w.closed || !P.winR) return; var W = P.winR, e = w.document.querySelector('.pr-dot'); e.style.display = q ? 'block' : ''; if (q) { e.style.left = W.x + (q[0] - W.r.x) * W.z + 'px'; e.style.top = W.y + (q[1] - W.r.y) * W.z + 'px'; } }
+  function prShut() { // what is open over the slide goes first
+    var w = prQ('.pr-ways'), g = prQ('.pr-grid'); if (S.pr.ed) { S.pr.ed.t.blur(); return true; } if (!w.classList.contains('hidden')) { w.classList.add('hidden'); return true; } if (!g.classList.contains('hidden')) { g.classList.add('hidden'); g.textContent = ''; return true; } return false;
+  }
+  function prKey(e) {
+    if (!S.pr) return; var k = e.key, t = e.target; if (t && t.tagName === 'TEXTAREA') { if (k === 'Escape') { e.preventDefault(); t.blur(); } e.stopImmediatePropagation(); return; }
+    if (!(e.ctrlKey || e.metaKey || e.altKey)) {
+      var open = !prQ('.pr-grid').classList.contains('hidden'), btn = t && t.tagName === 'BUTTON';
+      if (k === 'Escape') { e.preventDefault(); if (!prShut()) prOff(); } else if (!open && !S.pr.going) { var f = k === 'ArrowRight' || k === 'PageDown' || (k === ' ' || k === 'Enter') && !btn ? prNext : k === 'ArrowLeft' || k === 'PageUp' || k === 'Backspace' ? prBack : k === 'ArrowUp' ? prUp : k === 'ArrowDown' ? function () { prDown(); } : null; if (f) { e.preventDefault(); f(); } }
+    }
+    e.stopImmediatePropagation();
+  }
+  window.addEventListener('keydown', prKey, true);
+  window.addEventListener('resize', function () { var P = S.pr; if (!P || P.ed) return; clearTimeout(P.rsT); P.rsT = setTimeout(function () { if (S.pr === P && !P.ed) { prLay(); prShow(P.id); } }, 60); });
+  ['paste', 'drop'].forEach(function (k) { window.addEventListener(k, function (e) { if (S.pr && !(e.target && e.target.tagName === 'TEXTAREA')) { e.preventDefault(); e.stopImmediatePropagation(); } }, true); });
+  // New slide: an ordinary artboard with ordinary texts and cards on it
+  var PRL = [
+    { n: 'Title', bg: '#12494a', c: [{ x: 40, y: 100, w: 560, md: '# <span style="color: #fff6e4; font-size: 64px">Title</span>' }, { x: 40, y: 200, w: 560, md: '<span style="color: #fff6e4; font-size: 24px">A line under it</span>' }] },
+    { n: 'Words', bg: '#fffaf0', c: [{ x: 40, y: 26, w: 560, md: '# <span style="font-size: 40px">Heading</span>' }, { x: 40, y: 116, w: 560, md: '- <span style="font-size: 24px">First point</span>\n- <span style="font-size: 24px">Second point</span>\n- <span style="font-size: 24px">Third point</span>' }] },
+    { n: 'Two sides', bg: '#f4ead2', c: [{ x: 40, y: 26, w: 560, md: '# <span style="font-size: 40px">Heading</span>' }, { k: 'sticky', sc: '#ffe680', x: 40, y: 120, w: 270, h: 200, md: '## This\n\nWords' }, { k: 'sticky', sc: '#bfe3d6', x: 330, y: 120, w: 270, h: 200, md: '## And that\n\nWords' }] },
+    { n: 'Picture and words', bg: '#ffffff', c: [{ x: 350, y: 90, w: 260, md: '# <span style="font-size: 40px">Heading</span>' }, { x: 350, y: 170, w: 260, md: '<span style="font-size: 20px">Words beside the picture</span>' }] },
+    { n: 'Big words', bg: '#1e3f8a', c: [{ x: 40, y: 90, w: 560, md: '# <span style="color: #ffffff; font-size: 68px">One thing to remember</span>' }] },
+    { n: 'Empty', bg: '', c: [] }
+  ];
+  function prLayouts(after) {
+    if (!S.canvas) return; after = after || S.canvas.present.start(); var ink = function (l, x, y, w, o) { return '<path d="M' + x + ' ' + y + 'h' + w + '" stroke="' + (/^#(12|1e)/.test(l.bg) ? '#fff' : '#3a3630') + '" stroke-width="' + (o || 5) + '" stroke-linecap="round"/>'; };
+    var pic = { 'Title': function (l) { return ink(l, 14, 38, 76, 9) + ink(l, 14, 54, 48, 4); }, 'Words': function (l) { return ink(l, 14, 18, 60, 8) + ink(l, 14, 38, 84, 4) + ink(l, 14, 52, 70, 4) + ink(l, 14, 66, 78, 4); }, 'Two sides': function (l) { return ink(l, 14, 16, 60, 8) + '<path d="M12 30h64v48H12z" fill="#ffe680"/><path d="M84 30h64v48H84z" fill="#bfe3d6"/>'; }, 'Picture and words': function (l) { return '<path d="M0 0h80v90H0z" fill="#9fc4bb"/><path d="M0 90l30-44 20 24 10-12 20 32z" fill="#4f8f83"/>' + ink(l, 94, 36, 46, 8) + ink(l, 94, 52, 52, 4); }, 'Big words': function (l) { return ink(l, 14, 36, 116, 12) + ink(l, 14, 58, 80, 12); }, 'Empty': function () { return ''; } };
+    openSheet('<h2>New slide</h2><p>An artboard with texts and cards on it, after the slide you are at. Everything on it can be moved, changed or taken away.</p><div class="pr-lay">' + PRL.map(function (l, i) { return '<button type="button" data-act="prlay" data-v="' + i + '"><svg viewBox="0 0 160 90" aria-hidden="true"><rect width="160" height="90" fill="' + (l.bg || '#ffffff') + '"/>' + pic[l.n](l) + '</svg>' + l.n + '</button>'; }).join('') + '</div><div class="row"><button type="button" data-act="close">Close</button></div>', function (act, b) {
+      if (act !== 'prlay') return; closeSheet(); var q = S.canvas.present.make(after, PRL[+b.dataset.v]); S.canvas.present.visit(q); if (PRL[+b.dataset.v].n === 'Picture and words') toast('There is room for your picture at the left.', null, null, 3500);
+    });
+  }
+  function prNoteSheet(a) { // an artboard's slide notes, from its bar
+    var q = S.canvas.present.list().filter(function (x) { return x.id === a.id; })[0], was = q ? q.sn : ''; openSheet('<h2>Slide notes</h2><p>Only for you, while you present \u201c' + esc(a.n) + '\u201d.</p><textarea id="prNote" rows="7" aria-label="Slide notes" placeholder="What you want to say here"></textarea><div class="row"><button type="button" data-act="prsave">Save</button> <button type="button" data-act="close">Cancel</button></div>', function (act) { if (act !== 'prsave') return; var v = $('prNote').value.replace(/\s+$/, ''); closeSheet(); if (v !== was && S.canvas) S.canvas.present.note(a.id, v); }); $('prNote').value = was; $('prNote').focus();
+  }
   window.addEventListener('keydown', function (e) { // no key changes the note meanwhile
     if (!S.vo || !$('sheetBack').classList.contains('hidden')) return;
     if (e.key === 'Escape') { e.preventDefault(); viewOnly(false); }
@@ -5043,6 +5257,7 @@
     if (v === 'page') { var nx = { auto: 'off', off: 'on', on: 'auto' }; PREF.pageMode = nx[PREF.pageMode || 'auto']; savePref(); applyViewPrefs(); ops.followPref(); ops.actual(); return; }
     if (v === 'lock') { var lk = ops.lock(); applyViewPrefs(); closeViewMenu(); toast(lk ? 'Zoom and turn locked for this note: fingers only scroll.' : 'Zoom and turn unlocked.', null, null, 2500); return; }
     if (v === 'viewonly') { viewOnly(true); return; }
+    if (v === 'present') { prOn(); return; } // (3.106)
     if (v === 'names') { closeViewMenu(); nmCard(); return; } // (3.98, #342)
     if (v === 'area') { closeViewMenu(); ops.area(); toast('Drag across the part you want to zoom into', null, null, 2500); return; }
     ops[v]();
@@ -7609,6 +7824,8 @@
     if (b.dataset.m === 'bgg' || b.dataset.m === 'bgt') { closeMenu(); bgSheet(b.dataset.m === 'bgg' ? 'g' : 't'); return; }
     if (b.dataset.m === 'link' && S.cur) copyNoteLink(S.cur, null);
     if (b.dataset.m === 'linked' && S.cur) { closeMenu(); linkedFromSheet(S.cur); return; }
+    if (b.dataset.m === 'present') { closeMenu(); prOn(); return; } // (3.106)
+    if (b.dataset.m === 'newslide') { closeMenu(); prLayouts(); return; }
     if (b.dataset.m === 'newtab' && S.cur) { closeMenu(); newTabPick(); return; }
     if (b.dataset.m === 'move') pickFolder('Move note to…', folderOf(n), function (target) {
       if (target !== folderOf(n)) {
@@ -7970,6 +8187,7 @@
     function opt(act, v, label, on, note) { return '<button type="button" data-act="' + act + '" data-v="' + v + '" aria-pressed="' + on + '">' + (on ? '◉ ' : '○ ') + label + (note ? ' <span style="color:var(--muted);font-weight:400">· ' + note + '</span>' : '') + '</button>'; }
     function spOpt(q) { var k = q[0].split(':'), D = { how: 'words', part: 'copy', come: 'self', over: 'win', ask: 'set', col: 'space' }; return opt('space', q[0], q[1], ((PREF.space || {})[k[0]] || D[k[0]]) === k[1], q[2]); } // (3.103)
     function cdOpt(q) { var k = q[0].split(':'), D = { type: 'card', scope: 'all', sign: 'name' }; return opt('cards', q[0], q[1], ((PREF.cards || {})[k[0]] || D[k[0]]) === k[1], q[2]); } // (3.105)
+    function prOpt(g) { return '<p style="margin-top:10px !important">Present: ' + g[1].charAt(0).toLowerCase() + g[1].slice(1) + '</p><div class="pick" style="margin:0">' + g[2].map(function (q) { return opt('present', g[0] + ':' + q[0], q[1], prP()[g[0]] === q[0], q[2]); }).join('') + '</div>'; } // (3.106)
     function muOpt(q) { var k = q[0].split(':'); return opt('mapuse', q[0], q[1], muP()[k[0]] === k[1], q[2]); }
     return '<div class="set"><b>Look</b><div class="pick" style="margin:0">' + LOOKS.map(function (l) { return opt('skin', l[0], l[1], sk === l[0], l[2]); }).join('') + '</div>' +
       '<p style="margin-top:10px !important">Shade</p><div class="pick" style="margin:0">' + opt('shade', 'auto', 'Follow the phone', sh === 'auto', 'light by day, grey when the phone is dark') +
@@ -8008,6 +8226,7 @@
         opt('twin', 'mark:on', 'Always', (PREF.twin || {}).mark !== 'pick', 'a small mark at the corner; tap it to see the places') + opt('twin', 'mark:pick', 'When picked', (PREF.twin || {}).mark === 'pick') + '</div>' + // (3.101, #362)
       '<p style="margin-top:10px !important">Cards of other notes: where you type</p><div class="pick" style="margin:0">' + [['type:card', 'On the card', 'tap it twice, as with every other card'], ['type:sheet', 'In a sheet', 'the card comes forward, with the name of its note on top']].map(cdOpt).join('') + '</div>' +
       '<p style="margin-top:10px !important">Cards of other notes: where a change goes</p><div class="pick" style="margin:0">' + [['scope:all', 'Everywhere', 'its own note and every note that shows it; Only here is there while you type'], ['scope:ask', 'It asks after', 'in all notes, or only here']].map(cdOpt).join('') + '</div>' +
+      PRW.map(prOpt).join('') +
       '<p style="margin-top:10px !important">Cards of other notes: whose card it is</p><div class="pick" style="margin:0">' + [['sign:name', 'Name on top', 'a ribbon with the name of its note'], ['sign:mark', 'Only the mark', 'In 3 notes, at its foot; in Nest the name shows when you pick it']].map(cdOpt).join('') + '</div>' + // (3.105)
       '<p style="margin-top:10px !important">The space: how it stands (the Space button beside Map)</p><div class="pick" style="margin:0">' +
         opt('space', 'win', 'Window', (PREF.space || {}).way !== 'drw', 'lies over the note; move it by its top, size it at the corner') + opt('space', 'drw', 'Drawer', (PREF.space || {}).way === 'drw', 'in Nest it pushes the note aside; pull its edge') + '</div>' + // (3.102, #361)
@@ -8058,7 +8277,7 @@
       else if (!fsOn() && inFs) { var ex = d.exitFullscreen || d.webkitExitFullscreen; if (ex) { var p2 = ex.call(d); if (p2 && p2.catch) p2.catch(function () {}); } }
     } catch (e) {}
   }
-  ['pointerup', 'click'].forEach(function (ty) { document.addEventListener(ty, function () { var ua = navigator.userActivation; if (fsOn() && !(document.fullscreenElement || document.webkitFullscreenElement) && (!ua || ua.isActive)) fsApply(); }, true); });
+  ['pointerup', 'click'].forEach(function (ty) { document.addEventListener(ty, function () { if (S.pr) return; var ua = navigator.userActivation; if (fsOn() && !(document.fullscreenElement || document.webkitFullscreenElement) && (!ua || ua.isActive)) fsApply(); }, true); });
   // (3.62, #242) Settings › Usage: the switch, what is kept (and what never is), the summary, Send summary now, Delete.
   function usageSheet() {
     var U = window.QNUsage; if (!U) return;
@@ -8151,6 +8370,7 @@
       if (act === 'folders') { PREF.folderLook = b.dataset.v; savePref(); folderLook(); var sf = $('sheet'), yf = sf ? sf.scrollTop : 0; settingsSheet(); sf = $('sheet'); if (sf) sf.scrollTop = yf; return; } // (3.94.1, #335)
       if (act === 'bars') { var bv = b.dataset.v.split(':'), bo = {}; bo[bv[0]] = /^\d$/.test(bv[1]) ? +bv[1] : bv[1]; barsP(bo); mvAfter(); var sb = $('sheet'), yb = sb ? sb.scrollTop : 0; settingsSheet(); sb = $('sheet'); if (sb) sb.scrollTop = yb; return; } // (3.97, #331)
       if (act === 'space') { var sv = String(b.dataset.v).split(':'), so = {}; if (sv[1]) so[sv[0]] = sv[1]; else so.way = sv[0]; PREF.space = Object.assign(PREF.space || {}, so); savePref(); if (S.canvas) S.canvas.viewOps.space(); var s02 = $('sheet'), y02 = s02 ? s02.scrollTop : 0; settingsSheet(); s02 = $('sheet'); if (s02) s02.scrollTop = y02; return; } // (3.102, #361)
+      if (act === 'present') { var pv6 = b.dataset.v.split(':'); prSet(pv6[0], pv6[1]); settingsSheet(); return; } // (3.106)
       if (act === 'cards') { var cd = b.dataset.v.split(':'); PREF.cards = PREF.cards || {}; PREF.cards[cd[0]] = cd[1]; savePref(); if (S.canvas && S.canvas.cards) S.canvas.cards(); settingsSheet(); return; } // (3.105)
       if (act === 'twin') { var tw = b.dataset.v.split(':'); PREF.twin = PREF.twin || {}; PREF.twin[tw[0]] = tw[1]; savePref(); if (S.canvas) S.canvas.relayout(); settingsSheet(); return; } // (3.101, #362)
       if (act === 'notex') { PREF.noteX = b.dataset.v; savePref(); xPlace(); renderTabs(); settingsSheet(); return; } // (3.93.2, #312)
@@ -8402,6 +8622,8 @@
   var A = 'var(--accent)', Y = '#f2c94c', INKC = 'var(--ink)', MUT = 'var(--muted)', SOFT = 'var(--accent-soft)', SURF = 'var(--surface)', RULE = 'var(--rule)';
   function art(inner) { return '<svg viewBox="0 0 240 140" class="wn-art" aria-hidden="true">' + inner + '</svg>'; }
   var SLIDES = [
+    { t: 'Present: your note as slides', d: 'Every artboard is a slide, in the order of Nest; a loose card stands large in the middle. Zoom menu \u203a Present starts at the one you are at. Tap to go on, at the left edge to go back; each tap brings the next card. Tap a card with a small arrow to go down into what is under it. Hold for a pointer; the pencil or the S Pen draws, until the next slide. Below the slide are notes only for you, the time and what comes next. All slides has New slide, with starting layouts, and Save as PDF. On a computer the slides get a window of their own for the projector. The button with two sliders has the other ways.',
+      a: art('<rect x="30" y="10" width="180" height="92" rx="6" fill="#12494a"/><path d="M48 36h92" stroke="#fff6e4" stroke-width="9" stroke-linecap="round"/><path d="M48 52h54" stroke="#fff6e4" stroke-width="4" stroke-linecap="round" opacity=".8"/><rect x="48" y="66" width="34" height="26" rx="3" fill="' + Y + '"/><rect x="90" y="66" width="34" height="26" rx="3" fill="' + Y + '"/><rect x="132" y="66" width="34" height="26" rx="3" fill="' + Y + '" opacity=".35"/><circle cx="178" cy="40" r="7" fill="' + A + '"/><circle cx="178" cy="40" r="13" fill="' + A + '" opacity=".3"/><path d="M40 116h100M40 128h66" stroke="' + INKC + '" stroke-width="4" stroke-linecap="round" opacity=".6"/><rect x="164" y="110" width="46" height="26" rx="4" fill="' + SURF + '" stroke="' + A + '" stroke-width="2"/><path d="M182 116l10 7-10 7z" fill="' + A + '"/>') },
     { t: 'One card, changed from any note', d: 'A live card of another note is now typed in right where you see it: tap it twice, as with every other card. Its own note changes too, and so does every note that shows it. A ribbon on top names the note it lives in. While you type, Only here gives this note words of its own. Tap In 3 notes at its foot to see every note it is in, go there, make this note its home, or make it an ordinary card. Undo takes a change back in all of them. If its note is deleted, the card keeps its words. In Settings \u203a Look you choose: typing in a sheet, being asked where a change goes, or only a small mark in place of the ribbon.',
       a: art('<rect x="78" y="10" width="84" height="56" rx="6" fill="' + Y + '" stroke="' + A + '" stroke-width="2.5"/><path d="M78 24h84" stroke="' + A + '" stroke-width="2"/><path d="M88 36h58M88 48h40" stroke="' + INKC + '" stroke-width="4" stroke-linecap="round"/><path d="M134 42v13" stroke="' + A + '" stroke-width="3" stroke-linecap="round"/><path d="M98 70L62 90M142 70l36 20" fill="none" stroke="' + A + '" stroke-width="3" stroke-linecap="round" stroke-dasharray="5 5"/>' + [18, 146].map(function (x) { return '<rect x="' + x + '" y="94" width="76" height="38" rx="6" fill="' + SURF + '" stroke="' + RULE + '" stroke-width="2"/><rect x="' + (x + 10) + '" y="101" width="40" height="24" rx="3" fill="' + Y + '"/><path d="M' + (x + 16) + ' 109h28M' + (x + 16) + ' 117h18" stroke="' + INKC + '" stroke-width="3" stroke-linecap="round"/>'; }).join('')) },
     { t: 'The space comes along, and gives back', d: 'The space is a clipboard now too. Open a note in any folder and it is there: pull cards in, or send words you picked. Then open another note, tap a card, and Put down: one, some or all of them, as often as you like. They come as a plain copy, with the way back to where they were, or as a live card that follows its note. Or pull one out to the place you want. In its own note the space is still where you arrange, connect and write. Tap its name to choose: only when pinned, a slim row in place of the window. Collect puts its words here too; All in one card is in the three dots.',

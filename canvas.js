@@ -1780,8 +1780,8 @@ var all = !ptAll[id]; if (all) { ptAll[id] = 1; ptH[id] = r0 && r0.h; } else del
         var on = l.id === selLink, e = l.e == null ? '>' : l.e, w = lkW(l), lc = lkC(l), mk = 'url(#qnArr-' + note.id + '-' + w + ')'; if (e) arrs[w] = 1;
         var st = (lc ? 'stroke:' + lc + ';stroke-opacity:1;' : '') + (w !== 2 ? 'stroke-width:' + w + ';' : '') + (l.s === 'dash' ? 'stroke-dasharray:' + (w * 3 + 2) + ' ' + (w * 2.4 + 2) + ';' : l.s === 'dot' ? 'stroke-dasharray:.1 ' + (w * 2 + 2) + ';' : '');
         if (on) h += '<path class="lsel" style="stroke-width:' + (w + 9) + '" d="' + d + '"/>';
-        h += '<path class="lline" d="' + d + '"' + (st ? ' style="' + st + '"' : '') + (e ? ' marker-end="' + mk + '"' : '') + (e === '<>' ? ' marker-start="' + mk + '"' : '') + '/>' +
-          '<path class="lhit" data-lid="' + l.id + '" d="' + d + '"/>';
+        h += '<path class="lline" fill="none" stroke="var(--ink)" stroke-opacity=".62" stroke-width="2" stroke-linecap="round" data-lk="' + l.id + '" d="' + d + '"' + (st ? ' style="' + st + '"' : '') + (e ? ' marker-end="' + mk + '"' : '') + (e === '<>' ? ' marker-start="' + mk + '"' : '') + '/>' +
+          '<path class="lhit" fill="none" data-lid="' + l.id + '" d="' + d + '"/>'; // (3.106) fill: a picture of the page (Export, the PDF, feedback) doesn't get it from the style sheet, and drew a black wedge
         if (on) bar = [(p1[0] + p2[0]) / 2, (p1[1] + p2[1]) / 2, l];
       });
       lkG.innerHTML = (Object.keys(arrs).length ? '<defs>' + Object.keys(arrs).map(function (w) { var z = +(5 + 2 * w + 5 / w).toFixed(1); return '<marker id="qnArr-' + note.id + '-' + w + '" viewBox="0 0 10 10" refX="8.5" refY="5" markerUnits="userSpaceOnUse" markerWidth="' + z + '" markerHeight="' + z + '" orient="auto-start-reverse"><path d="M0 0 L10 5 L0 10 z" fill="context-stroke"/></marker>'; }).join('') + '</defs>' : '') + h;
@@ -2919,7 +2919,7 @@ var all = !ptAll[id]; if (all) { ptAll[id] = 1; ptH[id] = r0 && r0.h; } else del
       if (LN && LN.M) return LN.M;
       var N = {}, tb = {}, loose = [], R = {}, by = {}, up = {}, kids = {}, ups = {}, rel = {};
       var keep = LN && LN.keep, now = LN && LN.E && LN.E.b.id;
-      eng.linAbs().forEach(function (a) { N[a.id] = { id: a.id, k: a.tb ? 'paper' : 'ab', c: a.p, tb: a.tb, st: a.st, r: a.r, nm: a.nm, named: a.n, lock: a.lk, hp: a.hp, hs: a.hs, gp: a.gp, pic: [] }; if (a.tb) tb[a.tb] = a.id; });
+      eng.linAbs().forEach(function (a) { N[a.id] = { id: a.id, k: a.tb ? 'paper' : 'ab', c: a.p, tb: a.tb, st: a.st, r: a.r, nm: a.nm, named: a.n, lock: a.lk, hp: a.hp, hs: a.hs, sp: a.sp, sn: a.sn, gp: a.gp, pic: [] }; if (a.tb) tb[a.tb] = a.id; });
       boxes.forEach(function (b) {
         if (tb[b.id]) { N[tb[b.id]].b = b; return; }
         var e = editors[b.id], L = layerOfBox(b); if (!e || L && L.vis === false) return;
@@ -4842,7 +4842,7 @@ var all = !ptAll[id]; if (all) { ptAll[id] = 1; ptH[id] = r0 && r0.h; } else del
     }
     function spLinks(mv, dx, dy, tmp) { // connectors; mv: what is being moved (by dx, dy), tmp: [id, x, y] one being pulled
       var h = '', arr = {}, R = function (id) { var r = SP.R[id], e = r && mv && mv[id]; return !r ? null : e ? { x: r.x + dx, y: r.y + dy, w: r.w, h: r.h } : r; };
-      function one(a, b, l) { var p1 = edgeTo(a, b.x + b.w / 2, b.y + b.h / 2, 6), p2 = edgeTo(b, a.x + a.w / 2, a.y + a.h / 2, 6), w = lkW(l), e = l.e == null ? '>' : l.e, c = lkC(l), m = 'url(#spArr-' + w + ')'; if (e) arr[w] = 1; h += '<path d="' + linkPath(p1, p2, l.k !== 'line') + '" style="stroke-width:' + w + (c ? ';stroke:' + c : '') + (l.s === 'dash' ? ';stroke-dasharray:' + (w * 3 + 2) + ' ' + (w * 2.4 + 2) : l.s === 'dot' ? ';stroke-dasharray:.1 ' + (w * 2 + 2) : '') + '"' + (e ? ' marker-end="' + m + '"' : '') + (e === '<>' ? ' marker-start="' + m + '"' : '') + '/>'; }
+      function one(a, b, l) { var p1 = edgeTo(a, b.x + b.w / 2, b.y + b.h / 2, 6), p2 = edgeTo(b, a.x + a.w / 2, a.y + a.h / 2, 6), w = lkW(l), e = l.e == null ? '>' : l.e, c = lkC(l), m = 'url(#spArr-' + w + ')'; if (e) arr[w] = 1; h += '<path fill="none" stroke="var(--ink)" d="' + linkPath(p1, p2, l.k !== 'line') + '" style="stroke-width:' + w + (c ? ';stroke:' + c : '') + (l.s === 'dash' ? ';stroke-dasharray:' + (w * 3 + 2) + ' ' + (w * 2.4 + 2) : l.s === 'dot' ? ';stroke-dasharray:.1 ' + (w * 2 + 2) : '') + '"' + (e ? ' marker-end="' + m + '"' : '') + (e === '<>' ? ' marker-start="' + m + '"' : '') + '/>'; }
       SP.lk.forEach(function (l) { var a = R(l.a), b = R(l.b); if (a && b) one(a, b, l); }); if (tmp) { var q = R(tmp[0]); one(q, tmp[3] ? R(tmp[3]) : { x: tmp[1], y: tmp[2], w: 0, h: 0 }, { e: '>' }); }
       SP.svg.innerHTML = '<defs>' + Object.keys(arr).map(function (w) { var z = +(5 + 2 * w + 5 / w).toFixed(1); return '<marker id="spArr-' + w + '" viewBox="0 0 10 10" refX="8.5" refY="5" markerUnits="userSpaceOnUse" markerWidth="' + z + '" markerHeight="' + z + '" orient="auto-start-reverse"><path d="M0 0 L10 5 L0 10 z" fill="context-stroke" stroke="none"/></marker>'; }).join('') + '</defs>' + h;
     }
@@ -6189,15 +6189,8 @@ var all = !ptAll[id]; if (all) { ptAll[id] = 1; ptH[id] = r0 && r0.h; } else del
       viewOnly = !!on; host.classList.toggle('view-only', viewOnly);
       if (!on && back) self.setTool(back);
     };
-    // (3.52, #145) Exporting one artboard: a PNG picture of the page cut to its edge, made from the page itself by
-    // html-to-image (screenshot.js, loaded the first time), at twice the size (at most 4096 px a side). Only the lines and
-    // text boxes that show inside it are copied for the picture, so a busy page is still quick.
-    self.exportArtboard = function (id) {
-      var a = eng.artboards().filter(function (x) { return x.id === id; })[0]; if (!a) return Promise.resolve(null);
-      flushAll();
-      var sc = Math.max(0.25, Math.min(2, 4096 / Math.max(a.w, a.h))), show = eng.abShowing(a), keepBox = {};
-      show.boxes.forEach(function (b) { keepBox[b] = 1; });
-      if (hooks.notice) hooks.notice('Making the picture of ' + (a.n || 'the artboard') + '…');
+    function pageShot(a, show, sc) { // a part of the page as a PNG
+      var keepBox = {}; show.boxes.forEach(function (b) { keepBox[b] = 1; });
       var load = window.htmlToImage ? Promise.resolve() : new Promise(function (ok, bad) { var sp = document.createElement('script'); sp.src = 'screenshot.js'; sp.onload = ok; sp.onerror = bad; document.head.appendChild(sp); });
       var bg = getComputedStyle(stage).getPropertyValue('--paper').trim() || '#ffffff';
       return load.then(function () {
@@ -6207,20 +6200,145 @@ var all = !ptAll[id]; if (all) { ptAll[id] = 1; ptH[id] = r0 && r0.h; } else del
           filter: function (n) {
             if (!n || n.nodeType !== 1) return true;
             var c = n.classList;
-            if (c && (c.contains('ink-ui') || c.contains('ink-live') || c.contains('ink-locks') || c.contains('ab-labels') || c.contains('sel') || c.contains('selbar') || c.contains('in-page'))) return false;
+            if (c && (c.contains('ink-ui') || c.contains('ink-live') || c.contains('ink-locks') || c.contains('ab-labels') || c.contains('sel') || c.contains('selbar') || c.contains('in-page') || c.contains('lhit') || c.contains('ld-mk') || c.contains('lc-mk'))) return false;
             var di = n.getAttribute('data-i'), pa = n.parentNode;
             if (di && pa && pa.getAttribute && pa.getAttribute('data-l')) return !!show.items[di];
             if (c && c.contains('box') && n.dataset && n.dataset.id) return !!keepBox[n.dataset.id];
             return true;
           }
         });
-      }).then(function (blob) {
+      });
+    }
+    // (3.52, #145) Exporting one artboard: a PNG picture of the page cut to its edge, made from the page itself by
+    // html-to-image (screenshot.js, loaded the first time), at twice the size (at most 4096 px a side). Only the lines and
+    // text boxes that show inside it are copied for the picture, so a busy page is still quick.
+    self.exportArtboard = function (id) {
+      var a = eng.artboards().filter(function (x) { return x.id === id; })[0]; if (!a) return Promise.resolve(null);
+      flushAll();
+      var sc = Math.max(0.25, Math.min(2, 4096 / Math.max(a.w, a.h))), show = eng.abShowing(a);
+      if (hooks.notice) hooks.notice('Making the picture of ' + (a.n || 'the artboard') + '…');
+      return pageShot(a, show, sc).then(function (blob) {
         if (!blob) throw new Error('no picture');
         var name = String(a.n || 'Artboard').replace(/[\\/:*?"<>|#%&]+/g, ' ').replace(/\s+/g, ' ').trim() || 'Artboard';
         if (hooks.saveExport) hooks.saveExport(blob, name + '.png');
         else { var url = URL.createObjectURL(blob), ln = document.createElement('a'); ln.href = url; ln.download = name + '.png'; document.body.appendChild(ln); ln.click(); ln.remove(); setTimeout(function () { URL.revokeObjectURL(url); }, 60000); }
         return blob;
       }).catch(function (e) { if (hooks.notice) hooks.notice('The picture could not be made: ' + (e && e.message || e)); return null; });
+    };
+    // ---------- Present (3.106): the note as slides, in the app itself ----------
+    // Read from Nest's tree: every card at the top of the note is a slide (an artboard fills the screen, a loose card stands large in
+    // the middle), and what hangs under a card of a slide, or an artboard lying on it, is a slide under that card. Nothing is changed
+    // on the page: the view goes from slide to slide, and what hasn't come yet is hidden by a style sheet of its own (prCss). app.js has
+    // the screen (section Present). The notes for a slide are `sn` on the artboard's entry (Founder OK 1 Jan).
+    // PR: { T: the tree, L: the slides [{ id, up, via: the card it hangs under }], st: the steps of each, was: how the page stood before }
+    var PR = null, prCss = null, prAnim = 0;
+    function prTree() { if (PR && PR.T) return PR; if (!PR) PR = { st: {} }; var h = LN; LN = null; try { PR.T = lnModel(); } finally { LN = h; } PR.L = prList(PR.T); PR.st = {}; return PR; }
+    function prUnder(T, S) { // what is a slide under S: [{ id, via }]
+      var out = [], seen = {};
+      function on(id) { for (var x = id, n = 0; x && n++ < 60; x = T.N[x] && T.N[x].c) if (x === S) return true; return false; }
+      (function go(id) {
+        if (seen[id]) return; seen[id] = 1;
+        (T.kids[id] || []).forEach(function (k) {
+          var n = T.N[k.id]; if (!n || n.sp) return;
+          if (!on(k.id)) out.push({ id: k.id, via: id }); else if (n.k === 'ab') out.push({ id: k.id, via: k.id }); else go(k.id);
+        });
+      })(S);
+      return out;
+    }
+    function prList(T) {
+      var out = [], seen = {}, sp = {}; Object.keys(T.N).forEach(function (k) { if (T.N[k].sp) sp[k] = 1; }); // a space is a place to work, not a slide
+      function add(id, up, via) { if (seen[id] || sp[id]) return; seen[id] = 1; out.push({ id: id, up: up, via: via }); prUnder(T, id).forEach(function (u) { add(u.id, id, u.via); }); }
+      var top = T.kids[LN_TOP].filter(function (k) { return !sp[k.id]; }), only = top.length === 1 && top[0].id === LN_DRAW;
+      top.forEach(function (k) { if (k.id !== LN_DRAW || only) add(k.id, null, null); }); return out;
+    }
+    function prRect(id) { // on the page; plain text gets some air round it
+      var n = prTree().T.N[id], r = n.r, g = n.k === 'text' ? 26 : n.k === 'draw' ? 20 : 0, t = n.b && n.b.r ? +n.b.r : 0;
+      if (t) { var c = Math.abs(Math.cos(t)), q = Math.abs(Math.sin(t)), w = r.w * c + r.h * q, h = r.w * q + r.h * c; r = { x: r.x + (r.w - w) / 2, y: r.y + (r.h - h) / 2, w: w, h: h }; }
+      return { x: r.x - g, y: r.y - g, w: Math.max(20, r.w + 2 * g), h: Math.max(20, r.h + 2 * g) };
+    }
+    function prCam(id, F) { var r = prRect(id), k = prTree().T.N[id].k === 'ab' ? 1 : 0.86; return { z: clampZ(Math.min(F.w * k / r.w, F.h * k / r.h, prTree().T.N[id].k === 'ab' ? 99 : 6)), x: r.x + M + r.w / 2, y: r.y + M + r.h / 2 }; }
+    function prAt(c, F) { view.r = 0; view.z = c.z; view.x = F.x + F.w / 2 - c.x * c.z; view.y = F.y + F.h / 2 - c.y * c.z; applyView(); }
+    function prSteps(id) { // what comes one after the other: lists of CSS selectors; and the connectors that lead off the slide
+      var P = prTree(); if (P.st[id]) return P.st[id];
+      var T = P.T, ids = lnOrder((T.by[id] || []).filter(function (x) { return T.N[x]; }), T.R), G = [], at = {}, off = [], me = T.N[id], esc = window.CSS && CSS.escape ? CSS.escape : function (x) { return x; };
+      function box(b) { return '.box[data-id="' + esc(b) + '"]'; }
+      function lines(b) { // each line of a list in plain text is a step
+        var e = editors[b.id] && editors[b.id].el; if (!e) return;
+        [].forEach.call(e.querySelectorAll('.ProseMirror li'), function (li) { var p = '', x = li; while (x && x !== e) { p = ' > :nth-child(' + ([].indexOf.call(x.parentNode.children, x) + 1) + ')' + p; x = x.parentNode; } G.push([box(b.id) + p]); });
+      }
+      if (me.k === 'text' || me.k === 'paper' && me.b && !ids.length) lines(me.b);
+      var first = ids.length && (T.N[ids[0]].k === 'text' || me.b && String(me.b.md || '').trim()) ? 0 : -1; // a heading is there from the start; without one, the first card is
+      var sub = ids[1] && T.N[ids[0]].k === 'text' && T.N[ids[1]].k === 'text' && (function (a, b) { var e = editors[ids[1]]; return b.y - a.y - a.h < Math.max(40, a.h * 1.2) && e && !e.el.querySelector('.ProseMirror li'); })(T.N[ids[0]].r, T.N[ids[1]].r); // plain words right under the heading come with it
+      ids.forEach(function (x, i) {
+        var n = T.N[x], g = i === 0 && (n.k === 'text' || first < 0) || i === 1 && sub ? null : [], w = { boxes: [], items: n.pic.slice(), abs: [] }; (function all(y) { var q = T.N[y]; if (!q) return; if (q.b) w.boxes.push(q.b.id); if (q.k === 'ab' || q.k === 'paper') w.abs.push(y); (T.by[y] || []).forEach(all); })(x); // it and everything on it (lnWith has what is linked to it too)
+        if (g) { w.boxes.forEach(function (b) { g.push(box(b)); }); w.items.forEach(function (it) { g.push('.ink-layer [data-i="' + esc(it.id) + '"]'); }); w.abs.forEach(function (a) { g.push('.ab-bgs [data-a="' + esc(a) + '"]'); }); if (g.length) G.push(g); }
+        w.boxes.concat(w.abs).forEach(function (b) { at[b] = g ? G.length : 0; }); if (n.k === 'text') lines(n.b);
+      });
+      links.forEach(function (l) { var a = at[l.a], b = at[l.b], s = '.qn-links [data-lk="' + esc(l.id) + '"]'; if (a == null || b == null) { off.push(s); return; } var m = Math.max(a, b); if (m) G[m - 1].push(s); });
+      return (P.st[id] = { G: G, off: off });
+    }
+    function prHide(id, k, alone) { var q = prSteps(id), L = alone ? q.off.slice() : []; q.G.slice(k).forEach(function (g) { L = L.concat(g); }); return L; }
+    self.present = {
+      on: function () { PR = null; var was = { v: Object.assign({}, view), lin: LN ? LN.path.slice() : null, idle: !!(LN && LN.idle), pic: eng.pictureOn() }, at = self.present.start(); was.at = at; PR.was = was; self.viewOnly(true); cancelAnimationFrame(anim); eng.picture(false); if (!prCss) { prCss = document.createElement('style'); prCss.id = 'prCss'; document.head.appendChild(prCss); } return at; },
+      off: function (id, tool) { // back to how the page stood; in Nest the slide shown last is the card in hand
+        if (!PR || !PR.was) return; cancelAnimationFrame(prAnim); var w = PR.was, moved = id && id !== w.at; PR = null; if (prCss) prCss.textContent = ''; eng.picture(w.pic); self.viewOnly(false, tool);
+        Object.keys(w.v).forEach(function (k) { view[k] = w.v[k]; }); delete view.lg; applyView(); if (w.lin) { lnOpen(w.lin); if (LN) { if (moved && lnModel().N[id]) LN.path = lnPathTo(id); if (!w.idle || moved) LN.idle = false; lnRender(true); } }
+      },
+      fresh: function () { if (PR) { PR.T = null; } },
+      list: function () { if (PR && !PR.was) PR = null; var P = prTree(); return P.L.map(function (q) { var n = P.T.N[q.id]; return { id: q.id, up: q.up, via: q.via, ab: n.k === 'ab', sn: n.k === 'ab' && n.sn || '', nm: lnTitle(n) }; }); },
+      start: function () { // the card in hand, the artboard picked, else what is in the middle of the screen, else the first
+        if (PR && !PR.was) PR = null; var P = prTree(), T = P.T, has = {}, c; P.L.forEach(function (q) { has[q.id] = 1; }); function up(id) { for (var n = 0; id && n++ < 60; id = T.N[id] && T.N[id].c) if (has[id]) return id; return null; }
+        var ap = eng.abPicked(), id = LN ? !LN.idle && up(lnCur()) : up(ap ? ap.id : selected && selected.kind === 'box' ? T.tb[selected.id] || selected.id : null); if (id) return id; if (LN) return P.L.length ? P.L[0].id : null;
+        c = toWorld(host.clientWidth / 2, host.clientHeight / 2); P.L.forEach(function (q) { var r = T.N[q.id].r; if (!q.up && c[0] - M >= r.x && c[0] - M <= r.x + r.w && c[1] - M >= r.y && c[1] - M <= r.y + r.h) id = q.id; }); return id || (P.L.length ? P.L[0].id : null);
+      },
+      go: function (id, F, slow, done) { // F: where on the screen the slide goes; slow: over the page
+        cancelAnimationFrame(prAnim); var b = prCam(id, F); if (!slow) { prAt(b, F); if (done) done(); return; }
+        var w = toWorld(F.x + F.w / 2, F.y + F.h / 2), a = { x: w[0], y: w[1], z: view.z }, t0 = 0, D = 950, far = Math.hypot((b.x - a.x) * Math.min(a.z, b.z) / F.w, (b.y - a.y) * Math.min(a.z, b.z) / F.h), dip = Math.min(1.6, Math.log(1 + Math.max(0, far))); // farther apart: seen from further off
+        (function step(now) { now = now || performance.now(); if (!t0) t0 = now; var k = Math.min(1, (now - t0) / D), e = k < 0.5 ? 2 * k * k : 1 - Math.pow(2 - 2 * k, 2) / 2, z = a.z * Math.pow(b.z / a.z, e) * Math.exp(-dip * Math.sin(Math.PI * k));
+          prAt(k < 1 ? { x: a.x + (b.x - a.x) * e, y: a.y + (b.y - a.y) * e, z: z } : b, F); if (k < 1) prAnim = requestAnimationFrame(step); else if (done) done(); })();
+      },
+      rect: function (id) { var r = prRect(id), a = toScreen(r.x + M, r.y + M); return { x: a[0], y: a[1], w: r.w * view.z, h: r.h * view.z, r: r }; },
+      point: function (x, y) { var w = toWorld(x, y); return [w[0] - M, w[1] - M]; },
+      steps: function (id) { return prSteps(id).G.length; },
+      show: function (id, k, alone) { var L = prHide(id, k, alone), t = '.stage :is(.box, .ink-layer [data-i], .ab-bgs [data-a], .qn-links path, .box li) { transition: opacity .32s; }' + (L.length ? '\n' + L.join(',\n') + ' { opacity: 0 !important; }' : ''); if (prCss && prCss.textContent !== t) prCss.textContent = t; return t; },
+      under: function (id, k) { // the cards on this slide that have slides under them, where they are on the screen; those not shown yet are left out
+        var P = prTree(), by = {}, out = [], hid = prHide(id, k, false).join('\n'); P.L.forEach(function (q) { if (q.up === id) { if (!by[q.via]) out.push(by[q.via] = { via: q.via, ids: [] }); by[q.via].ids.push(q.id); } });
+        out.forEach(function (o) { var n = P.T.N[o.via]; if (o.via === id) return; o.hid = hid.indexOf('"' + (n.b ? n.b.id : n.it ? n.it.id : n.id) + '"') >= 0 || n.k === 'ab' && hid.indexOf('"' + n.id + '"') >= 0; var a = toScreen(n.r.x + M, n.r.y + M); o.r = { x: a[0], y: a[1], w: n.r.w * view.z, h: n.r.h * view.z }; }); return out;
+      },
+      note: function (id, t) { eng.linSet(id, { sn: String(t || '').trim() ? String(t).slice(0, 8000) : null }); if (PR && PR.T && PR.T.N[id]) PR.T.N[id].sn = String(t || ''); changed('ink'); record(); },
+      clone: function (id) { // a small living copy of the slide, for All slides, Next and the second window
+        var r = prRect(id), show = eng.abShowing(r), kb = {}, out = document.createElement('div'), st = stage.cloneNode(false), lids = {}; show.boxes.forEach(function (b) { kb[b] = 1; }); links.forEach(function (l) { if (!prSteps(id).off.some(function (s) { return s.indexOf('"' + l.id + '"') > 0; })) lids[l.id] = 1; });
+        out.className = 'pr-cl'; st.removeAttribute('id'); st.style.cssText = 'position:absolute;left:0;top:0;transform-origin:0 0;transform:translate(' + -(r.x + M) + 'px,' + -(r.y + M) + 'px);width:' + stage.offsetWidth + 'px;height:' + stage.offsetHeight + 'px;pointer-events:none'; out.style.cssText = 'position:absolute;left:0;top:0;overflow:hidden;transform-origin:0 0;width:' + r.w + 'px;height:' + r.h + 'px'; out.appendChild(st); out._w = r.w; out._h = r.h;
+        function svgOf(e) { var c = e.cloneNode(false); [].forEach.call(e.childNodes, function (x) { if (x.nodeType !== 1) return; if (x.hasAttribute('data-i')) { if (show.items[x.getAttribute('data-i')]) c.appendChild(x.cloneNode(true)); } else if (x.hasAttribute('data-l')) c.appendChild(svgOf(x)); else c.appendChild(x.cloneNode(true)); }); return c; }
+        [].forEach.call(stage.children, function (e) {
+          var c = e.classList; if (c.contains('box')) { if (kb[e.dataset.id]) { var q = e.cloneNode(true); [].forEach.call(q.querySelectorAll('[contenteditable]'), function (x) { x.removeAttribute('contenteditable'); }); st.appendChild(q); } } else if (c.contains('ink-layer')) st.appendChild(svgOf(e));
+          else if (c.contains('ab-bgs')) st.appendChild(e.cloneNode(true)); else if (c.contains('qn-links')) { var k = e.cloneNode(true); [].forEach.call(k.querySelectorAll('[data-lk],[data-lid]'), function (x) { if (!lids[x.getAttribute('data-lk')]) x.remove(); }); st.appendChild(k); }
+        }); return out;
+      },
+      shot: function (id) { // (the picture takes an SVG over whole, without the style sheets: what leads off the slide is taken out of it for that long)
+        flushAll(); var t = prCss ? prCss.textContent : '', r = prRect(id), off = prSteps(id).off.map(function (x) { return stage.querySelector(x); }).filter(Boolean); if (prCss) prCss.textContent = '';
+        function back() { off.forEach(function (e) { e.removeAttribute('display'); }); if (prCss && PR) prCss.textContent = t; } off.forEach(function (e) { e.setAttribute('display', 'none'); });
+        return pageShot(r, eng.abShowing(r), Math.min(4, 2000 / Math.max(r.w, r.h))).then(function (b) { back(); return { blob: b, w: r.w, h: r.h }; }, function (e) { back(); throw e; });
+      },
+      // A new slide: an ordinary artboard with ordinary texts and cards, right after this one (beside it where the slides stand side by
+      // side, else below); what comes after it makes room. 640 by 360: 16:9, and letters of the usual size are big enough on it.
+      make: function (after, lay) {
+        if (LN) lnEditEnd(true); flushAll(); var id = null, edit = null, W = 640, H = 360, G = 60; lay = lay || { c: [] };
+        spIn(function () {
+          var T = lnModel(), L = prList(T), me = L.filter(function (q) { return q.id === after; })[0]; while (me && me.up) me = L.filter(function (q) { return q.id === me.up; })[0];
+          var top = L.filter(function (q) { return !q.up; }).map(function (q) { return q.id; }), i = me ? top.indexOf(me.id) : top.length - 1, p = i >= 0 ? T.N[top[i]].r : null, side = false, x = 40, y = 40;
+          function row(a, b) { return b.y < a.y + Math.min(a.h, b.h) * 0.5 && a.y < b.y + Math.min(a.h, b.h) * 0.5; }
+          if (p) { var nx = top[i + 1] && T.N[top[i + 1]].r, pv = top[i - 1] && T.N[top[i - 1]].r; side = nx ? row(p, nx) && nx.x > p.x : !!pv && row(pv, p); x = side ? p.x + p.w + G : p.x; y = side ? p.y : p.y + p.h + G; if (!side) top.slice(0, i).forEach(function (k) { var q = T.N[k].r; if (row(p, q)) y = Math.max(y, q.y + q.h + G); }); }
+          id = eng.linNew({ x: Math.round(x), y: Math.round(y), w: side ? W + G : W, h: side ? H : H + G }, null, lay.n || 'Slide'); LN.M = null; if (lay.bg) eng.linSet(id, { bg: lay.bg }); LN.M = null;
+          var r = lnModel().N[id].r; lnRoom(id, side ? { x: r.x, y: r.y, w: 0, h: r.h } : { x: r.x, y: r.y, w: r.w, h: 0 }); LN.M = null; eng.linSet(id, { w: W, h: H }); LN.M = null; r = lnModel().N[id].r; if (side && p && p.h < H) { lnRoom(id, { x: r.x, y: r.y, w: r.w, h: p.h }); LN.M = null; }
+          var ht = lnHit(r.x, r.y, r.w, r.h, lnTaken(null, id), 8), n = 0; while (ht && n++ < 200) { lnMove(id, r.x, ht.y + ht.h + G); LN.M = null; r = lnModel().N[id].r; ht = lnHit(r.x, r.y, r.w, r.h, lnTaken(null, id), 8); } // something locked in the way
+          (lay.c || []).forEach(function (c, j) { var b = lnBorn(c.k || 'text', r.x + c.x, r.y + c.y, id, Object.assign({ md: c.md, w: c.w }, c.sc ? { sc: c.sc } : {})); LN.M = null; if (c.h && c.k) lnSize(b, c.w, c.h); if (!j) edit = b; });
+        });
+        PR = PR && PR.was ? PR : null; if (PR) PR.T = null; layout(); eng.linDone(); return { id: id, edit: edit };
+      },
+      visit: function (q) { // after making one: there, its first text ready to type in
+        if (LN) { lnDone(q.edit || q.id); if (q.edit) lnEdit(q.edit); return; } var r = eng.abRect(q.id); if (r) fitRect({ x: r.x - 12, y: r.y - 12, w: r.w + 24, h: r.h + 24 }, false); var e = q.edit && editors[q.edit]; if (e) { if (hooks.autoTool) hooks.autoTool('type'); else self.setTool('type'); try { e.ed.view.dom.focus({ preventScroll: true }); e.ed.commands.selectAll(); } catch (x) {} }
+      }
     };
     self.goArtboard = function (id) { var a = eng.artboards().filter(function (x) { return x.id === id; })[0]; if (a) { fitRect(a, true); eng.abSelect(id); } };
     self.resuming = function () { return !!away || !!(eng.awayPending && eng.awayPending()); };
