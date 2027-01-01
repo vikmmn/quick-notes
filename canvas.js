@@ -363,14 +363,95 @@ window.QNTab = (function () {
 
 (function () {
   'use strict';
+  // ---------- (3.103, #361) A part of a card, shown live ----------
+  // A linked duplicate (ld) with `pt` shows only some lines of the words; the box keeps all of them in the note file, like every linked
+  // duplicate (an older version shows the whole card). pt: [[which line, its mark]], a line found again by its words, else by its number
+  // (as taTo does); [[n, '']]: no line is left, new ones go in before line n. A line is a line of Markdown that isn't empty; a table or a
+  // code block counts as one. take: the words shown; put: the words of the editor back into the whole; follow: the same lines after
+  // the whole changed somewhere else.
+  window.QNPart = (function () {
+    var LI = /^\s*(?:[-*+]|\d+[.)])\s/, END = /(\\| {2,})$/, memo = typeof WeakMap === 'function' ? new WeakMap() : null;
+    function mark(s) { var h = 5381, t = s.replace(/^\s*(?:#{1,6}|>|[-*+] \[[ xX]\]|[-*+]|\d+[.)])\s+/, '').replace(/[*_`~=\\]|<[^>]*>/g, '').replace(/\s+/g, ' ').trim(); for (var i = 0; i < t.length; i++) h = (h * 33 ^ t.charCodeAt(i)) >>> 0; return 'm' + (h % 1679616).toString(36); }
+    function lines(md) { // [{ s, g: empty lines before it }]
+      var out = [], g = 0, L = String(md || '').split('\n'), i, f, tb = false;
+      for (i = 0; i < L.length; i++) {
+        var s = L[i]; if (!s.trim()) { g++; tb = false; continue; }
+        if ((f = /^\s*(```+|~~~+)/.exec(s))) { var j = i + 1; while (j < L.length && L[j].trim().indexOf(f[1]) !== 0) j++; out.push({ s: L.slice(i, Math.min(j, L.length - 1) + 1).join('\n'), g: g }); g = 0; i = j; tb = false; continue; }
+        if (/^\s*\|/.test(s)) { if (tb) { out[out.length - 1].s += '\n' + s; continue; } tb = true; } else tb = false;
+        out.push({ s: s, g: g }); g = 0;
+      }
+      return out;
+    }
+    function join(R) { return R.map(function (q, i) { return (i ? new Array(q.g + 2).join('\n') : '') + q.s; }).join(''); }
+    function where(T, pt) { // the numbers of the lines shown, in order
+      var mk = T.map(function (q) { return mark(q.s); }), used = {}, rest = [];
+      (pt || []).forEach(function (q) { if (!q[1]) return; var at = -1; mk.forEach(function (m, i) { if (m === q[1] && !used[i] && (at < 0 || Math.abs(i - q[0]) < Math.abs(at - q[0]))) at = i; }); if (at < 0) rest.push(q[0]); else used[at] = 1; });
+      rest.forEach(function (n) { if (n < T.length) used[n] = 1; });
+      return Object.keys(used).map(Number).sort(function (a, b) { return a - b; });
+    }
+    function pts(T, V, at) { return V.length ? V.map(function (i) { return [i, mark(T[i].s)]; }) : [[Math.max(0, Math.min(at || 0, T.length)), '']]; }
+    function runs(T, V) { // for each line shown: does it go on from the one before, and how far its run is set in
+      var o = V.map(function (i, k) { return { on: k > 0 && V[k - 1] === i - 1, ind: 0 }; }), k = 0;
+      while (k < V.length) { var e = k, m = 1e9; do { m = Math.min(m, /^ */.exec(T[V[e]].s)[0].length); e++; } while (e < V.length && o[e].on); for (; k < e; k++) o[k].ind = m; }
+      o.forEach(function (q, j) { q.end = j === o.length - 1 || !o[j + 1].on; }); return o;
+    }
+    function cut(s, n) { return n ? s.split('\n').map(function (l) { return l.slice(Math.min(n, /^ */.exec(l)[0].length)); }).join('\n') : s; }
+    function add(s, n) { var p = new Array(n + 1).join(' '); return n ? s.split('\n').map(function (l) { return l ? p + l : l; }).join('\n') : s; }
+    function shown(T, V) { var R = runs(T, V); return V.map(function (i, k) { var s = cut(T[i].s, R[k].ind); return { s: R[k].end ? s.replace(END, '') : s, g: R[k].on ? T[i].g : k && LI.test(T[i].s) && LI.test(T[V[k - 1]].s) ? 0 : 1 }; }); }
+    function take(md, pt) { var T = lines(md); return join(shown(T, where(T, pt))); }
+    // Which new line is which old one: the same ones first (the longest row of them), then, between two of those, one after the other.
+    function pair(a, b) {
+      var n = a.length, m = b.length, P = new Array(m), i, j, p = 0, q = 0; for (j = 0; j < m; j++) P[j] = -1;
+      while (p < n && p < m && a[p] === b[p]) { P[p] = p; p++; } while (q < n - p && q < m - p && a[n - 1 - q] === b[m - 1 - q]) { P[m - 1 - q] = n - 1 - q; q++; }
+      var A = n - q, B = m - q; if ((A - p) * (B - p) <= 4e6 && A > p && B > p) {
+        var w = B - p + 1, D = new Int32Array((A - p + 1) * w); for (i = A - p - 1; i >= 0; i--) for (j = B - p - 1; j >= 0; j--) D[i * w + j] = a[p + i] === b[p + j] ? D[(i + 1) * w + j + 1] + 1 : Math.max(D[(i + 1) * w + j], D[i * w + j + 1]);
+        for (i = j = 0; i < A - p && j < B - p;) { if (a[p + i] === b[p + j]) { P[p + j] = p + i; i++; j++; } else if (D[(i + 1) * w + j] >= D[i * w + j + 1]) i++; else j++; }
+      }
+      var la = -1; for (j = 0; j < m;) { if (P[j] >= 0) { la = P[j]; j++; continue; } var e = j; while (e < m && P[e] < 0) e++; var hi = e < m ? P[e] : n; for (i = la + 1; j < e && i < hi; j++, i++) P[j] = i; j = e; }
+      return P; // for each new line its old one, or -1
+    }
+    function S(L) { return L.map(function (q) { return q.s; }); }
+    function put(md, pt, now, was) { // was: what the editor wrote for these lines before anything was typed
+      var T = lines(md), V = where(T, pt), R = runs(T, V), old = lines(was == null ? '' : was), neu = lines(now), out = [], vis = [], at = V.length ? V[0] : Math.min(T.length, pt && pt[0] ? pt[0][0] : 0), k = {}, home = {}, pre = [], j, last;
+      if (old.length !== V.length) old = shown(T, V); var P = pair(S(old), S(neu));
+      P.forEach(function (i, n) { if (i >= 0) { last = i; home[i] = { j: n, more: [] }; } else if (last == null) pre.push(n); else home[last].more.push(n); });
+      V.forEach(function (i, n) { k[i] = n; });
+      function line(n, ind, g) { vis.push(out.length); out.push({ s: add(neu[n].s, ind), g: g, v: n }); }
+      function lead(ind, g) { pre.forEach(function (n, x) { line(n, ind, x ? neu[n].g : g); }); var any = pre.length; pre = []; return any; }
+      T.forEach(function (q, i) {
+        if (!V.length && i === at) lead(0, q.g); var n = k[i]; if (n == null) { var b = out[out.length - 1]; out.push({ s: q.s, g: b && b.x && !q.g && !(LI.test(b.s) && LI.test(q.s)) ? 1 : q.g }); return; }
+        var h = home[n], r = R[n]; if (!h) return; var led = lead(r.ind, q.g), s = neu[h.j].s, prev = out[out.length - 1], g = led || n && r.on && prev && prev.v === h.j - 1 ? neu[h.j].g : q.g;
+        if (s === old[n].s) s = q.s; else { s = add(s, r.ind); var t = r.end && END.exec(q.s); if (t && !END.test(s) && !h.more.length) s += t[0]; }
+        vis.push(out.length); out.push({ s: s, g: g, v: h.j }); h.more.forEach(function (m) { line(m, r.ind, neu[m].g); out[out.length - 1].x = 1; });
+      });
+      lead(0, out.length ? 1 : 0); // (past the last line)
+      out.forEach(function (q, i) { var n = out[i + 1]; if ((!n || n.g) && !/^\s*(```|~~~)/.test(q.s)) q.s = q.s.replace(/\\$/, ''); if (!i) q.g = 0; });
+      return { md: join(out), pt: pts(out, vis, at) };
+    }
+    function follow(md, pt, now) { // null: none of these lines is there any more
+      var A = lines(md), B = lines(now), V = where(A, pt), P = pair(S(A), S(B)), on = {}, vis = [], last = -1; V.forEach(function (i) { on[i] = 1; });
+      if (!V.length) { var n0 = pt && pt[0] ? pt[0][0] : 0, j0 = P.findIndex(function (i) { return i >= n0; }); return [[j0 < 0 ? B.length : j0, '']]; }
+      P.forEach(function (i, j) { if (i >= 0) { if (on[i]) vis.push(j); last = i; } else if (on[last]) { for (var e = j; e < P.length && P[e] < 0;) e++; if (e < P.length && P[e] === last + 1 && on[last + 1]) vis.push(j); } });
+      return vis.length ? pts(B, vis) : null;
+    }
+    return {
+      lines: lines, take: take, put: put, follow: follow, mark: mark,
+      make: function (md, V) { return pts(lines(md), V); }, which: function (md, pt) { return where(lines(md), pt); },
+      ok: function (v) { if (!Array.isArray(v)) return null; v = v.filter(function (q) { return Array.isArray(q) && q[0] >= 0; }).map(function (q) { return [q[0] | 0, String(q[1] || '')]; }); return v.length ? v : null; },
+      of: function (b) { // the words a box shows
+        if (!b || !b.pt) return b && b.md || ''; var m = memo && memo.get(b); if (m && m.md === b.md && m.pt === b.pt) return m.t; var t = take(b.md, b.pt); if (memo) memo.set(b, { md: b.md, pt: b.pt, t: t }); return t;
+      }
+    };
+  })();
+
   var M = 16;                 // margin around the content
   var LIB = function () { return window.QNLib; };
 
   // Blank lines between paragraphs. Markdown treats several blank lines as one, so an empty paragraph is
   // saved as a line holding only &nbsp; (Obsidian and other apps show it as an empty line too).
   var NBSP = '\u00a0', SPACER = '&nbsp;';
-  function getMd(ed) {
-    var doc = ed.state.doc, schema = ed.schema, kids = [], any = false;
+  function getMd(ed, part) { // part (3.103): a piece of the text (a doc of the same kind)
+    var doc = part || ed.state.doc, schema = ed.schema, kids = [], any = !!part;
     doc.forEach(function (node) {
       if (node.type.name === 'paragraph' && node.childCount === 0) { any = true; kids.push(schema.nodes.paragraph.create(node.attrs, schema.text(NBSP))); }
       else kids.push(node);
@@ -664,7 +745,7 @@ window.QNTab = (function () {
     // A version for undo: the text boxes as text, the drawing as its layers and the (unchanging) items in them.
     // Items are shared between versions, never copied: ink.js swaps in a copy before changing one.
     function copyLayers(ls) { return ls.map(function (l) { var c = {}; for (var k in l) c[k] = l[k]; c.items = l.items.slice(); return c; }); }
-    function snapshot() { return { boxes: JSON.stringify(boxes.map(function (b) { var o = { id: b.id, x: b.x, y: b.y, w: b.w, md: b.md }; if (b.l) o.l = b.l; if (b.r) o.r = b.r; if (b.lk) o.lk = 1; if (b.hp) o.hp = 1; if (b.ld) o.ld = b.ld; if (b.gp) o.gp = b.gp; if (b.g) o.g = b.g; if (b.co) o.co = b.co; if (b.z != null) o.z = b.z; if (b.ls) o.ls = b.ls; if (b.ps != null) o.ps = b.ps; if (b.tk != null) o.tk = b.tk; if (b.ta) o.ta = b.ta; if (b.tb) o.tb = b.tb; if (b.hr) o.hr = b.hr; if (b.st) { o.st = b.st; o.sc = b.sc; o.h = b.h; } if (b.ab) o.ab = b.ab; if (b.au) { o.au = b.au; if (b.au2) o.au2 = b.au2; } return o; })), ink: copyLayers(ink), links: JSON.stringify(links) }; }
+    function snapshot() { return { boxes: JSON.stringify(boxes.map(function (b) { var o = { id: b.id, x: b.x, y: b.y, w: b.w, md: b.md }; if (b.l) o.l = b.l; if (b.r) o.r = b.r; if (b.lk) o.lk = 1; if (b.hp) o.hp = 1; if (b.ld) o.ld = b.ld; if (b.lo) o.lo = b.lo; if (b.pt) o.pt = b.pt; if (b.gp) o.gp = b.gp; if (b.g) o.g = b.g; if (b.co) o.co = b.co; if (b.z != null) o.z = b.z; if (b.ls) o.ls = b.ls; if (b.ps != null) o.ps = b.ps; if (b.tk != null) o.tk = b.tk; if (b.ta) o.ta = b.ta; if (b.tb) o.tb = b.tb; if (b.hr) o.hr = b.hr; if (b.st) { o.st = b.st; o.sc = b.sc; o.h = b.h; } if (b.ab) o.ab = b.ab; if (b.au) { o.au = b.au; if (b.au2) o.au2 = b.au2; } return o; })), ink: copyLayers(ink), links: JSON.stringify(links) }; }
     function sameAs(a, b) {
       if (!b || a.boxes !== b.boxes || a.links !== b.links || a.ink.length !== b.ink.length) return false;
       for (var i = 0; i < a.ink.length; i++) {
@@ -809,6 +890,10 @@ window.QNTab = (function () {
       x.addEventListener('pointerdown', function (ev) { ev.stopPropagation(); });
       x.addEventListener('click', function (ev) { ev.stopPropagation(); ev.preventDefault(); if (hooks.voicePlay) hooks.voicePlay(auList(b), x); });
     }
+    // (3.103) the words a box shows: all of them, or only its part (ptAll: looked at whole for now, not saved)
+    var ptAll = {}, ptH = {};
+    function ptOn(b) { return !!(b && b.pt && !ptAll[b.id]); }
+    function bw(b) { return ptOn(b) ? window.QNPart.of(b) : b && b.md || ''; }
     function mountBox(b, later) {
       var e = el('div', 'box', stage);
       if (b.st === 'sheet' || b.st === 'kraft') backPaper(e);
@@ -819,12 +904,12 @@ window.QNTab = (function () {
       el('div', 'resize', e).title = 'Drag to change the width';
       auBtn(e, b); // (3.53) a card made from speech: plays its part of the recording
       var isFirst = boxes[0] === b;
-      var pr = protect(b.md); e.addEventListener('pointerdown', function () { if (entry.ldOld) ldPut(b); }, true);
+      var pr = protect(bw(b)); e.addEventListener('pointerdown', function () { if (entry.ldOld) ldPut(b); }, true);
       var entry = editors[b.id] = { el: e, keep: pr.keep, pending: true };
       // (#266) Making an editor takes a while, and a busy board has dozens: `later` puts the plain words there for now.
       // makeWaiting() makes them a few at a time; anything that asks for .ed (or a press on the box) gets it at once.
       function make() {
-      if (entry.ldOld) { pr = protect(b.md); entry.keep = pr.keep; entry.ldOld = false; } // (3.101) its words came from a linked duplicate meanwhile
+      if (entry.ldOld) { pr = protect(bw(b)); entry.keep = pr.keep; entry.ldOld = false; } entry.part = ptOn(b); // (3.101) its words came from a linked duplicate meanwhile
       entry.pending = false; mount.textContent = '';
       var ed = LIB().makeEditor(mount, toEditor(pr.text), {
         placeholder: isFirst ? 'Note' : 'Text',
@@ -854,7 +939,7 @@ window.QNTab = (function () {
             // A text box that was added and left empty goes away again.
             // (3.83.2, A5) Not while a card's number box has the focus (its Size, say): once that is left, look again.
             (function gone() {
-              if (isFirst || b.st || boxes.indexOf(b) < 0 || b.md.trim() || e.contains(document.activeElement)) return; // (paper stays, written on or not)
+              if (isFirst || b.st || boxes.indexOf(b) < 0 || bw(b).trim() || e.contains(document.activeElement)) return; // (paper stays, written on or not)
               var ui = document.activeElement && document.activeElement.closest && document.activeElement.closest('#pop, #tools, .shv');
               if (ui) { ui.addEventListener('focusout', function () { setTimeout(gone, 200); }, { once: true }); return; }
               removeBox(b.id);
@@ -868,14 +953,14 @@ window.QNTab = (function () {
       Object.defineProperty(entry, 'ed', { value: ed, configurable: true, enumerable: true });
       // (3.30) What the editor makes of the text as it loads (its own way of writing the same Markdown). Saving that
       // back unchanged made opening a note count as an edit, which could collide with an edit on another device.
-      if (b.tb || b.hr) try { window.QNTab.putIn(ed, b.tb, b.hr); entry.tab0 = JSON.stringify([window.QNTab.tbOf(ed), window.QNTab.hrOf(ed)]); } catch (x) {} // (3.95)
-      try { entry.base = unprotect(getMd(ed), pr.keep); } catch (x) {}
-      if (b.ta) try { taTo(ed, b.ta); entry.ta0 = JSON.stringify(taOf(ed)); } catch (x) {} // (3.92)
+      if (!entry.part && (b.tb || b.hr)) try { window.QNTab.putIn(ed, b.tb, b.hr); entry.tab0 = JSON.stringify([window.QNTab.tbOf(ed), window.QNTab.hrOf(ed)]); } catch (x) {} // (3.95)
+      try { entry.base = entry.last = unprotect(getMd(ed), pr.keep); } catch (x) {}
+      if (b.ta && !entry.part) try { taTo(ed, b.ta); entry.ta0 = JSON.stringify(taOf(ed)); } catch (x) {} // (3.92)
       var L = layerOfBox(b); if (b.lk || L && L.lock) { entry.lockState = true; ed.setEditable(false, false); }
       }
       if (!later) { make(); return entry; }
       var wait = el('div', 'ProseMirror ed-wait', mount);
-      String(pr.text || '').split(/\n+/).forEach(function (line) { line = line.replace(/^\s*(?:#{1,6}|>|[-*+] \[[ xX]\]|[-*+]|\d+\.)\s+/, '').replace(/[*_`~=]{2}|<[^>]*>/g, ''); if (line) el('p', '', wait).textContent = line; }); if (typeof b.ta === 'string') wait.style.textAlign = TAN[b.ta];
+      String(pr.text || '').split(/\n+/).forEach(function (line) { line = line.replace(/^\s*(?:#{1,6}|>|[-*+] \[[ xX]\]|[-*+]|\d+\.)\s+/, '').replace(/[*_`~=]{2}|<[^>]*>/g, ''); if (line) el('p', '', wait).textContent = line; }); if (typeof b.ta === 'string' && !ptOn(b)) wait.style.textAlign = TAN[b.ta];
       Object.defineProperty(entry, 'ed', { configurable: true, enumerable: true, get: function () { make(); return entry.ed; } });
       entry.make = make; entry.wait = wait;
       e.addEventListener('pointerdown', function () { if (entry.pending) make(); }, true);
@@ -906,7 +991,10 @@ window.QNTab = (function () {
       if (e.ldOld) { ldPut(b); return; } // (3.101) it still shows the old words: the new ones come from its linked duplicate
       tabWork(e);
       var md = unprotect(getMd(e.ed), e.keep);
-      var ch = md !== b.md && md !== e.base; if (ch) { b.md = md; e.base = null; }
+      if (e.part) { // (3.103) it shows a part: what was typed goes back to its place in the whole
+        if (!b.pt || md === e.last) return; var pq = window.QNPart.put(b.md, b.pt, md, e.last); e.last = md; e.base = null; if (pq.md === b.md) return; b.md = pq.md; b.pt = pq.pt; if (b.ld) ldSpread(b); hooks.change('text'); return;
+      }
+      var ch = md !== b.md && md !== e.base; if (ch) { if (b.pt) b.pt = window.QNPart.follow(b.md, b.pt, md) || b.pt; b.md = md; e.base = null; }
       var ta = taOf(e.ed), tj = JSON.stringify(ta); if (tj !== JSON.stringify(b.ta || null) && (ch || tj !== e.ta0)) { if (ta) b.ta = ta; else delete b.ta; e.ta0 = null; ch = true; } // (3.92)
       if (e.tabbed || b.tb || b.hr) { // (3.95) how its tables and lines look, and what the tables work out
         var tb = window.QNTab.tbOf(e.ed), hr = window.QNTab.hrOf(e.ed), t1 = JSON.stringify([tb, hr]);
@@ -922,6 +1010,10 @@ window.QNTab = (function () {
     var ldW = {}, ldT = null, ldHad = false, LDK = ['md', 'ta', 'tb', 'hr', 'au', 'au2'];
     function ldSig(b) { return JSON.stringify(LDK.map(function (k) { return b[k] == null ? null : b[k]; })); }
     function ldFam() { var F = null; for (var i = 0; i < boxes.length; i++) { var b = boxes[i]; if (b.ld) ((F = F || {})[b.ld] = F[b.ld] || []).push(b); } return F; }
+    // (3.103) `lo` in place of `ld`: linked still (the mark, Go there), but with its own words; nothing typed elsewhere comes in, nothing goes out.
+    function ldKin(k) { return boxes.filter(function (b) { return b.ld === k || b.lo === k; }); }
+    function ldTie(b) { return !b ? null : b.ld && (!b.lo || ldKin(b.ld).length > 1) ? b.ld : b.lo || null; }
+    function ldOwn(b) { return !!(b && b.lo && ldTie(b) === b.lo); }
     function ldTyping(b) { return !!(active && active.box === b && editors[b.id] && editors[b.id].el.contains(document.activeElement)) || !!(LN && LN.E && LN.E.b === b) || !!(SP && SP.E && SP.E.b === b); }
     function ldSeen(L) { L.forEach(function (b) { ldW[b.id] = ldSig(b); }); }
     function ldSpread(w, left) { // w changed: its words go to the other copies. left: the typing in it has ended
@@ -931,16 +1023,20 @@ window.QNTab = (function () {
       var s = ldSig(w);
       L.forEach(function (b) {
         if (b === w || ldSig(b) === s) return; if (none && !b.st) { delete b.ld; return; }
+        if (b.pt && b.md !== w.md) { var np = window.QNPart.follow(b.md, b.pt, w.md); if (!np) { ldKeep(b); return; } b.pt = np; } // (3.103)
         LDK.forEach(function (k) { if (w[k] == null) delete b[k]; else b[k] = clone(w[k]); }); var e = editors[b.id]; if (e) e.ldOld = true;
       });
       ldSeen(L); clearTimeout(ldT); ldT = setTimeout(ldShow, 350);
+    }
+    function ldKeep(b) { // (3.103) a part whose lines are gone from the card, or that gets its own words: it keeps what it shows, still linked (lo)
+      var k = ldTie(b); if (b.pt) { b.md = window.QNPart.of(b); delete b.pt; delete ptAll[b.id]; ['ta', 'tb', 'hr'].forEach(function (f) { delete b[f]; }); } delete b.ld; delete ldW[b.id]; if (k) b.lo = k; var e = editors[b.id]; if (e) e.ldOld = true;
     }
     function ldAll(left) { // true: one is empty while it is typed in
       var F = ldFam(), wait = false; if (!F) return false;
       Object.keys(F).forEach(function (k) {
         var L = F[k], ch = L.filter(function (b) { if (ldW[b.id] === undefined) ldW[b.id] = ldSig(b); return ldW[b.id] !== ldSig(b); }), w, was, seen = {}; if (!ch.length) return;
         w = ch.filter(ldTyping)[0] || ch[0]; was = JSON.parse(ldW[w.id])[0]; seen[ldSig(w)] = 1;
-        if (window.QNMerge) ch.forEach(function (b) { var s = ldSig(b); if (seen[s]) return; seen[s] = 1; w.md = window.QNMerge.mergeText(was, w.md, b.md, 'here', 'here'); if (editors[w.id]) editors[w.id].ldOld = true; }); // two copies changed differently in one go: both changes
+        if (window.QNMerge) ch.forEach(function (b) { var s = ldSig(b); if (seen[s]) return; seen[s] = 1; var m0 = w.md; w.md = window.QNMerge.mergeText(was, w.md, b.md, 'here', 'here'); if (w.pt) w.pt = window.QNPart.follow(m0, w.pt, w.md) || w.pt; if (editors[w.id]) editors[w.id].ldOld = true; }); // two copies changed differently in one go: both changes
         if (ldSpread(w, left)) wait = true;
       });
       return wait;
@@ -953,12 +1049,12 @@ window.QNTab = (function () {
     }
     function ldPut(b) { // the words it got, in its editor (or in the plain words that stand there for now)
       var e = editors[b.id]; if (!e || !e.ldOld) return; auBtn(e.el, b);
-      if (e.pending) { if (e.wait) { e.wait.textContent = ''; String(b.md || '').split(/\n+/).forEach(function (l) { l = l.replace(/^\s*(?:#{1,6}|>|[-*+] \[[ xX]\]|[-*+]|\d+\.)\s+/, '').replace(/[*_`~=]{2}|<[^>]*>/g, ''); if (l) el('p', '', e.wait).textContent = l; }); } return; } // (make() reads them afresh)
-      e.ldOld = false; var pr = protect(b.md); e.keep = pr.keep; e.quiet = true;
+      if (e.pending) { if (e.wait) { e.wait.textContent = ''; String(bw(b)).split(/\n+/).forEach(function (l) { l = l.replace(/^\s*(?:#{1,6}|>|[-*+] \[[ xX]\]|[-*+]|\d+\.)\s+/, '').replace(/[*_`~=]{2}|<[^>]*>/g, ''); if (l) el('p', '', e.wait).textContent = l; }); } return; } // (make() reads them afresh)
+      e.ldOld = false; e.part = ptOn(b); var pr = protect(bw(b)); e.keep = pr.keep; e.quiet = true;
       try {
         e.ed.commands.setContent(toEditor(pr.text), false);
-        if (b.tb || b.hr) { window.QNTab.putIn(e.ed, b.tb, b.hr); e.tab0 = JSON.stringify([window.QNTab.tbOf(e.ed), window.QNTab.hrOf(e.ed)]); }
-        e.base = unprotect(getMd(e.ed), pr.keep); if (b.ta) { taTo(e.ed, b.ta); e.ta0 = JSON.stringify(taOf(e.ed)); } else e.ta0 = JSON.stringify(taOf(e.ed));
+        if (!e.part && (b.tb || b.hr)) { window.QNTab.putIn(e.ed, b.tb, b.hr); e.tab0 = JSON.stringify([window.QNTab.tbOf(e.ed), window.QNTab.hrOf(e.ed)]); }
+        e.base = e.last = unprotect(getMd(e.ed), pr.keep); if (b.ta && !e.part) { taTo(e.ed, b.ta); e.ta0 = JSON.stringify(taOf(e.ed)); } else e.ta0 = JSON.stringify(taOf(e.ed));
       } catch (x) { console.warn(x); } finally { e.quiet = false; }
       e.tabs = false; e.tabbed = false; fitBox(b);
     }
@@ -971,10 +1067,11 @@ window.QNTab = (function () {
     var ldOv = {}, ldI = {}, ldTagEl = null, ldTagQ = null, ldEl = null;
     function ldPref() { var p = hooks.ldPref ? hooks.ldPref() || {} : {}; return { make: p.make || 'own', mark: p.mark || 'on' }; }
     function ldMarks() {
-      var F = ldFam(); if (!F && !ldHad && !Object.keys(ldOv).length) return; ldHad = !!F; stage.classList.toggle('ld-pick', ldPref().mark === 'pick');
+      var F = null, add = function (k) { if (k) (F = F || {})[k] = (F[k] || 0) + 1; }; boxes.forEach(function (b) { add(b.ld); add(b.lo); if (b.pt) F = F || {}; }); if (!F && !ldHad && !Object.keys(ldOv).length) return; ldHad = !!F; stage.classList.toggle('ld-pick', ldPref().mark === 'pick');
       boxes.forEach(function (b) {
-        var e = editors[b.id], n = F && b.ld && F[b.ld].length > 1 ? F[b.ld].length : 0; if (!e || (e.ldN || 0) === n) return; e.ldN = n;
-        if (!n) { if (e.ldM) e.ldM.remove(); e.ldM = null; return; } if (!e.ldM) { e.ldM = el('div', 'ld-mk', e.el); e.ldM.dataset.k = b.ld; e.ldM.dataset.id = b.id; } e.ldM.dataset.k = b.ld; e.ldM.innerHTML = LDI + n; e.ldM.title = 'In ' + n + ' places';
+        var e = editors[b.id], k = F && (b.ld && F[b.ld] > 1 ? b.ld : b.lo && F[b.lo] > 1 ? b.lo : null), n = k ? F[k] : 0, own = n && k === b.lo, pn = b.pt ? ptAll[b.id] ? 2 : 1 : 0, s = [n, own, pn, k].join(); if (!e || (e.ldS || '0,0,0,') === s) return; e.ldS = s; e.ldN = n;
+        if (e.ldP && !pn) { e.ldP.remove(); e.ldP = null; } if (pn) { if (!e.ldP) { e.ldP = el('div', 'ld-mk pt-mk', e.el); e.ldP.dataset.id = b.id; } e.ldP.textContent = pn === 2 ? 'Only the part' : 'Part \u00b7 show all'; e.ldP.title = pn === 2 ? 'Show only the part again' : 'Only some lines of this card show here: show all of it'; } // (3.103)
+        if (!n) { if (e.ldM) e.ldM.remove(); e.ldM = null; return; } if (!e.ldM) e.ldM = el('div', 'ld-mk', e.el); e.ldM.dataset.k = k; e.ldM.dataset.id = b.id; e.ldM.classList.toggle('own', !!own); e.ldM.innerHTML = LDI + n + (own ? ' \u00b7 own words' : ''); e.ldM.title = 'In ' + n + ' places' + (own ? ', with its own words here' : '');
       });
     }
     function ldItems() {
@@ -986,7 +1083,7 @@ window.QNTab = (function () {
       Object.keys(ldOv).forEach(function (id) { if (!seen[id]) { ldOv[id].remove(); delete ldOv[id]; } }); if (Object.keys(seen).length) stage.classList.toggle('ld-pick', ldPref().mark === 'pick'); ldTag();
     }
     function ldOf(k, id) { // { k, n, items: true for what is drawn }
-      if (ldI[k]) return { k: k, id: id, it: true, n: ldI[k].length }; var n = boxes.filter(function (b) { return b.ld === k; }).length; return n > 1 ? { k: k, id: id, n: n } : null;
+      if (ldI[k]) return { k: k, id: id, it: true, n: ldI[k].length }; var L = ldKin(k), n = L.length, me = L.filter(function (b) { return b.id === id; })[0]; return n > 1 ? { k: k, id: id, n: n, own: ldOwn(me) } : null;
     }
     function ldPicked() { // the one linked thing that is picked
       if (LN) return null; var s = eng.picked && eng.picked(), id, b, out = null;
@@ -994,7 +1091,7 @@ window.QNTab = (function () {
         if (s.boxes.length && (s.boxes.length === 1 && !s.items.length || boxApi().isPaper(s.boxes[0]))) id = s.boxes[0];
         else if (!s.boxes.length) Object.keys(ldI).forEach(function (k) { ldI[k].forEach(function (q) { if (!out && q.items.length === s.items.length && q.items.every(function (it) { return s.items.some(function (x) { return x.id === it.id; }); })) out = Object.assign(ldOf(k, q.id), { r: q.box, src: q.kind === 'src' }); }); });
       } else if (selected && selected.kind === 'box') id = selected.id;
-      if (id) { b = boxes.filter(function (x) { return x.id === id; })[0]; out = b && b.ld && ldOf(b.ld, id); if (out) out.b = true; } return out;
+      if (id) { b = boxes.filter(function (x) { return x.id === id; })[0]; out = b && ldTie(b) && ldOf(ldTie(b), id); if (out) out.b = true; } return out;
     }
     function ldTag() {
       ldTagQ = ldPicked(); if (ldTagQ && !ldTagQ.src && ldPref().mark !== 'pick') ldTagQ = null; // (the original of a drawing has no corner of its own: always by it)
@@ -1010,12 +1107,12 @@ window.QNTab = (function () {
     // A tap on a mark, with any tool that doesn't draw (the drawing lies over the texts, so it is looked for under the finger).
     var ldDown = null;
     on(document, 'pointerdown', function (e) {
-      ldDown = null; if (LN || !ldHad && !Object.keys(ldOv).length || !host.contains(e.target) || !/^(hand|type|text|lasso|paper|link|artboard)$/.test(tool) || stage.classList.contains('ld-pick')) return;
+      ldDown = null; if (LN || !ldHad && !Object.keys(ldOv).length || !host.contains(e.target) || !/^(hand|type|text|lasso|paper|link|artboard)$/.test(tool)) return;
       if (e.target.closest('button, .selmenu, .shelf, .inkbar, .abbar') && !e.target.closest('.ld-mk')) return;
-      var m = document.elementsFromPoint(e.clientX, e.clientY).filter(function (x) { return x.closest && x.closest('.ld-mk'); })[0]; if (!m) return;
+      var m = document.elementsFromPoint(e.clientX, e.clientY).filter(function (x) { return x.closest && x.closest(stage.classList.contains('ld-pick') ? '.pt-mk' : '.ld-mk'); })[0]; if (!m) return;
       ldDown = { m: m.closest('.ld-mk'), x: e.clientX, y: e.clientY }; e.stopPropagation(); e.preventDefault();
     }, true);
-    on(document, 'pointerup', function (e) { var d = ldDown; ldDown = null; if (!d) return; e.stopPropagation(); if (Math.hypot(e.clientX - d.x, e.clientY - d.y) < 12) setTimeout(function () { if (d.m.isConnected) ldPlaces(d.m.dataset.k, d.m.dataset.id, d.m.getBoundingClientRect()); }, 0); }, true);
+    on(document, 'pointerup', function (e) { var d = ldDown; ldDown = null; if (!d) return; e.stopPropagation(); if (Math.hypot(e.clientX - d.x, e.clientY - d.y) < 12) setTimeout(function () { if (d.m.isConnected && d.m.classList.contains('pt-mk')) ptShow(d.m.dataset.id); else if (d.m.isConnected) ldPlaces(d.m.dataset.k, d.m.dataset.id, d.m.getBoundingClientRect()); }, 0); }, true);
     function ldShut() { if (!ldEl) return false; document.removeEventListener('pointerdown', ldAway, true); document.removeEventListener('keydown', ldKey, true); ldEl.remove(); ldEl = null; return true; }
     function ldAway(e) { if (ldEl && !ldEl.contains(e.target)) ldShut(); }
     function ldKey(e) { if (e.key === 'Escape') { e.stopPropagation(); ldShut(); } }
@@ -1029,18 +1126,33 @@ window.QNTab = (function () {
     function ldAsk(r, go) { // Plain or Linked
       ldCard('<b class="tt">Duplicate</b><div class="ld-two"><button type="button" data-v="p"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="8" y="8" width="12" height="12" rx="2"/><path d="M16 8V5a1 1 0 0 0-1-1H5a1 1 0 0 0-1 1v10a1 1 0 0 0 1 1h3"/></svg><b>Plain</b><small>a copy of its own</small></button><button type="button" data-v="l">' + LDI + '<b>Linked</b><small>change one, and the other changes</small></button></div>', r, function (v) { go(v === 'l'); });
     }
+    function ldRedraw() { ldTag(); if (LN) { LN.M = null; LN.old = true; lnRender(); } if (SP) spDraw(true); }
+    function ptShow(id) { // (3.103) a part: the whole card, or only the part again (for now; the note file keeps the part)
+      var b = vBox(id), e = editors[id]; if (!b || !b.pt || !e) return; if (LN) lnEditEnd(true); if (SP) spEditEnd(); if (document.activeElement && e.el.contains(document.activeElement)) document.activeElement.blur(); flushText(id); var n = lnModel(), o = n.N[n.tb[id] || id], r0 = o && o.r;
+var all = !ptAll[id]; if (all) { ptAll[id] = 1; ptH[id] = r0 && r0.h; } else delete ptAll[id]; e.ldOld = true; ldPut(b); ldMarks(); layout();
+      if (r0) spIn(function () { if (all) lnFits(o.id, r0); else if (b.st && ptH[id]) lnSize(o.id, r0.w, ptH[id]); }); changed('layout'); ldRedraw();
+    }
+    function ldOwnOn(id) { var b = vBox(id); if (!b) return; flushAll(); ldKeep(b); if (editors[id]) ldPut(b); changed('layout'); ldRedraw(); if (hooks.notice) hooks.notice('It has its own words now. What you write in it stays here, and it is still linked.'); }
+    function ldSame(id, mine) { // the same words again; mine: those of this one, else those of the others
+      var b = vBox(id), k = ldTie(b), L = k && ldKin(k).filter(function (q) { return q !== b; }), s = L && (L.filter(function (q) { return q.ld === k; })[0] || L[0]); if (!s) return; flushAll();
+      if (!s.ld || s.ld !== k) { s.ld = k; delete s.lo; } if (s.pt && mine) { delete s.pt; delete ptAll[s.id]; } ldW[s.id] = ldSig(s); b.ld = k; delete b.lo;
+      if (mine) { ldW[b.id] = ldSig(b); ldSpread(b); } else { LDK.forEach(function (f) { if (s[f] == null) delete b[f]; else b[f] = clone(s[f]); }); ldW[b.id] = ldSig(b); var e = editors[b.id]; if (e) { e.ldOld = true; ldPut(b); } }
+      boxes.forEach(function (q) { if (editors[q.id] && editors[q.id].ldOld) ldPut(q); }); layout(); changed('layout'); ldRedraw(); if (hooks.notice) hooks.notice('The same words again: change one and the other changes.');
+    }
     function ldNode(q) { // its card in Nest
       if (q.kind !== 'src') { if (q.kind) return q.id; var T = lnModel(); return Object.keys(T.N).filter(function (x) { var b = T.N[x].b; return b && b.id === q.id; })[0]; } return q.ab || LN_DRAW;
     }
     function ldPlaces(k, me, r) { // where it is: Go there, Unlink, Pick all
-      flushAll(); ldItems(); var it = ldI[k], T, L = it || boxes.filter(function (b) { return b.ld === k; }); if (L.length < 2) return; if (LN) LN.M = null; T = lnModel(); var n = L.length;
-      var h = '<b class="tt">In ' + n + ' places</b><p>' + (it ? it[0].kind === 'pic' ? 'The same picture. Replace it in one place and it changes in the others.' : 'Change the original and the others change.' : 'The same words. Change one and the other' + (n > 2 ? 's change' : ' changes') + '.') + '</p>';
+      flushAll(); ldItems(); var it = ldI[k], T, L = it || ldKin(k); if (L.length < 2) return; if (LN) LN.M = null; T = lnModel(); var n = L.length, mb = it ? null : vBox(me), own = ldOwn(mb), some = !it && L.some(function (b) { return b.lo === k; });
+      var h = '<b class="tt">In ' + n + ' places</b><p>' + (it ? it[0].kind === 'pic' ? 'The same picture. Replace it in one place and it changes in the others.' : 'Change the original and the others change.' : own ? 'This one has its own words. The others don\u2019t change with it.' : some ? 'Change this one and those with the same words change.' : 'The same words. Change one and the other' + (n > 2 ? 's change' : ' changes') + '.') + '</p>';
       L.forEach(function (q, i) {
-        var N = T.N[ldNode(q)], c = N && N.c && T.N[N.c]; if (q.kind === 'src') c = q.ab && T.N[q.ab]; var on = q.id === me, sub = (q.kind === 'src' ? 'the original' : q.kind ? '' : { sticky: 'sticky', card: 'card', sheet: 'sheet', kraft: 'cardboard' }[q.st] || 'text') + (on ? (q.kind && q.kind !== 'src' ? '' : ', ') + 'this one' : '');
+        var N = T.N[ldNode(q)], c = N && N.c && T.N[N.c]; if (q.kind === 'src') c = q.ab && T.N[q.ab]; var on = q.id === me, sub = (q.kind === 'src' ? 'the original' : q.kind ? '' : { sticky: 'sticky', card: 'card', sheet: 'sheet', kraft: 'cardboard' }[q.st] || 'text') + (!q.kind && ldOwn(q) ? ', own words' : '') + (!q.kind && q.pt ? ', a part' : '') + (on ? (q.kind && q.kind !== 'src' ? '' : ', ') + 'this one' : '');
         h += '<div class="ld-r"><i' + (q.st ? ' style="background:' + lnEsc(q.sc || PAPER_C[q.st] || '#fffdf7') + '"' : ' class="no"') + '></i><span>' + lnEsc(c ? lnCut(c, 34) : 'On the page') + '<small>' + (sub || 'copy') + '</small></span>' + (on ? '' : '<button type="button" data-v="g:' + i + '">Go there</button>') + '</div>';
       });
+      if (mb) h += '<b class="ld-h">When you write in this one</b><div class="ld-two"><button type="button" data-v="w:same" aria-pressed="' + !own + '"><b>All change</b><small>the same words everywhere</small></button><button type="button" data-v="w:own" aria-pressed="' + own + '"><b>Only this one</b><small>its own words; changes elsewhere don\u2019t come in</small></button></div>'; // (3.103)
       ldCard(h + '<div class="ld-f"><button type="button" data-v="off">Unlink this one</button><button type="button" data-v="all">Pick ' + (n > 2 ? 'all' : 'both') + '</button></div>', r, function (v) {
         if (v === 'off') { ldUnlink(k, me); return; }
+        if (v === 'w:own') { if (!own) ldOwnOn(me); return; } if (v === 'w:same') { if (own) ldWhich(me, r); return; }
         if (v === 'all') {
           if (LN) { var P = L.map(ldNode).filter(function (x) { return x && x !== LN_DRAW && lnModel().N[x]; }).map(lnPathTo); if (!P.length) return; lnSelOn(P[0]); P.forEach(function (p) { LN.sel[lnKey(p)] = p; }); lnRender(); return; }
           if (hooks.autoTool) hooks.autoTool('lasso'); select(null); if (it) eng.ldPick([].concat.apply([], L.map(function (q) { return q.items; }))); else eng.ldPick([], L.map(function (b) { return b.id; })); return;
@@ -1049,13 +1161,20 @@ window.QNTab = (function () {
         if (it) { centerOn(q.box.x + M + q.box.w / 2, q.box.y + M + q.box.h / 2); if (tool === 'lasso') eng.ldPick(q.items); } else { if (tool === 'lasso') eng.selectBoxes([q.id]); else if (selected) select({ kind: 'box', id: q.id }); self.showBox(q.id); }
       });
     }
+    function ldWhich(id, r) { // (3.103) back to the same words: whose?
+      var b = vBox(id), L = b && ldKin(ldTie(b)).filter(function (q) { return q !== b; }); if (!b || !L.length) return; if (bw(b).trim() === String(L[0].md || '').trim()) { ldSame(id, false); return; }
+      ldCard('<b class="tt">Which words stay?</b><p>Undo brings the others back.</p><div class="ld-two"><button type="button" data-v="o"><b>The others\u2019</b><small>this one gets them back</small></button><button type="button" data-v="m"><b>These</b><small>the others get them too</small></button></div>', r, function (v) { ldSame(id, v === 'm'); });
+    }
     function ldUnlink(k, me) {
       if (ldI[k]) { var q = ldI[k].filter(function (x) { return x.id === me; })[0]; if (q) eng.ldOff(k, q); }
-      else { boxes.forEach(function (b) { if (b.id === me) delete b.ld; }); var L = boxes.filter(function (b) { return b.ld === k; }); if (L.length === 1) delete L[0].ld; changed('layout'); }
+      else { flushAll(); boxes.forEach(function (b) { if (b.id !== me) return; if (b.pt) { ldKeep(b); ldPut(b); } delete b.ld; delete b.lo; }); var L = ldKin(k); if (L.length === 1) { delete L[0].ld; delete L[0].lo; } changed('layout'); }
       ldTag(); if (LN) { LN.M = null; LN.old = true; lnRender(); } if (hooks.notice) hooks.notice('Unlinked: this one goes its own way now.');
     }
     function ldNest(n) { // the mark of a card in Nest: { k, id, n }
-      if (n.b) return n.b.ld ? ldOf(n.b.ld, n.b.id) : null; if (n.k !== 'item') return null; var out = null; Object.keys(ldI).forEach(function (k) { ldI[k].forEach(function (q) { if (q.kind !== 'src' && q.id === n.id) out = ldOf(k, q.id); }); }); return out;
+      if (n.b) {
+        var b = n.b; if (!b.ld && !b.lo) return null; var T = LN && LN.M, K = T && T.kin; if (!K) { K = {}; boxes.forEach(function (q) { if (q.ld) K[q.ld] = (K[q.ld] || 0) + 1; if (q.lo) K[q.lo] = (K[q.lo] || 0) + 1; }); if (T) T.kin = K; } // (3.103) counted once for each drawing of Nest
+        var k = b.ld && (!b.lo || K[b.ld] > 1) ? b.ld : b.lo; return K[k] > 1 ? { k: k, id: b.id, n: K[k], own: k !== b.ld } : null;
+      } if (n.k !== 'item') return null; var out = null; Object.keys(ldI).forEach(function (k) { ldI[k].forEach(function (q) { if (q.kind !== 'src' && q.id === n.id) out = ldOf(k, q.id); }); }); return out;
     }
     function flushAll() { if (eng && eng.finishText) eng.finishText(); clearTimeout(mdTimer); boxes.forEach(function (b) { flushText(b.id); }); }
     // What the Lasso needs from the text boxes: find them, move them, copy, delete, change layer.
@@ -1135,12 +1254,12 @@ window.QNTab = (function () {
         dup: function (ids, dx, dy, linked) { // linked (3.101): the same words from now on
           return ids.map(function (id) {
             var b = byId(id); if (!b) return null; if (linked) flushText(id);
-            var c = { id: 'b' + window.Notes.shortId(), x: b.x + dx, y: b.y + dy, w: b.w, md: b.md, z: eng.topAnchor() };
+            var c = { id: 'b' + window.Notes.shortId(), x: b.x + dx, y: b.y + dy, w: b.w, md: linked ? b.md : bw(b), z: eng.topAnchor() };
             if (b.l) c.l = b.l;
             if (b.r) c.r = b.r;
             if (b.co) c.co = b.co;
             if (b.ls) c.ls = b.ls; if (b.ps != null) c.ps = b.ps; if (b.tk != null) c.tk = b.tk; if (b.ta) c.ta = clone(b.ta); if (b.tb) c.tb = clone(b.tb); if (b.hr) c.hr = clone(b.hr); // (3.60, #234) the whole box: text spacing,
-            if (linked) { if (!b.ld) b.ld = 'w' + window.Notes.shortId(); c.ld = b.ld; LDK.forEach(function (k) { if (b[k] != null) c[k] = clone(b[k]); }); ldW[b.id] = ldW[c.id] = ldSig(b); }
+            if (linked) { if (!b.ld) b.ld = 'w' + window.Notes.shortId(); c.ld = b.ld; LDK.forEach(function (k) { if (b[k] != null) c[k] = clone(b[k]); }); if (b.pt) c.pt = clone(b.pt); ldW[b.id] = ldW[c.id] = ldSig(b); } else if (ptOn(b)) ['ta', 'tb', 'hr'].forEach(function (k) { delete c[k]; });
             if (b.st) { c.st = b.st; if (b.sc) c.sc = b.sc; c.h = b.h; if (eng.paperHs(b.id)) c.hsNew = 1; } // and the paper (kind, colour, height); connectors stay with the first
             boxes.push(c); mountBox(c); return c.id;
           }).filter(Boolean);
@@ -1166,7 +1285,7 @@ window.QNTab = (function () {
           try { var sl = ed.state.selection, f = sl.from, t = sl.to, n = ed.state.doc.content.size; ed.chain().selectAll().setColor(hx).setTextSelection({ from: Math.min(f, n), to: Math.min(t, n) }).run(); return true; } catch (x) { return false; }
         },
         copyText: function (ids) {
-          var t = cardOrder(ids).map(function (b) { flushText(b.id); return String(b.md || '').trim(); }).filter(Boolean).join('\n\n');
+          var t = cardOrder(ids).map(function (b) { flushText(b.id); return bw(b).trim(); }).filter(Boolean).join('\n\n');
           if (!t) { if (hooks.notice) hooks.notice('These have no text.'); return; }
           var ok = function () { if (hooks.notice) hooks.notice('Copied the text of ' + ids.length + (ids.length === 1 ? ' card.' : ' cards, in reading order.')); };
           try { navigator.clipboard.writeText(t).then(ok, function () { fallbackCopy(t); ok(); }); } catch (e) { fallbackCopy(t); ok(); }
@@ -1175,7 +1294,7 @@ window.QNTab = (function () {
         combine: function (ids, keep) {
           var list = cardOrder(ids); if (list.length < 2) return null;
           list.forEach(function (b) { flushText(b.id); });
-          var md = list.map(function (b) { return String(b.md || '').trim(); }).filter(Boolean).join('\n\n'), parts = [];
+          var md = list.map(function (b) { return bw(b).trim(); }).filter(Boolean).join('\n\n'), parts = [];
           list.forEach(function (b) { auList(b).forEach(function (q) { if (!parts.some(function (r) { return r.f === q.f && r.s === q.s && r.e === q.e; })) parts.push({ f: q.f, s: q.s, e: q.e }); }); });
           var x0 = Math.min.apply(null, list.map(function (b) { return b.x; })), y0 = Math.min.apply(null, list.map(function (b) { return b.y; }));
           var right = Math.max.apply(null, list.map(function (b) { return b.x + (editors[b.id] ? editors[b.id].el.offsetWidth : (b.w || 300)); }));
@@ -1194,7 +1313,7 @@ window.QNTab = (function () {
           vFit(c); flushText(c.id); layout(); changed('layout'); clearTimeout(textTimer); record();
           return c.id;
         },
-        exportBoxes: function (ids) { return ids.map(function (id) { flushText(id); var b = byId(id); return b ? JSON.parse(JSON.stringify(b)) : null; }).filter(Boolean); },
+        exportBoxes: function (ids) { return ids.map(function (id) { flushText(id); var b = byId(id), c = b && JSON.parse(JSON.stringify(b)); if (c) { if (c.pt) { c.md = window.QNPart.of(b); ['ta', 'tb', 'hr', 'pt'].forEach(function (k) { delete c[k]; }); } delete c.lo; } return c; }).filter(Boolean); }, // (3.103)
         hasImages: function (ids) { return ids.some(function (id) { var e = editors[id]; return e && e.el.querySelector('.ProseMirror img:not(.ProseMirror-separator)'); }); },
         // Images in text boxes → their sources, sizes and places on the page; they leave the text.
         takeImages: function (ids) {
@@ -2393,7 +2512,7 @@ window.QNTab = (function () {
       c.insertAdjacentHTML('beforeend', '<div class="mp-ch">' + mapKind(n) + '<span>Card ' + (i + 1) + ' of ' + sibs.length + (pk === LN_TOP ? ' at the top' : ' in ' + lnEsc(lnCut(T.N[pk], 30))) + '</span><button type="button" class="primary" data-open>Open</button></div>');
       if (n.b && n.b.st) { d.dataset.st = n.b.st; dress(d, n.b.sc); } d.classList.add('k-' + n.k);
       if (n.k === 'ab' || n.k === 'draw' || n.k === 'item' && (n.it.mk || n.it.ttl)) el('div', 'lin-nm', d).textContent = lnTitle(n);
-      if (n.b) { if (String(n.b.md || '').trim()) d.appendChild(lnWords(n)); else el('div', 'lin-tx', d).textContent = 'Nothing written yet'; }
+      if (n.b) { if (bw(n.b).trim()) d.appendChild(lnWords(n)); else el('div', 'lin-tx', d).textContent = 'Nothing written yet'; }
       if (nt && nt.html) el('div', 'lin-note' + (nt.words ? ' ed' : ''), d).innerHTML = nt.html;
       else if (n.pic.length) { var ps = n.k === 'item' ? n.pic : n.pic.filter(function (it) { return !/^qn:/.test(it.src || '') || eng.linLive(it); }), pc = ps.length && lnPic({ id: n.id + '|m', pic: ps }, Math.min(300, c.clientWidth - 60 || 300), 150); if (pc) el('div', 'lin-pic', d).appendChild(pc); }
       if (ks.length) el('div', 'mp-un', d).innerHTML = '<small>Under it</small>' + ks.slice(0, 40).map(function (k) { return '<button type="button" data-un="' + lnEsc(k.id) + '">' + mapKind(T.N[k.id]) + '<span>' + lnEsc(lnCut(T.N[k.id], 40)) + '</span></button>'; }).join('') + (ks.length > 40 ? '<small>and ' + (ks.length - 40) + ' more</small>' : '');
@@ -2692,7 +2811,7 @@ window.QNTab = (function () {
       if (n.k === 'draw') return 'Drawings';
       if (n.k === 'ab') return n.nm;
       if (n.k === 'item') return n.it.ttl || (n.it.mk ? { video: 'Video', audio: 'Sound', pdf: 'PDF' }[n.it.mk] || 'Link' : 'Picture');
-      var t = String(n.b && n.b.md || '').split('\n').map(function (l) { return l.replace(/^\s*(?:#{1,6}|>|[-*+] \[[ xX]\]|[-*+]|\d+\.)\s+/, '').replace(/!\[[^\]]*\]\([^)]*\)/g, 'Picture').replace(/\[([^\]]*)\]\([^)]*\)/g, '$1').replace(/[*_`~=]{2}|<[^>]*>/g, '').replace(/&(lt|gt|quot|nbsp|#39);/g, function (m, k) { return { lt: '<', gt: '>', quot: '"', nbsp: ' ', '#39': "'" }[k]; }).replace(/&amp;/g, '&').replace(/\\([!-\/:-@\[-`{-~])/g, '$1').trim(); }).filter(Boolean)[0]; // (3.92.1, #314) signs as they are read, not as they are stored
+      var t = String(bw(n.b)).split('\n').map(function (l) { return l.replace(/^\s*(?:#{1,6}|>|[-*+] \[[ xX]\]|[-*+]|\d+\.)\s+/, '').replace(/!\[[^\]]*\]\([^)]*\)/g, 'Picture').replace(/\[([^\]]*)\]\([^)]*\)/g, '$1').replace(/[*_`~=]{2}|<[^>]*>/g, '').replace(/&(lt|gt|quot|nbsp|#39);/g, function (m, k) { return { lt: '<', gt: '>', quot: '"', nbsp: ' ', '#39': "'" }[k]; }).replace(/&amp;/g, '&').replace(/\\([!-\/:-@\[-`{-~])/g, '$1').trim(); }).filter(Boolean)[0]; // (3.92.1, #314) signs as they are read, not as they are stored
       return t || (n.k === 'paper' ? n.nm : 'Empty text');
     }
     function lnCut(n, k) { var t = lnTitle(n); if (t.length <= k) return t; t = t.slice(0, k - 1); return (t.lastIndexOf(' ') > k * 0.6 ? t.slice(0, t.lastIndexOf(' ')) : t) + '\u2026'; }
@@ -2727,13 +2846,25 @@ window.QNTab = (function () {
     // they stayed: no headings, "&nbsp;" as words. So headings, paragraphs, bold and italic are written here as the editor would write
     // them (making every editor at once took too long); a card with anything else in it gets its editor now.
     function lnQuick(b) {
-      var e = editors[b.id], md = String(b.md || ''); if (b.ta || b.tb || b.hr || /[<|`~=^\[\u27e6]|:\/\/|www\.|^ {0,3}(?:[-*+>]|\d+[.)])(?:\s|$)|^ {4}|^\s*(?:[-*_] *){3,}$|&(?!nbsp;)/m.test(md)) { e.make(); return null; }
+      var e = editors[b.id], md = String(bw(b)); if (!ptOn(b) && (b.ta || b.tb || b.hr) || /[<|`~=^\[\u27e6]|:\/\/|www\.|^ {0,3}(?:[-*+>]|\d+[.)])(?:\s|$)|^ {4}|^\s*(?:[-*_] *){3,}$|&(?!nbsp;)/m.test(md)) { e.make(); return null; }
       var w = el('div', 'ProseMirror'); w.innerHTML = LIB().md.render(md); [].forEach.call(w.querySelectorAll('p'), function (p) { if (p.textContent === NBSP) p.innerHTML = '<br>'; }); return w;
     }
+    // (3.103, #361) A part of a card for the space, by ticking its lines. LN.tick: { id, on: { number of a line } }.
+    function lnPlain(l) { return lnTitle({ k: 'text', b: { md: l } }); }
+    function lnPartOk(n) { return !!(n && n.b && window.QNPart.lines(bw(n.b)).filter(function (q) { return /\S/.test(q.s.replace(/&nbsp;/g, '')); }).length > 1); }
+    function lnTicks(n) {
+      var d = el('div', 'lin-tx tk'), h = ''; window.QNPart.lines(bw(n.b)).forEach(function (q, i) {
+        var t = q.s.split('\n').map(function (l) { return /^\s*(?:\||```)/.test(l) ? l.replace(/^\s*```.*/, '').replace(/\|/g, ' ').replace(/^[\s:-]+$/, '').trim() : lnPlain(l); }).filter(function (x) { return x && x !== 'Empty text'; }).join(' / '); if (!t) return;
+        h += '<button type="button" class="tk-l' + (/^\s*#/.test(q.s) ? ' h' : /^\s*(?:[-*+]|\d+[.)])\s/.test(q.s) ? ' li' : '') + '" role="checkbox" data-ln="tk" data-i="' + i + '" aria-checked="' + !!LN.tick.on[i] + '"><i></i><span>' + lnEsc(t.length > 240 ? t.slice(0, 239) + '\u2026' : t) + '</span></button>';
+      });
+      d.innerHTML = '<div class="tk-b"><button type="button" class="p" data-ln="tkgo"' + (Object.keys(LN.tick.on).length ? '' : ' disabled') + '>' + lnSvg(SPIC.space, 18) + 'To the space</button><button type="button" data-ln="tkoff" aria-label="Leave it">' + lnSvg(SPIC.out, 18) + '</button></div>' + h; return d;
+    }
+    function lnTickOff() { if (!LN || !LN.tick) return; LN.tick = null; LN.old = true; lnRender(); }
     function lnWords(n) { // the words as they stand on the page (a copy; the real text box moves in only while it is typed in)
+      if (LN && LN.tick && LN.tick.id === n.id && lnCur() === n.id && !LN.idle) return lnTicks(n);
       var d = el('div', 'lin-tx ed'), e = editors[n.b.id], q = e && e.pending && lnQuick(n.b), pm = q || e && (e.el.querySelector('.ProseMirror') || SP && SP.E && SP.E.e === e && SP.E.mount.querySelector('.ProseMirror')); // (3.102) or typed in the space
       if (pm) d.appendChild(q || lnClean(pm.cloneNode(true)));
-      if (!String(n.b.md || '').trim()) { d.classList.add('empty'); d.innerHTML = '<div class="ProseMirror"><p>Tap to write</p></div>'; }
+      if (!bw(n.b).trim()) { d.classList.add('empty'); d.innerHTML = '<div class="ProseMirror"><p>Tap to write</p></div>'; }
       return d;
     }
     // Pictures of what is drawn: painted by the map's painter on a canvas, a few milliseconds at a time, kept while nothing in them changes.
@@ -2793,7 +2924,7 @@ window.QNTab = (function () {
       if (path.slice(0, -1).indexOf(id) >= 0) { c.classList.add('loop'); c._to = path.slice(0, path.indexOf(id) + 1); c.innerHTML = '<div class="lin-nm">' + lnEsc(lnTitle(n)) + '</div><div class="lin-ft"><span class="lin-mk">Shown above already: tap to go there</span></div>'; return c; }
       if (n.b && n.b.st) { c.dataset.st = n.b.st; dress(c, n.b.sc); }
       var nt = lnNoteOf(n);
-      if (n.k === 'ab' || n.k === 'draw' || n.k === 'item' && (n.it.mk || n.it.ttl)) { var nm = el('div', 'lin-nm', c); nm.textContent = lnTitle(n); }
+      if (n.k === 'ab' || n.k === 'draw' || n.k === 'item' && (n.it.mk || n.it.ttl) && !(nt && nt.words && nt.html)) { var nm = el('div', 'lin-nm', c); nm.textContent = lnTitle(n); }
       if (n.b) c.appendChild(lnWords(n));
       if (nt) { if (nt.html) { var nq = el('div', 'lin-note' + (nt.words ? ' ed' : ''), c); nq.innerHTML = nt.html; } }
       else if (o.slide && n.k === 'ab') { el('div', 'lin-pic', c).appendChild(lnPage(n, o.w, o.h)); }
@@ -2805,7 +2936,8 @@ window.QNTab = (function () {
       also.forEach(function (u) { ft += '<button type="button" class="lin-b also" data-ln="also" data-to="' + lnEsc(u.id) + '">also ' + (u.id === LN_TOP ? 'at the top' : 'under ' + lnEsc(lnCut(T.N[u.id], 26))) + ' \u203a</button>'; });
       if (n.k === 'draw') ft += '<span class="lin-mk">Loose lines on the page</span>' + (o.hand ? '<button type="button" class="lin-b cv" data-ln="canvas">' + lnSvg(LNI.pen, 16) + 'Edit on canvas</button>' : '');
       if (nt) ft += nt.gone ? '<span class="lin-mk">That note isn\u2019t here (deleted, or not synced yet)</span>' : '<button type="button" class="lin-b" data-ln="note">From ' + lnEsc(nt.title.length > 26 ? nt.title.slice(0, 25) + '\u2026' : nt.title) + ' \u203a</button>';
-      var ldq = ldNest(n); if (ldq) ft += '<button type="button" class="lin-b ld" data-ln="places">' + LDI + '<span>In ' + ldq.n + '<span class="hw"> places</span></span></button>'; // (3.101, #362)
+      var ldq = ldNest(n); if (ldq) ft += '<button type="button" class="lin-b ld" data-ln="places">' + LDI + '<span>In ' + ldq.n + '<span class="hw"> places</span>' + (ldq.own ? ', own words' : '') + '</span></button>'; // (3.101, #362)
+      if (n.b && n.b.pt) ft += '<button type="button" class="lin-b ld" data-ln="ptsh">' + (ptAll[n.b.id] ? 'Only the part' : 'Part \u00b7 show all') + '</button>'; // (3.103)
       if (cnt) ft += '<button type="button" class="lin-b cnt" data-ln="down" aria-label="' + cnt + ' under it">' + cnt + '<span class="hw"> under it</span><span>\u00a0\u203a</span></button>';
       if (n.k !== 'draw') ft += '<span class="lin-end"><button type="button" class="lin-b more" data-ln="more" aria-label="More for this card" aria-haspopup="menu">\u2022\u2022\u2022</button></span>'; // (3.92.1) with its settings button (lnAdds) always at the right, on one line
       if ((T.rel[id] || []).length) el('div', 'lin-rl', c).innerHTML = 'Related ' + T.rel[id].slice(0, 8).map(function (q) { return '<button type="button" class="lin-b" data-ln="rel" data-to="' + lnEsc(q.id) + '">' + lnEsc(lnCut(T.N[q.id], 30)) + '</button>'; }).join('');
@@ -2816,7 +2948,7 @@ window.QNTab = (function () {
     }
     var LN_PLUS = '<svg class="pl" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 5.500v13M5.500 12h13"/></svg>';
     function lnAdds(c) { // the four + of the card in hand, and the button for its settings (3.92)
-        var mb = c.querySelector('.lin-ft .more'); if (mb) mb.insertAdjacentHTML('beforebegin', (SP && !spIsIn(c.dataset.n, SP.ab) && c.dataset.n !== SP.ab ? '<button type="button" class="lin-b tosp" data-ln="tosp" aria-label="To the space" title="To the space: a linked duplicate, this one stays">' + lnSvg(SPIC.space, 20) + '</button>' : '') + '<button type="button" class="lin-b set" data-ln="set" aria-label="Settings of this card" title="Settings of this card" aria-pressed="' + !!LN.cs + '">' + lnSvg(LNI.set, 21) + '</button>');
+        var mb = c.querySelector('.lin-ft .more'); if (mb) mb.insertAdjacentHTML('beforebegin', ((SP || spLast()) && !(SP && !SP.g && (spIsIn(c.dataset.n, SP.ab) || c.dataset.n === SP.ab)) ? '<button type="button" class="lin-b tosp" data-ln="tosp" aria-label="To the space" title="To the space: a linked duplicate, this one stays">' + lnSvg(SPIC.space, 20) + '</button>' + (spP().how === 'ticks' && lnPartOk(lnModel().N[c.dataset.n]) ? '<button type="button" class="lin-b tosp" data-ln="part" aria-label="A part of it to the space" title="A part of it to the space: tick the lines">' + lnSvg(SPIC.part, 20) + '</button>' : '') : '') + '<button type="button" class="lin-b set" data-ln="set" aria-label="Settings of this card" title="Settings of this card" aria-pressed="' + !!LN.cs + '">' + lnSvg(LNI.set, 21) + '</button>');
         var P = lnP(), k = P.ask === 'def' ? '<svg class="kd" viewBox="0 0 32 32" fill="none">' + LNK[P.kind] + '</svg>' : '', b = function (cls, a, t, x) { return '<button type="button" class="lin-add ' + cls + '" data-ln="' + a + '" aria-label="' + t + '" title="' + t + '">' + LN_PLUS + (x || '') + '</button>'; };
         // (3.93, #322) one on each side, all alike: a parent at the left, a card under it at the right; on a card longer than the screen those two stay on it
         c.insertAdjacentHTML('beforeend', '<span class="lin-sd l">' + b('l', 'parent', 'Add a parent') + '</span><span class="lin-sd r">' + b('r' + (k ? ' w' : ''), 'child', 'Add a card under this one', k) + '</span>' + b('t', 'above', 'Add a card above') + b('b', 'below', 'Add a card below'));
@@ -2899,7 +3031,7 @@ window.QNTab = (function () {
     function lgWhat() { // everything the columns show, as one flat list: the same list again, nothing to build
       var T = lnModel(), g = lgSize(LN.lg ? LN.lg.cols.length : 1), a = [g.cw, g.H, g.z, g.n, JSON.stringify(lnP()), stage.classList.contains('on-paper') && pageBg.style.backgroundColor, stage.style.getPropertyValue('--ink'), lnTitle(null)];
       eng.artboards().forEach(function (q) { if (q.bg) a.push(q.id, JSON.stringify(q.bg)); });
-      Object.keys(T.kids).forEach(function (id) { var n = T.N[id]; a.push(id); T.kids[id].forEach(function (k) { a.push(k.id, k.how); }); (T.rel[id] || []).forEach(function (q) { a.push(q.id, q.lid); }); if (!n) return; a.push(n.k, n.nm, n.st, n.lock, n.gp); var lq = ldNest(n); a.push(lq ? lq.n : 0); if (n.b) a.push(n.b.md, n.b.st, n.b.sc, auList(n.b).length, n.b.tb ? JSON.stringify(n.b.tb) : '', n.b.hr ? JSON.stringify(n.b.hr) : ''); n.pic.forEach(function (it) { a.push(it); }); var nt = lnNoteOf(n); if (nt) a.push(nt.html, nt.title, nt.gone); });
+      Object.keys(T.kids).forEach(function (id) { var n = T.N[id]; a.push(id); T.kids[id].forEach(function (k) { a.push(k.id, k.how); }); (T.rel[id] || []).forEach(function (q) { a.push(q.id, q.lid); }); if (!n) return; a.push(n.k, n.nm, n.st, n.lock, n.gp); var lq = ldNest(n); a.push(lq ? lq.n : 0); a.push(lq ? lq.own : 0, LN.tick && LN.tick.id === id ? 1 : 0); if (n.b) a.push(bw(n.b), n.b.pt ? ptAll[n.b.id] ? 2 : 1 : 0, n.b.st, n.b.sc, auList(n.b).length, n.b.tb ? JSON.stringify(n.b.tb) : '', n.b.hr ? JSON.stringify(n.b.hr) : ''); n.pic.forEach(function (it) { a.push(it); }); var nt = lnNoteOf(n); if (nt) a.push(nt.html, nt.title, nt.gone); });
       return a;
     }
     function lgSame() {
@@ -2949,8 +3081,8 @@ window.QNTab = (function () {
       el('div', 'lg-pad', f); LN.body.classList.toggle('md', !!g.mid); if (g.mid) lgCols(g);
     }
     function lgEst(g, n, d) { // about how high a card of this column will be, before it is built
-      if (g.mid && d !== g.m) { var fs = lgFs(g.ws[d]); return 26 + (n.b ? Math.min(7, Math.ceil(String(n.b.md || '').length * fs * 0.5 / Math.max(40, g.ws[d] - 24))) * fs * 1.5 : n.pic.length ? 60 : 20); }
-      return Math.min(lnLines() && n.b && !lnOp[n.id] ? 64 + lnLines() * 26 : 1600, 64 + (n.b ? Math.ceil(String(n.b.md || '').length * 8.2 / Math.max(80, g.cw - 48)) * 23 : n.pic.length ? 120 : 20));
+      if (g.mid && d !== g.m) { var fs = lgFs(g.ws[d]); return 26 + (n.b ? Math.min(7, Math.ceil(bw(n.b).length * fs * 0.5 / Math.max(40, g.ws[d] - 24))) * fs * 1.5 : n.pic.length ? 60 : 20); }
+      return Math.min(lnLines() && n.b && !lnOp[n.id] ? 64 + lnLines() * 26 : 1600, 64 + (n.b ? Math.ceil(bw(n.b).length * 8.2 / Math.max(80, g.cw - 48)) * 23 : n.pic.length ? 120 : 20));
     }
     function lgX(a) { var g = LN.lg; return g.off + Math.max(0, Math.min(g.mx, a * g.cw - g.peek)); } // (3.97.1) how far the row of columns is scrolled when column a is the first one and all stand in their places
     function lgVars(g) { [['cw', g.cw], ['line', g.line], ['pt', g.pt], ['pb', g.pb], ['pad', g.pad], ['sp', 8 + g.peek]].forEach(function (q) { LN.body.style.setProperty('--lg-' + q[0], q[1] + 'px'); }); }
@@ -3286,9 +3418,9 @@ window.QNTab = (function () {
     function lnLines() { var n = lnP().lines; return n === 0 || n === '0' ? 0 : Math.max(2, Math.min(40, Math.round(+n) || 8)); }
     function lnShort(L) { // these cards were just put in the columns: which ones are too long? (all measured first, then changed)
       var n = lnLines(), H = 0, N = lnModel().N;
-      function could(c) { var q = N[c.dataset.n], t = q && q.b && String(q.b.md || '') || ''; return t.length > n * 12 || /!\[|^\||<img|#{1,6} |<span/m.test(t) || t.split('\n').length * 2 > n; } // (measuring makes the browser lay a card out, also one far off the screen: only those with enough in them)
+      function could(c) { var q = N[c.dataset.n], t = q && q.b && bw(q.b) || ''; return t.length > n * 12 || /!\[|^\||<img|#{1,6} |<span/m.test(t) || t.split('\n').length * 2 > n; } // (measuring makes the browser lay a card out, also one far off the screen: only those with enough in them)
       L = [].filter.call(L, function (c) { return n && c.isConnected && !c._to && !(LN.lg && LN.lg.mid && !c.closest('.lin-col.mm')) && !c.classList.contains('typing') && could(c) && c.querySelector(':scope > .lin-tx'); }); if (!L.length) return;
-      var w = [n, LN.lg ? LN.lg.cw : lnW() + '/' + lnZ()].join(), K = L.map(function (c) { var md = N[c.dataset.n].b.md, k = lnLong[c.dataset.n]; return k && k.w === w && k.md === md ? k : lnLong[c.dataset.n] = { w: w, md: md }; }); // known from before: nothing to measure
+      var w = [n, LN.lg ? LN.lg.cw : lnW() + '/' + lnZ()].join(), K = L.map(function (c) { var md = bw(N[c.dataset.n].b), k = lnLong[c.dataset.n]; return k && k.w === w && k.md === md ? k : lnLong[c.dataset.n] = { w: w, md: md }; }); // known from before: nothing to measure
       K.forEach(function (k, i) { if (k.v) lnFoldPut(L[i], !lnOp[L[i].dataset.n]); });
       if (K.every(function (k) { return k.v !== undefined; })) return; H = n * 17 * (parseFloat(getComputedStyle(document.documentElement).getPropertyValue('--qn-lh')) || 1.55);
       K.map(function (k, i) { return k.v === undefined ? L[i].querySelector(':scope > .lin-tx').scrollHeight : 0; }).forEach(function (h, i) { if (K[i].v !== undefined) return; K[i].v = h > H + 56; if (K[i].v) lnFoldPut(L[i], !lnOp[L[i].dataset.n]); });
@@ -3600,15 +3732,15 @@ window.QNTab = (function () {
       var pid = eng.linPaper(b, p); lnFits(pid, n.r); if (g0) lnGpPut(pid, g0); return pid;
     }
     function lnSticky() { for (var i = boxes.length - 1; i >= 0; i--) if (boxes[i].st === 'sticky') return boxes[i].sc || null; return null; } // the colour last used on this page
-    function lnBorn(kind, x, y, c) { // a new card at this place, in this artboard
+    function lnBorn(kind, x, y, c, q) { // (3.103) q: with these words (md and what goes with them); a new card at this place, in this artboard
       var S = lnDim(kind); x = Math.max(0, Math.round(x)); y = Math.max(0, Math.round(y));
       if (kind === 'ab') { var aid = eng.linNew({ x: x, y: y, w: S.w, h: S.h }, c, ''); LN.M = null; return aid; }
       var st = kind === 'text' ? '' : kind === 'voice' ? 'card' : kind, b = { id: 'b' + window.Notes.shortId(), x: x, y: y, w: S.w, md: '' };
       if (st) { b.st = st; b.h = S.h; if (st === 'sticky') { var sc = lnSticky(); if (sc) b.sc = sc; } }
       if (st === 'sheet' || st === 'kraft') b.z = ''; else if (eng.topAnchor) b.z = eng.topAnchor();
       var al = eng.activeLayer ? eng.activeLayer() : null; if (al && al !== ink[0].id) b.l = al;
-      if (!st && c) b.ab = c;
-      boxes.push(b); mountBox(b); if (!st && eng.zBox) eng.zBox(b.id); applyBoxLayers(); layout();
+      if (!st && c) b.ab = c; if (q) { delete b.sc; Object.assign(b, q); }
+      boxes.push(b); mountBox(b); if (!st && eng.zBox) eng.zBox(b.id); applyBoxLayers(); layout(); if (q && st) vFit(b);
       LN.keep = b.id; LN.M = null; if (st) return eng.linPaper(b, c); eng.linSeen(b.id); return b.id;
     }
     function lnDim(kind) { return kind === 'ab' ? { w: 320, h: 240 } : kind === 'text' ? { w: 240, h: 34 } : { w: PAPER[kind === 'voice' ? 'card' : kind].w, h: PAPER[kind === 'voice' ? 'card' : kind].h }; }
@@ -3806,7 +3938,7 @@ window.QNTab = (function () {
       if (n.k === 'text') { if (k === 'text') return; z = k === 'ab' ? lnFrame(id) : lnToPaper(id, k); }
       else if (n.k === 'paper' && k === 'text') { var p0 = n.c; eng.linLift(id); delete b.st; delete b.sc; delete b.h; if (p0) b.ab = p0; else delete b.ab; eng.linSeen(b.id); z = b.id; LN.keep = b.id; }
       else if (n.k === 'paper' && k === 'ab') {
-        var t = String(b.md || '').trim(), one = t && t.length < 48 && !/\n/.test(t); eng.linSet(id, { tb: null, st: null, sc: null, mh: null, w: n.r.w, h: n.r.h }); if (t) eng.linSet(id, { n: lnTitle(n).slice(0, 48) }); else eng.linSet(id, { n: n.named || 'Artboard' });
+        if (b.pt) ldKeep(b); var t = String(b.md || '').trim(), one = t && t.length < 48 && !/\n/.test(t); eng.linSet(id, { tb: null, st: null, sc: null, mh: null, w: n.r.w, h: n.r.h }); if (t) eng.linSet(id, { n: lnTitle(n).slice(0, 48) }); else eng.linSet(id, { n: n.named || 'Artboard' });
         lnSwapEnd(b.id, id); delete b.st; delete b.sc; delete b.h;
         if ((!t || one) && boxes.length > 1) boxApi().remove([b.id]); else { b.ab = id; b.x += 14; b.y += 12; b.w = Math.max(120, Math.round(n.r.w - 28)); eng.linSeen(b.id); }
       } else if (n.k === 'paper') { b.st = k; if (k === 'sticky') { if (!b.sc && lnSticky()) b.sc = lnSticky(); } else delete b.sc; eng.linSet(id, { st: k, sc: b.sc || null }); if (k === 'sheet' || k === 'kraft') backPaper(editors[b.id].el); }
@@ -3918,7 +4050,7 @@ window.QNTab = (function () {
       if (linked) boxes.forEach(function (b) { if (bx[b.id] && !b.ld && (b.st || String(b.md || '').trim())) { b.ld = 'w' + window.Notes.shortId(); ldW[b.id] = ldSig(b); } });
       var N1 = eng.linDup({ items: w.items, abs: w.abs, box: bx, linked: linked, dx: 0, dy: Math.round(y - r.y) }); g = N1.g;
       boxes.filter(function (b) { return bx[b.id]; }).forEach(function (b) {
-        var q = JSON.parse(JSON.stringify(b)); q.id = bx[b.id]; q.y += Math.round(y - r.y); if (!linked) delete q.ld; delete q.lk; delete q.hp; if (q.ab && N1.ab[q.ab]) q.ab = N1.ab[q.ab]; if (q.g) q.g = g[q.g] || (g[q.g] = 'g' + window.Notes.shortId()); if (q.z && N1.it[q.z]) q.z = N1.it[q.z];
+        var q = JSON.parse(JSON.stringify(b)); q.id = bx[b.id]; q.y += Math.round(y - r.y); delete q.lo; if (!linked) { delete q.ld; if (q.pt) { if (ptOn(b)) { q.md = bw(b); ['ta', 'tb', 'hr'].forEach(function (k) { delete q[k]; }); } delete q.pt; } } delete q.lk; delete q.hp; if (q.ab && N1.ab[q.ab]) q.ab = N1.ab[q.ab]; if (q.g) q.g = g[q.g] || (g[q.g] = 'g' + window.Notes.shortId()); if (q.z && N1.it[q.z]) q.z = N1.it[q.z];
         boxes.push(q); var e = mountBox(q); if (q.st === 'sheet' || q.st === 'kraft') backPaper(e.el);
       });
       links.slice().forEach(function (l) { var A1 = bx[l.a] || N1.ab[l.a] || N1.it[l.a], B1 = bx[l.b] || N1.ab[l.b] || N1.it[l.b]; if (A1 && B1) { var q = JSON.parse(JSON.stringify(l)); q.id = 'k' + window.Notes.shortId(); q.a = A1; q.b = B1; links.push(q); } });
@@ -4110,7 +4242,7 @@ window.QNTab = (function () {
       var T = lnModel(), seen = {}, out = [], w = String(q || '').toLowerCase().trim(); (skip || []).forEach(function (x) { seen[x] = 1; });
       (function walk(k, path, dep) { if (dep > 40) return; T.kids[k].forEach(function (r) {
         if (r.id === LN_DRAW || path.indexOf(r.id) >= 0) return; var n = T.N[r.id], p = path.concat(r.id), had = seen[r.id]; if (had === 2) return; seen[r.id] = 2;
-        if (!had && (!w || (lnTitle(n) + ' ' + (n.b && n.b.md || '')).toLowerCase().indexOf(w) >= 0)) out.push(p); walk(r.id, p, dep + 1);
+        if (!had && (!w || (lnTitle(n) + ' ' + bw(n.b)).toLowerCase().indexOf(w) >= 0)) out.push(p); walk(r.id, p, dep + 1);
       }); })(LN_TOP, [], 0);
       return out;
     }
@@ -4283,6 +4415,10 @@ window.QNTab = (function () {
           if (a === 'fold') { lnEditEnd(true); lnFold(c.dataset.n, c.classList.contains('sh'), c); return; } // (3.93, #324)
           if (a === 'more') { lnEditEnd(true); lnMore(path); return; }
           if (a === 'tosp') { lnEditEnd(true); spAdd([c.dataset.n]); return; } // (3.102, #361)
+          if (a === 'part') { lnEditEnd(true); lnOp[c.dataset.n] = 1; LN.tick = { id: c.dataset.n, on: {} }; LN.old = true; lnRender(); return; } // (3.103, #361)
+          if (a === 'tk') { var ti = b.dataset.i, go1 = c.querySelector('[data-ln=tkgo]'); if (LN.tick.on[ti]) delete LN.tick.on[ti]; else LN.tick.on[ti] = 1; b.setAttribute('aria-checked', String(!!LN.tick.on[ti])); go1.disabled = !Object.keys(LN.tick.on).length; return; }
+          if (a === 'tkoff') { lnTickOff(); return; } if (a === 'tkgo') { var tb = lnModel().N[c.dataset.n].b, tv = Object.keys(LN.tick.on).map(Number), tr1 = b.getBoundingClientRect(); LN.tick = null; LN.old = true; spWords([{ b: tb, V: tv }], null, tr1); lnSoon(); return; }
+          if (a === 'ptsh') { ptShow(lnModel().N[c.dataset.n].b.id); return; }
           if (a === 'set' || a === 'setx') { lnEditEnd(); lnSet(a === 'set' && !LN.cs); return; } // (3.92)
           if (a === 'play') { if (hooks.voicePlay) hooks.voicePlay(auList(lnModel().N[c.dataset.n].b), b); return; }
           lnEditEnd();
@@ -4306,7 +4442,7 @@ window.QNTab = (function () {
         if (LN.idle || c.closest('.lin-col.sd')) { lnTake(st0); if (rs && rs.id === c.dataset.n) lnEdit(rs.id, null, rs); return; } // (3.87.2) the first tap only takes it in hand again; (3.91.1) typing left by a swipe goes on
         if (sh) return;
         var now = Date.now(), dbl = LN.tap && LN.tap.n === c.dataset.n && now - LN.tap.t < 380; LN.tap = { n: c.dataset.n, t: now };
-        if (t.closest('.lin-tx')) { lnEdit(c.dataset.n, ev); return; }
+        if (t.closest('.lin-tx.tk')) return; if (t.closest('.lin-tx')) { lnEdit(c.dataset.n, ev); return; }
         if (t.closest('.lin-nm') && c.classList.contains('k-ab')) { lnRename(c.dataset.n); return; }
         if (t.closest('.lin-pic') && dbl) { lnCanvas(c.dataset.n); return; }
         if (LN.E) lnEditEnd(true);
@@ -4430,9 +4566,9 @@ window.QNTab = (function () {
     // pt, pr: how much of Nest it takes at the top and at the right (lnTop, lnWw) }. On the device PREF.space { way: 'win' | 'drw', box };
     // with the note's view: view.sp (which one), view.spo (open).
     var SP = null, spT = 0, spQ = [], spQT = 0, spPopEl = null, spGh = null, spBig = false, SPW = 560, SPH = 420;
-    var SPIC = { space: '<rect x="3" y="4" width="18" height="16" rx="3"/><rect x="6.500" y="8" width="5" height="4" rx="1"/><rect x="13" y="12.500" width="5" height="4" rx="1"/>', plus: '<path d="M12 5v14M5 12h14"/>', down: '<path d="M4 4v5c0 4 14 2 14 6v5M14.500 16.500L18 20l3.500-3.500"/>', type: '<path d="M5 6h14M12 6v13"/>', go: '<path d="M5 12h14M13 6l6 6-6 6"/>', out: '<path d="M6 6l12 12M18 6L6 18"/>', chev: '<path d="M6 9l6 6 6-6"/>',
+    var SPIC = { ld: '<rect x="8" y="8" width="12" height="12" rx="2"/><path d="M16 8V5a1 1 0 0 0-1-1H5a1 1 0 0 0-1 1v10a1 1 0 0 0 1 1h3"/>', part: '<path d="M4 6h16M4 18h16" opacity=".45"/><path d="M4 12h16" stroke-width="4"/>', note: '<path d="M6 3h8l4 4v14H6zM14 3v4h4M9 12h6M9 16h6"/>', open: '<path d="M9 5H5v14h14v-4M13 4h7v7M20 4l-9 9"/>', own: '<path d="M4 20l1-4L16 5l3 3L8 19zM13 21h7"/>', ok: '<path d="M5 12.500l4.500 4.500L19 7.500"/>', space: '<rect x="3" y="4" width="18" height="16" rx="3"/><rect x="6.500" y="8" width="5" height="4" rx="1"/><rect x="13" y="12.500" width="5" height="4" rx="1"/>', plus: '<path d="M12 5v14M5 12h14"/>', down: '<path d="M4 4v5c0 4 14 2 14 6v5M14.500 16.500L18 20l3.500-3.500"/>', type: '<path d="M5 6h14M12 6v13"/>', go: '<path d="M5 12h14M13 6l6 6-6 6"/>', out: '<path d="M6 6l12 12M18 6L6 18"/>', chev: '<path d="M6 9l6 6 6-6"/>',
       fit: '<rect x="3.500" y="5.500" width="17" height="13" rx="2"/><path d="M7.500 12h9M9.500 10l-2 2 2 2M14.500 10l2 2-2 2"/>', big: '<path d="M4 9V4h5M20 9V4h-5M4 15v5h5M20 15v5h-5"/>', min: '<path d="M5 12h14"/>', page: '<path d="M12 3v18M3 12h18M9 6l3-3 3 3M9 18l3 3 3-3M6 9l-3 3 3 3M18 9l3 3-3 3"/>' };
-    function spP(v) { return Object.assign({ way: 'win' }, hooks.spacePref ? hooks.spacePref(v) : v); }
+    function spP(v) { return Object.assign({ way: 'win', how: 'words', part: 'copy', carry: 'strip' }, hooks.spacePref ? hooks.spacePref(v) : v); }
     function spList() { return eng.linAbs().filter(function (a) { return a.sp && !a.tb; }); }
     function spCur() { var L = spList(), id = SP ? SP.ab : view.sp; return L.filter(function (a) { return a.id === id; })[0] || L[L.length - 1] || null; }
     function spOver(x, y) { if (!SP || SP.aside) return false; var r = SP.el.getBoundingClientRect(); return x >= r.left && x <= r.right && y >= r.top && y <= r.bottom; }
@@ -4445,7 +4581,7 @@ window.QNTab = (function () {
       var had = LN, keep = LN && LN.keep; if (LN) LN.M = null; else LN = { path: [] }; noRec++;
       try { return f(); } finally { noRec--; if (had) { had.M = null; had.old = true; had.keep = keep; } LN = had; }
     }
-    function spEnd() { layout(); eng.linDone(); if (SP) spDraw(true); spBtnDraw(); }
+    function spEnd() { layout(); eng.linDone(); if (SP) spDraw(true); spBtnDraw(); spUsed(); }
     function spHand(id) { var n = lnModel().N[id]; if (!n) return; if (n.k === 'text') n.b.hp = 1; else if (n.k === 'item') eng.linHand(id); else eng.linSet(id, { hp: 1 }); } // placed by hand: Tidy leaves it
     function spName() { var n = 1, L = eng.linAbs().map(function (a) { return a.n; }); while (L.indexOf('Space ' + n) >= 0) n++; return 'Space ' + n; }
     function spNew(name) { // (in spIn) a new one: under the last space, or at the right of everything on the page (new cards go below), level with the last card, so it comes last in Nest
@@ -4458,8 +4594,8 @@ window.QNTab = (function () {
     function spKids(ab) { return (lnModel().by[ab] || []).slice(); }
     function spIsIn(id, ab) { var T = lnModel(); for (var x = T.N[id] && T.N[id].c, n = 0; x && n++ < 60; x = T.N[x] && T.N[x].c) if (x === ab) return true; return false; }
     function spTwin(n, ab) { // the copy of this card that is on that artboard already
-      var T = lnModel(), k = n.b ? n.b.ld : n.it && (eng.linLive(n.it) || n.it.ld); if (!k) return null;
-      return Object.keys(T.N).filter(function (x) { var q = T.N[x]; return x !== n.id && (q.b ? q.b.ld === k : q.it && (eng.linLive(q.it) || q.it.ld) === k) && spIsIn(x, ab); })[0] || null;
+      var T = lnModel(), k = n.b ? ldTie(n.b) : n.it && (eng.linLive(n.it) || n.it.ld); if (!k) return null;
+      return Object.keys(T.N).filter(function (x) { var q = T.N[x]; return x !== n.id && (q.b ? ldTie(q.b) === k && !q.b.pt : q.it && (eng.linLive(q.it) || q.it.ld) === k) && spIsIn(x, ab); })[0] || null;
     }
     function spSpot(ab, w, h, skip) { // the first free place, line by line, in the width the space has
       var R = lnModel().N[ab].r, tk = lnTaken(ab, skip), W = Math.max(SPW, R.w), x, y; for (y = 24; y < 40000; y += 22) for (x = 24; x + w <= W - 16 || x === 24; x += 22) if (!lnHit(R.x + x, R.y + y, w, h, tk, 18)) return { x: R.x + x, y: R.y + y };
@@ -4473,7 +4609,7 @@ window.QNTab = (function () {
     }
     // Cards of the note (ids of Nest's tree) and loose drawings go in as linked duplicates; at: [x, y] on the page, where the finger let go.
     function spAdd(ids, at, loose) {
-      if (LN) lnEditEnd(true); spEditEnd(); flushAll(); var made = [], here = null, why = '';
+      if (LN) lnEditEnd(true); spEditEnd(); flushAll(); if (spRoute(function () { spAdd(ids, at, loose); }, function () { return spCarry(ids, loose); })) return; var made = [], here = null, why = '';
       spIn(function () {
         var ab = spNeed(), y = 0; if (at && at[2]) { var R0 = lnModel().N[ab].r; at = [at[0] + R0.x, at[1] + R0.y]; }
         ids.forEach(function (id) {
@@ -4505,7 +4641,7 @@ window.QNTab = (function () {
     // ---- The space: what the window shows ----
     function spSoon() { if (!spT) spT = setTimeout(function () { spT = 0; if (self.busy()) { spSoon(); return; } spBtnDraw(); if (SP) spDraw(); }, 130); }
     function spBtnDraw() {
-      if (!eng || !spBtn.isConnected) return; var A = spCur(), n = 0; if (A) { var B = {}; eng.linAbs().forEach(function (a) { if (a.tb) B[a.tb] = 1; if (a.p === A.id) n++; }); boxes.forEach(function (b) { if (!b.st && b.ab === A.id && !B[b.id]) n++; }); eng.linItems().forEach(function (q) { if (q.card && q.ab === A.id) n++; }); }
+      if (!eng || !spBtn.isConnected) return; var A = spCur(), n = 0; if (SP && SP.g) A = null; if (A) { var B = {}; eng.linAbs().forEach(function (a) { if (a.tb) B[a.tb] = 1; if (a.p === A.id) n++; }); boxes.forEach(function (b) { if (!b.st && b.ab === A.id && !B[b.id]) n++; }); eng.linItems().forEach(function (q) { if (q.card && q.ab === A.id) n++; }); }
       var k = n + '|' + !!SP; if (spBtn._k === k) return; spBtn._k = k; spBtn.innerHTML = lnSvg(SPIC.space, 18) + '<span>Space</span>' + (n ? '<i>' + n + '</i>' : ''); spBtn.setAttribute('aria-pressed', String(!!SP)); spBtn.setAttribute('aria-label', (SP ? 'Put the space away' : 'Open the space') + (n ? ', ' + n + (n > 1 ? ' cards' : ' card') + ' in it' : ''));
     }
     function spPic(key, items, box) { // what is drawn, on a canvas of its own; kept while nothing in it changes
@@ -4526,7 +4662,7 @@ window.QNTab = (function () {
       c.removeAttribute('data-id'); c.classList.remove('selected', 'focused', 'qn-flash'); c.classList.add('sp-c'); c.style.zIndex = ''; c.style.minHeight = ''; c.style.width = n.r.w + 'px'; if (n.k === 'paper') c.style.setProperty('--qn-mh', n.r.h + 'px'); return c;
     }
     function spDraw(force) {
-      if (!SP) return; if (SP.D || SP.E) { SP.dirty = true; return; } SP.dirty = false;
+      if (!SP) return; if (SP.g) { spGuest(); return; } if (SP.D || SP.E) { SP.dirty = true; return; } SP.dirty = false;
       if (SP.nest !== !!LN) { SP.nest = !!LN; spPlace(true); }
       var A = spCur(); if (SP.ab !== (A && A.id || null)) { SP.ab = A && A.id || null; SP.pick = []; force = true; if (SP.ab) view.sp = SP.ab; SP.look = true; }
       SP.nm.textContent = A ? A.nm : 'Space'; if (LN) LN.M = null; var T = lnModel(), L = [], own = [], by = {}, W = SP.world, id;
@@ -4534,7 +4670,7 @@ window.QNTab = (function () {
       var z = {}; byDepth().forEach(function (b, i) { z[b.id] = i + 1; }); L.sort(function (a, b) { var p = a.k === 'ab' ? -1 : a.b ? z[a.b.id] : 1e6, q = b.k === 'ab' ? -1 : b.b ? z[b.b.id] : 1e6; return p === q ? a._up.length - b._up.length : p - q; });
       SP.ink = getComputedStyle(SP.el).getPropertyValue('--ink').trim(); var ids = {}; L.forEach(function (n) { ids[n.id] = 1; ids[n.tb || n.id] = 1; }); SP.pick = SP.pick.filter(function (x) { return ids[x]; });
       var lk = links.filter(function (l) { return ids[l.a] && ids[l.b]; }), its = [].concat.apply(own.slice(), L.map(function (n) { return n.it ? [n.it] : by[n.id] || []; }));
-      var sig = JSON.stringify([A && [A.id, A.r], SP.ink, SP.pick, ldPref().mark, lk, L.map(function (n) { var e = n.b && editors[n.b.id]; return [n.id, n.r, n.lock, n.nm, n.b && [ldSig(n.b), n.b.st, n.b.sc, n.b.r, n.b.ls, n.b.ps, n.b.tk, e.ldOld, !!e.pending, e.ldN], n.it && ldNest(n)]; })]);
+      var sig = JSON.stringify([A && [A.id, A.r], SP.ink, SP.pick, ldPref().mark, lk, L.map(function (n) { var e = n.b && editors[n.b.id]; return [n.id, n.r, n.lock, n.nm, n.b && [ldSig(n.b), n.b.st, n.b.sc, n.b.r, n.b.ls, n.b.ps, n.b.tk, n.b.pt, ptAll[n.b.id], e.ldOld, !!e.pending, e.ldS], n.it && ldNest(n)]; })]);
       if (SP.look) force = true; if (!force && sig === SP.sig && its.length === SP.its.length && its.every(function (it, i) { return SP.its[i] === it; })) return; SP.sig = sig; SP.its = its; SP.own = own;
       var bgs = {}; eng.artboards().forEach(function (a) { if (a.bg) bgs[a.id] = window.QNInk.bgCss(a.bg); }); SP.vw.style.background = A && bgs[A.id] || ''; W.classList.toggle('ld-pick', ldPref().mark === 'pick');
       W.textContent = ''; SP.els = {}; SP.R = {}; SP.up = {}; SP.lk = lk; SP.svg = document.createElementNS('http://www.w3.org/2000/svg', 'svg'); SP.svg.setAttribute('class', 'sp-lk');
@@ -4542,7 +4678,7 @@ window.QNTab = (function () {
       L.forEach(function (n) {
         var c; if (n.b) c = spBox(n);
         else if (n.k === 'ab') { c = el('div', 'sp-c sp-ab'); el('span', '', c).textContent = n.nm; if (bgs[n.id]) c.style.background = bgs[n.id]; c.style.width = n.r.w + 'px'; c.style.height = n.r.h + 'px'; }
-        else { c = el('div', 'sp-c sp-it'); c.style.width = n.r.w + 'px'; c.style.height = n.r.h + 'px'; var nt = lnNoteOf(n); if (nt) { c.classList.add('nt'); el('b', '', c).textContent = lnTitle(n); if (nt.html) el('div', 'lin-note' + (nt.words ? ' ed' : ''), c).innerHTML = nt.html; } else c.appendChild(spPic(n.id, [n.it], n.r)); var m = ldNest(n); if (m) { var k = el('div', 'ld-mk', c); k.dataset.k = m.k; k.dataset.id = m.id; k.innerHTML = LDI + m.n; } }
+        else { c = el('div', 'sp-c sp-it'); c.style.width = n.r.w + 'px'; c.style.height = n.r.h + 'px'; var nt = lnNoteOf(n); if (nt) { c.classList.add('nt'); var nh = el('b', '', c); if (nt.words) nh.innerHTML = lnSvg(SPIC.note, 15) + '<span>' + lnEsc(nt.title) + '</span>'; else nh.textContent = lnTitle(n); if (nt.html) el('div', 'lin-note' + (nt.words ? ' ed' : ''), c).innerHTML = nt.html; } else c.appendChild(spPic(n.id, [n.it], n.r)); var m = ldNest(n); if (m) { var k = el('div', 'ld-mk', c); k.dataset.k = m.k; k.dataset.id = m.id; k.innerHTML = LDI + m.n; } }
         c._n = n.id; c.style.left = (n.r.x - A.r.x) + 'px'; c.style.top = (n.r.y - A.r.y) + 'px'; if (by[n.id]) cv(n.id + '|d', by[n.id], n.r, c); if (n.lock) c.classList.add('sp-lkd'); if (n._up.length && n.it && eng.linLive(n.it)) c.classList.add('sp-part'); // a drawing on a card is part of it here
         SP.els[n.id] = c; SP.R[n.id] = { x: n.r.x - A.r.x, y: n.r.y - A.r.y, w: n.r.w, h: n.r.h }; if (n.tb) SP.R[n.tb] = SP.R[n.id]; SP.up[n.id] = n._up; W.appendChild(c);
       });
@@ -4558,15 +4694,16 @@ window.QNTab = (function () {
       Object.keys(SP.els).forEach(function (id) { var e = SP.els[id], on = SP.pick.indexOf(id) >= 0, d = e.querySelector(':scope > .sp-dot'); e.classList.toggle('on', on); if (d) d.remove(); if (on && SP.pick.length === 1) el('span', 'sp-dot', e).title = 'Pull to another card to connect them'; });
     }
     function spFoot() {
-      var P = SP.pick, n = P.length, N = lnModel().N[P[0]], b = function (k, i, t, p) { return '<button type="button" data-sp="' + k + '"' + (p ? ' class="p"' : '') + '>' + lnSvg(SPIC[i], 18) + t + '</button>'; }, two = n === 1 && N && (N.b ? ldNest(N) : N.it && ldNest(N));
-      SP.ft.innerHTML = !n ? b('new', 'plus', 'New card', 1) : b('new', 'down', n > 1 ? 'What follows from these ' + n : 'What follows', 1) + (n === 1 && N && N.b ? b('type', 'type', 'Type') : '') + (two ? b('go', 'go', 'Go to it') : '') + b('rm', 'out', 'Take out');
+      var P = SP.pick, n = P.length, N = lnModel().N[P[0]], b = function (k, i, t, p) { return '<button type="button" data-sp="' + k + '"' + (p === 1 ? ' class="p"' : p != null ? ' aria-pressed="' + p + '"' : '') + '>' + lnSvg(SPIC[i], 18) + t + '</button>'; }, two = n === 1 && N && (N.b || N.it) && ldNest(N), nt = n === 1 && N && lnNoteOf(N), back = n === 1 && N && N.b && spBackOf(N.b);
+      if (SP.E && two) { var ow = ldOwn(SP.E.b); SP.ft.innerHTML = b('done', 'ok', 'Done', 1) + '<span>Changes go</span>' + b('every', 'ld', 'Everywhere', !ow) + b('only', 'own', 'Only here', ow); return; } // (3.103)
+      SP.ft.innerHTML = !n ? b('new', 'plus', 'New card', 1) + (hooks.linNotes ? b('from', 'note', 'From a note') : '') : b('new', 'down', n > 1 ? 'What follows from these ' + n : 'What follows', 1) + (n === 1 && N && N.b ? b('type', 'type', 'Type') : '') + (nt && !nt.gone ? b('open', 'open', 'Open its note') : '') + (two && N.b && !N.b.lk ? b('own', 'own', 'Own words', !!two.own) : nt && nt.words ? b('own', 'own', 'Own words', false) : '') + (two || back ? b('go', 'go', 'Go to it') : '') + b('rm', 'out', 'Take out');
     }
 
     // ---- The space: typing. The text box itself sits in the window meanwhile, as in Nest (lnEdit). ----
     function spEdit(id, ev, sel) {
       var n = lnModel().N[id], b = n && n.b, e = b && editors[b.id], c = SP && SP.els[id]; if (!e || !c || boxLocked(b)) return; if (LN) lnEditEnd(true); spEditEnd(); c = SP.els[id]; if (!c) return;
       SP.pick = [id]; spMark(); spFoot(); var ed = e.ed, mount = e.el.querySelector('.ed'), slot = c.querySelector('.ed'), tall = lnTextH(e); e.el.style.minHeight = e.el.offsetHeight + 'px';
-      slot.parentNode.replaceChild(mount, slot); c.classList.add('typing'); SP.E = { b: b, e: e, mount: mount, id: id, r: n.r, tall: tall }; if (LN) lnTallOn(true);
+      slot.parentNode.replaceChild(mount, slot); c.classList.add('typing'); SP.E = { b: b, e: e, mount: mount, id: id, r: n.r, tall: tall, kin: b.ld ? JSON.stringify(boxes.filter(function (q) { return q !== b && q.ld === b.ld; })) : null }; spFoot(); if (LN) lnTallOn(true);
       var at = null; if (ev) try { at = ed.view.posAtCoords({ left: ev.clientX, top: ev.clientY }); } catch (x) {}
       try { ed.view.dom.focus({ preventScroll: true }); if (sel) ed.commands.setTextSelection({ from: sel.from, to: sel.to }); else if (at) ed.commands.setTextSelection(at.pos); else ed.commands.focus('end'); } catch (x) {}
       if (SP.v.z < 0.9) { var q = SP.R[id], v0 = SP.v, z = Math.min(1, Math.max(0.6, (SP.vw.clientWidth - 36) / q.w)); if (z > v0.z) { SP.E.v = v0; SP.v = { z: z, x: Math.round((SP.vw.clientWidth - q.w * z) / 2 - q.x * z), y: Math.round(18 - q.y * z) }; SP.E.v1 = SP.v; spPut(); } } // big enough to read while it is typed in; then back
@@ -4607,7 +4744,7 @@ window.QNTab = (function () {
       lnSay(else1 === P.length ? 'Taken out of the space. In the note nothing changed.' : 'Deleted. Undo brings it back.');
     }
     function spGo(id) { // to its other place in the note
-      var n = lnModel().N[id], m = n && ldNest(n); if (!m) return; ldItems(); var L = (ldI[m.k] || boxes.filter(function (b) { return b.ld === m.k; })).filter(function (q) { return q.id !== m.id; }); if (L.length > 1) { ldPlaces(m.k, m.id, SP.ft.getBoundingClientRect()); return; } var q = L[0]; if (!q) return;
+      var n = lnModel().N[id], m = n && ldNest(n); if (!m) { var bk = n && n.b && spBackOf(n.b); if (bk) spBackGo(bk); return; } ldItems(); var L = (ldI[m.k] || ldKin(m.k)).filter(function (q) { return q.id !== m.id; }); if (L.length > 1) { ldPlaces(m.k, m.id, SP.ft.getBoundingClientRect()); return; } var q = L[0]; if (!q) return;
       if (LN) { var T = lnModel(), x = q.kind === 'src' ? T.N[q.id] ? q.id : q.ab || LN_DRAW : T.tb[q.id] || q.id; if (T.N[x]) lnGo(lnPathTo(x)); return; }
       if (q.box) { spCentre(q.box); return; } var r = self.boxRect(q.id); self.showBox(q.id); if (r) spCentre(r);
     }
@@ -4620,14 +4757,15 @@ window.QNTab = (function () {
     }
     function spPopOff() { if (!spPopEl) return false; spPopEl.remove(); spPopEl = null; SP && SP.nmB.setAttribute('aria-expanded', 'false'); return true; }
     function spMenu() { // the spaces of this note, and how the window stands
-      if (spPopOff()) return; spEditEnd(); var L = spList(), A = spCur(), T = lnModel(), way = spP().way, m = spPopEl = el('div', 'sp-pop', document.body); m.setAttribute('role', 'dialog'); m.setAttribute('aria-label', 'Spaces in this note');
+      if (spPopOff() || SP.g) return; spEditEnd(); var L = spList(), A = spCur(), T = lnModel(), way = spP().way, m = spPopEl = el('div', 'sp-pop', document.body); m.setAttribute('role', 'dialog'); m.setAttribute('aria-label', 'Spaces in this note');
       m.innerHTML = '<b>Spaces in this note</b>' + L.map(function (a) { var n = (T.by[a.id] || []).length; return '<button type="button" data-s="' + a.id + '"' + (A && a.id === A.id ? ' aria-current="true"' : '') + '>' + lnSvg(SPIC.space, 19) + '<span>' + lnEsc(a.nm) + '</span><small>' + n + (n === 1 ? ' card' : ' cards') + '</small></button>'; }).join('') + '<button type="button" data-s="+">' + lnSvg(SPIC.plus, 19) + '<span>New space</span></button>' +
-        (A ? '<b>Name of this one</b><input type="text" maxlength="60" aria-label="Name of this space" value="' + lnEsc(A.nm) + '"><button type="button" data-s="page">' + lnSvg(SPIC.page, 19) + '<span>Show it on the page</span></button>' : '') + '<b>It stands as</b><div role="group" aria-label="It stands as"><button type="button" data-w="win" aria-pressed="' + (way !== 'drw') + '">Window</button><button type="button" data-w="drw" aria-pressed="' + (way === 'drw') + '">Drawer</button></div>';
+        (A ? '<b>Name of this one</b><input type="text" maxlength="60" aria-label="Name of this space" value="' + lnEsc(A.nm) + '"><button type="button" data-s="page">' + lnSvg(SPIC.page, 19) + '<span>Show it on the page</span></button>' : '') + '<b>It stands as</b><div role="group" aria-label="It stands as"><button type="button" data-w="win" aria-pressed="' + (way !== 'drw') + '">Window</button><button type="button" data-w="drw" aria-pressed="' + (way === 'drw') + '">Drawer</button></div>' + SPWAYS.map(function (w) { return '<b>' + w[1] + '</b><div role="group" aria-label="' + w[1] + '">' + w[2].map(function (o) { return '<button type="button" data-o="' + w[0] + ':' + o[0] + '" aria-pressed="' + (spP()[w[0]] === o[0]) + '">' + o[1] + '</button>'; }).join('') + '</div>'; }).join('');
       var r = SP.nmB.getBoundingClientRect(); m.style.left = Math.max(8, Math.min(innerWidth - m.offsetWidth - 8, r.left)) + 'px'; m.style.top = Math.max(8, Math.min(innerHeight - m.offsetHeight - 8, r.bottom + 4)) + 'px'; SP.nmB.setAttribute('aria-expanded', 'true');
       m.addEventListener('pointerdown', function (e) { e.stopPropagation(); }); var i = m.querySelector('input');
       if (i) { i.addEventListener('keydown', function (e) { e.stopPropagation(); if (e.key === 'Enter') spPopOff(); if (e.key === 'Escape') { i.value = A.nm; spPopOff(); } }); i.addEventListener('change', function () { if (i.value.trim() && i.value.trim() !== A.nm) { eng.abRename(A.id, i.value); spSoon(); } }); }
       m.addEventListener('click', function (e) {
-        var b = e.target.closest('button'); if (!b) return; if (b.dataset.w) { spP({ way: b.dataset.w }); spPopOff(); spPlace(true); spLook(); return; } var k = b.dataset.s; spPopOff(); if (k === 'page') { spLarge(); return; }
+        var b = e.target.closest('button'); if (!b) return; if (b.dataset.w) { spP({ way: b.dataset.w }); spPopOff(); spPlace(true); spLook(); return; }
+        if (b.dataset.o) { var ow = b.dataset.o.split(':'), op = {}; op[ow[0]] = ow[1]; spP(op); [].forEach.call(b.parentNode.children, function (x) { x.setAttribute('aria-pressed', String(x === b)); }); if (LN && ow[0] === 'how') { LN.tick = null; LN.old = true; lnSoon(); } return; } // (3.103) var k = b.dataset.s; spPopOff(); if (k === 'page') { spLarge(); return; }
         if (k === '+') { spIn(function () { spNew(); }); spEnd(); spLook(); } else { SP.ab = view.sp = k; SP.pick = []; SP.look = true; spDraw(true); } lnSave();
       });
     }
@@ -4659,12 +4797,12 @@ window.QNTab = (function () {
       }
       if (LN.E) { keepCaret(); return; } var idle = LN.idle; LN.old = true; lnRender(); if (idle) lnIdle();
     }
-    function spOpen(on) {
+    function spOpen(on, g) { // g (3.103): the space of another note, { n, ab, nm, t }: only looked at, and what waits for it
       if (!!SP === !!on) return; spPopOff();
-      if (!on) { spEditEnd(); var pt = SP.pt, pr = SP.pr; SP.el.remove(); SP = null; delete view.spo; if (LN && (pt || pr)) spPush(-pt); if (LN) { LN.old = true; lnSoon(); } spBtnDraw(); lnSave(); return; }
+      if (!on) { spEditEnd(); var pt = SP.pt, pr = SP.pr; SP.el.remove(); SP = null; delete view.spo; spStripDraw(); if (LN && (pt || pr)) spPush(-pt); if (LN) { LN.old = true; lnSoon(); } spBtnDraw(); lnSave(); return; }
       if (LN) lnEditEnd(true); var E = el('div', 'sp-win', document.body), B = function (k, t) { return '<button type="button" data-sp="' + k + '" aria-label="' + t + '" title="' + t + '">' + lnSvg(SPIC[k], 20) + '</button>'; }; E.setAttribute('role', 'region'); E.setAttribute('aria-label', 'The space');
       E.innerHTML = '<div class="sp-hd"><button type="button" class="sp-nm" data-sp="name" aria-haspopup="dialog" aria-expanded="false"><span></span>' + lnSvg(SPIC.chev, 16) + '</button><u></u>' + B('fit', 'Show everything in it') + B('big', 'Large: open it on the page') + B('min', 'Put the space away') + '</div><div class="sp-vw"><div class="sp-w"></div><p>Pull cards in here. The originals stay where they are.</p></div><div class="sp-ft"></div><div class="sp-rs" aria-hidden="true"></div>';
-      SP = { el: E, nmB: E.querySelector('.sp-nm'), nm: E.querySelector('.sp-nm span'), vw: E.querySelector('.sp-vw'), world: E.querySelector('.sp-w'), empty: E.querySelector('.sp-vw p'), ft: E.querySelector('.sp-ft'), ab: undefined, v: { x: 14, y: 14, z: 0.8 }, pick: [], els: {}, R: {}, up: {}, lk: [], its: [], pics: {}, pt: 0, pr: 0, look: true, nest: !!LN }; view.spo = 1;
+      SP = { el: E, nmB: E.querySelector('.sp-nm'), nm: E.querySelector('.sp-nm span'), vw: E.querySelector('.sp-vw'), world: E.querySelector('.sp-w'), empty: E.querySelector('.sp-vw p'), ft: E.querySelector('.sp-ft'), ab: undefined, v: { x: 14, y: 14, z: 0.8 }, pick: [], els: {}, R: {}, up: {}, lk: [], its: [], pics: {}, pt: 0, pr: 0, look: true, nest: !!LN, g: g || null }; if (g) E.classList.add('guest'); else { view.spo = 1; spUsed(); }
       spTouch(); spPlace(true); spDraw(true); if (LN) { LN.old = true; lnSoon(); } spBtnDraw();
     }
     function spTouch() {
@@ -4681,10 +4819,10 @@ window.QNTab = (function () {
       E.addEventListener('contextmenu', function (e) { if (!e.target.closest('.typing')) e.preventDefault(); });
       vw.addEventListener('scroll', function () { vw.scrollTop = vw.scrollLeft = 0; });
       vw.addEventListener('pointerdown', function (ev) {
-        if (ev.button > 0 || n() >= 2) return; var c = ev.target.closest('.sp-c'), id = c && c._n; if (SP.E && SP.E.mount.contains(ev.target)) return; ev.preventDefault();
+        if (ev.button > 0 || n() >= 2 || SP.g) return; var c = ev.target.closest('.sp-c'), id = c && c._n; if (SP.E && SP.E.mount.contains(ev.target)) return; ev.preventDefault();
         if (SP.E) spEditEnd(); else { if (LN) lnEditEnd(true); var ae = document.activeElement; if (ae && ae.isContentEditable) ae.blur(); } mapStop(); P[ev.pointerId] = at(ev); try { vw.setPointerCapture(ev.pointerId); } catch (x) {}
         if (n() === 2) { if (SP.D) { off(SP.D); SP.D = null; spLinks(); } var q = pair(); G = { d: q.d, m: q.m }; return; }
-        if (G) return; SP.D = { id: ev.pointerId, x: ev.clientX, y: ev.clientY, c: id && SP.els[id] ? id : null, dot: !!ev.target.closest('.sp-dot'), mk: ev.target.closest('.ld-mk'), v: [SP.v.x, SP.v.y], ev: ev };
+        if (G) return; SP.D = { id: ev.pointerId, x: ev.clientX, y: ev.clientY, c: id && SP.els[id] ? id : null, dot: !!ev.target.closest('.sp-dot'), mk: ev.target.closest('.ld-mk'), rows: 0, v: [SP.v.x, SP.v.y], ev: ev };
       });
       vw.addEventListener('pointermove', function (ev) {
         if (!P[ev.pointerId]) return; P[ev.pointerId] = at(ev); if (G) { if (n() < 2) return; var q = pair(); zoom(SP.v.z * q.d / G.d, G.m, q.m); G = { d: q.d, m: q.m }; return; }
@@ -4703,7 +4841,8 @@ window.QNTab = (function () {
         if (SP.dirty) spDraw();
       }
       function tap(D, ev) {
-        if (D.mk) { ldItems(); ldPlaces(D.mk.dataset.k, D.mk.dataset.id, D.mk.getBoundingClientRect()); return; }
+        if (D.mk && D.mk.classList.contains('pt-mk')) { ptShow(D.mk.dataset.id); return; } if (D.mk) { ldItems(); ldPlaces(D.mk.dataset.k, D.mk.dataset.id, D.mk.getBoundingClientRect()); return; }
+        if (D.c && !lnModel().N[D.c]) { SP.pick = []; spDraw(true); return; } // (3.103) gone meanwhile (Undo)
         if (!D.c) { if (SP.pick.length) { SP.pick = []; spMark(); spFoot(); } } else if (D.dot) return; else { var i = SP.pick.indexOf(D.c); if (i >= 0 && SP.pick.length === 1) { if (lnModel().N[D.c].b) spEdit(D.c, ev); return; } if (i >= 0) SP.pick.splice(i, 1); else SP.pick.push(D.c); spMark(); spFoot(); }
         if (SP.dirty) spDraw();
       }
@@ -4712,10 +4851,10 @@ window.QNTab = (function () {
           lnMove(D.c, x, y); if (c && c !== ab) { var q = lnModel().N[c].r, m = [x + r.w / 2, y + r.h / 2]; if (m[0] < q.x || m[0] > q.x + q.w || m[1] < q.y || m[1] > q.y + q.h) lnSetC(D.c, ab); } spHand(D.c); spFit(ab); }); spEnd();
       }
       vw.addEventListener('pointerup', up); vw.addEventListener('pointercancel', up);
-      vw.addEventListener('wheel', function (ev) { ev.preventDefault(); if (ev.ctrlKey || !ev.shiftKey && Math.abs(ev.deltaY) >= 50) { var p = at(ev); zoom(SP.v.z * Math.exp(-Math.max(-60, Math.min(60, ev.deltaY)) * (ev.ctrlKey ? 0.01 : 0.004)), p, p); } else { SP.v.x -= ev.deltaX; SP.v.y -= ev.deltaY; spPut(); } }, { passive: false });
+      vw.addEventListener('wheel', function (ev) { if (SP.g) return; ev.preventDefault(); if (ev.ctrlKey || !ev.shiftKey && Math.abs(ev.deltaY) >= 50) { var p = at(ev); zoom(SP.v.z * Math.exp(-Math.max(-60, Math.min(60, ev.deltaY)) * (ev.ctrlKey ? 0.01 : 0.004)), p, p); } else { SP.v.x -= ev.deltaX; SP.v.y -= ev.deltaY; spPut(); } }, { passive: false });
       E.addEventListener('click', function (ev) {
         var b = ev.target.closest('[data-sp]'), k = b && b.dataset.sp; if (!k) return; ev.stopPropagation();
-        if (k === 'name') spMenu(); else if (k === 'fit') spLook(); else if (k === 'big') spLarge(); else if (k === 'min') spOpen(false); else if (k === 'new') spFollow(); else if (k === 'type') spEdit(SP.pick[0]); else if (k === 'go') { spEditEnd(); spGo(SP.pick[0]); } else if (k === 'rm') { spEditEnd(); spRemove(); }
+        if (k === 'name') spMenu(); else if (k === 'fit') spLook(); else if (k === 'big') spLarge(); else if (k === 'min') spOpen(false); else if (k === 'new') spFollow(); else if (k === 'type') spEdit(SP.pick[0]); else if (k === 'go') { spEditEnd(); spGo(SP.pick[0]); } else if (k === 'rm') { spEditEnd(); spRemove(); } else if (k === 'from') spFrom(); else if (k === 'there') spThere(); else if (k === 'drop') spDrop(); else if (k === 'open') hooks.linOpen(lnModel().N[SP.pick[0]].it.src); else if (k === 'own') spOwn(); else if (k === 'only') spOnly(); else if (k === 'every') { var eb = SP.E && SP.E.b, er = b.getBoundingClientRect(); spEditEnd(); if (eb) ldWhich(eb.id, er); } else if (k === 'done') spEditEnd();
       });
       // The window by its top, its size by the corner; a drawer by its edge.
       var hd = E.querySelector('.sp-hd'), rs = E.querySelector('.sp-rs');
@@ -4771,6 +4910,144 @@ window.QNTab = (function () {
     function spPageMove(ev, d) { // while it is moved: does the window take it?
       var x = ev.clientX, y = ev.clientY, win = spOver(x, y), btn = !win && spOnBtn(x, y), on1 = (win || btn) && (d.type === 'ink' ? eng.movingSel() : d.type === 'move' && (d.abd || d.item.x !== d.ox || d.item.y !== d.oy)); if (on1) { if (!d.spi) { var S = d.type === 'ink' && eng.picked(), T = lnModel(), bid = S ? S.boxes[0] : d.item.id, it = S && S.items[0]; d.spi = bid ? T.tb[bid] || bid : it && T.N[it.id] ? it.id : LN_DRAW; } spGhost(d.spi, x, y); } else if (d.sp) spGhost();
       if (on1 === !!d.sp && btn === !!d.spb) return; d.sp = on1; d.spb = btn; spTake(on1, btn);
+    }
+    // ---- The space: parts of texts, and cards of other notes (3.103, #361) ----
+    // A part is a new card with the words and the way back (an ordinary link in the text, as Collect makes), or live: a linked duplicate
+    // that shows only these lines (pt, see QNPart). Cards of other notes are the note cards of Nest (qn: links, shown live, changed in
+    // their own note). The app never writes into a note that isn't open: what is picked in another note waits on the device (PREF.space.wait,
+    // each { n: the note, ab: its space, … }) and goes in when that note opens (spArrive). On the device too: how (words, ticks), part
+    // (copy, live), carry (strip, win), last: the space used last, { n, ab, at }.
+    var SPWAYS = [['how', 'Picking a part in Nest', [['words', 'Words in the text'], ['ticks', 'Tick lines']]], ['part', 'A part is', [['copy', 'The words, with the way back'], ['live', 'A live part']]], ['carry', 'From inside another note', [['strip', 'A strip counts'], ['win', 'The window comes along']]]];
+    var spTo = null, spDead = false, spStripEl = null, spFromEl = null;
+    function spUsed() { var A = SP && !SP.g ? spCur() : spTo === 'there' ? null : spCur(); if (!A || spDead) return; var l = spP().last; if (l && l.n === note.id && l.ab === A.id && Date.now() - l.at < 6e4) return; spP({ last: { n: note.id, ab: A.id, at: Date.now() } }); }
+    var spLastC = null;
+    function spLast() { var l = spP().last; if (!l || l.n === note.id || Date.now() - l.at > 2 * 864e5 || !hooks.linSpace) return null; if (!spLastC || spLastC.k !== l.n + l.ab || Date.now() - spLastC.t > 3e4) spLastC = { k: l.n + l.ab, t: Date.now(), ok: !!hooks.linSpace(l.n, l.ab) }; return spLastC.ok ? l : null; } // the space of another note, used in the last two days
+    function spRoute(here, carry, r) { // true: it is dealt with here. Into the window that is open; else, if a space of another note was in use, it asks once
+      if (spRoute.go) return false; var l = spLast(), run = function () { spRoute.go = true; try { here(); } finally { spRoute.go = false; } };
+      if (SP ? !SP.g : !l || spTo === 'here') return false; if (SP || spTo === 'there') { spWait(carry()); return true; }
+      var q = hooks.linSpace(l.n, l.ab), L = carry(), box = r || { left: innerWidth / 2 - 165, right: innerWidth / 2 + 165, top: innerHeight * 0.45, bottom: innerHeight * 0.45 }, me = spCur();
+      ldCard('<b class="tt">To which space?</b><div class="sp-to"><button type="button" data-v="t">' + lnSvg(SPIC.space, 20) + '<span>' + lnEsc(q.nm) + ' in ' + lnEsc(q.title) + '<small>the one you used last</small></span></button><button type="button" data-v="h">' + lnSvg(SPIC.space, 20) + '<span>' + (me ? lnEsc(me.nm) + ' in this note' : 'A new space in this note') + '</span></button></div>', box, function (v) { spTo = v === 't' ? 'there' : 'here'; if (v === 't') spWait(L); else run(); });
+      return true;
+    }
+    function spSrc(r, c) { return 'qn://note/' + encodeURIComponent(note.id) + '#' + [r.x, r.y, Math.max(1, r.w), Math.max(1, r.h)].map(function (v) { return Math.round(v); }).join(',') + (c ? '&c=' + c : ''); }
+    function spCarry(ids, loose) { // cards of this note as note cards for another one
+      var T = lnModel(), one = function (r, c, t) { var z = Math.min(1, 520 / Math.max(r.w, r.h * 1.2)); return { src: spSrc(r, c), ttl: t, w: Math.round(Math.max(220, r.w * z)), h: Math.round(Math.max(140, r.h * z + 34)) }; }, out = [];
+      (ids || []).forEach(function (id) { var n = T.N[id]; if (!n || id === LN_DRAW) return; if (lnNoteOf(n)) { out.push({ src: n.it.src, ttl: lnTitle(n), w: n.r.w, h: n.r.h }); return; } out.push(one(n.r, n.b && !(T.by[id] || []).length && !n.pic.length ? n.b.id : null, lnTitle(n))); });
+      if (loose && loose.length) { var b = eng.linBounds(loose); if (b) out.push(one(b, null, String(note.title || '').trim() || 'Drawing')); } return out;
+    }
+    function spWait(L) { // picked here, for the space of another note
+      var l = spP().last; if (!L.length || !l) return; if (LN) lnEditEnd(true); changed('text'); // (this note saved as it is, so the cards there show it)
+      spP({ wait: (spP().wait || []).concat(L.map(function (q) { return Object.assign({ n: l.n, ab: l.ab }, q); })) }); spTo = 'there';
+      if (spP().carry === 'win' && !SP) spOpen(true, l); else if (SP && SP.g) spDraw(true); spStripDraw();
+    }
+    function spWaits() { return (spP().wait || []).filter(function (q) { return q.n !== note.id; }); }
+    function spStripDraw() {
+      var L = spDead || SP && SP.g ? [] : spWaits(), q = L.length && hooks.linSpace && hooks.linSpace(L[0].n, L[0].ab); if (!q) { if (spStripEl) spStripEl.remove(); spStripEl = null; return; } var n = L.filter(function (x) { return x.n === L[0].n; }).length;
+      if (!spStripEl) { spStripEl = el('div', 'sp-strip', document.body); spStripEl.setAttribute('role', 'status'); spStripEl.addEventListener('pointerdown', function (e) { e.stopPropagation(); }); spStripEl.addEventListener('click', function (e) { var b = e.target.closest('[data-sp]'); if (b) { if (b.dataset.sp === 'drop') spDrop(); else spThere(); } }); }
+      spStripEl.innerHTML = '<span>' + (n === 1 ? '1 thing waits' : n + ' things wait') + '<small>for ' + lnEsc(q.nm) + ' in ' + lnEsc(q.title) + '</small></span><button type="button" class="p" data-sp="there">Go there</button><button type="button" data-sp="drop" aria-label="Let them go" title="Let them go">' + lnSvg(SPIC.out, 20) + '</button>';
+    }
+    function spThere() { var q = SP && SP.g || spWaits()[0]; if (!q) return; if (LN) lnEditEnd(true); hooks.linOpen('qn://note/' + encodeURIComponent(q.n)); }
+    function spDrop() {
+      var q = SP && SP.g || spWaits()[0], was = spP().wait || []; if (!q) return; spP({ wait: was.filter(function (x) { return x.n !== q.n; }) }); spTo = null; if (SP && SP.g) spOpen(false); spStripDraw();
+      if (hooks.notice) hooks.notice('Let go: nothing goes into the other note\u2019s space.');
+    }
+    function spGuest() { // the window over another note: what waits, and the space as it is
+      var g = SP.g, q = hooks.linSpace(g.n, g.ab), L = spWaits().filter(function (x) { return x.n === g.n; }); SP.nm.innerHTML = q ? lnEsc(q.nm) + ' <small>in ' + lnEsc(q.title) + '</small>' : 'Space'; SP.empty.style.display = 'none';
+      SP.world.style.transform = ''; SP.world.className = 'sp-w sp-gst'; SP.world.innerHTML = (L.length ? '<b>Waiting to go in</b><div>' + L.map(function (x) { var st = x.st === 'sticky' ? ' style="background:' + lnEsc(x.sc || PAPER_C.sticky) + '"' : ''; return '<p' + st + '>' + lnEsc(x.md ? lnCut({ k: 'text', b: { md: x.md } }, 90) : x.ttl) + '</p>'; }).join('') + '</div>' : '') + (q && q.html ? '<b>There now</b><div class="pic">' + q.html + '</div>' : '');
+      SP.ft.innerHTML = '<button type="button" class="p" data-sp="there">' + lnSvg(SPIC.go, 18) + 'Go there</button><span>' + (L.length ? (L.length === 1 ? '1 thing goes' : L.length + ' things go') + ' in then' : 'Nothing waits yet') + '</span>' + (L.length ? '<button type="button" data-sp="drop">' + lnSvg(SPIC.out, 18) + 'Let go</button>' : '');
+    }
+    function spArrive() {
+      if (spDead) return; var all = spP().wait || [], L = all.filter(function (q) { return q.n === note.id; }); if (!L.length) { spStripDraw(); return; } if (self.busy()) { setTimeout(spArrive, 500); return; }
+      if (SP && SP.g) spOpen(false); view.sp = L[0].ab; if (!SP) spOpen(true); else if (spList().some(function (a) { return a.id === L[0].ab; })) { SP.ab = L[0].ab; SP.look = true; } spP({ wait: all.filter(function (q) { return q.n !== note.id; }) }); spPut2(L, null); SP.look = true; spDraw(true);
+      lnSay(L.length > 1 ? L.length + ' things are in the space now.' : 'It is in the space now.');
+    }
+    // New cards in the space: q { md, … } words, or { src, ttl, w, h } a card of another note.
+    function spPut2(L, at) {
+      var made = [], here = null; if (LN) lnEditEnd(true); spEditEnd();
+      spIn(function () {
+        var ab = spNeed(), y = 0; if (at && at[2]) { var R0 = lnModel().N[ab].r; at = [at[0] + R0.x, at[1] + R0.y]; }
+        L.forEach(function (q) {
+          var nid, s, T = lnModel(), r;
+          if (q.src) { here = Object.keys(T.N).filter(function (x) { return T.N[x].it && T.N[x].it.src === q.src && spIsIn(x, ab); })[0] || here; if (here && T.N[here].it && T.N[here].it.src === q.src) return; s = at ? { x: at[0] - 110, y: at[1] - 40 + y } : spSpot(ab, q.w, q.h); nid = eng.linMedia({ src: q.src, mk: 'note', ttl: q.ttl }, Math.max(0, Math.round(s.x)), Math.max(0, Math.round(s.y)), q.w, q.h, ab); LN.M = null; if (!nid) return; r = lnModel().N[nid].r; }
+          else {
+            if (q.pt) { var w = window.QNPart.which(q.md, q.pt).join(), tw = Object.keys(T.N).filter(function (x) { var b = T.N[x].b; return b && b.ld === q.ld && b.pt && spIsIn(x, ab) && window.QNPart.which(b.md, b.pt).join() === w; })[0]; if (tw) { here = tw; return; } }
+            var o = Object.assign({}, q), st = o.st === 'sticky' ? 'sticky' : 'card'; ['n', 'ab', 'st'].forEach(function (k) { delete o[k]; }); if (!o.sc || st === 'card' && q.st !== 'card') delete o.sc;
+            s = spSpot(ab, PAPER[st].w, PAPER[st].h); nid = lnBorn(st, s.x, s.y, null, o); LN.M = null; r = lnModel().N[nid].r; if (o.ld) { var nb = lnModel().N[nid].b; ldW[nb.id] = ldSig(nb); } s = at ? { x: at[0] - Math.min(r.w / 2, 120), y: at[1] - Math.min(r.h / 2, 50) + y } : spSpot(ab, r.w, r.h, nid); lnMove(nid, s.x, s.y); lnSetC(nid, ab);
+          }
+          if (at) { spHand(nid); y += r.h + 24; } made.push(nid);
+        });
+        if (made.length) spFit(ab);
+      });
+      if (!made.length) { if (here && SP) { spDraw(true); spFlash([here]); } lnSay('It is in this space already.'); return; }
+      if (SP) SP.pick = []; spEnd(); if (SP) { spFlash(made); if (!at) spShow(made); } else lnSay((made.length > 1 ? made.length + ' cards are' : 'It is') + ' in the space now. The text stays as it is.');
+    }
+    function spBack(b, far) { var r = self.boxRect(b.id), t = lnTitle({ k: 'text', b: b }).replace(/[\[\]]/g, '').split(' '), w = t.slice(0, 5).join(' ') + (t.length > 5 ? '\u2026' : ''), nt = String(note.title || '').trim().replace(/[\[\]]/g, ''); return '[\u21a9 from ' + (far && nt ? nt + ' (\u201c' + w + '\u201d)' : 'the card \u201c' + w + '\u201d') + '](' + spSrc(r, b.id) + ')'; }
+    function spBackOf(b) { var m = /\[\u21a9[^\]]*\]\((qn:\/\/note\/[^)\s]+)\)\s*$/.exec(bw(b)); return m ? m[1] : null; }
+    function spBackGo(src) { // where the words came from
+      var m = /^qn:\/\/note\/([^#\s]+)/.exec(src), c = (/[#&]c=([\w-]+)/.exec(src) || [])[1]; if (!m || decodeURIComponent(m[1]) !== String(note.id)) { hooks.linOpen(src); return; }
+      if (!vBox(c)) { lnSay('The card these words came from isn\u2019t here any more.'); return; } if (LN) { var T = lnModel(), x = T.tb[c] || c; if (T.N[x]) lnGo(lnPathTo(x)); } else { self.showBox(c); spCentre(self.boxRect(c)); }
+    }
+    function spLine(b, pos) { // which line of the words shown a place in the editor is on
+      var ed = editors[b.id].ed, d = ed.state.doc, $p = d.resolve(pos), e = $p.end(); d.nodesBetween(pos, Math.max(pos, e), function (n, p) { if (n.type.name === 'hardBreak' && p >= pos && p < e) e = p; });
+      for (var i = $p.depth; i > 0; i--) if (/^table/.test($p.node(i).type.name)) throw 0; // (a table goes as its words)
+      return Math.max(0, window.QNPart.lines(getMd(ed, d.cut(0, e))).length - 1);
+    }
+    function spSel(r) { // the words picked while typing (the small text menu)
+      if (!active || !editors[active.box.id]) return; var b = active.box, ed = active.ed, s = ed.state.selection, d = ed.state.doc, V = [], md = '', S = ed.schema; if (s.empty) return;
+      try { d.nodesBetween(s.from, s.to, function (n, p) { if (!n.isTextblock) return true; var a = Math.max(s.from, p + 1), z = Math.min(s.to, p + 1 + n.content.size); if (a > z || a === z && n.content.size) return false; var l0 = spLine(b, a), l1 = spLine(b, Math.max(a, z - (z > a ? 1 : 0))); for (var i = l0; i <= l1; i++) if (V.indexOf(i) < 0) V.push(i); return false; }); } catch (x) { V = null; }
+      var $f = s.$from, $t = s.$to; try { md = $f.sameParent($t) && $f.parent.isTextblock && $t.pos - $f.pos < $f.parent.content.size ? getMd(ed, S.topNodeType.create(null, [S.nodes.paragraph.create(null, $f.parent.slice($f.parentOffset, $t.parentOffset).content)])) : getMd(ed, d.cut(s.from, s.to)); } catch (x) { md = d.textBetween(s.from, s.to, '\n\n', ' '); }
+      if (!md.trim()) return; ed.view.dom.blur(); flushText(b.id); spWords([{ b: b, V: V, md: md.trim() }], null, r);
+    }
+    function spWords(L, at, r) { // L: [{ b: the text, V: which lines, md: the words themselves (ticks: the lines) }]
+      flushAll(); L.forEach(function (q) {
+        var t = bw(q.b), T = window.QNPart.lines(t), e = editors[q.b.id]; if (q.md != null && q.V && !e.pending) { var em = unprotect(getMd(e.ed), e.keep), E = window.QNPart.lines(em); if (E.length !== T.length) { var f = window.QNPart.follow(em, window.QNPart.make(em, q.V.filter(function (i) { return i < E.length; })), t); q.V = f && window.QNPart.which(t, f); } } // (the editor writes the same Markdown a little differently)
+        if (q.V) q.V = q.V.filter(function (i) { return i < T.length; }).sort(function (a, b) { return a - b; }); if (q.md == null) q.md = window.QNPart.take(t, window.QNPart.make(t, q.V)); q.live = !!(q.V && q.V.length && !q.V.some(function (i) { return /^\s*\|/.test(T[i].s); }));
+        if (q.live && ptOn(q.b)) { var W = window.QNPart.which(q.b.md, q.b.pt); q.V = q.V.map(function (i) { return W[i]; }); q.live = q.V.every(function (i) { return i != null; }); }
+      });
+      var copy = function (far) { return [{ md: L.map(function (q) { return q.md + '\n\n' + spBack(q.b, far); }).join('\n\n'), st: L[0].b.st || '', sc: L[0].b.sc || '' }]; };
+      var here = function () {
+        if (spP().part !== 'live' || L.some(function (q) { return !q.live; })) { spPut2(copy(), at); return; }
+        spPut2(L.map(function (q) {
+          var b = q.b, o = { md: b.md, st: b.st || '', sc: b.sc || '' }; if (!b.ld) b.ld = 'w' + window.Notes.shortId(); ldW[b.id] = ldSig(b); o.ld = b.ld; LDK.forEach(function (k) { if (k !== 'md' && b[k] != null) o[k] = clone(b[k]); });
+          if (q.V.length < window.QNPart.lines(b.md).length) o.pt = window.QNPart.make(b.md, q.V); return o;
+        }), at);
+      };
+      if (!spRoute(here, function () { return copy(true); }, r)) here();
+    }
+    // Its own words, from the window: for a linked card, or for a card of another note (it becomes a card here, with the way back).
+    function spOwn() {
+      var id = SP.pick[0], n = lnModel().N[id], r = SP.ft.getBoundingClientRect(); if (!n) return; spEditEnd();
+      if (n.b) { if (ldOwn(n.b)) ldWhich(n.b.id, r); else { ldOwnOn(n.b.id); SP.pick = [id]; spDraw(true); } return; }
+      var nt = lnNoteOf(n), w = nt && hooks.linWords && hooks.linWords(n.it.src); if (!w) return; var ttl = String(nt.title || '').replace(/[\[\]]/g, ''), nid;
+      spIn(function () {
+        var q = { md: w.md.replace(/\s+$/, '') + '\n\n[\u21a9 from ' + ttl + '](' + n.it.src + ')' }; if (w.st === 'sticky' && w.sc) q.sc = w.sc; nid = lnBorn(w.st === 'sticky' ? 'sticky' : 'card', n.r.x, n.r.y, null, q); lnMove(nid, n.r.x, n.r.y); lnSetC(nid, n.c);
+        var A = lnEnd(id), B = lnEnd(nid); links.forEach(function (l) { if (l.a === A) l.a = B; if (l.b === A) l.b = B; }); eng.linDel([n.it]); LN.M = null; spFit(SP.ab);
+      }); SP.pick = [nid]; spEnd(); lnSay('It has its own words here now, with the way back to its note.');
+    }
+    function spOnly() { // while typing: what is being written stays here; the others get back the words they had when the typing began
+      var E = SP.E, b = E && E.b; if (!b || ldOwn(b)) return; clearTimeout(mdTimer); clearTimeout(textTimer); flushText(b.id); var k = b.ld;
+      if (E.kin) JSON.parse(E.kin).forEach(function (o) { var q = vBox(o.id); if (!q || q.ld !== k || JSON.stringify(q.md) === JSON.stringify(o.md) && JSON.stringify(q.pt) === JSON.stringify(o.pt)) return; LDK.concat('pt').forEach(function (f) { if (o[f] == null) delete q[f]; else q[f] = o[f]; }); ldW[q.id] = ldSig(q); if (editors[q.id]) editors[q.id].ldOld = true; });
+      ldKeep(b); var e = editors[b.id]; e.ldOld = e.part = false; e.base = null; e.last = null; boxes.forEach(function (q) { if (q !== b && editors[q.id] && editors[q.id].ldOld) ldPut(q); }); E.kin = null; layout(); changed('layout'); spFoot(); if (LN) { LN.M = null; LN.old = true; lnSoon(); }
+      if (hooks.notice) hooks.notice('Only here now. The others have the words they had.');
+    }
+    // From a note: the list, with ticks for several notes, or cards in them.
+    function spFromOff() { if (!spFromEl) return false; spFromEl.remove(); spFromEl = null; return true; }
+    function spFrom() {
+      spEditEnd(); spFromOff(); var v = spFromEl = el('div', 'sp-from', document.body), K = {}, open = {}, R = {}, q = ''; v.innerHTML = '<div role="dialog" aria-label="From a note"><header><b>From a note</b><button type="button" data-x aria-label="Close">' + lnSvg(SPIC.out, 20) + '</button></header><input type="search" placeholder="Find a note, or words in it" aria-label="Find a note"><div class="rows"></div><footer><span>They show here as they are in their own note, and change there.</span><button type="button" data-add disabled>Add</button></footer></div>';
+      var rows = v.querySelector('.rows'), add = v.querySelector('[data-add]'), row = function (x) { R[x.src] = x; return '<button type="button" class="r" role="checkbox" data-k="' + lnEsc(x.src) + '" aria-checked="' + !!K[x.src] + '"><i></i><span><b>' + lnEsc(x.title) + '</b><small>' + lnEsc(x.sub || '') + '</small></span></button>'; };
+      function draw() {
+        var w = q.toLowerCase(), t = rows.scrollTop; rows.innerHTML = hooks.linNotes(q).map(function (x) {
+          var on = open[x.id], ps = on ? hooks.linParts(x.id) : [], hit = w ? ps.filter(function (z) { return z.title.toLowerCase().indexOf(w) >= 0; }) : []; if (hit.length) ps = hit;
+          return '<div class="nr">' + row(x) + '<button type="button" class="pt" data-o="' + lnEsc(x.id) + '" aria-expanded="' + !!on + '">Cards ' + (on ? '\u2303' : '\u2304') + '</button></div>' + (on ? ps.map(function (z) { return '<div class="nr in">' + row(z) + '</div>'; }).join('') || '<p>This note is one card: take the whole note.</p>' : '');
+        }).join('') || '<p>No note with these words.</p>'; rows.scrollTop = t; var n = Object.keys(K).length; add.disabled = !n; add.textContent = n ? 'Add ' + n : 'Add';
+      }
+      v.addEventListener('pointerdown', function (e) { e.stopPropagation(); }); v.addEventListener('keydown', function (e) { e.stopPropagation(); if (e.key === 'Escape') spFromOff(); });
+      v.querySelector('input').addEventListener('input', function (e) { q = e.target.value.trim(); rows.scrollTop = 0; draw(); });
+      v.addEventListener('click', function (e) {
+        var b = e.target.closest('button'); if (e.target === v || b && b.hasAttribute('data-x')) { spFromOff(); return; } if (!b) return;
+        if (b.dataset.o) { if (open[b.dataset.o]) delete open[b.dataset.o]; else open[b.dataset.o] = 1; draw(); return; } if (b.dataset.k) { var k = b.dataset.k; if (K[k]) delete K[k]; else K[k] = R[k]; draw(); return; }
+        if (b === add) { var L = Object.keys(K).map(function (k) { return { src: k, ttl: K[k].title, w: K[k].w, h: K[k].h }; }); spFromOff(); spPut2(L, null); }
+      }); draw();
     }
     on(host, 'pointermove', function (ev) { var d = drag; if (d && ev.pointerId === d.id && (d.type === 'move' || d.type === 'ink' && eng.movingSel())) spPageMove(ev, d); });
     on(window, 'resize', function () { if (SP) { spPlace(); if (SP.E) keepCaret(); } }); if (window.visualViewport) on(window.visualViewport, 'resize', function () { if (SP) { spPlace(); if (SP.E) keepCaret(); } });
@@ -5130,6 +5407,7 @@ window.QNTab = (function () {
       mapFull: function (on) { return !on && mwOff() || mapFull(on); }, mapUse: function () { mapUseSet(); }, space: function () { if (SP) { spPlace(true); spLook(); } }, spaceOpen: function (on) { spOpen(on); }, mapPlace: function () { mapPlace(); },
       gestures: function () { return 'pinch to zoom, two fingers to move, twist to turn, two-finger double tap to undo, three-finger double tap to redo'; },
       rotate: function (on) { rotateOn = !!on; },
+      spaceOff: function () { return spFromOff() || ldShut(); }, // (3.103) the phone's Back
       tidyOff: function () { if (!TC) return false; tcOff(); return true; }, // (3.98) the phone's Back
       info: function () { return { z: view.z, r: view.r, lk: !!view.lk, scroll: scrollMode() }; },
       lock: function () { view.lk = !view.lk; applyView(); return view.lk; },
@@ -5147,6 +5425,7 @@ window.QNTab = (function () {
     var WDI = {
       copy: '<rect x="8" y="8" width="12" height="12" rx="2"/><path d="M4 16V6a2 2 0 0 1 2-2h10"/>', cut: '<circle cx="6" cy="6.5" r="2.6"/><circle cx="6" cy="17.5" r="2.6"/><path d="M8.2 8L20 17.5M8.2 16L20 6.500"/>',
       one: '<rect x="10" y="9" width="11" height="12" rx="1.5"/><path d="M13 13h5M13 17h3M3 4h9M3 8h4M3 12h4"/>', each: '<rect x="12" y="2.5" width="9" height="5" rx="1"/><rect x="12" y="9.5" width="9" height="5" rx="1"/><rect x="12" y="16.5" width="9" height="5" rx="1"/><path d="M3 5h5M3 12h5M3 19h5"/>',
+      space: '<rect x="3" y="4" width="18" height="16" rx="3"/><rect x="6.500" y="8" width="5" height="4" rx="1"/><rect x="13" y="12.500" width="5" height="4" rx="1"/>',
       wide: '<path d="M8 8l-5 4 5 4M16 8l5 4-5 4M3 12h18"/>', more: '<path d="M5 12h.01M12 12h.01M19 12h.01" stroke-width="3.4"/>', col: '<path d="M4 7h9M4 12h6M4 17h6M17 11v9M12.500 15.500h9"/>',
       del: '<path d="M4 7h16M9 7V4h6v3M6 7l1 13h10l1-13M10 11v5M14 11v5"/>', off: '<path d="M6 6l12 12M18 6L6 18"/>'
     };
@@ -5419,7 +5698,7 @@ window.QNTab = (function () {
     function wdShow() {
       wdPaint(); if (!wdRow) { wdRow = el('div', 'wd-row', document.body); wdRow.setAttribute('role', 'toolbar'); wdRow.setAttribute('aria-label', 'The words picked'); wdRow.addEventListener('click', wdClick); }
       var n = wdCount();
-      wdRow.innerHTML = '<span aria-live="polite">' + n + (n === 1 ? ' word' : ' words') + '</span>' + wdBtn('copy', 'Copy') + wdBtn('cut', 'Cut') + '<i></i>' + wdBtn('one', 'All in one card') + wdBtn('each', 'A card for each line') + '<i></i>' +
+      wdRow.innerHTML = '<span aria-live="polite">' + n + (n === 1 ? ' word' : ' words') + '</span>' + wdBtn('copy', 'Copy') + wdBtn('cut', 'Cut') + '<i></i>' + wdBtn('one', 'All in one card') + wdBtn('each', 'A card for each line') + wdBtn('space', 'To the space', 'To the space: only these words; the text stays as it is') + '<i></i>' +
         wdBtn('wide', 'Widen', 'Widen: the whole sentence, then the whole line, then only the words again') + wdBtn('more', 'More');
       if (wdCard) wdCardDraw(); wdPlace();
     }
@@ -5459,13 +5738,16 @@ window.QNTab = (function () {
         '<b>When they go to a card</b><div>' + T('keep', '', 'They leave the text', !P.keep) + T('keep', '1', 'They stay here too', P.keep) + '</div>' +
         '<b>This row</b><div>' + T('row', 'by', 'By the words', P.row !== 'low') + T('row', 'low', 'Below', P.row === 'low') + '</div>' + L('del', 'Delete the words') + L('off', 'Let them go');
     }
+    function wdSpace(at, r) { // (3.103, #361) the words picked go into the space; they stay in their texts
+      var bits = wdBits(), ids = Object.keys(WD.w), L = cardOrder(ids).map(function (b) { var V = []; try { wdLines(b.id).forEach(function (k) { k.lines.forEach(function (l) { if (l.p.length) V.push(spLine(b, k.at + l.a)); }); }); } catch (x) { V = null; } return { b: b, V: V, md: wdJoin(bits.filter(function (q) { return q.b === b; })) }; }); wdOff(); spWords(L, at, r);
+    }
     function wdClick(e) { var t = e.target.closest('[data-wd]'); if (t && WD) wdDo(t.dataset.wd, t.dataset.v, t); }
     function wdDo(k, v, t) {
       if (!WD) return; wdCheck(); if (!WD) return;
       if (k === 'copy') return wdCopy(wdBits());
       if (k === 'cut' || k === 'del') { var n = wdCount(); if (k === 'cut') wdCopy(wdBits()); wdOne(function () { wdCutAll(); }); wdOff(); if (k === 'del') wdTell('Deleted ' + n + (n === 1 ? ' word.' : ' words.') + ' Undo brings them back.'); return; }
       if (k === 'one' || k === 'each') return wdCards(k === 'each');
-      if (k === 'wide') return wdWide();
+      if (k === 'wide') return wdWide(); if (k === 'space') return wdSpace(null, t.getBoundingClientRect()); // (3.103, #361)
       if (k === 'more') { if (wdCard) wdCardOff(); else { wdCard = el('div', 'wd-card', document.body); wdCard.addEventListener('click', wdClick); wdCardDraw(); wdPlace(); } return; }
       if (k === 'off') return wdOff();
       if (k === 'col') { var by = {}; wdBits().forEach(function (q) { (by[q.b.id] = by[q.b.id] || []).push(q.txt); }); var l = Object.keys(by).map(function (id) { return { id: id, text: by[id].join('\n\n') }; }); wdOff(); if (hooks.collect) hooks.collect(l); return; }
@@ -5502,19 +5784,20 @@ window.QNTab = (function () {
       if (!wdD) return; var hr = hostRect(), s = toScreen(p[0] + M, p[1] + M), x = s[0] + hr.left, y = s[1] + hr.top, D = wdD, b = null, gap = null; D.p = p;
       if (Math.hypot(p[0] - D.p0[0], p[1] - D.p0[1]) > 8 / view.z) D.far = true;
       D.g.style.transform = 'translate(' + Math.round(x - 30) + 'px,' + Math.round(y - D.g.offsetHeight - 14) + 'px) rotate(-2deg)';
-      if (D.far && !wdAt(p)) for (var i = boxes.length - 1; i >= 0 && !b; i--) {
+      if (D.far && !wdAt(p) && !spOver(x, y)) for (var i = boxes.length - 1; i >= 0 && !b; i--) {
         var c = boxes[i], L = layerOfBox(c), e = editors[c.id]; if (!e || e.pending || c.lk || L && (L.lock || L.vis === false)) continue; var r = e.el.getBoundingClientRect(); if (x < r.left || x > r.right || y < r.top || y > r.bottom || !wdFront(c, [x, y])) continue;
         var G = wdGaps(c); if (!G.length) { if (c.st) b = c; break; }
         G.forEach(function (q) { var up = Math.abs(y - q.t), dn = Math.abs(y - q.b); if (!gap || Math.min(up, dn) < gap.d) gap = { d: Math.min(up, dn), y: up <= dn ? q.t : q.b, x: q.x, w: q.w, at: up <= dn ? q.at : q.end, li: q.li, br: up <= dn ? q.br : q.brE, q: q }; });
         if (!c.st) { var rr = document.createRange(), d = e.ed.view.dom, wmax = 0; rr.selectNodeContents(d); [].forEach.call(rr.getClientRects(), function (k) { if (k.width < r.width - 8 && k.top < y + 40 && k.bottom > y - 40) wmax = Math.max(wmax, k.right); }); if (wmax && x > wmax + 40) { gap = null; break; } } // beside short lines of plain text: that is the page
         b = c;
       }
+      D.sp = D.far && (spOver(x, y) ? 1 : spOnBtn(x, y) ? 2 : 0); spTake(!!D.sp, D.sp === 2); if (D.sp) { b = null; gap = null; D.xy = [x, y]; }
       var was = D.to && D.to.b; if (was && was !== b && editors[was.id]) editors[was.id].el.classList.remove('wd-into'); D.to = b ? { b: b, gap: gap } : null; if (b) editors[b.id].el.classList.add('wd-into');
       D.line.classList.toggle('hidden', !gap || !b); if (b && gap) { D.line.style.left = Math.round(gap.x) + 'px'; D.line.style.top = Math.round(gap.y - 1) + 'px'; D.line.style.width = Math.round(Math.max(40, gap.w)) + 'px'; }
     }
-    function wdDragOff() { if (!wdD) return; var D = wdD; wdD = null; D.g.remove(); D.line.remove(); if (D.to && editors[D.to.b.id]) editors[D.to.b.id].el.classList.remove('wd-into'); if (WD) { wdPaint(); wdPlace(); } }
+    function wdDragOff() { if (!wdD) return; var D = wdD; wdD = null; spTake(false); D.g.remove(); D.line.remove(); if (D.to && editors[D.to.b.id]) editors[D.to.b.id].el.classList.remove('wd-into'); if (WD) { wdPaint(); wdPlace(); } }
     function wdDrop(p) {
-      if (!wdD) return; wdMove(p); var D = wdD, to = D.to, bits = D.bits, P = wdP(), made = null, back = !D.far || wdAt(p); wdDragOff(); wdCheck(); if (!WD || back) return; // put back where it was
+      if (!wdD) return; wdMove(p); var D = wdD, to = D.to, bits = D.bits, P = wdP(), made = null, back = !D.far || !D.sp && wdAt(p); wdDragOff(); wdCheck(); if (!WD || back) return; if (D.sp) { wdSpace(D.sp === 1 && SP && !SP.g ? spAt(D.xy[0], D.xy[1]) : null, { left: D.xy[0], top: D.xy[1], right: D.xy[0], bottom: D.xy[1] }); return; } // put back where it was
       if (!to) {
         wdOne(function () { var md = wdJoin(bits); if (!P.keep) wdCutAll(); made = wdNew(md, p[0] - 30 / view.z, p[1] - 30 / view.z, P.kind, bits[0].b); wdJoinIn([made]); });
         wdOff(); eng.selectBoxes([made.id]); return;
@@ -5853,6 +6136,7 @@ window.QNTab = (function () {
       var t = ed.state.doc.textBetween(sl.from, sl.to, '\n\n', ' ').replace(/[ \t]+\n/g, '\n').trim();
       return t ? { id: active.box.id, text: t } : null;
     };
+    self.canSpace = function () { return !!active && !(SP && SP.E); }; self.spaceWords = function (r) { spSel(r); }; // (3.103, #361)
     self.boxRect = function (id) { var b = vBox(id); if (!b) return null; var e = editors[id]; return { x: b.x, y: b.y, w: e ? e.el.offsetWidth : (b.w || 300), h: e ? e.el.offsetHeight : (b.h || 60) }; };
     self.showBox = function (id) { var r = self.boxRect(id); if (!r) return false; centerOn(r.x + M + r.w / 2, r.y + M + r.h / 2); /* brought to the middle at the same zoom */ var e = editors[id]; if (e) { e.el.classList.remove('qn-flash'); void e.el.offsetWidth; e.el.classList.add('qn-flash'); setTimeout(function () { e.el.classList.remove('qn-flash'); }, 1600); } return true; };
     self.voicePicked = function () { // (3.57) the card picked or being typed in, if any: Voice records into it at once
@@ -5898,7 +6182,7 @@ window.QNTab = (function () {
     self.showRect = function (b) { fitRect(b, false); }; // a part of the page, filling the screen
     self.setPage = function (page) { note.page = page || ''; setPage(note.page); };
     self.destroy = function () {
-      if (SP) { var spo = view.spo; spOpen(false); view.spo = spo; } clearTimeout(spT); spT = 1; spPopOff(); spGhost(); // (3.102)
+      spDead = true; if (SP) { var spo = view.spo; spOpen(false); view.spo = spo; } clearTimeout(spT); spT = 1; spPopOff(); spGhost(); spFromOff(); if (spStripEl) { spStripEl.remove(); spStripEl = null; } // (3.102)
       wdOff();
       if (LN) { lnEditEnd(); cancelAnimationFrame(lnRaf); LN.el.remove(); LN = null; host.classList.remove('lineage'); if (hooks.lineage) hooks.lineage(false); } lnWatch(); lnMenuOff(); // (3.92.1, #313) the page area is shared: left hidden, the next note opened empty
       lnPillOff(); clearTimeout(tdT); tdT = 1; tdOff(); tcOff(); tdBtn.remove();
@@ -5920,6 +6204,7 @@ window.QNTab = (function () {
     if (eng.abInit && eng.abInit()) { hist[0] = snapshot(); hist[0].at = Date.now(); } // (3.63, #238) paper as artboards, and what artboards from before hold (nothing to undo)
     on(window, 'resize', function () { layout(); drawBtnsSoon(); mapPlace(); lnMenuOff(); lnPillAt(); }); // an upright phone follows View › Scroll mode
     if (view.lg) lnOpen(view.lg); else seeSome(); // (3.84) left in Lineage: it opens there
+    setTimeout(spArrive, 450); // (3.103, #361) what was picked for this note's space in other notes
     self._unbind = function () { offs.forEach(function (f) { f(); }); offs = []; };
   }
 
