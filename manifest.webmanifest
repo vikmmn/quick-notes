@@ -1,6 +1,6 @@
 {
-  "name": "Serendipity",
-  "short_name": "Serendipity",
+  "name": "Klee",
+  "short_name": "Klee",
   "description": "An endless sheet for quick notes, drawings and ideas that find each other. Saved as Markdown files in your Google Drive.",
   "id": "./",
   "start_url": "./",

@@ -304,7 +304,7 @@
         }
         var r = await api(API + '/files?fields=' + FIELDS, {
           method: 'POST', headers: { 'Content-Type': 'application/json; charset=UTF-8' },
-          body: JSON.stringify({ name: CFG.ROOT_FOLDER_NAME || 'Serendipity', mimeType: FOLDER, appProperties: { qnRoot: '1' } })
+          body: JSON.stringify({ name: CFG.ROOT_FOLDER_NAME || 'Klee', mimeType: FOLDER, appProperties: { qnRoot: '1' } })
         });
         return r.json();
       },

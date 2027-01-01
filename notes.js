@@ -953,7 +953,7 @@
         folders.rootName = name; saveFolders(); hooks.folders();
       },
       rootParents: async function () { needReady(); await ensureFolders(); var f = await Drive.get(folders.notes); return f.parents || []; },
-      rootName: function () { return (folders && folders.rootName) || CFG.ROOT_FOLDER_NAME || 'Serendipity'; },
+      rootName: function () { return (folders && folders.rootName) || CFG.ROOT_FOLDER_NAME || 'Klee'; },
       inbox: function () { return folders && folders[CFG.SUBFOLDERS[0]]; },
       tree: function () { return tree; },
       createFolder: function (name, parentId) {

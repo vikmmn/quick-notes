@@ -1,4 +1,4 @@
-// Serendipity: opens on the notes grid; a note is a canvas of text boxes and ink; folders are Drive folders.
+// Klee: opens on the notes grid; a note is a canvas of text boxes and ink; folders are Drive folders.
 (function () {
   'use strict';
   var CFG = window.APP_CONFIG;
@@ -16,6 +16,15 @@
   var PREF = { tool: 'hand', pen: { c: 'ink', s: 3 }, hl: '#f2c94c' };
   try { Object.assign(PREF, JSON.parse(localStorage.getItem('qn-pen') || '{}')); } catch (e) {}
 
+  // (3.106.2) The app's name as it is shown inside the app: CFG.APP_NAME, or the one typed in Settings › Look › App name.
+  function appName() { return String(PREF.appName || '').trim() || CFG.APP_NAME; }
+  var NAME_FACES = [['fr', 'Fraunces'], ['news', 'Newsreader'], ['inst', 'Instrument Serif'], ['frsharp', 'Fraunces sharp'], ['frsoft', 'Fraunces soft'], ['dm', 'DM Serif Display'], ['gloock', 'Gloock'], ['plain', 'Plain', 'the app\u2019s font']];
+  function nameFace() { var f = PREF.nameFace; return NAME_FACES.some(function (x) { return x[0] === f; }) ? f : 'fr'; }
+  function nameApply() {
+    document.title = appName();
+    [].forEach.call(document.querySelectorAll('.appname'), function (e) { e.textContent = appName(); e.dataset.face = nameFace(); });
+    var by = document.querySelector('.byl'); if (by) by.hidden = PREF.byMotley === false;
+  }
   function $(id) { return document.getElementById(id); }
   function esc(s) {
     return String(s == null ? '' : s).replace(/[&<>"']/g, function (c) { return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]; });
@@ -1234,7 +1243,7 @@
     setTimeout(importSheet, 250); // after the drawer's history step is undone
   };
   function importSheet() {
-    openSheet('<h2>Copy notes in</h2><p>A one-time copy into Serendipity. It is not a sync: Keep, Notion and Obsidian stay as they are, and edits made here stay here. Running a copy again only adds notes that are not here yet.</p>' +
+    openSheet('<h2>Copy notes in</h2><p>A one-time copy into ' + esc(appName()) + '. It is not a sync: Keep, Notion and Obsidian stay as they are, and edits made here stay here. Running a copy again only adds notes that are not here yet.</p>' +
       '<div class="pick"><button type="button" data-act="keep">' + icon('notes') + 'From Google Keep (Takeout export)</button>' +
       '<button type="button" data-act="notion">' + icon('notes') + 'From Notion (Markdown export)</button>' +
       '<button type="button" data-act="vault">' + icon('notes') + 'From Obsidian (a vault folder on this computer)</button></div>' +
@@ -1975,7 +1984,7 @@
     try { localStorage.setItem('qn-styles', JSON.stringify(MYSTYLES)); localStorage.setItem('qn-styles-gone', JSON.stringify(GONE)); } catch (e) { toast('Could not keep that style on this device.'); }
     if (!noSync) { clearTimeout(saveStyles.t); saveStyles.t = setTimeout(syncStyles, 3000); }
   }
-  // Your styles also live in Drive (Serendipity's main folder › .serendipity › styles.json), so every device has them.
+  // Your styles also live in Drive (the main folder › .serendipity › styles.json), so every device has them.
   // Each style carries u (when it was last saved): the newer one wins; deleted ones stay deleted.
   async function syncStyles() {
     if (Drive.demo || !Drive.signedIn() || !navigator.onLine || !sync.root()) return;
@@ -5203,7 +5212,7 @@
   // On a computer: a window of its own for the projector. It gets a copy of each slide and follows; nothing can be changed in it.
   function prDesk() { return !/Android|iPhone|iPad/i.test(navigator.userAgent) && !!(window.matchMedia && matchMedia('(pointer: fine)').matches); }
   function prWinOpen() {
-    var P = S.pr; if (P.win && !P.win.closed) { P.win.focus(); return; } var w = P.win = window.open('', 'serendipity-slides', 'popup,width=1120,height=660'); if (!w) { prSay('The browser blocked the window. Allow pop-ups for this page, then tap again.'); return; }
+    var P = S.pr; if (P.win && !P.win.closed) { P.win.focus(); return; } var w = P.win = window.open('', 'klee-slides', 'popup,width=1120,height=660'); if (!w) { prSay('The browser blocked the window. Allow pop-ups for this page, then tap again.'); return; }
     var d = w.document; d.title = 'Slides'; d.head.innerHTML = '<base href="' + esc(location.href.split('#')[0]) + '">'; [].forEach.call(document.querySelectorAll('link[rel~=stylesheet], style:not(#prCss)'), function (x) { d.head.appendChild(d.importNode(x, true)); });
     ['class', 'style', 'data-theme'].forEach(function (k) { [[document.documentElement, d.documentElement], [document.body, d.body]].forEach(function (q) { var v = q[0].getAttribute(k); if (v != null) q[1].setAttribute(k, v); }); }); d.body.className = document.body.className + ' pr-out'; [].forEach.call(document.documentElement.attributes, function (x) { d.documentElement.setAttribute(x.name, x.value); }); [].forEach.call(document.body.attributes, function (x) { if (x.name !== 'class') d.body.setAttribute(x.name, x.value); });
     d.body.innerHTML = '<div id="out"></div><svg class="pr-ink"></svg><div class="pr-dot"></div><p>Put this window on the projector, then click it once: it fills the screen.</p>'; P.winS = d.createElement('style'); d.head.appendChild(P.winS);
@@ -6549,13 +6558,13 @@
     addTimer = setTimeout(function () { addHeld = true; if (navigator.vibrate) navigator.vibrate(15); pasteLink(); }, 550);
   }, true);
   ['pointerup', 'pointercancel', 'pointerleave'].forEach(function (t) { document.addEventListener(t, function () { clearTimeout(addTimer); }, true); });
-  // The Add button (3.22): files from the device, or Serendipity notes (a whole note, or a part of one).
+  // The Add button (3.22): files from the device, or the app's own notes (a whole note, or a part of one).
   function addToPage() {
     if (!S.canvas) return;
     if (!$('layersPanel').classList.contains('hidden')) { $('layersPanel').classList.add('hidden'); layersBtn(); } // one panel at a time
     // (3.43, #143) next to the image button that is on screen (in Workspaces the old rail's copy is hidden, at 0,0)
     var imgBtn = Array.prototype.filter.call(document.querySelectorAll('#tools [data-act="image"]'), function (e) { var r = e.getBoundingClientRect(); return r.width && r.height; })[0] || document.querySelector('#tools [data-act="image"]');
-    popAt(imgBtn, '<button data-v="image">Add image…</button><button data-v="files">Files from the device</button><button data-v="notes">Serendipity notes</button>', function (b) { // (3.44.1, #192) Add image moved here from the ••• menu: it asks where the picture goes
+    popAt(imgBtn, '<button data-v="image">Add image…</button><button data-v="files">Files from the device</button><button data-v="notes">' + esc(appName()) + ' notes</button>', function (b) { // (3.44.1, #192) Add image moved here from the ••• menu: it asks where the picture goes
       $('pop').classList.add('hidden');
       if (b.dataset.v === 'image') pickImage();
       else if (b.dataset.v === 'files') { mediaInput.value = ''; mediaInput.click(); }
@@ -8100,8 +8109,8 @@
     var parents = [];
     try { parents = await sync.rootParents(); } catch (e) { toast('Could not reach Drive just now.'); return; }
     var inReadables = CFG.READABLES_FOLDER_ID && parents.indexOf(CFG.READABLES_FOLDER_ID) > -1;
-    openSheet('<form><h2>Main folder</h2><p>Serendipity finds this folder by a hidden mark, so renaming or moving it is safe on every device.</p>' +
-      '<input id="rootName" type="text" maxlength="80" value="' + esc(sync.rootName() === 'Notes' ? 'Serendipity' : sync.rootName()) + '" autofocus>' +
+    openSheet('<form><h2>Main folder</h2><p>' + esc(appName()) + ' finds this folder by a hidden mark, so renaming or moving it is safe on every device.</p>' +
+      '<input id="rootName" type="text" maxlength="80" value="' + esc(sync.rootName() === 'Notes' ? CFG.ROOT_FOLDER_NAME : sync.rootName()) + '" autofocus>' +
       (inReadables ? '<label class="chk" style="display:flex;gap:10px;align-items:center;margin:12px 0"><input type="checkbox" id="rootOut" checked> Move it out of “Readables”, to the top of My Drive</label>' : '') +
       '<div class="row"><button class="primary" type="submit">Save</button><button type="button" data-act="close">Cancel</button></div></form>', null, async function () {
       var name = $('rootName').value.trim(), out = $('rootOut') && $('rootOut').checked;
@@ -8195,7 +8204,12 @@
     function cdOpt(q) { var k = q[0].split(':'), D = { type: 'card', scope: 'all', sign: 'name' }; return opt('cards', q[0], q[1], ((PREF.cards || {})[k[0]] || D[k[0]]) === k[1], q[2]); } // (3.105)
     function prOpt(g) { return '<p style="margin-top:10px !important">Present: ' + g[1].charAt(0).toLowerCase() + g[1].slice(1) + '</p><div class="pick" style="margin:0">' + g[2].map(function (q) { return opt('present', g[0] + ':' + q[0], q[1], prP()[g[0]] === q[0], q[2]); }).join('') + '</div>'; } // (3.106)
     function muOpt(q) { var k = q[0].split(':'); return opt('mapuse', q[0], q[1], muP()[k[0]] === k[1], q[2]); }
-    return '<div class="set"><b>Look</b><div class="pick" style="margin:0">' + LOOKS.map(function (l) { return opt('skin', l[0], l[1], sk === l[0], l[2]); }).join('') + '</div>' +
+    var nameRows = '<p style="margin-top:0 !important">App name: to try names and looks while you use the app (the label on the home screen stays ' + esc(CFG.APP_NAME) + ')</p>' +
+      '<div class="nametry"><input id="appNameIn" type="text" maxlength="30" autocomplete="off" aria-label="App name" placeholder="' + esc(CFG.APP_NAME) + '" value="' + esc(PREF.appName || '') + '"><button type="button" data-act="appname">Use this name</button></div>' +
+      '<p class="namesee appname" data-face="' + nameFace() + '">' + esc(appName()) + '</p>' +
+      '<p style="margin-top:10px !important">Typeface of the name</p><div class="pick" style="margin:0">' + NAME_FACES.map(function (o) { return opt('nameface', o[0], o[1], nameFace() === o[0], o[2]); }).join('') + '</div>' +
+      '<p style="margin-top:10px !important">\u201cby motley\u201d in the side menu</p><div class="pick" style="margin:0">' + opt('bymotley', '1', 'Show', PREF.byMotley !== false) + opt('bymotley', '0', 'Hide', PREF.byMotley === false) + '</div>';
+    return '<div class="set"><b>Look</b>' + nameRows + '<p style="margin-top:14px !important">Style</p><div class="pick" style="margin:0">' + LOOKS.map(function (l) { return opt('skin', l[0], l[1], sk === l[0], l[2]); }).join('') + '</div>' +
       '<p style="margin-top:10px !important">Shade</p><div class="pick" style="margin:0">' + opt('shade', 'auto', 'Follow the phone', sh === 'auto', 'light by day, grey when the phone is dark') +
       opt('shade', 'light', 'Light', sh === 'light') + opt('shade', 'grey', 'Grey', sh === 'grey') + '</div>' +
       '<p style="margin-top:10px !important">Motion</p><div class="pick" style="margin:0">' + opt('motion', 'off', 'Off', mo === 'off', 'nothing moves') +
@@ -8265,7 +8279,7 @@
       })(PREF.lineage || {}) +
       '<p style="margin-top:10px !important">Full screen on this device (hides the phone\u2019s own top bar with the clock and battery too; a swipe in from the edge shows it for a moment)</p><div class="pick" style="margin:0">' +
         opt('fs', 'on', 'On', fsOn(), 'entered at your first tap after opening') + opt('fs', 'off', 'Off', !fsOn(), '') + '</div>' + // (3.76, item 9)
-      '<p style="margin-top:10px !important">Android\u2019s own text menu (trial: Serendipity\u2019s own menu shows when you pick words; tell us whether Android\u2019s still shows beside it)</p><div class="pick" style="margin:0">' +
+      '<p style="margin-top:10px !important">Android\u2019s own text menu (trial: ' + esc(appName()) + '\u2019s own menu shows when you pick words; tell us whether Android\u2019s still shows beside it)</p><div class="pick" style="margin:0">' +
         opt('osmenu', 'hide', 'Try to hide it', osMenuHide(), 'ours only') + opt('osmenu', 'show', 'Show it', !osMenuHide(), 'both menus') + '</div>' + // (3.76, item 8)
       '<p style="margin-top:10px !important">Move a tool bar by holding it, then dragging; move a card by the short line on its top. Drag the mark at the bottom corner to resize it. Kept for each layout, upright and sideways, on this device.</p><button type="button" data-act="mvreset">Reset positions</button>' +
       ((PREF.tl || 'rail') === 'pen1' ? '<p style="margin-top:10px !important">Rings (Pen first; try each and send feedback)</p><div class="pick" style="margin:0">' +
@@ -8274,6 +8288,7 @@
         opt('rings', 'opts', 'C · Tools and their options', PREF.rings === 'opts', 'every tool inside; the tool in use\'s options (kinds, colours, modes) outside') + '</div>' : '') + '</div>';
   }
   applyLook();
+  nameApply();
   applyTextDefault();
   // (3.76, item 9) Settings › Look › Full screen, kept on each device: on by itself on an Android tablet (the Tab S6 Lite),
   // off elsewhere. A browser only goes full screen from a tap, so it is entered at the first tap after opening, and again
@@ -8291,7 +8306,7 @@
   function usageSheet() {
     var U = window.QNUsage; if (!U) return;
     var on = U.enabled(), pv = U.privacy();
-    openSheet('<h2>Usage</h2><p>Serendipity keeps counts about how it is used, on this device, so its design can follow how you really work. It is <b>' + (on ? 'on' : 'off') + '</b>.</p>' +
+    openSheet('<h2>Usage</h2><p>' + esc(appName()) + ' keeps counts about how it is used, on this device, so its design can follow how you really work. It is <b>' + (on ? 'on' : 'off') + '</b>.</p>' +
       '<div class="set"><button type="button" data-act="u-toggle">' + (on ? 'Turn it off' : 'Turn it on') + '</button></div>' +
       '<div class="set"><b>What is kept</b>' + pv.kept.map(function (x) { return '<p>· ' + esc(x) + '</p>'; }).join('') + '</div>' +
       '<div class="set"><b>Never kept</b><p>' + esc(pv.never[0]) + '</p><p>' + esc(pv.where) + '</p></div>' +
@@ -8326,7 +8341,7 @@
       '<div class="set"><b>Sync</b><p>' + esc(h.text) + '</p><button type="button" data-act="sync">Sync now</button></div>' +
       '<div class="set"><b>Folders</b><p>Default folder: <b style="display:inline;font-weight:500">' + esc(defaultFolder() ? folderName(defaultFolder()) : 'Inbox') + '</b>. New notes go here unless you are inside another folder.</p>' +
         '<button type="button" data-act="pickdefault">Choose default folder</button>' +
-        '<p style="margin-top:12px !important">Main folder in Drive: <b style="display:inline;font-weight:500">' + esc(sync.rootName()) + '</b> (your notes, and your pen tips, lines and patterns in its hidden .serendipity folder).</p>' +
+        '<p style="margin-top:12px !important">Main folder in Drive: <b style="display:inline;font-weight:500">' + esc(sync.rootName()) + '</b> (your notes, and your pen tips, lines and patterns in a hidden folder inside it).</p>' +
         (Drive.demo ? '' : '<button type="button" data-act="renameroot">Rename or move the main folder</button>') +
         '<p style="margin-top:12px !important">When the app opens, show:</p><div class="pick" style="margin:0">' +
         [['all', 'All notes'], ['default', 'The default folder'], ['last', 'The folder I was last in'], ['lastnote', 'The folder of the note I last edited']].map(function (o) {
@@ -8349,7 +8364,7 @@
         '<button type="button" data-act="keep">From Google Keep</button> <button type="button" data-act="notion">From Notion</button> <button type="button" data-act="vault">From Obsidian</button></div>' +
       '<div class="set"><b>Feedback button</b><p>The small round button in the top bar. Touching it takes a picture of the app; draw on it, write notes on it, and tap the button again to send. It goes to the developer, with the picture and app details; replies show up here.</p>' +
         '<button type="button" data-act="bugbtn">' + (PREF.bugBtn !== false ? 'Hide the feedback button' : 'Show the feedback button') + '</button> <button type="button" data-act="bugnow">Send feedback now</button> <button type="button" data-act="fbinbox">Your feedback and replies</button></div>' +
-      '<div class="set"><b>About</b><p>Serendipity ' + esc(CFG.VERSION) + '. Notes are Markdown files in your Google Drive › ' + esc(sync.rootName()) + ', readable by any notes app. Serendipity can only see the files it makes.</p>' +
+      '<div class="set"><b>About</b><p>' + esc(appName()) + ' ' + esc(CFG.VERSION) + '. Notes are Markdown files in your Google Drive › ' + esc(sync.rootName()) + ', readable by any notes app. ' + esc(appName()) + ' can only see the files it makes.</p>' +
         '<button type="button" data-act="update">Check for update</button> <button type="button" data-act="whatsnew">What’s new</button></div>' +
       (Drive.demo ? '<div class="set"><b>Demo tools</b><p>Try the offline queue and the changed-elsewhere warning.</p>' +
         '<button type="button" data-act="demoOffline">' + (Drive.isOffline() ? 'Back online' : 'Pretend offline') + '</button> <button type="button" data-act="demoElsewhere">Pretend the laptop edited the last note</button></div>' : '') +
@@ -8370,6 +8385,9 @@
       if (act === 'treset') { delete PREF.toolOrder; savePref(); location.reload(); return; }
       if (act === 'curverail') { PREF.curveRail = !PREF.curveRail; if (!PREF.curveRail && PREF.tool === 'curve') { PREF.tool = 'vector'; INKOPT.vector.m = 'curve'; } savePref(); applyLayout(); b.setAttribute('aria-pressed', !!PREF.curveRail); b.textContent = 'Separate Curve tool: ' + (PREF.curveRail ? 'On' : 'Off'); return; }
       if (act === 'start') { PREF.start = b.dataset.v; savePref(); settingsSheet(); return; }
+      if (act === 'appname' || act === 'nameface' || act === 'bymotley') { // (3.106.2)
+        if (act === 'appname') { var nm = $('appNameIn').value.trim(); PREF.appName = nm === CFG.APP_NAME ? '' : nm; } else if (act === 'nameface') PREF.nameFace = b.dataset.v; else PREF.byMotley = b.dataset.v === '1';
+        savePref(); nameApply(); var sn = $('sheet'), yn = sn ? sn.scrollTop : 0; settingsSheet(); sn = $('sheet'); if (sn) sn.scrollTop = yn; return; }
       if (act === 'skin' || act === 'shade' || act === 'motion') { PREF[act] = b.dataset.v; savePref(); applyLook(); settingsSheet(); return; }
       if (act === 'rings') { PREF.rings = b.dataset.v; savePref(); settingsSheet(); return; }
       if (act === 'osmenu') { PREF.osMenu = b.dataset.v; savePref(); settingsSheet(); return; } // (3.76, item 8)
@@ -8413,6 +8431,7 @@
         toast('“' + (n.title || 'That note') + '” was changed on the pretend laptop. Edit it here before syncing to see the warning.', null, null, 7000);
       }
     });
+    var ni = $('appNameIn'); if (ni) ni.onkeydown = function (e) { if (e.key === 'Enter') { e.preventDefault(); $('sheet').querySelector('[data-act=appname]').click(); } };
     setNav();
   }
   // (3.77, #277) The row of names at the top of Settings: made from its parts; a tap goes to one, and the part in view is marked.
@@ -8630,7 +8649,10 @@
   // ---------- What's new: a few illustrated slides, once after each update (and a short tour on first use) ----------
   var A = 'var(--accent)', Y = '#f2c94c', INKC = 'var(--ink)', MUT = 'var(--muted)', SOFT = 'var(--accent-soft)', SURF = 'var(--surface)', RULE = 'var(--rule)';
   function art(inner) { return '<svg viewBox="0 0 240 140" class="wn-art" aria-hidden="true">' + inner + '</svg>'; }
+  function wnText(s) { return String(s).split('{app}').join(appName()); }
   var SLIDES = [
+    { t: 'Now called {app}', d: 'The app has a new name, Klee by motley. Your notes and your Drive folder stay where they are. Settings \u203a Look \u203a App name lets you try the name in other typefaces, type another name, or hide \u201cby motley\u201d, which stands under Settings in the side menu.',
+      a: art('<rect x="20" y="14" width="200" height="112" rx="14" fill="' + SURF + '" stroke="' + RULE + '"/><text x="120" y="80" text-anchor="middle" font-family="QN Fraunces, serif" font-weight="600" font-size="52" fill="' + INKC + '">Klee</text><text x="120" y="106" text-anchor="middle" font-family="QN Space Grotesk, sans-serif" font-weight="700" font-size="15" fill="' + A + '">by motley</text>') },
     { t: 'The space, as big as your screen', d: 'The four corners at the top of the space now make it fill the screen, and bring the small window back. The place mark beside them shows where the space stands on the page. In full screen, Notes opens all your other notes beside it: as a list, or note by note with every card in full. Tick as many notes and cards as you like, in any folder, and bring them in together; + brings one, and holding one lets you pull it to its place. Show in Nest puts the whole space, with its connectors, under the card you have in hand, as one picture. Tap a card in the picture and that card is picked in Nest. Settings \u203a Look has the other ways: note by note, the cards of a space only on request, a picture on every artboard.',
       a: art('<rect x="20" y="10" width="200" height="124" rx="8" fill="' + SURF + '" stroke="' + A + '" stroke-width="2.5"/><path d="M92 12v120" stroke="' + RULE + '" stroke-width="2"/>' + [24, 52, 80, 108].map(function (y, i) { return '<rect x="30" y="' + y + '" width="13" height="13" rx="3" fill="' + (i % 2 ? SURF : A) + '" stroke="' + A + '" stroke-width="2"/><path d="M50 ' + (y + 4) + 'h32M50 ' + (y + 11) + 'h20" stroke="' + INKC + '" stroke-width="3" stroke-linecap="round" opacity=".65"/>'; }).join('') + '<rect x="106" y="26" width="42" height="30" rx="3" fill="' + Y + '"/><rect x="166" y="26" width="42" height="30" rx="3" fill="' + Y + '"/><path d="M127 60c0 16 20 10 24 24M187 60c0 16-20 10-24 24" fill="none" stroke="' + INKC + '" stroke-width="2.5" stroke-linecap="round"/><rect x="132" y="88" width="50" height="30" rx="3" fill="' + SURF + '" stroke="' + A + '" stroke-width="2"/>') },
     { t: 'Present: your note as slides', d: 'Every artboard is a slide, in the order of Nest; a loose card stands large in the middle. Zoom menu \u203a Present starts at the one you are at. Tap to go on, at the left edge to go back; each tap brings the next card. Tap a card with a small arrow to go down into what is under it. Hold for a pointer; the pencil or the S Pen draws, until the next slide. Below the slide are notes only for you, the time and what comes next. All slides has New slide, with starting layouts, and Save as PDF. On a computer the slides get a window of their own for the projector. The button with two sliders has the other ways.',
@@ -8703,7 +8725,7 @@
       a: art('<rect x="34" y="22" width="78" height="96" rx="10" fill="' + SURF + '" stroke="' + RULE + '" stroke-width="2"/><rect x="128" y="22" width="78" height="60" rx="10" fill="' + SURF + '" stroke="' + RULE + '" stroke-width="2"/><rect x="128" y="92" width="78" height="26" rx="10" fill="' + SOFT + '"/><path d="M44 96 C56 60 70 70 78 84 S96 100 102 58" fill="none" stroke="' + INKC + '" stroke-width="4" stroke-linecap="round"/><path d="M44 38h40M138 38h50M138 52h36" stroke="' + MUT + '" stroke-width="4" stroke-linecap="round"/><path d="M186 70l-18 0M174 62l-8 8 8 8" fill="none" stroke="' + A + '" stroke-width="4" stroke-linecap="round" stroke-linejoin="round"/>') },
     { t: 'Nudge grabs and pulls, pinch stays under your fingers', d: 'Nudge now holds what is under its circle when you touch down and it follows your pen all the way, in a round bend; another part of the same line close by stays put. Pinch and twist keep the page exactly under your fingers. In Vector \u203a Nodes a small bar stands beside the picked nodes. Paper: double tap empty space to add one, drag its name to move it. The tool rail turns into two columns when its tools don\u2019t fit, buttons are bigger on touch screens, and Settings has \u2715 and the names of its parts at the top. Hold a button on the bar of picked things to see its name.',
       a: art('<path d="M24 100 H84 C104 100 104 44 122 44 S140 100 160 100 H216" fill="none" stroke="' + INKC + '" stroke-width="5" stroke-linecap="round"/><path d="M24 118 H216" fill="none" stroke="' + INKC + '" stroke-width="5" stroke-linecap="round"/><circle cx="122" cy="44" r="26" fill="none" stroke="' + MUT + '" stroke-width="1.5" stroke-dasharray="4 3"/><path d="M122 92 V62 M115 69 L122 61 L129 69" fill="none" stroke="' + A + '" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"/>') },
-    { t: 'Width in Nudge, tabs tucked away, your own text menu', d: 'Nudge has a third chip, Width: rub along a line to make it Thicker or Thinner just there, or tap a line for a shape (Taper, Thin start, Thin end, Swell, Pinch, Even). It works on pen lines and vector paths. Tabs now start hidden as a small pill (count, +, Close all); tap the count to show them and \u2303 to hide them again. Settings \u203a Look also has Full screen for this device, and a trial: Serendipity\u2019s own text menu (Cut, Copy, Paste, Select all, \u22ee Share, Search, Translate, Collect, Link) with Android\u2019s own hidden.',
+    { t: 'Width in Nudge, tabs tucked away, your own text menu', d: 'Nudge has a third chip, Width: rub along a line to make it Thicker or Thinner just there, or tap a line for a shape (Taper, Thin start, Thin end, Swell, Pinch, Even). It works on pen lines and vector paths. Tabs now start hidden as a small pill (count, +, Close all); tap the count to show them and \u2303 to hide them again. Settings \u203a Look also has Full screen for this device, and a trial: {app}\u2019s own text menu (Cut, Copy, Paste, Select all, \u22ee Share, Search, Translate, Collect, Link) with Android\u2019s own hidden.',
       a: art('<path d="M30 92 C70 60 100 60 130 80 S190 110 214 60" fill="none" stroke="' + INKC + '" stroke-width="3" stroke-linecap="round"/><path d="M96 66 C110 62 122 68 134 78" fill="none" stroke="' + A + '" stroke-width="12" stroke-linecap="round"/><circle cx="116" cy="70" r="22" fill="none" stroke="' + MUT + '" stroke-width="1.5" stroke-dasharray="4 3"/>' +
         '<rect x="150" y="14" width="76" height="26" rx="13" fill="' + SURF + '" stroke="' + RULE + '"/><text x="162" y="32" font-size="13" fill="' + INKC + '">\u29C9 3  +  \u00D7</text>') },
     { t: 'One tap opens a tool\u2019s whole palette', d: 'Tap a tool once: its sub-tools are on top and its settings sit in tabs underneath, in one palette that stays open while you draw. Tap \u2009i\u2009 for the help text (or hover with the pen), \u25be to fold it down to the sub-tools, and the tool again to close it. Settings \u203a Look \u203a Palette has three to try: Beside the tools, a Sheet along the bottom of a phone, or a Slim bar whose groups pop up from it (or As before).',
@@ -8882,12 +8904,12 @@
     { t: 'Faster drawing, and your feedback fixed', d: 'Pencil and your own pen tips no longer lag, and big pencil scribbles no longer vanish. Plain really is plain again. Text and drawings now stack by what is in front: new drawings go over older text, and Select › Arrange moves text boxes to the front or back too. Undo and redo are a two- or three-finger double tap. Zoom out down to 1%, and draw across the top of the page. Tap the dot on the size slider for colours; double-tap the slider for sizes up to 120. Each pen remembers its own size and colour. Select now shows symbols (hover or hold for names), with Align apart from Arrange, side handles to stretch, and line width under Colour. Fill: hold for a clean shape; patterns show while you draw and can be bigger or spaced out. Any text size in the Aa menu. Notes with drawings show a picture of the page in the list.',
       a: art('<rect x="20" y="14" width="200" height="112" rx="14" fill="' + SURF + '" stroke="' + RULE + '"/><path d="M40 92c20-40 40-40 60 0s40 40 60 0" fill="none" stroke="' + INKC + '" stroke-width="4" stroke-linecap="round"/>' +
         '<rect x="150" y="30" width="22" height="22" rx="5" fill="none" stroke="' + A + '" stroke-width="2"/><rect x="178" y="30" width="22" height="22" rx="5" fill="' + SOFT + '" stroke="' + A + '" stroke-width="2"/><circle cx="56" cy="40" r="9" fill="' + Y + '"/>') },
-    { t: 'A brighter look', d: 'Warm paper, a coral accent and a sunny new-note button, in the colours of Motley, the studio behind Serendipity. The icon is now just the petals, with a pen nib at the centre.',
+    { t: 'A brighter look', d: 'Warm paper, a coral accent and a sunny new-note button, in the colours of Motley, the studio behind {app}. The icon is now just the petals, with a pen nib at the centre.',
       a: art('<rect x="20" y="14" width="200" height="112" rx="14" fill="' + SURF + '" stroke="' + RULE + '"/><g transform="rotate(0 120 70)"><path d="M120 70 C 113 50, 113 35, 120 22 C 127 35, 127 50, 120 70 Z" fill="#e8553d"/></g><g transform="rotate(45 120 70)"><path d="M120 70 C 113 50, 113 35, 120 22 C 127 35, 127 50, 120 70 Z" fill="#f2b134"/></g><g transform="rotate(90 120 70)"><path d="M120 70 C 113 50, 113 35, 120 22 C 127 35, 127 50, 120 70 Z" fill="#2a9d8f"/></g><g transform="rotate(135 120 70)"><path d="M120 70 C 113 50, 113 35, 120 22 C 127 35, 127 50, 120 70 Z" fill="#3d5a98"/></g><g transform="rotate(180 120 70)"><path d="M120 70 C 113 50, 113 35, 120 22 C 127 35, 127 50, 120 70 Z" fill="#ef8fa0"/></g><g transform="rotate(225 120 70)"><path d="M120 70 C 113 50, 113 35, 120 22 C 127 35, 127 50, 120 70 Z" fill="#f2b134"/></g><g transform="rotate(270 120 70)"><path d="M120 70 C 113 50, 113 35, 120 22 C 127 35, 127 50, 120 70 Z" fill="#2a9d8f"/></g><g transform="rotate(315 120 70)"><path d="M120 70 C 113 50, 113 35, 120 22 C 127 35, 127 50, 120 70 Z" fill="#3d5a98"/></g><circle cx="120" cy="70" r="15" fill="#1b1b1f"/><path d="M120 84 L112 70 C 112 64, 115 59, 120 57 C 125 59, 128 64, 128 70 Z" fill="#f4efe6"/><circle cx="120" cy="68" r="2" fill="#1b1b1f"/>') },
     { t: 'Hold a note, like in Keep', d: 'In the notes list, hold a note: it is picked, and a bar offers Pin, Labels, Move to folder, Make a copy, Combine and Delete. Tap other notes to pick them too. Hold a note and, without lifting, drag it to put it somewhere else in the list; it stays there on every device.',
       a: art('<rect x="20" y="14" width="200" height="112" rx="14" fill="' + SURF + '" stroke="' + RULE + '"/><rect x="36" y="28" width="70" height="40" rx="6" fill="' + SOFT + '" stroke="' + RULE + '"/><rect x="36" y="76" width="70" height="36" rx="6" fill="' + SOFT + '" stroke="' + RULE + '"/><rect x="114" y="28" width="70" height="40" rx="6" fill="none" stroke="' + RULE + '" stroke-dasharray="4 3"/>' +
         '<g transform="rotate(-4 160 90)"><rect x="124" y="66" width="74" height="44" rx="6" fill="' + SURF + '" stroke="' + A + '" stroke-width="2"/></g><circle cx="190" cy="68" r="7" fill="' + A + '"/>') },
-    { t: 'Now called Serendipity', d: 'The delight of finding connections you were not looking for, as quick notes spread out, link up and become ideas. New icon too. Your notes stay exactly where they are; you can rename the Drive folder in Settings › Folders.',
+    { t: 'A new name and icon', d: 'The delight of finding connections you were not looking for, as quick notes spread out, link up and become ideas. New icon too. Your notes stay exactly where they are; you can rename the Drive folder in Settings › Folders.',
       a: art('<rect x="20" y="14" width="200" height="112" rx="14" fill="' + SURF + '" stroke="' + RULE + '"/><path d="M80 82l30-28 32 15-17 36z M110 54l15 51" fill="none" stroke="' + A + '" stroke-width="3" stroke-linejoin="round"/>' +
         '<circle cx="80" cy="82" r="7" fill="' + A + '"/><circle cx="110" cy="54" r="7" fill="' + A + '"/><circle cx="125" cy="105" r="7" fill="' + A + '"/><circle cx="142" cy="69" r="10" fill="' + Y + '"/>' +
         '<circle cx="50" cy="40" r="3" fill="' + INKC + '" opacity=".4"/><circle cx="185" cy="38" r="3" fill="' + INKC + '" opacity=".4"/><circle cx="190" cy="104" r="3" fill="' + INKC + '" opacity=".4"/>') },
@@ -8903,7 +8925,7 @@
     { t: 'Shapes, and notes that join and split', d: 'Select two or more things and tap Combine shapes: Join, Cut out, Overlap or Exclude. The parts stay whole: switch between them any time, or Release to get the parts back. In the notes list, hold a note to pick it, tap others, then Duplicate or Combine them into one note (side by side; Undo is there). In a note, select something and tap To new note to copy it, or extract it, into a note of its own.',
       a: art('<rect x="20" y="14" width="200" height="112" rx="14" fill="' + SURF + '" stroke="' + RULE + '"/><circle cx="80" cy="70" r="34" fill="' + A + '"/><circle cx="114" cy="70" r="34" fill="' + SURF + '"/>' +
         '<rect x="150" y="34" width="46" height="34" rx="5" fill="' + SOFT + '" stroke="' + A + '" stroke-width="2"/><rect x="160" y="74" width="46" height="34" rx="5" fill="' + SOFT + '" stroke="' + A + '" stroke-width="2"/>') },
-    { t: 'Serendipity, and images on the page', d: 'Quick Notes is now Serendipity: an endless page where ideas branch off. Your notes and Drive folder stay as they are. Images can now sit anywhere on the page: use the new Image button in the tools, move, resize and turn them with Select, and put them in front of or behind drawings. Select a text box holding images (Keep notes, for example) and tap Take images out to free them.',
+    { t: 'Images on the page', d: 'A new name, and an endless page where ideas branch off. Your notes and Drive folder stay as they are. Images can now sit anywhere on the page: use the new Image button in the tools, move, resize and turn them with Select, and put them in front of or behind drawings. Select a text box holding images (Keep notes, for example) and tap Take images out to free them.',
       a: art('<rect x="20" y="14" width="200" height="112" rx="14" fill="' + SURF + '" stroke="' + RULE + '"/><g transform="rotate(-6 120 70)"><rect x="96" y="34" width="96" height="64" rx="6" fill="' + SOFT + '" stroke="' + A + '" stroke-width="2"/><path d="M102 92l24-24 18 18 12-12 30 18" fill="none" stroke="' + A + '" stroke-width="3"/></g>' +
         '<path d="M50 112c6-30 14-50 22-70" stroke="' + INKC + '" stroke-width="6" stroke-linecap="round" fill="none"/><path d="M62 74c12-8 22-8 32-18" stroke="' + INKC + '" stroke-width="5" stroke-linecap="round" fill="none"/><circle cx="94" cy="56" r="7" fill="' + Y + '"/>') },
     { t: 'Select, line up, and collectives', d: 'The Lasso is now Select. In its card you can choose Lasso or Tap to pick (tap things to add them, tap again to take them out), and whether it picks from all layers, this layer or this group. Arrange lines things up, spreads them evenly, and brings them forward or sends them back. Collective ties things from different layers together, text included, so they move, turn and fade as one. To Text art and To text box switch text between the two kinds.',
@@ -8933,7 +8955,7 @@
     { t: 'An endless page', d: 'Every note is now an endless page. Pinch to zoom, move with two fingers, twist to turn it. Tap with two fingers to undo, three to redo. The zoom button has Fit everything, Zoom into an area and a Navigator map.',
       a: art('<rect x="20" y="14" width="200" height="112" rx="14" fill="' + SURF + '" stroke="' + RULE + '"/><g transform="rotate(-8 120 70)"><rect x="70" y="34" width="100" height="72" rx="8" fill="' + SOFT + '" stroke="' + A + '" stroke-width="2"/><path d="M84 84c10-14 20 6 30-4s16-10 24 0" fill="none" stroke="' + INKC + '" stroke-width="3.5" stroke-linecap="round"/></g>' +
         '<circle cx="54" cy="104" r="9" fill="' + A + '" opacity=".35"/><circle cx="186" cy="38" r="9" fill="' + A + '" opacity=".35"/><path d="M60 98l14-12M180 44l-14 12" stroke="' + A + '" stroke-width="3" stroke-linecap="round"/>') },
-    { t: 'Sign in once, stay signed in', d: 'Serendipity now keeps you signed in. The cloud at the top shows a tick when every note is in your Google Drive, and only asks for you when something needs you.',
+    { t: 'Sign in once, stay signed in', d: '{app} now keeps you signed in. The cloud at the top shows a tick when every note is in your Google Drive, and only asks for you when something needs you.',
       a: art('<rect x="40" y="18" width="160" height="104" rx="16" fill="' + SURF + '" stroke="' + RULE + '"/><path d="M92 86h52a16 16 0 002.4-31.8A24 24 0 0099 48.6 19 19 0 0092 86z" fill="' + SOFT + '" stroke="' + A + '" stroke-width="3"/><path d="M105 67l9 9 17-18" fill="none" stroke="' + A + '" stroke-width="4" stroke-linecap="round" stroke-linejoin="round"/>') },
     { t: 'A real sketchbook', d: 'Tap the pen at the top of a note. Pick a tool in the first row; its settings appear right under it: five pens, any colour, size and opacity.',
       a: art('<rect x="20" y="16" width="200" height="30" rx="10" fill="' + SURF + '" stroke="' + RULE + '"/>' + [0, 1, 2, 3, 4, 5].map(function (i) { return '<circle cx="' + (42 + i * 31) + '" cy="31" r="7" fill="' + (i === 1 ? A : MUT) + '" opacity="' + (i === 1 ? 1 : .35) + '"/>'; }).join('') +
@@ -8953,13 +8975,13 @@
   ];
   // The guide: every update so far, as a page of cards to look around (newest first). Nothing is saved unless you write in it.
   function openGuide() {
-    var n = newDraft('Serendipity: all updates and how to use it', '');
+    var n = newDraft(appName() + ': all updates and how to use it', '');
     n.labels = []; n.page = 'dots';
     var COLS = 3, CW = 560, GAP = 60, colY = [0, 0, 0];
     n.boxes = [{ id: 'b0', x: 0, y: 0, w: CW * COLS + GAP * (COLS - 1), md: '## All updates, newest first\n\nPinch to zoom out and see them all. Short moving pictures of each tool are coming here next.' }];
     colY = [170, 170, 170];
     SLIDES.forEach(function (sl, k) {
-      var c = k % COLS, md = '### ' + sl.t + '\n\n' + sl.d, h = 90 + Math.ceil(sl.d.length / 62) * 26;
+      var c = k % COLS, md = '### ' + wnText(sl.t) + '\n\n' + wnText(sl.d), h = 90 + Math.ceil(sl.d.length / 62) * 26;
       n.boxes.push({ id: 'b' + (k + 1), x: c * (CW + GAP), y: colY[c], w: CW, md: md });
       colY[c] += h + GAP;
     });
@@ -8976,9 +8998,9 @@
     function draw(dir) {
       var sl = SL[i], SLIDES = SL;
       el.innerHTML = '<div class="wn-card" role="dialog" aria-modal="true" aria-label="What’s new">' +
-        '<div class="wn-top">' + (i === 0 ? '<span class="wn-kicker">' + (first ? 'Welcome to Serendipity' : 'What’s new in ' + esc(CFG.VERSION)) + '</span>' : '<span class="wn-kicker">' + (i + 1) + ' of ' + SLIDES.length + '</span>') +
+        '<div class="wn-top">' + (i === 0 ? '<span class="wn-kicker">' + (first ? 'Welcome to ' + esc(appName()) : 'What’s new in ' + esc(CFG.VERSION)) + '</span>' : '<span class="wn-kicker">' + (i + 1) + ' of ' + SLIDES.length + '</span>') +
         '<button type="button" class="wn-skip" data-wn="done">Skip</button></div>' +
-        '<div class="wn-slide ' + (dir || '') + '">' + sl.a + '<h2>' + esc(sl.t) + '</h2><p>' + esc(sl.d) + '</p></div>' +
+        '<div class="wn-slide ' + (dir || '') + '">' + sl.a + '<h2>' + esc(wnText(sl.t)) + '</h2><p>' + esc(wnText(sl.d)) + '</p></div>' +
         '<div class="wn-foot"><div class="wn-dots">' + SLIDES.map(function (x, k) { return '<i' + (k === i ? ' class="on"' : '') + '></i>'; }).join('') + '</div>' +
         (i > 0 ? '<button type="button" data-wn="prev">Back</button>' : '') +
         '<button type="button" class="primary" data-wn="' + (i === SLIDES.length - 1 ? 'done' : 'next') + '">' + (i === SLIDES.length - 1 ? 'Start writing' : 'Next') + '</button></div>' +
@@ -9108,7 +9130,7 @@
     QNBug.sendUsage = async function (text) {
       var d = new Date();
       await fbPost('send', { title: 'Usage summary · ' + CFG.VERSION + ' · ' + d.toISOString().slice(0, 10), text: text, label: 'usage',
-        details: 'Usage summary, sent from Settings › Usage · ' + d.toString().slice(0, 24) + '\nSerendipity ' + CFG.VERSION + '\nDevice: ' + navigator.userAgent + '\nScreen: ' + innerWidth + '×' + innerHeight + ' @' + (window.devicePixelRatio || 1) + 'x' });
+        details: 'Usage summary, sent from Settings › Usage · ' + d.toString().slice(0, 24) + '\n' + CFG.APP_NAME + ' ' + CFG.VERSION + '\nDevice: ' + navigator.userAgent + '\nScreen: ' + innerWidth + '×' + innerHeight + ' @' + (window.devicePixelRatio || 1) + 'x' });
     };
     // Replies: checked when the app opens and comes back to the front (at most every few minutes).
     var fbChecked = 0;
@@ -9179,7 +9201,7 @@
     // (3.29) Back in the note (and its tabs) you were in when the app was left.
     if (TABS.inNote && TABS.cur && notes[TABS.cur] && !notes[TABS.cur].deleted && !new URLSearchParams(location.search).has('text')) openNote(notes[TABS.cur]);
 
-    // Android "Share to Serendipity": arrives as ?title=…&text=…&url=…
+    // Android "Share to" the app: arrives as ?title=…&text=…&url=…
     var p = new URLSearchParams(location.search);
     if (p.has('text') || p.has('url') || p.has('title')) {
       var url = p.get('url') || '', text = p.get('text') || '';
@@ -9226,7 +9248,7 @@
         if (PREF.usageSeen || PREF.usage === false) return clearInterval(usageT);
         if (S.view === 'list' && $('whatsNew').classList.contains('hidden') && $('sheetBack').classList.contains('hidden')) {
           PREF.usageSeen = true; savePref(); clearInterval(usageT);
-          toast('Serendipity counts how it is used (never what you write or draw), on this device only. Settings › Usage shows what, and turns it off.', 'Usage', function () { usageSheet(); }, 12000);
+          toast(appName() + ' counts how it is used (never what you write or draw), on this device only. Settings › Usage shows what, and turns it off.', 'Usage', function () { usageSheet(); }, 12000);
         }
       }, 8000);
     }
