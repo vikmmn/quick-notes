@@ -94,15 +94,19 @@ It asks Google only for the files it makes (`drive.file`), never the rest of Dri
   computer a second window that shows a copy of each slide. Four ways with two choices each (`PREF.present` move, step, under, see; also in Settings ›
   Look). Not there: playing sounds and videos on a slide. Code: `canvas.js` `self.present`, `app.js` "Present".
 - **The space** (3.102, #361): a small window over Nest or the page to bring cards together, connect them and write down what follows. It shows an
-  artboard of the note (mark `sp` on its entry), so what is in it is saved with the note, and Large (the four corners) opens that artboard on the
-  page with every tool. Cards, texts, pictures, drawings and artboards go in as linked duplicates, the originals stay: pulled over the window (in Nest
+  artboard of the note (mark `sp` on its entry), so what is in it is saved with the note, and the place mark at its top opens that artboard on the
+  page with every tool. The four corners make it fill the screen (3.106.1, #368 to #370): there Notes opens the other notes beside it, as a list or note
+  by note (`PREF.space.lib`), by folder and by words; several notes and cards are ticked and brought in together as live cards, one step for Undo, or pulled
+  in. Show in Nest puts the space under the card in hand with a connector, so it stays one space; on its card in Nest it is a picture with its connectors,
+  and a tap on a card in it picks that card (`PREF.lineage.abp` which artboards get a picture, `spk` whether the cards of a space are always listed). No new
+  field in the note file. Code: `canvas.js` "The space fills the screen", "The space in Nest" (`pm…`). Cards, texts, pictures, drawings and artboards go in as linked duplicates, the originals stay: pulled over the window (in Nest
   hold a card; on the page move what is picked), dropped on the Space button beside Nest and Map, or by To the space (a card's foot and ••• in Nest,
   the row of a picked thing, the ••• of a picked text). In it: one finger moves a card or the view, two fingers zoom, a tap picks and each further tap
   adds one, a tap on the only one picked types in it, its dot pulled to another card connects them (again: takes the connector away). New card, or What
   follows: a new card below the ones picked, with a connector from each. Pulled out onto a card in Nest or onto the page, a card shows there too. Take
   out removes it from the space only. Its name opens the list of spaces (new, name, show on the page) and Window or Drawer (also Settings › Look,
   `PREF.space`): the window is moved by its top and sized at the corner; the drawer hangs from the top (at the side on a wide screen) and in Nest pushes
-  the note aside. Drawing itself is done in Large. Code: `canvas.js` "The space". Older versions keep the mark and show a plain artboard.
+  the note aside. Drawing itself is done on the page (the place mark). Code: `canvas.js` "The space". Older versions keep the mark and show a plain artboard.
 - **The space as a clipboard** (3.104). The space used last comes along to every note, until it is put away (or only when pinned). Over another note it
   shows its cards as that note was last saved, and what waits to go in (New): there one gathers, picks and puts down; arranging and writing are done in its
   own note (Go there). **Put down** places everything, or what is picked, under the card in
