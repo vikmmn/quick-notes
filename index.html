@@ -1693,6 +1693,9 @@ try { (function () { var p = JSON.parse(localStorage.getItem('qn-pen') || '{}'),
   .sheet .labels { display: flex; flex-wrap: wrap; gap: 6px; margin: 8px 0; }
   .sheet .labels button { border-radius: 999px; min-height: 34px; padding: 6px 12px; font-size: 14px; }
   .sheet .labels button[aria-pressed="true"] { background: var(--accent-soft); border-color: var(--accent); }
+  .sheet .labels button[aria-pressed="mixed"] { border-style: dashed; border-color: var(--accent); }
+  .sheet .labels.many button[aria-pressed="true"]::before { content: "\2713\00a0\00a0"; }
+  .sheet .labels.many button[aria-pressed="mixed"]::before { content: "\2013\00a0\00a0"; }
   .sheet .err { color: var(--bad); font-size: 14px; margin-top: 8px; }
   .sheet .vprev { background: var(--surface); border: 1px solid var(--rule); border-radius: 10px; padding: 12px; max-height: 45vh; overflow: auto; font-size: 15px; }
   .sheet .vprev p, .sheet .vprev ul { margin: 0 0 6px; }

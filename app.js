@@ -76,7 +76,7 @@
     var f = $('sheet').querySelector('input[autofocus]');
     if (f) setTimeout(function () { f.focus(); f.select(); }, 60);
   }
-  function closeSheet() { $('sheetBack').classList.add('hidden'); $('sheet').innerHTML = ''; }
+  function closeSheet() { $('sheetBack').classList.add('hidden'); $('sheet').innerHTML = ''; var done = S.sheetDone; S.sheetDone = null; if (done) done(); }
   function sheetError(msg) { var e = $('sheet').querySelector('.err'); if (e) e.textContent = msg; }
   $('sheetBack').addEventListener('click', function (e) { if (e.target === $('sheetBack')) closeSheet(); });
 
@@ -834,7 +834,6 @@
     if (!S.pick) { Array.prototype.forEach.call(document.querySelectorAll('.card.picked'), function (c) { c.classList.remove('picked'); }); return; }
     $('pickCount').textContent = n + (n === 1 ? ' note' : ' notes');
     $('pickBar').querySelector('[data-pk=combine]').disabled = n < 2;
-    $('pickBar').querySelector('[data-pk=labels]').disabled = n !== 1;
     var allPinned = S.pick.order.every(function (id) { return notes[id] && notes[id].pinned; });
     $('pickBar').querySelector('[data-pk=pin]').title = allPinned ? 'Unpin' : 'Pin'; $('pickBar').querySelector('[data-pk=pin]').setAttribute('aria-label', allPinned ? 'Unpin' : 'Pin');
     $('pickBar').querySelector('[data-pk=pin]').setAttribute('aria-pressed', allPinned);
@@ -912,7 +911,7 @@
       picked.forEach(function (n) { if (!!n.pinned !== pinAll) { n.pinned = pinAll; touchQuiet(n); } });
       endPick(); renderList(); toast(pinAll ? (picked.length === 1 ? 'Pinned' : picked.length + ' notes pinned') : 'Unpinned'); return;
     }
-    if (b.dataset.pk === 'labels') { endPick(); if (picked[0]) { labelsSheet(picked[0]); } return; }
+    if (b.dataset.pk === 'labels') { endPick(); if (picked.length > 1) labelsSheetMany(picked); else if (picked[0]) { labelsSheet(picked[0]); S.sheetDone = renderList; } return; }
     if (b.dataset.pk === 'move') {
       endPick();
       return pickFolder(picked.length === 1 ? 'Move note to…' : 'Move ' + picked.length + ' notes to…', folderOf(picked[0]), function (target) {
@@ -1784,6 +1783,7 @@
     $('noteMeta').textContent = n.isDraft ? (folder ? 'New note in ' + folder : 'New note') : ['Edited ' + fmtWhen(n.updated), folder, state].filter(Boolean).join(' · ');
   }
   function renderLabelsRow() {
+    if (!S.cur) return; // labels changed from the notes list: no note is open
     $('noteLabels').innerHTML = (S.cur.labels || []).map(function (l) { return '<span class="chip">' + esc(l) + '</span>'; }).join('');
   }
   function renderConflict() {
@@ -5399,7 +5399,7 @@
     if (pb) {
       pb.addEventListener('pointerdown', function (e) {
         var b = e.target.closest('button'); pbOn = false; clearTimeout(pbT); if (!b || e.pointerType === 'mouse') return;
-        pbT = setTimeout(function () { var t = nameOf(b); pbOn = true; nm.textContent = t[0]; ds.textContent = b.disabled ? (b.dataset.pk === 'labels' ? 'For one note at a time' : 'Pick two or more notes') : ''; tip.classList.remove('hidden'); put(b); }, 450);
+        pbT = setTimeout(function () { var t = nameOf(b); pbOn = true; nm.textContent = t[0]; ds.textContent = b.disabled ? 'Pick two or more notes' : ''; tip.classList.remove('hidden'); put(b); }, 450);
       });
       ['pointerup', 'pointercancel'].forEach(function (k) { pb.addEventListener(k, function () { clearTimeout(pbT); if (pbOn) { clearTimeout(tapT); tapT = setTimeout(function () { tip.classList.add('hidden'); }, 900); setTimeout(function () { pbOn = false; }, 60); } }); });
       pb.addEventListener('click', function (e) { if (pbOn) { pbOn = false; e.stopImmediatePropagation(); e.preventDefault(); } }, true);
@@ -7642,6 +7642,65 @@
         if (!n.labels.some(function (x) { return x.toLowerCase() === l.toLowerCase(); })) { n.labels.push(l); touchNote(n); renderLabelsRow(); }
         render();
       });
+    }
+    render();
+  }
+  // (3.103.1, #367) Labels for several picked notes: ticked when all have it, half ticked when some do. One Undo.
+  // Their dates stay as they were, as with Move and Pin.
+  function labelsSheetMany(list) {
+    var ids = list.map(function (n) { return n.id; }), before = {}, added = [];
+    var now = function () { return ids.map(function (id) { return notes[id]; }).filter(function (n) { return n && !n.deleted; }); };
+    var low = function (l) { return l.toLowerCase(); };
+    var find = function (n, l) { return (n.labels || []).findIndex(function (x) { return low(x) === low(l); }); };
+    var count = function (l) { return now().filter(function (n) { return find(n, l) > -1; }).length; };
+    list.forEach(function (n) { before[n.id] = (n.labels || []).slice(); });
+    function set(l, on) {
+      added.push(l); // a label taken off every note stays listed until the sheet is closed
+      now().forEach(function (n) {
+        var i = find(n, l); if (on === (i > -1)) return;
+        n.labels = (n.labels || []).slice();
+        if (on) n.labels.push(l); else n.labels.splice(i, 1);
+        touchQuiet(n);
+      });
+    }
+    function render() {
+      var all = allLabels(), total = now().length;
+      now().forEach(function (n) { (n.labels || []).concat(added).forEach(function (l) { if (!all.some(function (x) { return low(x) === low(l); })) all.push(l); }); });
+      openSheet('<form><h2>Labels for ' + total + ' notes</h2><p>A tick: all of them have it. A dash: only some do; tap it to give it to all.</p><div class="labels many">' + all.map(function (l) {
+        var c = count(l);
+        return '<button type="button" data-act="toggle" data-l="' + esc(l) + '" aria-pressed="' + (c && c === total ? 'true' : c ? 'mixed' : 'false') + '">' + esc(l) + '</button>';
+      }).join('') + '</div><input type="text" name="nl" placeholder="New label" autocapitalize="none">' +
+        '<div class="row"><button class="primary" type="submit">Add</button><button type="button" data-act="close">Done</button></div></form>',
+      function (act, b) {
+        if (act !== 'toggle') return;
+        set(b.dataset.l, count(b.dataset.l) < now().length); render();
+      }, function (e) {
+        var l = e.target.nl.value.replace(/[,#]/g, ' ').trim().replace(/\s+/g, ' ');
+        if (!l) return;
+        l = all.filter(function (x) { return low(x) === low(l); })[0] || l;
+        set(l, true); render();
+      });
+      S.sheetDone = done; // however the sheet is closed: Done, a tap outside, the back button
+    }
+    function done() {
+      var changes = [], has = function (arr, l) { return arr.some(function (x) { return low(x) === low(l); }); };
+      now().forEach(function (n) {
+        var a = before[n.id], b = (n.labels || []).slice();
+        var plus = b.filter(function (l) { return !has(a, l); }), minus = a.filter(function (l) { return !has(b, l); });
+        if (plus.length || minus.length) changes.push({ id: n.id, a: a, b: b, plus: plus, minus: minus });
+      });
+      if (!changes.length) return;
+      renderList();
+      toast('Labels changed on ' + (changes.length === 1 ? '1 note' : changes.length + ' notes'), 'Undo', function () {
+        changes.forEach(function (c) {
+          var n = notes[c.id]; if (!n || n.deleted) return;
+          // as before; if its labels were changed again since, only what was done here is taken back
+          n.labels = JSON.stringify(n.labels) === JSON.stringify(c.b) ? c.a.slice()
+            : (n.labels || []).filter(function (l) { return !has(c.plus, l); }).concat(c.minus.filter(function (l) { return !has(n.labels || [], l); }));
+          touchQuiet(n);
+        });
+        renderList();
+      }, 7000);
     }
     render();
   }
