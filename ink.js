@@ -3547,10 +3547,16 @@
     var abSelWas = null, abRail = null, abRailAt = 0;
     function abSides(W) { // (3.87) how far the bar may go left and right: clear of the tool rail
       var now = performance.now(); if (abRail && now - abRailAt < 400) return abRail; abRailAt = now;
-      var e = document.querySelector('#tools:not(.hidden) .tool-row'), r = e && e.getBoundingClientRect(), hr = (o.uiHost || stage).getBoundingClientRect(); abRail = [8, W - 8];
-      if (r && r.width && r.height > r.width) { if (r.left - hr.left > W / 2) abRail[1] = r.left - hr.left - 6; else abRail[0] = r.right - hr.left + 6; }
-      abRail[2] = abRail[0]; abRail[3] = abRail[1]; var s0 = document.querySelector('#tools.opts #penOpts .shelf[data-sh="0"]'), sr = s0 && s0.getBoundingClientRect(); // [2], [3]: clear of the tool's first shelf too
-      if (sr && sr.width && sr.width < W / 3) { if (sr.left - hr.left > W / 2) abRail[3] = Math.min(abRail[3], sr.left - hr.left - 6); else abRail[2] = Math.max(abRail[2], sr.right - hr.left + 6); }
+      // (3.106.4, #384) every bar that stands upright on the screen, not only the first tool rail (in a workspace that one is hidden)
+      var hr = (o.uiHost || stage).getBoundingClientRect(); abRail = [8, W - 8];
+      var clear = function (sel, i, j, narrow) {
+        [].forEach.call(document.querySelectorAll(sel), function (e) {
+          var r = e.getBoundingClientRect(); if (!r.width || !r.height || r.height <= r.width || (narrow && r.width >= W / 3) || getComputedStyle(e).visibility === 'hidden') return;
+          if (r.left - hr.left > W / 2) abRail[j] = Math.min(abRail[j], r.left - hr.left - 6); else abRail[i] = Math.max(abRail[i], r.right - hr.left + 6);
+        });
+      };
+      clear('#tools:not(.hidden) .tool-row, .tl-wscol', 0, 1, true);
+      abRail[2] = abRail[0]; abRail[3] = abRail[1]; clear('#tools.opts #penOpts .shelf[data-sh="0"]', 2, 3, true); // [2], [3]: clear of the tool's first shelf too
       return abRail;
     }
     function abPlaceBar() {
@@ -3568,7 +3574,7 @@
       var hst = o.uiHost || stage, W = hst.clientWidth, H = hst.clientHeight;
       var cs = [o.toScreen(a.x, a.y), o.toScreen(a.x + a.w, a.y), o.toScreen(a.x + a.w, a.y + a.h), o.toScreen(a.x, a.y + a.h)];
       var xs = cs.map(function (q) { return q[0]; }), ys = cs.map(function (q) { return q[1]; });
-      var sd = abSides(W), mw = Math.min(520, sd[1] - sd[0]) + 'px'; if (abBar.style.maxWidth !== mw) abBar.style.maxWidth = mw;
+      var sd = abSides(W).slice(2), mw = Math.min(520, sd[1] - sd[0]) + 'px'; if (abBar.style.maxWidth !== mw) abBar.style.maxWidth = mw;
       var bw = abBar.offsetWidth, bh = abBar.offsetHeight, x = (Math.min.apply(null, xs) + Math.max.apply(null, xs)) / 2 - bw / 2, y = Math.max.apply(null, ys) + 14;
       if (y + bh > H - 8) y = Math.min.apply(null, ys) - bh - 40;
       if (y < 58) y = H - bh - 84; // (3.87) taller than the screen: at the bottom, not under the buttons at the top
@@ -6142,7 +6148,9 @@
         var lb = sel.boxes.length ? BX.dup(sel.boxes, 20, 20, true) : [], lc = ldCopy(sel.items.slice(), 20, 20); done(); setSel(lc, lb); o.notice(!lb.length && lc.every(liveFam) ? 'A linked duplicate: change the original and this one changes.' : 'A linked duplicate: change one and the other changes.'); return; }
       }
       if (act === 'dup') {
-        var map = {}, idm = {}, copies = sel.items.map(function (it) {
+        // (3.106.4, #393) the copies are stacked as the originals are, not in the order they were tapped
+        var at = seqAll().map(function (e) { return e.it; });
+        var map = {}, idm = {}, copies = sel.items.slice().sort(function (p, q2) { return at.indexOf(p) - at.indexOf(q2); }).map(function (it) {
           var c = JSON.parse(JSON.stringify(it)); c.id = uid(it.t); delete c.ld; delete c.ab; delete c.hp; // (3.63) the copy joins where it lands
           idm[it.id] = c.id;
           if (c.g) c.g = map[c.g] || (map[c.g] = uid('g'));
@@ -6499,6 +6507,24 @@
           else if (a === 'fwd') { for (var i = its.length - 2; i >= 0; i--) if (isSel(its[i]) && !isSel(its[i + 1])) { var t = its[i]; its[i] = its[i + 1]; its[i + 1] = t; } }
           else { for (var j = 1; j < its.length; j++) if (isSel(its[j]) && !isSel(its[j - 1])) { var u = its[j]; its[j] = its[j - 1]; its[j - 1] = u; } }
         });
+        // (3.106.4, #397) The order is kept within a layer. "To the front" of a line on a lower layer than the picture over it did nothing:
+        // what is picked now goes up to the highest layer that covers it (never into a clipped, locked or hidden one).
+        var up = null, under = null;
+        if (a === 'front') {
+          var hit = function (p, q2) { var A = itemBox(p), B = itemBox(q2); return A.x < B.x + B.w && B.x < A.x + A.w && A.y < B.y + B.h && B.y < A.y + A.h; };
+          var isP = function (it) { return sel.items.indexOf(it) > -1; };
+          for (var t2 = layers.length - 1; t2 > 0 && !up; t2--) {
+            var T = layers[t2]; if (!T.vis) continue;
+            var covers = layers.slice(0, t2).some(function (l) { return l.items.some(function (p) { return isP(p) && T.items.some(function (c) { return !isP(c) && hit(p, c); }); }); });
+            if (!covers) continue;
+            if (T.clip || !editable(T)) under = under || T; else up = T;
+          }
+          if (up) {
+            var lift = [];
+            layers.slice(0, layers.indexOf(up)).forEach(function (l) { var m = l.items.filter(isP); if (m.length) { lift = lift.concat(m); l.items = l.items.filter(function (it) { return !isP(it); }); } });
+            up.items = up.items.filter(function (it) { return !isP(it); }).concat(lift, up.items.filter(isP));
+          }
+        }
         var q = seqAll();
         // Sent to the back, or back a step with nothing left to pass: the picked drawings sit at the very bottom, so a text box
         // that was below everything is lifted just above them, and now really is in front of them (3.24.1; before, a shape could
@@ -6525,7 +6551,7 @@
           BX.setPos(b.id, ps);
         });
         render(); commit(); renderBar('arrange');
-        o.notice({ front: 'Brought to the front', back: 'Sent to the back', fwd: 'Moved forward one step', bwd: 'Moved back one step' }[a]); return;
+        o.notice(under ? 'It is still under the layer \u201c' + under.name + '\u201d (clipped, or locked)' : up ? 'Brought to the front, up to the layer \u201c' + up.name + '\u201d' : { front: 'Brought to the front', back: 'Sent to the back', fwd: 'Moved forward one step', bwd: 'Moved back one step' }[a]); return;
       }
       var units = [], byG = {};
       sel.items.forEach(function (it) { if (it.g) { if (!byG[it.g]) units.push(byG[it.g] = { items: [], boxes: [] }); byG[it.g].items.push(it); } else units.push({ items: [it], boxes: [] }); });

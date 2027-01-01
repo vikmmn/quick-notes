@@ -515,7 +515,7 @@
     var n = noteById(L.id);
     if (!n) { toast('That note isn\'t here (deleted, or not synced yet).'); return; }
     if (S.cur && S.canvas) S.canvas.flush();
-    var there = function () { if (!S.canvas || S.cur !== n) return; if (!(L.c && S.canvas.showBox(L.c)) && L.r) S.canvas.showRect(L.r); };
+    var there = function () { if (!S.canvas || S.cur !== n) return; if (L.c && S.canvas.lineage()) { S.canvas.cardShow(L.c, L.r); return; } /* (3.106.4, #374) in Nest the card, not the hidden page, moves */ if (!(L.c && S.canvas.showBox(L.c)) && L.r) S.canvas.showRect(L.r); };
     if (S.cur === n && S.canvas) { if (document.activeElement && document.activeElement.blur) document.activeElement.blur(); there(); return; } // (3.59) a link back to a card on this page: go to it
     openNote(n, false, 'tab');
     setTimeout(there, 350);
@@ -5862,8 +5862,11 @@
     if (top !== (pop.parentNode === document.body)) { if (top) { popHome = pop.nextSibling; document.body.appendChild(pop); } else $('editorView').insertBefore(pop, popHome); }
     pop.classList.remove('hidden');
     if (btn.closest('#tools')) { // from the tool rail: beside it, on the side with room, never over it (3.24.1)
-      var onLeft = r.left < window.innerWidth / 2;
-      pop.style.left = Math.max(8, Math.min(window.innerWidth - pop.offsetWidth - 8, onLeft ? r.right + 10 : r.left - pop.offsetWidth - 10)) + 'px';
+      var onLeft = r.left < window.innerWidth / 2, edge = onLeft ? r.right : r.left;
+      [].forEach.call(document.querySelectorAll('#tools.opts #penOpts .shelf'), function (sh) { // (3.106.4, #382) past an open shelf too
+        var q = sh.getBoundingClientRect(); if (q.width && q.height > q.width && (q.left < window.innerWidth / 2) === onLeft) edge = onLeft ? Math.max(edge, q.right) : Math.min(edge, q.left);
+      });
+      pop.style.left = Math.max(8, Math.min(window.innerWidth - pop.offsetWidth - 8, onLeft ? edge + 10 : edge - pop.offsetWidth - 10)) + 'px';
       pop.style.top = Math.max(8, Math.min(window.innerHeight - pop.offsetHeight - 8, r.top + r.height / 2 - pop.offsetHeight / 2)) + 'px';
     } else {
       pop.style.left = Math.max(8, Math.min(window.innerWidth - pop.offsetWidth - 8, r.left)) + 'px';
@@ -8214,6 +8217,7 @@
       '<p class="namesee"><b class="appname" data-face="' + nameFace() + '">' + esc(appName()) + '</b>' + byHtml() + '</p>' +
       '<p style="margin-top:10px !important">Typeface of the name</p><div class="pick" style="margin:0">' + NAME_FACES.map(function (o) { return opt('nameface', o[0], o[1], nameFace() === o[0], o[2]); }).join('') + '</div>' +
       '<p style="margin-top:10px !important">\u201cby motley\u201d beside the name</p><div class="pick" style="margin:0">' + opt('bymotley', '1', 'Show', PREF.byMotley !== false) + opt('bymotley', '0', 'Hide', PREF.byMotley === false) + '</div>' +
+      '<p style="margin-top:10px !important">Opening screen (petals open, then the name; a tap skips it)</p><div class="pick" style="margin:0">' + opt('splash', '1', 'Show', PREF.splash !== false) + opt('splash', '0', 'Off', PREF.splash === false) + '</div>' +
       [['byFace', 'by'], ['motleyFace', 'motley']].map(function (w) { return '<p style="margin-top:10px !important">Typeface of \u201c' + w[1] + '\u201d</p><div class="pick" style="margin:0">' + BY_FACES.map(function (o) { return opt(w[0].toLowerCase(), o[0], o[1], byFace(w[0]) === o[0], o[2]); }).join('') + '</div>'; }).join('');
     return '<div class="set"><b>Look</b>' + nameRows + '<p style="margin-top:14px !important">Style</p><div class="pick" style="margin:0">' + LOOKS.map(function (l) { return opt('skin', l[0], l[1], sk === l[0], l[2]); }).join('') + '</div>' +
       '<p style="margin-top:10px !important">Shade</p><div class="pick" style="margin:0">' + opt('shade', 'auto', 'Follow the phone', sh === 'auto', 'light by day, grey when the phone is dark') +
@@ -8391,8 +8395,8 @@
       if (act === 'treset') { delete PREF.toolOrder; savePref(); location.reload(); return; }
       if (act === 'curverail') { PREF.curveRail = !PREF.curveRail; if (!PREF.curveRail && PREF.tool === 'curve') { PREF.tool = 'vector'; INKOPT.vector.m = 'curve'; } savePref(); applyLayout(); b.setAttribute('aria-pressed', !!PREF.curveRail); b.textContent = 'Separate Curve tool: ' + (PREF.curveRail ? 'On' : 'Off'); return; }
       if (act === 'start') { PREF.start = b.dataset.v; savePref(); settingsSheet(); return; }
-      if (act === 'appname' || act === 'nameface' || act === 'bymotley' || act === 'byface' || act === 'motleyface') { // (3.106.2)
-        if (act === 'appname') { var nm = $('appNameIn').value.trim(); PREF.appName = nm === CFG.APP_NAME ? '' : nm; } else if (act === 'nameface') PREF.nameFace = b.dataset.v; else if (act === 'byface') PREF.byFace = b.dataset.v; else if (act === 'motleyface') PREF.motleyFace = b.dataset.v; else PREF.byMotley = b.dataset.v === '1';
+      if (act === 'appname' || act === 'nameface' || act === 'bymotley' || act === 'byface' || act === 'motleyface' || act === 'splash') { // (3.106.2)
+        if (act === 'appname') { var nm = $('appNameIn').value.trim(); PREF.appName = nm === CFG.APP_NAME ? '' : nm; } else if (act === 'nameface') PREF.nameFace = b.dataset.v; else if (act === 'byface') PREF.byFace = b.dataset.v; else if (act === 'motleyface') PREF.motleyFace = b.dataset.v; else if (act === 'splash') PREF.splash = b.dataset.v === '1'; else PREF.byMotley = b.dataset.v === '1';
         savePref(); nameApply(); var sn = $('sheet'), yn = sn ? sn.scrollTop : 0; settingsSheet(); sn = $('sheet'); if (sn) sn.scrollTop = yn; return; }
       if (act === 'skin' || act === 'shade' || act === 'motion') { PREF[act] = b.dataset.v; savePref(); applyLook(); settingsSheet(); return; }
       if (act === 'rings') { PREF.rings = b.dataset.v; savePref(); settingsSheet(); return; }
