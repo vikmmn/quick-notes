@@ -3295,7 +3295,7 @@ window.QNTab = (function () {
     }
     function lnFoldPut(c, sh) { // the card short or open, and its button
       c.classList.toggle('sh', sh); c.classList.toggle('op', !sh); var b = c.querySelector('.lin-ft .fold'), h = lnSvg(sh ? '<path d="M6 9l6 6 6-6"/>' : '<path d="M6 15l6-6 6 6"/>', 15) + (sh ? 'Show all' : 'Show less');
-      if (!b) { b = el('button', 'lin-b fold'); b.type = 'button'; b.dataset.ln = 'fold'; c.querySelector('.lin-ft').prepend(b); } b.innerHTML = h; b.setAttribute('aria-expanded', String(!sh));
+      if (!b) { b = el('button', 'lin-b fold'); b.type = 'button'; b.dataset.ln = 'fold'; var ft = c.querySelector('.lin-ft'), kd = ft.querySelector('.lin-mk.kd'); if (kd) kd.after(b); else ft.prepend(b); } /* (3.102.1, #366) the kind first */ b.innerHTML = h; b.setAttribute('aria-expanded', String(!sh));
     }
     function lnFold(id, open) { // one card, wherever it shows; its upper edge stays in place, or comes back into sight
       var L = [].filter.call(LN.body.querySelectorAll('.lin-c.sh, .lin-c.op'), function (c) { return c.dataset.n === id; }); if (open) lnOp[id] = 1; else delete lnOp[id];
