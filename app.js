@@ -1255,6 +1255,56 @@
     closeDrawer(!same);
     if (!same) nav(f, l, 'replace', recent);
   }
+  // (3.107.1, #400) Hold a folder, in the side menu or a tile: let go for its options, or pull it onto another folder to put it inside.
+  (function () {
+    var D = null, quiet = 0;
+    function at(e) { var el = e.target.closest && e.target.closest('#tree .tree-row, #subfolders .folder'); if (!el) return null; var q = el.matches('.folder') ? el : el.querySelector('.nm'), id = q && (q.dataset.folder || q.dataset.open); return id && id !== '@recent' && tree()[id] ? { el: el, id: id } : null; }
+    function stop() { if (!D) return; clearTimeout(D.t); if (D.ghost) D.ghost.remove(); D.el.classList.remove('fd-from'); mark(null); D = null; }
+    function mark(el) { var o = document.querySelector('.fd-to'); if (o && o !== el) o.classList.remove('fd-to'); if (el) el.classList.add('fd-to'); }
+    function inside(id, of) { for (var p = tree()[id], n = 0; p && n < 40; p = tree()[p.parentId], n++) if (p.id === of) return true; return false; }
+    function under(x, y) { // the folder it would go into: a folder row or tile under the finger, else the folder that is open beside the side menu
+      var L = document.elementsFromPoint(x, y), dr = $('drawer'), i, el, q, id, overMenu = L.indexOf(dr) > -1;
+      for (i = 0; i < L.length; i++) {
+        el = L[i].closest && L[i].closest(overMenu ? '#tree .tree-row' : '#subfolders .folder'); if (!el || el === D.ghost) continue;
+        q = el.matches('.folder') ? el : el.querySelector('.nm'); id = q && (q.dataset.folder || q.dataset.open); if (id === '') id = rootId();
+        if (id && id !== '@recent') return { el: el, id: id };
+      }
+      if (!overMenu && !dr.classList.contains('hidden') && S.folder && !S.label) return { el: $('drawerBack'), id: S.folder };
+      return null;
+    }
+    function ok(id) { var f = tree()[D.id]; return !!f && id !== f.parentId && !inside(id, D.id); }
+    document.addEventListener('pointerdown', function (e) {
+      stop(); if (e.button || e.target.closest('[data-tw], [data-fmore]')) return; var a = at(e); if (!a) return;
+      D = { el: a.el, id: a.id, p: e.pointerId, x: e.clientX, y: e.clientY, on: false, moved: false };
+      D.t = setTimeout(function () { if (!D) return; D.on = true; D.el.classList.add('fd-from'); if (navigator.vibrate) try { navigator.vibrate(12); } catch (x) {} }, 420);
+    }, true);
+    document.addEventListener('pointermove', function (e) {
+      if (!D || e.pointerId !== D.p) return; var d = Math.hypot(e.clientX - D.x, e.clientY - D.y);
+      if (!D.on) { if (d > 10) stop(); return; }
+      if (!D.moved && d < 10) return; D.moved = true;
+      if (!D.ghost) { D.ghost = document.createElement('div'); D.ghost.className = 'fd-ghost'; D.ghost.innerHTML = icon('folder') + '<span>' + esc(tree()[D.id].name) + '</span>'; document.body.appendChild(D.ghost); }
+      D.ghost.style.left = e.clientX + 'px'; D.ghost.style.top = e.clientY - 44 + 'px';
+      var u = under(e.clientX, e.clientY); D.to = u && ok(u.id) ? u : null; mark(D.to && D.to.el);
+    }, true);
+    document.addEventListener('pointerup', function (e) {
+      if (!D || e.pointerId !== D.p) return; var d = D; if (!d.on) { stop(); return; }
+      quiet = Date.now(); var to = d.moved && d.to; stop();
+      if (!d.moved) { folderSheet(d.id); return; }
+      if (to) move(d.id, to.id);
+    }, true);
+    document.addEventListener('pointercancel', function (e) { if (D && e.pointerId === D.p) stop(); }, true);
+    document.addEventListener('touchmove', function (e) { if (D && D.on && e.cancelable) e.preventDefault(); }, { passive: false, capture: true });
+    document.addEventListener('contextmenu', function (e) { if (at(e)) e.preventDefault(); }, true);
+    document.addEventListener('click', function (e) { if (quiet && Date.now() - quiet < 400 && !(e.target.closest && e.target.closest('.sheet'))) { quiet = 0; e.preventDefault(); e.stopImmediatePropagation(); } }, true);
+    function redraw() { renderTree(); renderList(); }
+    async function move(id, target) {
+      var f = tree()[id], was = f && f.parentId, name = f && f.name; if (!f) return;
+      try {
+        await sync.moveFolder(id, target); redraw();
+        toast('“' + name + '” moved into ' + (target === rootId() ? 'the top level' : '“' + folderName(target) + '”'), 'Undo', async function () { try { await sync.moveFolder(id, was); redraw(); } catch (x) { toast(x.message); } }, 6000);
+      } catch (err) { toast(err.message); }
+    }
+  })();
   $('addRootFolder').onclick = function () { newFolderSheet(rootId()); };
   $('labelsHead').onclick = function () { PREF.labelsOpen = !PREF.labelsOpen; savePref(); renderTree(); };
   if ($('importBtn')) $('importBtn').onclick = function () {
@@ -3582,7 +3632,7 @@
   function shShown(t) { // the shelves to show beside the primary: the pinned ones, and the one open (or looked at) now
     var ord = shOrder(t), o = []; for (var i = 1; i < ord.length; i++) if (shGet(t, 'pin', i) || i === (SH.pv || SH.open)) o.push(i); return o;
   }
-  var SHPIN = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9 3h6l-1 7 4 4H6l4-4ZM12 14v7"/></svg>', SHCH = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9 5l7 7-7 7"/></svg>';
+  var SHPIN = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9 3h6l-1 7 4 4H6l4-4ZM12 14v7"/></svg>', SHCH = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9 5l7 7-7 7"/></svg>', SHX = '<svg viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M6 6l12 12M18 6L6 18"/></svg>';
   function shRender() { // (3.83.1) a blur caused by taking out a focused box could call this again half way ("node to be removed is no longer a child"): the second call waits
     var S0 = SH; if (S0.rend) { S0.again = true; return; }
     S0.rend = true;
@@ -3597,7 +3647,7 @@
       var s = ord[i], e = SH.els[i], fresh = !e;
       if (fresh) {
         e = SH.els[i] = document.createElement('div'); e.className = 'shelf'; e.dataset.sh = i; e.setAttribute('role', 'group');
-        e.innerHTML = (i ? '<div class="shhd"><span></span><button type="button" data-shpin aria-label="Pin: keep this shelf open">' + SHPIN + '</button></div>' : '') + '<div class="shbd"></div>' + (i ? '' : '<div class="shft"></div>') + '<i class="shrs" aria-hidden="true"></i>';
+        e.innerHTML = (i ? '<div class="shhd"><span></span><button type="button" data-shpin aria-label="Pin: keep this shelf open">' + SHPIN + '</button><button type="button" data-shx aria-label="Close this shelf">' + SHX + '</button></div>' : '') + '<div class="shbd"></div>' + (i ? '' : '<div class="shft"></div>') + '<i class="shrs" aria-hidden="true"></i>';
         card.appendChild(e);
       }
       e.setAttribute('aria-label', i ? s.n : SH.title); e.classList.toggle('pv', i > 0 && i === SH.pv && i !== SH.open && !shGet(t, 'pin', i));
@@ -3729,6 +3779,7 @@
       var b = e.target.closest('button'); if (!b) return; var t = SH.t;
       if (b.dataset.sharr) { e.stopPropagation(); var i = +b.dataset.sharr - 1; if (SH.els[i] && !SH.pv) { if (shGet(t, 'pin', i)) shSet(t, 'pin', i, null); shOpen(0); } else shOpen(i); return; }
       if (b.hasAttribute('data-shpin')) { e.stopPropagation(); var j = +b.closest('.shelf').dataset.sh, on = !shGet(t, 'pin', j); shSet(t, 'pin', j, on ? 1 : null); SH.open = on ? (SH.open === j ? 0 : SH.open) : j; return shRender(); }
+      if (b.hasAttribute('data-shx')) { e.stopPropagation(); var x = +b.closest('.shelf').dataset.sh; shSet(t, 'pin', x, null); SH.pv = 0; if (SH.open === x) SH.open = 0; return shRender(); } // (3.107.1, #388)
       if (b.hasAttribute('data-shmenu')) { e.stopPropagation(); return shMenu(b); }
       if (b.hasAttribute('data-shadd')) { e.stopPropagation(); return shAdd(); }
       if (b.hasAttribute('data-sharrok')) { e.stopPropagation(); return shArrange(false); }
@@ -3763,13 +3814,29 @@
     // ---- Moving a shelf by its name (the primary by its •••), resizing it by its corner, arranging its buttons ----
     on('pointerdown', function (e) {
       if (!card.classList.contains('shv') || SH.drag) return;
-      var sh = e.target.closest('.shelf'); if (!sh) return; var i = +sh.dataset.sh, rs = e.target.closest('.shrs'), hd = !rs && !SH.arr && !e.target.closest('[data-shpin]') && (e.target.closest('.shhd') || e.target.closest('[data-shmenu]')), cell = SH.arr && !rs && e.target.closest('.shbd [class^=sh]:not(.shg)');
+      var sh = e.target.closest('.shelf'); if (!sh) return; var i = +sh.dataset.sh, rs = e.target.closest('.shrs'), hd = !rs && !SH.arr && !e.target.closest('[data-shpin], [data-shx]') && (e.target.closest('.shhd') || e.target.closest('[data-shmenu]')), cell = SH.arr && !rs && e.target.closest('.shbd [class^=sh]:not(.shg)');
       if (cell && !cell.matches('.shc, .shs, .shn, .shtx, .shw, .shgr')) cell = cell.closest('.shc, .shs, .shn, .shtx, .shw, .shgr');
+      var hb = !rs && !hd && !cell && !SH.arr && !shRow() && e.target.closest('.shbd button'); // (3.107.1, #396) holding a button, then pulling, moves the shelf
+      if (hb) { holdMove(sh, i, e); return; }
       if (!rs && !hd && !cell) return; if ((shRow() || SH.lie) && !cell && !(hd && !shRow())) return;
       var r = sh.getBoundingClientRect(), D = SH.drag = { k: rs ? 'size' : cell ? 'cell' : 'move', sh: sh, i: i, id: e.pointerId, x: e.clientX, y: e.clientY, r: r, on: false, cell: cell, n: X === PK && !i ? +sh.dataset.n : Math.round((r.width - 10) / 44) };
       if (rs || cell) e.preventDefault(); if (cell) e.stopPropagation();
       document.addEventListener('pointermove', mv, true); document.addEventListener('pointerup', up, true); document.addEventListener('pointercancel', up, true);
     }, true);
+    function holdMove(sh, i, e) {
+      var id = e.pointerId, x = e.clientX, y = e.clientY;
+      function off() { clearTimeout(t); ['pointermove', 'pointerup', 'pointercancel'].forEach(function (k) { document.removeEventListener(k, w, true); }); }
+      function w(ev) { if (ev.pointerId === id && (ev.type !== 'pointermove' || Math.hypot(ev.clientX - x, ev.clientY - y) > 10)) off(); }
+      var t = setTimeout(function () {
+        off(); if (SH.drag || !sh.isConnected) return; shIn(X, function () {
+          SH.drag = { k: 'move', held: true, sh: sh, i: i, id: id, x: x, y: y, r: sh.getBoundingClientRect(), on: false };
+          document.addEventListener('pointermove', mv, true); document.addEventListener('pointerup', up, true); document.addEventListener('pointercancel', up, true);
+        });
+        if (navigator.vibrate) try { navigator.vibrate(12); } catch (er) {}
+      }, 380);
+      ['pointermove', 'pointerup', 'pointercancel'].forEach(function (k) { document.addEventListener(k, w, true); });
+    }
+    card.addEventListener('touchmove', function (e) { shIn(X, function () { if (SH.drag && SH.drag.held && e.cancelable) e.preventDefault(); }); }, { passive: false }); // (a shelf that scrolls would take the pull)
     function zones(D) { // where a shelf fits: beside the primary, below it, along the other side
       var R = shRoom(), p = SH.els[0].getBoundingClientRect(), z = [], w = D.r.width, h = D.r.height, bx = R.onR ? p.left - 6 - w : p.right + 6, ow = Math.min(w, 98);
       z.push(['beside', bx, p.top, w, Math.min(h, R.lo - p.top)]);
@@ -3781,7 +3848,7 @@
     function up(e) { shIn(X, function () { up0(e); }); }
     function mv0(e) {
       var D = SH.drag; if (!D || e.pointerId !== D.id) return; var dx = e.clientX - D.x, dy = e.clientY - D.y, t = SH.t;
-      if (!D.on) { if (Math.hypot(dx, dy) < (D.k === 'size' ? 3 : 8)) return; D.on = true; clearTimeout(hold); document.documentElement.classList.add('sh-drag'); shPop(null); try { D.sh.setPointerCapture(D.id); } catch (x) {}
+      if (!D.on) { if (Math.hypot(dx, dy) < (D.k === 'size' ? 3 : 8)) return; D.on = true; clearTimeout(hold); document.documentElement.classList.add('sh-drag'); shPop(null); var tip = document.querySelector('.inktip'); if (tip) tip.classList.add('hidden'); try { D.sh.setPointerCapture(D.id); } catch (x) {}
         if (D.k === 'move' && D.i && !(X === PK && !PK.byRail)) { D.z = zones(D).map(function (q) { var b = document.createElement('div'); b.className = 'shzone'; b.textContent = { beside: 'Beside', below: 'Below', other: 'Other side' }[q[0]]; b.style.cssText = 'left:' + q[1] + 'px;top:' + q[2] + 'px;width:' + q[3] + 'px;height:' + q[4] + 'px'; $('tools').appendChild(b); return { k: q[0], b: b, r: q }; }); }
         if (D.k === 'move') D.sh.classList.add('lift');
         if (D.k === 'cell') { D.g = D.cell.cloneNode(true); D.g.className += ' shgh'; D.g.style.width = D.cell.offsetWidth + 'px'; (X === PK ? document.body : $('tools')).appendChild(D.g); D.cell.classList.add('from'); } }
@@ -3853,7 +3920,14 @@
   // What a colour button changes, for the Colours card: where its colour comes from, and where a chosen one goes.
   function shTarget(k, b) {
     function dot(c) { var d = $('penOpts').querySelector('[data-shcol="' + k + '"] .shd'); if (d) { d.classList.toggle('none', !c); d.style.setProperty('--c', c === 'ink' ? 'var(--ink)' : c); } }
-    if (k.indexOf('@v.') === 0) { var vk = k.slice(3), cur = b.dataset.cur || ''; return { k: k, grad: gradFor(k, 'card'), get: function () { return cur; }, set: function (c, done) { cur = c; dot(c); if (S.canvas) S.canvas.ink().vecSet(vk, c, 'card', done ? 'change' : 'input'); } }; }
+    if (k.indexOf('@v.') === 0) {
+      var vk = k.slice(3), cur = b.dataset.cur || '', T = { k: k, grad: gradFor(k, 'card'), get: function () { return cur; }, set: function (c, done) { cur = c; dot(c); if (S.canvas) S.canvas.ink().vecSet(vk, c, 'card', done ? 'change' : 'input'); } };
+      if (vk === 'c' || vk === 'fc') {
+        var fill = vk === 'fc', sl = SH.map && SH.map[fill ? '~fo' : '~o'], i = sl && sl.querySelector('input'), vec = function (a, v, phase) { if (S.canvas) S.canvas.ink().vecSet(a, v, 'card', phase || 'change'); };
+        cpExtra(T, fill, SH.map, vec, i ? +i.value : 100, i ? function (v, done) { i.value = v; vec(fill ? 'fo' : 'o', v, done ? 'change' : 'input'); } : null);
+      }
+      return T;
+    }
     if (k === '@ab') return abTarget(); // (3.87)
     var o = k.slice(1); return { k: k, get: function () { return INKOPT[o].c; }, set: function (c, done) { INKOPT[o].c = c; dot(c); if (done) { applyInk(); savePref(); setTool(PREF.tool); } else inkSoon(); } };
   }
@@ -3939,12 +4013,22 @@
       SH.els[0].dataset.dir = dir;
     });
   }
+  // (3.107.1, #387) "No colour" and opacity in the Colours card, where the thing has a line or a fill that can have them
+  function cpExtra(T, fill, map, vec, opv, opSet, can) {
+    if (can || (map && map[fill ? 'vk:fgk=none' : 'vk:st=0'])) T.none = { label: fill ? 'No fill' : 'No line', set: function () { if (fill) vec('fgk', 'none'); else vec('st', '0'); } };
+    if (opSet) T.op = { v: opv, set: opSet };
+    return T;
+  }
   function pkTarget(k, b) { // what a colour button of the picked things changes, for the Colours card
     var cur = b.dataset.cur || '', vk = k === '@p.f' ? 'fc' : k.indexOf('@v.') === 0 ? k.slice(3) : '';
-    return { k: 'pick:' + k, grad: k === '@p.c' ? null : gradFor(k, 'sel'), get: function () { return cur; }, set: function (c, done) {
+    var fill = k === '@p.f' || /^@v\.f/.test(k), line = k === '@p.c' || k === '@v.c', map = PK.map, api = PK.api, T;
+    T = { k: 'pick:' + k, grad: k === '@p.c' ? null : gradFor(k, 'sel'), get: function () { return cur; }, set: function (c, done) {
       cur = c; var d = PK.card && PK.card.querySelector('[data-shcol="' + k + '"] .shd'); if (d) { d.classList.remove('none'); d.style.setProperty('--c', c === 'ink' ? 'var(--ink)' : c); }
       if (!PK.map) return; if (vk) PK.api.vec(vk, c, done ? 'change' : 'input'); else PK.api.paint(c, done);
     } };
+    if (line || k === '@p.f' || k === '@v.fc') cpExtra(T, fill, map, function (a, v) { if (PK.map) api.vec(a, v, 'change'); }, api.opv(fill),
+      function (v, done) { if (!PK.map) return; if (fill) api.vec('fo', v, done ? 'change' : 'input'); else api.op(v, done); });
+    return T;
   }
   function pkMenu(b) {
     var rail = pkSide() === 'rail';
@@ -4253,7 +4337,8 @@
     var h = (hl ? HL_C.map(function (c) { return sw(c, 'data-qc'); }).join('') + '<button type="button" class="tl-sw2 tl-hlnone" data-hlnone aria-label="No highlight" title="No highlight"></button><span class="tl-hlgap"></span>' : '') +
       (S.cpT && /^(words|cr:ink)$/.test(S.cpT.k) ? '<button type="button" class="tl-more tl-dfc" data-qc="ink" aria-pressed="' + (!cur || cur === 'ink') + '"><i></i>Default</button>' : '') + // (3.93.2, #325)
       '<div class="tl-cptabs" role="tablist">' + Object.keys(CPV).map(function (k) { return '<button type="button" role="tab" data-cpv="' + k + '" aria-selected="' + (k === view) + '">' + CPV[k] + '</button>'; }).join('') +
-      (window.EyeDropper ? '<button type="button" class="tl-eye" data-eye aria-label="Pick a colour from the screen (eyedropper)" title="Pick a colour from the screen">' + icon('pipette') + '</button>' : '') + '</div>' +
+      (window.EyeDropper ? '<button type="button" class="tl-eye" data-eye aria-label="Pick a colour from the screen (eyedropper)" title="Pick a colour from the screen">' + icon('pipette') + '</button>' : '') +
+      '<button type="button" class="tl-cpx" data-cpx aria-label="Close">' + SHX + '</button></div>' +
       '<div class="tl-cp" data-cp="' + view + '">' + (view === 'sliders' ? cpSliders() : '<canvas class="tl-cpc" width="' + (view === 'wheel' ? 156 : 188) + '" height="' + (view === 'wheel' ? 156 : 128) + '"></canvas>' + (view === 'box' ? '<canvas class="tl-cph" width="188" height="16"></canvas>' : '')) + '</div>' +
       '<div class="tl-cprow"><span class="tl-cpnow" style="background:' + hx + '"></span><input class="tl-cphex" data-cphex value="' + hx + '" maxlength="7" spellcheck="false" autocomplete="off" aria-label="Colour code"></div>' + (S.cpT && S.cpT.grad ? '<div class="tl-reclabel">Gradients</div>' + gradRow(S.cpT.grad.get()) : '') + // (3.87)
       '<div class="tl-palrow"><select class="tl-palsel" data-palsel aria-label="Palette">' + opts + '</select></div>';
@@ -4269,6 +4354,9 @@
         '<button type="button" class="tl-more" data-mycadd' + (hexOk(cur) && mine.indexOf(cur.toLowerCase()) < 0 && mine.length < 40 ? '' : ' disabled') + '>+ Keep this colour</button>';
     }
     if (P.rec.length) h += '<div class="tl-reclabel">Recent</div>' + P.rec.map(function (c) { return sw(c, 'data-qc'); }).join('');
+    var T = S.cpT;
+    if (T && (T.none || T.op)) h += (T.none ? '<button type="button" class="tl-more tl-none" data-cpnone>' + T.none.label + '</button>' : '') +
+      (T.op ? '<label class="tl-cpsl tl-cpop"><span>Opacity</span><input type="range" data-cpop min="5" max="100" value="' + T.op.v + '"><b>' + T.op.v + '</b></label>' : ''); // (3.107.1, #387)
     p.innerHTML = h;
     cpDraw(p);
     var low = innerHeight - shKb() - 12; if (p.style.top && p.offsetTop + p.offsetHeight > low) p.style.top = Math.max(8, low - p.offsetHeight) + 'px'; // (3.92.2) it grew (a new recent colour): still all on the screen
@@ -4445,7 +4533,9 @@
     var old = document.querySelector('.tl-colpop'), kk = T ? T.k : ''; if (old) { old.remove(); if (old._k === kk) return; }
     if (T) { $('pop').classList.add('hidden'); if (!$('layersPanel').classList.contains('hidden')) { $('layersPanel').classList.add('hidden'); layersBtn(); } } else oneCard('col'); S.palEdit = false;
     var p = tlAdd('', 'tl-colpop'); S.cp = null; S.cpT = T || null; p._k = kk; if (T) p.classList.add('for'); if (document.body.classList.contains('lin-on') || getComputedStyle($('tools')).display === 'none' || T && /^(words|hl|tab|hr|lnk)$/.test(T.k) && !anchor.closest('#tools')) document.body.appendChild(p); fillColourPop(p); cpWire(p); // (3.91.1, #306) Nest hides #tools; (3.92.2) so does a hidden palette
+    p.addEventListener('input', function (e) { if (e.target.dataset.cpop != null && S.cpT && S.cpT.op) { S.cpT.op.v = +e.target.value; e.target.nextElementSibling.textContent = e.target.value; S.cpT.op.set(+e.target.value, false); } });
     p.addEventListener('change', function (e) {
+      if (e.target.dataset.cpop != null && S.cpT && S.cpT.op) return S.cpT.op.set(+e.target.value, true);
       if (!e.target.hasAttribute('data-palsel')) return;
       var v = e.target.value, P = palState(), mp = myPalette();
       if (v === '__new' || v === '__edit') { fillColourPop(p); return paletteSheet(v === '__edit' ? mp : null); }
@@ -4458,6 +4548,8 @@
       if (b.dataset.gr && S.cpT && S.cpT.grad) { var gq = gradAll().filter(function (q) { return q.id === b.dataset.gr; })[0]; if (gq) S.cpT.grad.set(JSON.parse(JSON.stringify(gq.g))); p.remove(); return; } // (3.87)
       if (b.hasAttribute('data-gradd') && S.cpT && S.cpT.grad) { gradKeep(S.cpT.grad.get()); gradShow(); return; }
       var mp = myPalette();
+      if (b.hasAttribute('data-cpx')) { p.remove(); return; } // (3.107.1, #388) closes the card only: what is picked stays picked
+      if (b.hasAttribute('data-cpnone') && S.cpT && S.cpT.none) { S.cpT.none.set(); p.remove(); return; }
       if (b.dataset.cpv) { palState().view = b.dataset.cpv; savePref(); fillColourPop(p); return; }
       if (b.hasAttribute('data-hlnone') && S.cpT) { S.cpT.set('', true); p.remove(); return; } // (3.92.2)
       if (b.hasAttribute('data-mycadd') && S.cpT) { var mc = String(S.cpT.on()).toLowerCase(), ml = cardMine(); if (hexOk(mc) && ml.indexOf(mc) < 0 && ml.length < 40) { ml.push(mc); savePref(); cardShow(); } fillColourPop(p); return; }
@@ -4975,6 +5067,15 @@
   document.addEventListener('pointercancel', function (e) { if (MV.sw === Infinity) MV.sw = 0; if (MV.h && e.pointerId === MV.h.id) mvHoldEnd(); }, true);
   document.addEventListener('click', function (e) { if (MV.sw && (MV.sw === Infinity || Date.now() - MV.sw < 400) && !(e.target.closest && e.target.closest('.mv-menu'))) { MV.sw = 0; e.preventDefault(); e.stopImmediatePropagation(); } }, true);
   document.addEventListener('contextmenu', function (e) { if (mvItemAt(e.target)) e.preventDefault(); }, true);
+  // (3.107.1, #395) A slider for what is picked: the shelves and cards over the page turn see-through until it is let go
+  function slSeeOff() { var r = document.documentElement; if (!r.classList.contains('sl-see')) return; r.classList.remove('sl-see'); [].forEach.call(document.querySelectorAll('.sl-on'), function (e) { e.classList.remove('sl-on'); }); }
+  document.addEventListener('input', function (e) {
+    var t = e.target; if (t.type !== 'range' || !t.closest('.shelf.pks, .pkbar, .shpop, .tl-colpop.for') || !document.querySelector('.pkbar:not(.hidden)')) return;
+    slSeeOff(); (t.closest('label') || t).classList.add('sl-on'); document.documentElement.classList.add('sl-see');
+  }, true);
+  ['pointerup', 'pointercancel', 'change'].forEach(function (k) { document.addEventListener(k, slSeeOff, true); });
+  // (3.107.1, #392) Vibration can be switched off (Settings, Look); every buzz in the app goes through here
+  if (navigator.vibrate) { var buzz0 = navigator.vibrate.bind(navigator); try { Object.defineProperty(navigator, 'vibrate', { configurable: true, value: function (x) { return PREF.buzz === false ? false : buzz0(x); } }); } catch (x) {} }
   function mvMenuOff() { if (MV.menu) { MV.menu.remove(); MV.menu = null; } }
   function mvMenu(it, x, y) { // hold and let go: turn it, put its tools in order, back to its place
     mvMenuOff(); var r = it.g.getBoundingClientRect(), lie = lies(r), W = innerWidth, H = innerHeight, m = MV.menu = document.createElement('div'); m.className = 'mv-menu'; m.setAttribute('role', 'menu');
@@ -5956,12 +6057,31 @@
     if (TXM.force) { var s0 = getSelection(), a = TXM.at; if (s0 && !s0.isCollapsed) TXM.force = false; else if (s0 && (s0.anchorNode !== a.n || s0.anchorOffset !== a.o)) { if (txSettles()) { a.n = s0.anchorNode; a.o = s0.anchorOffset; } else txSpotOff(); } }
     clearTimeout(TXM.t); TXM.t = setTimeout(function () { txtMenu(false); }, 180); });
   addEventListener('scroll', function () { if (TXM.force && !txSettles()) txSpotOff(); var m = $('txtMenu'); if (m && !m.classList.contains('hidden')) txtMenu(false); }, true);
+  // (3.107.1, #399) The app's own Paste kept the words only: tables, headings and lists from a web page came in as loose lines.
+  // Where the clipboard holds them as a page (HTML), the editor reads them as it does for the keyboard's own Paste.
+  function pasteRich(ed) {
+    var plain = function () { return navigator.clipboard.readText().then(function (t) { if (t) document.execCommand('insertText', false, t); }); };
+    navigator.clipboard.read().then(function (list) {
+      var it = list.filter(function (q) { return q.types.indexOf('text/html') > -1; })[0];
+      if (!it) return plain();
+      return it.getType('text/html').then(function (b) { return b.text(); }).then(function (html) {
+        if (!/<(table|h[1-6]|ul|ol|blockquote|pre)\b/i.test(html)) return plain(); // only words: as before
+        var doc = new DOMParser().parseFromString(html, 'text/html');
+        [].forEach.call(doc.querySelectorAll('table'), function (t) { // a saved table needs a heading row: the first row becomes it
+          var r = t.rows[0]; if (!r || r.querySelector('th')) return;
+          [].slice.call(r.cells).forEach(function (c) { var h = doc.createElement('th'); h.innerHTML = c.innerHTML; if (c.colSpan > 1) h.colSpan = c.colSpan; r.replaceChild(h, c); });
+        });
+        ed.view.pasteHTML(doc.body.innerHTML);
+      });
+    }).catch(function () { plain().catch(function () { toast('Paste needs leave to read the clipboard: allow it when the browser asks, or hold in the text and use the keyboard\u2019s Paste.', null, null, 5000); }); });
+  }
   function txtMenuDo(e) {
     var b = e.target.closest('[data-tx]'), m = $('txtMenu'); if (!b) return;
     var k = b.dataset.tx, x = txSel(), text = x ? x.text : '', done = function () { m.classList.add('hidden'); TXM.force = false; };
     if (k === 'more') { m.querySelector('.txm-more').classList.toggle('hidden'); if (x) txPlace(m, x); return; }
     if (k === 'copy' || k === 'cut') { var ok = false; try { ok = document.execCommand(k); } catch (er) {} if (!ok && navigator.clipboard) navigator.clipboard.writeText(text).catch(function () {}); if (k === 'cut' && !ok && x) document.execCommand('delete'); toast(k === 'cut' ? 'Cut.' : 'Copied.'); return done(); }
     if (k === 'paste') {
+      var ped = S.canvas && S.canvas.active(); if (ped && x && ped.view.dom === x.pm && navigator.clipboard && navigator.clipboard.read) { pasteRich(ped); return done(); } // (3.107.1, #399)
       if (!navigator.clipboard || !navigator.clipboard.readText) { toast('This browser can\u2019t paste from a button: hold in the text and use the keyboard\u2019s Paste.', null, null, 5000); return done(); }
       navigator.clipboard.readText().then(function (t) { if (t) document.execCommand('insertText', false, t); }).catch(function () { toast('Paste needs leave to read the clipboard: allow it when the browser asks.', null, null, 5000); });
       return done();
@@ -6391,19 +6511,24 @@
 
   // ---------- Images: saved to Notes › Attachments in Drive, shown in the note ----------
   var imgInput = document.createElement('input');
-  imgInput.type = 'file'; imgInput.accept = 'image/*'; imgInput.className = 'hidden';
+  imgInput.type = 'file'; imgInput.multiple = true; imgInput.accept = 'image/*'; imgInput.className = 'hidden';
   document.body.appendChild(imgInput);
   var imgWhere = 'below';
   function pickImage() {
     if (!S.canvas) return;
     var hasCaret = !!S.canvas.active();
-    openSheet('<h2>Add an image</h2><p>Where should it go?</p><div class="pick">' +
-      '<button type="button" data-act="page"><b>On the page</b>: move, resize and turn it freely, in front of or behind drawings</button>' +
-      (hasCaret ? '<button type="button" data-act="caret">At the cursor</button>' : '') +
-      '<button type="button" data-act="beside">Beside the text (side by side)</button>' +
-      '<button type="button" data-act="below">Below everything</button>' +
-      '<button type="button" data-act="more"><b>Any files</b> on the page (videos, sounds, PDFs…)</button><button type="button" data-act="link"><b>A link</b></button>' +
-      '<button type="button" data-act="svg"><b>An SVG</b> as vector paths you can edit</button></div><div class="row"><button type="button" data-act="close">Cancel</button></div>',
+    // (3.107.1, #383) One box for each way, with a little drawing of what it does and a line saying so
+    var line = function (x, y, w) { return '<path d="M' + x + ' ' + y + 'h' + w + '" opacity=".45"/>'; }, pic = function (x, y, w, h) { return '<rect x="' + x + '" y="' + y + '" width="' + w + '" height="' + h + '" rx="2" class="f"/><path d="M' + (x + 2) + ' ' + (y + h - 2) + 'l' + (w * 0.3) + ' ' + (-h * 0.4) + ' ' + (w * 0.2) + ' ' + (h * 0.22) + ' ' + (w * 0.15) + ' ' + (-h * 0.18) + ' ' + (w * 0.22) + ' ' + (h * 0.3) + '"/>'; };
+    var box = function (act, name, what, art) { return '<button type="button" data-act="' + act + '"><svg viewBox="0 0 64 40" aria-hidden="true">' + art + '</svg><b>' + name + '</b><small>' + what + '</small></button>'; };
+    openSheet('<h2>Add an image</h2><p>Where should it go?</p><div class="pick bento">' +
+      box('page', 'On the page', 'Free to move, resize and turn, over or under drawings', '<g transform="rotate(-8 30 20)">' + pic(16, 8, 28, 22) + '</g><path d="M50 8a12 12 0 0 1 4 10M54 18l-3-2M54 18l2-3"/>') +
+      (hasCaret ? box('caret', 'At the cursor', 'In the text, where you are typing', line(8, 8, 48) + line(8, 20, 16) + '<path d="M27 15v10"/>' + pic(31, 14, 16, 12) + line(8, 32, 48)) : '') +
+      box('beside', 'Beside the text', 'Side by side with the words', line(8, 10, 22) + line(8, 17, 22) + line(8, 24, 22) + line(8, 31, 16) + pic(36, 9, 20, 22)) +
+      box('below', 'Below everything', 'After the last thing in the note', line(10, 6, 44) + line(10, 12, 34) + pic(18, 20, 28, 16)) +
+      box('more', 'Any files', 'Videos, sounds, PDFs and others, on the page', '<path d="M18 6h14l6 6v20H18z"/><path d="M32 6v6h6M26 34h20V14h-4"/>') +
+      box('link', 'A link', 'A web address as a card on the page', '<path d="M29 24l8-8M26 19l-4 4a6 6 0 0 0 8.500 8.500l4-4M38 21l4-4a6 6 0 0 0-8.500-8.500l-4 4" transform="translate(-1 0)"/>') +
+      box('svg', 'An SVG', 'Brought in as shapes whose points you can edit', '<path d="M12 30C20 4 42 4 52 30"/><circle cx="12" cy="30" r="3" class="f"/><circle cx="52" cy="30" r="3" class="f"/><circle cx="32" cy="10.500" r="3" class="f"/><path d="M20 10.500h24" opacity=".45"/>') +
+      '</div><div class="row"><button type="button" data-act="close">Cancel</button></div>',
     function (act) {
       if (act === 'more') { closeSheet(); addToPage(); return; }
       if (act === 'link') { pasteLink(); return; }
@@ -6414,19 +6539,22 @@
     });
   }
   imgInput.onchange = async function () {
-    var f = (this && this.files && this.files[0]) || (imgInput.files && imgInput.files[0]); // also called with a file from Add to the page
-    if (!f || !S.canvas) return;
+    var L = [].slice.call((this && this.files) || imgInput.files || []); // also called with a file from Add to the page; several at once (3.107.1, #385)
+    if (!L.length || !S.canvas) return;
     if (!navigator.onLine || (Drive.isOffline && Drive.isOffline())) { toast('Images can be added while online (they are saved in Drive).'); return; }
     if (!Drive.signedIn()) { toast('Sign in to Google first (tap the sync button at the top).'); return; }
-    toast('Adding the image…', null, null, 60000);
     try {
+      for (var n = 0; n < L.length; n++) {
+      toast(L.length > 1 ? 'Adding image ' + (n + 1) + ' of ' + L.length + '…' : 'Adding the image…', null, null, 60000);
+      var f = L[n];
       var blob = await shrinkImage(f);
       var ext = blob.type === 'image/png' ? 'png' : blob.type === 'image/gif' ? 'gif' : blob.type === 'image/webp' ? 'webp' : 'jpg';
       var name = await saveMedia(blob, ext);
       if (imgWhere === 'page') {
         var dims = await new Promise(function (res) { var im = new Image(); im.onload = function () { res([im.naturalWidth || 400, im.naturalHeight || 300]); }; im.onerror = function () { res([400, 300]); }; im.src = imgCache[name]; });
-        S.canvas.placeImage('Attachments/' + encodeURIComponent(name), dims[0], dims[1]);
+        S.canvas.placeImage('Attachments/' + encodeURIComponent(name), dims[0], dims[1], n);
       } else S.canvas.insertImage('Attachments/' + encodeURIComponent(name), imgWhere);
+      }
       hideToast();
     } catch (e) { toast(e.code === 'auth' ? 'Your Google sign-in ran out. Tap the sync button, then try again.' : 'The image could not be added: ' + (e.message || e)); }
   };
@@ -8223,9 +8351,9 @@
     if (PREF.skin && PREF.skin !== 'paper') r.dataset.skin = PREF.skin; else delete r.dataset.skin;
     if (PREF.shade && PREF.shade !== 'auto') r.dataset.shade = PREF.shade; else delete r.dataset.shade;
     r.dataset.motion = PREF.motion || 'gentle';
-    var m = document.querySelector('meta[name=theme-color]:not([media])') || document.createElement('meta');
-    m.name = 'theme-color'; m.content = getComputedStyle(r).getPropertyValue('--paper').trim() || '#f8f4ec';
-    if (!m.parentNode) document.head.appendChild(m);
+    // (3.107.1, #401) Every theme-colour line is set: the browser takes the first that fits, and index.html has two of its own for the phone's light or dark, which won over the look chosen here (a light strip under a grey app)
+    var bg = getComputedStyle(r).getPropertyValue('--paper').trim() || '#f8f4ec';
+    [].forEach.call(document.querySelectorAll('meta[name=theme-color]'), function (m) { m.content = bg; });
     if (S.canvas && S.canvas.redraw) S.canvas.redraw();
   }
   function lookHtml() {
@@ -8246,6 +8374,7 @@
     return '<div class="set"><b>Look</b>' + nameRows + '<p style="margin-top:14px !important">Style</p><div class="pick" style="margin:0">' + LOOKS.map(function (l) { return opt('skin', l[0], l[1], sk === l[0], l[2]); }).join('') + '</div>' +
       '<p style="margin-top:10px !important">Shade</p><div class="pick" style="margin:0">' + opt('shade', 'auto', 'Follow the phone', sh === 'auto', 'light by day, grey when the phone is dark') +
       opt('shade', 'light', 'Light', sh === 'light') + opt('shade', 'grey', 'Grey', sh === 'grey') + '</div>' +
+      '<p style="margin-top:10px !important">Vibration (a tiny buzz when something catches or is held)</p><div class="pick" style="margin:0">' + opt('buzz', '1', 'On', PREF.buzz !== false) + opt('buzz', '0', 'Off', PREF.buzz === false) + '</div>' + // (3.107.1, #392)
       '<p style="margin-top:10px !important">Motion</p><div class="pick" style="margin:0">' + opt('motion', 'off', 'Off', mo === 'off', 'nothing moves') +
       opt('motion', 'gentle', 'Gentle', mo === 'gentle', 'panels ease in with a little give') + opt('motion', 'lively', 'Lively', mo === 'lively', 'pop, bounce and squish') + '</div>' +
       '<p style="margin-top:10px !important">Tool layout (fits itself to phone, tablet and computer, upright or sideways)</p><div class="pick" style="margin:0">' +
@@ -8433,6 +8562,7 @@
       if (act === 'names') { var nv = b.dataset.v.split(':'); nmSet(nv[0], nv[1]); var s98 = $('sheet'), y98 = s98 ? s98.scrollTop : 0; settingsSheet(); s98 = $('sheet'); if (s98) s98.scrollTop = y98; return; } // (3.98, #342)
       if (act === 'tabway') { PREF.tabWay = b.dataset.v; savePref(); var st7 = $('sheet'), yt7 = st7 ? st7.scrollTop : 0; settingsSheet(); st7 = $('sheet'); if (st7) st7.scrollTop = yt7; return; } // (3.95, #315)
       if (act === 'folders') { PREF.folderLook = b.dataset.v; savePref(); folderLook(); var sf = $('sheet'), yf = sf ? sf.scrollTop : 0; settingsSheet(); sf = $('sheet'); if (sf) sf.scrollTop = yf; return; } // (3.94.1, #335)
+      if (act === 'buzz') { PREF.buzz = b.dataset.v === '1'; savePref(); var sz = $('sheet'), yz = sz ? sz.scrollTop : 0; settingsSheet(); sz = $('sheet'); if (sz) sz.scrollTop = yz; return; }
       if (act === 'bars') { var bv = b.dataset.v.split(':'), bo = {}; bo[bv[0]] = /^\d$/.test(bv[1]) ? +bv[1] : bv[1]; barsP(bo); mvAfter(); var sb = $('sheet'), yb = sb ? sb.scrollTop : 0; settingsSheet(); sb = $('sheet'); if (sb) sb.scrollTop = yb; return; } // (3.97, #331)
       if (act === 'space') { var sv = String(b.dataset.v).split(':'), so = {}; if (sv[1]) so[sv[0]] = sv[1]; else so.way = sv[0]; PREF.space = Object.assign(PREF.space || {}, so); savePref(); if (S.canvas) S.canvas.viewOps.space(); var s02 = $('sheet'), y02 = s02 ? s02.scrollTop : 0; settingsSheet(); s02 = $('sheet'); if (s02) s02.scrollTop = y02; return; } // (3.102, #361)
       if (act === 'present') { var pv6 = b.dataset.v.split(':'); prSet(pv6[0], pv6[1]); settingsSheet(); return; } // (3.106)
@@ -8691,6 +8821,8 @@
   function art(inner) { return '<svg viewBox="0 0 240 140" class="wn-art" aria-hidden="true">' + inner + '</svg>'; }
   function wnText(s) { return String(s).split('{app}').join(appName()); }
   var SLIDES = [
+    { t: 'Easier to get at', d: 'Resize what is picked from any of its four corners. Hold a folder for its options, or pull it onto another. Shelves and the Colours card have a \u00d7, and colours offer opacity and none. Nest\u2019s settings have their own button. Add image shows each way as a box, and takes several pictures at once.',
+      a: art('<rect x="66" y="30" width="108" height="80" rx="4" fill="' + SOFT + '" stroke="' + A + '" stroke-width="2.5" stroke-dasharray="6 4"/>' + [[66, 30], [174, 30], [66, 110], [174, 110]].map(function (q) { return '<rect x="' + (q[0] - 8) + '" y="' + (q[1] - 8) + '" width="16" height="16" rx="4" fill="' + SURF + '" stroke="' + A + '" stroke-width="3"/>'; }).join('')) },
     { t: 'Bring in: find it, or write it', d: 'Every group can now draw in more. Tap Bring in, the arrow into a tray at the foot of the card in hand in Nest, or Bring in here under a group. Before you type, single cards from your other notes that share words with the group are offered. Type a word or a faint idea and cards with it come, the word marked; part of a word or a small typing mistake is enough. + puts one into the group as a live card. Nothing fits? Enter keeps what you typed as a card. On the page it is in the row of what you picked and in the bar of an artboard. Settings \u203a Look: type in a sheet, see the group\u2019s words, or gather in the space first.',
       a: art('<rect x="22" y="14" width="88" height="42" rx="5" fill="' + Y + '"/><path d="M32 28h50M32 40h34" stroke="#2b2723" stroke-width="4" stroke-linecap="round" opacity=".75"/><rect x="22" y="66" width="88" height="34" rx="6" fill="' + SURF + '" stroke="' + A + '" stroke-width="3"/><path d="M33 76v14" stroke="' + A + '" stroke-width="2.5"/>' + [14, 58, 102].map(function (y, i) { return '<rect x="132" y="' + y + '" width="88" height="34" rx="6" fill="' + SURF + '" stroke="' + RULE + '" stroke-width="2" stroke-dasharray="5 4"/><rect x="' + (142 + i * 9) + '" y="' + (y + 8) + '" width="24" height="7" rx="2" fill="' + Y + '"/><path d="M142 ' + (y + 24) + 'h40" stroke="' + INKC + '" stroke-width="3" stroke-linecap="round" opacity=".5"/><circle cx="206" cy="' + (y + 20) + '" r="8" fill="' + A + '"/><path d="M202 ' + (y + 20) + 'h8M206 ' + (y + 16) + 'v8" stroke="#fff" stroke-width="2" stroke-linecap="round"/>'; }).join('')) },
     { t: 'Now called {app}', d: 'The app has a new name, Klee by motley. Your notes and your Drive folder stay where they are. Settings \u203a Look \u203a App name lets you try the name in other typefaces, type another name, or hide \u201cby motley\u201d, which stands under Settings in the side menu.',

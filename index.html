@@ -523,7 +523,7 @@ try { (function () { var p = JSON.parse(localStorage.getItem('qn-pen') || '{}'),
   /* While the bar shows, what sits at the bottom stands above it: the quick choices, the size slider, the zoom, Scroll/Free
      and Map, and (not in Workspaces) the menu button. In Workspaces the bar starts right of the rail, so the rail keeps
      its whole height (no tool scrolled out of sight) and the menu button stays under it. */
-  :root.vbar-lift #viewCtl, :root.vbar-lift #toolQuick, :root.vbar-lift #penQuick, :root.vbar-lift .qn-modebtn, :root.vbar-lift .qn-scrollbtn, :root.vbar-lift .qn-spacebtn,
+  :root.vbar-lift #viewCtl, :root.vbar-lift #toolQuick, :root.vbar-lift #penQuick, :root.vbar-lift .qn-modebtn, :root.vbar-lift .qn-scrollbtn, :root.vbar-lift .qn-nestbtn, :root.vbar-lift .qn-spacebtn,
   :root.vbar-lift:not([data-tl=ws]) #menuFab { translate: 0 calc(-1 * var(--vbar-h, 0px)); } /* (only when the bar reaches them: vbar-lift) */
   :root.vbar-on[data-tl=ws] #vbar { left: calc(var(--ws-rr, 64px) + 8px); }
   #voicePill { position: fixed; z-index: 29; left: 8px; top: calc(62px + env(safe-area-inset-top)); /* (3.77, #278) under the tab strip (vPillAt) */ display: flex; align-items: center; gap: 8px; min-height: 0; padding: 8px 14px;
@@ -579,6 +579,9 @@ try { (function () { var p = JSON.parse(localStorage.getItem('qn-pen') || '{}'),
   footer button { font-size: 12px; padding: 6px 9px; min-height: 0; }
 
   /* Folders drawer */
+  .fd-from { opacity: .5; } .fd-to { box-shadow: inset 0 0 0 2px var(--accent); background: var(--accent-soft) !important; } .drawer-back.fd-to { background: rgba(0,0,0,.25) !important; }
+  .fd-ghost { position: fixed; z-index: 90; transform: translate(-50%, -50%); pointer-events: none; display: flex; align-items: center; gap: 8px; padding: 8px 14px; border-radius: 12px; background: var(--surface); box-shadow: var(--shadow); font-size: 14px; white-space: nowrap; } .fd-ghost svg { width: 18px; height: 18px; }
+  #tree .tree-row, #subfolders .folder { -webkit-touch-callout: none; user-select: none; -webkit-user-select: none; }
   .drawer-back { position: fixed; inset: 0; z-index: 40; background: rgba(0,0,0,.35); }
   .drawer { position: fixed; z-index: 41; top: 0; bottom: 0; left: 0; width: min(330px, 86vw); background: var(--paper); box-shadow: var(--shadow);
     padding: calc(12px + env(safe-area-inset-top)) 10px calc(12px + env(safe-area-inset-bottom)); overflow-y: auto; display: flex; flex-direction: column; gap: 2px; }
@@ -696,6 +699,15 @@ try { (function () { var p = JSON.parse(localStorage.getItem('qn-pen') || '{}'),
   .shgr { flex: none; box-sizing: border-box; padding: 2px 6px; } .shgr svg { width: 100%; height: auto; max-height: 170px; display: block; }
   .shhd { display: flex; align-items: center; height: 26px; padding: 0 0 0 6px; cursor: grab; touch-action: none; } .shhd span { flex: 1; min-width: 0; font: 700 11.5px/1 var(--font); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; } .sh1 .shhd span { visibility: hidden; }
   .shelf [data-shpin] { position: relative; width: 28px; height: 26px; flex: none; display: grid; place-items: center; color: var(--muted); } .shelf [data-shpin]::after { content: ''; position: absolute; inset: -9px -6px -6px -10px; } .shelf [data-shpin] svg { width: 17px; height: 17px; fill: none; stroke: currentColor; stroke-width: 2; stroke-linejoin: round; } .shelf [data-shpin][aria-pressed=true] { color: var(--accent); } .shelf [data-shpin][aria-pressed=true] svg { fill: currentColor; }
+  .shelf [data-shx] { width: 28px; height: 26px; flex: none; display: grid; place-items: center; color: var(--muted); } .shelf [data-shx] svg { width: 15px; height: 15px; }
+  .sh1 .shhd [data-shpin], .sh1 .shhd [data-shx] { width: 22px; }
+  .tl-cptabs .tl-cpx { width: 28px; height: 28px; flex: none; display: grid; place-items: center; color: var(--muted); } .tl-cpx svg { width: 16px; height: 16px; }
+  .tl-none { flex: 1 0 100%; }
+  .tl-cpop input[type=range] { -webkit-appearance: auto; appearance: auto; box-shadow: none; accent-color: var(--accent); }
+  /* (3.107.1, #395) While a slider for what is picked is pulled, everything else turns see-through, so the change shows */
+  .sl-see .shelf.pks, .sl-see .pkbar, .sl-see .tl-colpop, .sl-see .shpop { background: transparent !important; box-shadow: none !important; border-color: transparent !important; backdrop-filter: none !important; }
+  .sl-see .shelf.pks .shbd > :not(.sl-on):not(:has(.sl-on)), .sl-see .shelf.pks .shhd, .sl-see .shelf.pks .shft, .sl-see .tl-colpop > :not(.sl-on), .sl-see .pkbar > :not(.sl-on):not(:has(.sl-on)) { opacity: .1; }
+  .sl-see #tools { opacity: .18; }
   .shft { border-top: 1px solid var(--rule); margin: 4px 0 0; padding-top: 4px; } .shar { display: flex; flex-wrap: wrap; }
   .shelf .shar button { flex: none; width: 44px; height: 30px; border-radius: 9px; display: flex; align-items: center; justify-content: center; gap: 2px; font: 700 13px/1 var(--font); color: var(--muted); touch-action: none; -webkit-touch-callout: none; } .shelf .shar button svg { width: 13px; height: 13px; fill: none; stroke: currentColor; stroke-width: 4; stroke-linecap: round; stroke-linejoin: round; } .shelf .shar button.none { opacity: .5; } .shelf .shar .shdots { font-size: 13px; letter-spacing: .5px; height: 30px; }
   .shelf.shr .shar svg { transform: scaleX(-1); }
@@ -890,7 +902,7 @@ try { (function () { var p = JSON.parse(localStorage.getItem('qn-pen') || '{}'),
   /* (3.81, #290) View only: everything but the page and its way out is gone (hidden, not removed, so the page stays exactly where it is) */
   #canvasHost.view-only { cursor: grab; }
   #canvasHost.view-only * { pointer-events: none !important; }
-  body.view-only :is(.bi-sh, .ld-tag, .ldcard, .mv-menu, #topChrome, #tools, .tlx, #menuFab, #viewCtl, #viewMenu, #tabList, #toolQuick, #penQuick, #fmtBar, .tabui, .tabcard, .hrbar, #layersPanel, #histPanel, #noteMenu, #pop, #pickBar, #collectBar, #importBar, #conflict, .shelf, .shpop, .pal-pop, .tl-wheel, .tl-puck, .tl-corner, .tl-radial, .tl-wspop, .tl-colpop, .inkbar, .pkbar, .selbar, .selmenu, .linkbar, .wd-row, .wd-card, .qn-modebtn, .qn-scrollbtn, .qn-tidybtn, .td-card, .tc-marks, .qn-linpill, .lin, .lin-menu, .sp-win, .sp-pop, .sp-strip, .sp-from, .sp-gh, .qn-spacebtn, .qn-map, .qn-mapways, .ink-ui, .mirbar, .lookbar, .abcard, .qn-ruler, .glbar, .txt-menu, .inktip),
+  body.view-only :is(.bi-sh, .ld-tag, .ldcard, .mv-menu, #topChrome, #tools, .tlx, #menuFab, #viewCtl, #viewMenu, #tabList, #toolQuick, #penQuick, #fmtBar, .tabui, .tabcard, .hrbar, #layersPanel, #histPanel, #noteMenu, #pop, #pickBar, #collectBar, #importBar, #conflict, .shelf, .shpop, .pal-pop, .tl-wheel, .tl-puck, .tl-corner, .tl-radial, .tl-wspop, .tl-colpop, .inkbar, .pkbar, .selbar, .selmenu, .linkbar, .wd-row, .wd-card, .qn-modebtn, .qn-scrollbtn, .qn-nestbtn, .qn-tidybtn, .td-card, .tc-marks, .qn-linpill, .lin, .lin-menu, .sp-win, .sp-pop, .sp-strip, .sp-from, .sp-gh, .qn-spacebtn, .qn-map, .qn-mapways, .ink-ui, .mirbar, .lookbar, .abcard, .qn-ruler, .glbar, .txt-menu, .inktip),
   body.view-only :is(#topChrome, #tools, .tlx, #viewCtl, #fmtBar, #layersPanel, #histPanel, .shelf, .qn-map, .sp-win) * { visibility: hidden !important; pointer-events: none !important; }
   body.view-only #noteHead :is(input, button, a) { pointer-events: none; }
   /* (3.106) Present: the note as slides. #prs lies over the page; the page itself moves under it */
@@ -975,6 +987,7 @@ try { (function () { var p = JSON.parse(localStorage.getItem('qn-pen') || '{}'),
   .qn-map .mp-pic { position: absolute; left: 0; top: 0; transform-origin: 0 0; will-change: transform; pointer-events: none; max-width: none; }
   .qn-map .mp-frame { position: absolute; left: 0; top: 0; box-sizing: border-box; border: 2.5px solid var(--accent); border-radius: 6px; background: color-mix(in srgb, var(--accent) 11%, transparent); will-change: transform; pointer-events: none; } .qn-map .mp-frame.big { background: none; } .qn-map .mp-frame.nest { border-width: 3.5px; background: color-mix(in srgb, var(--accent) 16%, transparent); box-shadow: 0 0 0 2px var(--ink), 0 0 12px rgba(0,0,0,.4); }
   /* (3.99, #343) the ways of using the map: the frame that waits, the button's list, the row under the map */
+  .qn-map .mp-grip { position: absolute; right: -9px; bottom: -9px; width: 15px; height: 15px; box-sizing: border-box; border-radius: 50%; background: var(--accent); border: 2px solid var(--surface); } .qn-map .mp-frame.nest .mp-grip, .qn-map .mp-frame.wait .mp-grip { display: none; }
   .qn-map .mp-frame.wait { border-width: 3.5px; background: color-mix(in srgb, var(--accent) 24%, transparent); }
   .qn-map .mp-ghost { position: absolute; left: 0; top: 0; box-sizing: border-box; visibility: hidden; border: 2px dashed var(--accent); border-radius: 6px; opacity: .8; pointer-events: none; }
   .qn-map .mp-go { position: absolute; left: 0; top: 0; visibility: hidden; box-sizing: border-box; width: 94px; height: 28px; border-radius: 14px; background: var(--accent); color: var(--accent-ink); font: 700 13.5px/28px var(--font); text-align: center; white-space: nowrap; pointer-events: none; }
@@ -1010,7 +1023,7 @@ try { (function () { var p = JSON.parse(localStorage.getItem('qn-pen') || '{}'),
   .qn-map.cols.wide { grid-template-rows: 52px 46px minmax(120px, 30%) minmax(0, 1fr); } .qn-map.cols.wide .mp-cols { grid-area: 3 / 1 / 5 / 2; } .qn-map.cols.wide .mp-view { grid-area: 3 / 2; border-left: 1px solid var(--rule); } .qn-map.cols.wide .mp-card { grid-area: 4 / 2; border-top: 1px solid var(--rule); } .qn-map.wide .mp-col { flex-basis: 270px; }
   .qn-map-shield { position: fixed; inset: 0; z-index: 45; touch-action: none; }
   /* ---- Lineage (3.84; Nest on screen since 3.86): the note as cards under cards, over the page (which stays laid out under it, unseen) ---- */
-  #canvasHost.lineage > :not(.qn-modebtn):not(.qn-scrollbtn):not(.qn-spacebtn), #canvasHost.lineage .stage * { visibility: hidden !important; }
+  #canvasHost.lineage > :not(.qn-modebtn):not(.qn-scrollbtn):not(.qn-nestbtn):not(.qn-spacebtn), #canvasHost.lineage .stage * { visibility: hidden !important; }
   body.lin-on:not(.lin-tools) :is(#tools, .tlx:not(.tl-colpop), .tl-wheel, .tl-puck, .tl-corner, .tl-radial), body.lin-on :is(#toolQuick, #penQuick, #layersPanel, #compass), body.lin-on #tools .shelf, body.lin-on #tools .tool-opts { display: none !important; }
   body.lin-on #viewMenu :is([data-v=names], [data-v=fit], [data-v=area], [data-v=straighten], [data-v=rot], [data-v=page], [data-v=lock], hr) { display: none; }
   .lin { position: absolute; z-index: 8; left: 0; right: 0; bottom: 0; background: var(--paper); color: var(--ink); font: 16px/1.42 var(--font); user-select: none; -webkit-user-select: none; -webkit-touch-callout: none; }
@@ -1242,6 +1255,10 @@ try { (function () { var p = JSON.parse(localStorage.getItem('qn-pen') || '{}'),
   .qn-spacebtn i { font: 700 12px/18px var(--font); min-width: 18px; box-sizing: border-box; padding: 0 5px; border-radius: 9px; text-align: center; background: var(--accent); color: var(--accent-ink); } .qn-spacebtn.take i { background: var(--surface); color: var(--accent); }
   body:has(#compass:not(.hidden)) .qn-spacebtn { right: 332px; }
   @media (max-width: 480px) { .qn-spacebtn { right: 212px; padding: 6px 10px; } .qn-spacebtn span { display: none; } body:has(#compass:not(.hidden)) .qn-spacebtn { right: 260px; } }
+  .qn-nestbtn { position: absolute; z-index: 9; bottom: 16px; right: 378px; width: 40px; height: 36px; padding: 0; display: inline-flex; align-items: center; justify-content: center; border-radius: 18px; background: var(--surface); border: 1px solid var(--rule); box-shadow: var(--shadow); color: var(--ink); }
+  .lin-menu .lh:first-child { border-top: 0; margin-top: 0; }
+  .qn-nestbtn.hidden { display: none; } body:has(#compass:not(.hidden)) .qn-nestbtn { right: 426px; }
+  @media (max-width: 480px) { .qn-nestbtn { right: 264px; } body:has(#compass:not(.hidden)) .qn-nestbtn { right: 312px; } }
   @media (max-width: 600px) { body:has(#compass:not(.hidden)) .qn-spacebtn span { display: none; } }
   .sp-win { position: fixed; z-index: 29; display: flex; flex-direction: column; box-sizing: border-box; background: var(--surface); color: var(--ink); border: 1px solid var(--rule); border-radius: 16px; box-shadow: 0 6px 22px rgba(0,0,0,.24); overflow: hidden; touch-action: none; overscroll-behavior: contain;  contain: layout paint style; font: 16px/1.42 var(--font); user-select: none; -webkit-user-select: none; -webkit-touch-callout: none; }
   .sp-win { will-change: transform; } /* a layer of its own: drawing on the page beside it stays as smooth as beside the map */
@@ -1827,6 +1844,10 @@ try { (function () { var p = JSON.parse(localStorage.getItem('qn-pen') || '{}'),
   .sheet .pick button { text-align: left; border: 0; background: transparent; display: flex; gap: 8px; align-items: center; }
   .sheet .pick button svg.i { color: var(--accent); flex: none; }
   .sheet .pick button[aria-pressed="true"] { background: var(--accent-soft); }
+  .sheet .pick.bento { display: grid; grid-template-columns: repeat(auto-fill, minmax(132px, 1fr)); gap: 8px; max-height: 62vh; }
+  .sheet .pick.bento button { flex-direction: column; align-items: flex-start; gap: 4px; padding: 10px; border: 1px solid var(--rule); border-radius: 14px; background: var(--surface); line-height: 1.3; height: auto; }
+  .sheet .pick.bento svg { width: 100%; height: 44px; fill: none; stroke: var(--accent); stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; } .sheet .pick.bento svg .f { fill: var(--accent-soft); }
+  .sheet .pick.bento small { font-size: 12.5px; color: var(--muted); }
   .sheet .labels { display: flex; flex-wrap: wrap; gap: 6px; margin: 8px 0; }
   .sheet .labels button { border-radius: 999px; min-height: 34px; padding: 6px 12px; font-size: 14px; }
   .sheet .labels button[aria-pressed="true"] { background: var(--accent-soft); border-color: var(--accent); }
