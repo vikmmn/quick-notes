@@ -95,10 +95,18 @@ It asks Google only for the files it makes (`drive.file`), never the rest of Dri
   out removes it from the space only. Its name opens the list of spaces (new, name, show on the page) and Window or Drawer (also Settings › Look,
   `PREF.space`): the window is moved by its top and sized at the corner; the drawer hangs from the top (at the side on a wide screen) and in Nest pushes
   the note aside. Drawing itself is done in Large. Code: `canvas.js` "The space". Older versions keep the mark and show a plain artboard.
+- **The space as a clipboard** (3.104). The space used last comes along to every note, until it is put away (or only when pinned). Over another note it
+  shows its cards as that note was last saved, and what waits to go in (New): there one gathers, picks and puts down; arranging and writing are done in its
+  own note (Go there), because the app doesn't write into a note that isn't open. **Put down** places everything, or what is picked, under the card in
+  hand in Nest, else at the end of the note; on the page in the middle of the screen; a card can also be pulled out to a place. As a plain copy, a copy
+  with the way back (a link in its text), or a live card (`qn:` card; of this note itself: a linked duplicate). Picked words are never live, pictures
+  come without the way back, whole notes always live. In ••• : one card from all (what Collect's Make card does), pick all, take out what is new. Collect
+  puts its words into the space, or uses its own bar as before. Switches in the list at the space's name and in Settings › Look (`PREF.space`: `come`,
+  `pinned`, `on`, `over` win / row / strip, `ask`, `as`, `col`, `rec`). Nothing new in the note file. Code: `canvas.js` "The space as a clipboard", `ink.js` `linPour`.
 - **Parts of texts, own words, and cards from other notes** (3.103, #361). A part of a card goes into the space as words picked while typing (Space in the
   small text menu), as words picked on the page with Select (the button in their row, or pulled over the window), or in Nest by ticking lines (a button
   on the card in hand). It is a new card with the words and a link back, or a live part: a linked duplicate that shows only these lines. Both are
-  switches, in the list at the space's name and in Settings › Look (`PREF.space`: `how`, `part`, `carry`). **A live part** keeps the whole words in the
+  switches, in the list at the space's name and in Settings › Look (`PREF.space`: `how`, `part`; `over` in place of `carry` since 3.104). **A live part** keeps the whole words in the
   file, like every linked duplicate, and `pt` says which lines show; its mark Part · show all opens the whole card for now. Older versions drop `pt` when
   they save and show the whole card. Tables go as a copy. If its lines are deleted in the original, the part keeps them as its own words. **Own words:** a
   linked card can have `lo` in place of `ld`: still linked (the mark, Go there), but what is typed in it stays there and changes elsewhere don't come in.
