@@ -196,6 +196,28 @@
     });
     return function () { S.forEach(function (s) { s.e.style.cssText = s.css; }); L.forEach(function (q) { q.k.forEach(function (c) { c.style.transform = ''; }); q.e.scrollLeft = q.x; q.e.scrollTop = q.y; q.e.style.scrollSnapType = q.snap; setTimeout(function () { q.e._pic = false; }, 200); }); };
   }
+  // (3.106.3, #371) The picture is made without the app's fonts, so the name came out in a wider one and was cut there ("Kl...").
+  // The few fonts the name and "by motley" are written in go into it, when they are on the screen. Returns CSS for the picture.
+  var FONT_DATA = {};
+  async function nameFonts() {
+    var used = {}, css = '';
+    try {
+      [].forEach.call(document.querySelectorAll('.appname, .byl [data-w]'), function (e) { if (e.getClientRects().length) used[getComputedStyle(e).fontFamily.split(',')[0].replace(/["']/g, '').trim()] = 1; });
+      for (var i = 0; i < document.styleSheets.length; i++) {
+        var rules = document.styleSheets[i].cssRules;
+        for (var j = 0; j < rules.length; j++) {
+          var r = rules[j]; if (r.type !== 5 || !used[r.style.getPropertyValue('font-family').replace(/["']/g, '').trim()]) continue;
+          var m = /url\(["']?([^"')]+)["']?\)/.exec(r.cssText); if (!m) continue;
+          if (!FONT_DATA[m[1]]) {
+            var res = await fetch(m[1]); if (!res.ok) continue; var blob = await res.blob();
+            FONT_DATA[m[1]] = await new Promise(function (ok, bad) { var f = new FileReader(); f.onload = function () { ok(f.result); }; f.onerror = bad; f.readAsDataURL(blob); });
+          }
+          css += r.cssText.replace(m[0], 'url("' + FONT_DATA[m[1]] + '")') + '\n';
+        }
+      }
+    } catch (e) {} // without them the picture is made as before
+    return css;
+  }
   async function capture() {
     if (!window.htmlToImage) {
       await new Promise(function (ok, bad) { var s = document.createElement('script'); s.src = 'screenshot.js'; s.onload = ok; s.onerror = bad; document.head.appendChild(s); });
@@ -203,7 +225,7 @@
     var W = innerWidth, H = innerHeight, sx = scrollX, sy = scrollY;
     var bg = getComputedStyle(document.body).backgroundColor;
     var opts = {
-      width: W, height: H, pixelRatio: 1, backgroundColor: bg, skipFonts: true, cacheBust: false,
+      width: W, height: H, pixelRatio: 1, backgroundColor: bg, skipFonts: true, fontEmbedCSS: await nameFonts(), cacheBust: false,
       filter: function (n) {
         if (!n.classList) return true;
         if (n.classList.contains('qn-bug-ui')) return false;

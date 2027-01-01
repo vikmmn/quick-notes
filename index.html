@@ -748,7 +748,10 @@ try { (function () { var p = JSON.parse(localStorage.getItem('qn-pen') || '{}'),
   .dhead b { font-weight: 500; }
   .dhead img { border-radius: 8px; }
   /* (3.106.2) The app's name: its typeface is tried out in Settings › Look › App name; each font loads only when used */
-  .appname { font-synthesis: none; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .appname { font-synthesis: none; min-width: 0; max-width: 100%; overflow-wrap: anywhere; } /* (3.106.3, #371) a long name wraps; it is never cut */
+  .dname, p.namesee { display: flex; flex-wrap: wrap; align-items: baseline; column-gap: 8px; min-width: 0; }
+  .dname { flex: 1; }
+  p.namesee b { font-size: inherit; }
   .dhead .appname { font-size: 23px; line-height: 1.3; }
   .dhead .appname[data-face=plain] { font-size: 18px; }
   .appname[data-face=inst] { font-family: "QN Instrument Serif", serif; font-weight: 400; }
@@ -760,8 +763,16 @@ try { (function () { var p = JSON.parse(localStorage.getItem('qn-pen') || '{}'),
   .appname[data-face=dm] { font-family: "QN DM Serif Display", serif; font-weight: 400; }
   .appname[data-face=gloock] { font-family: "QN Gloock", serif; font-weight: 400; }
   .appname[data-face=plain] { font-family: var(--font); font-weight: 500; }
-  .drawer .dfoot .byl { display: block; margin: 2px 8px 0; padding-left: 14px; font: 700 13px/1.4 "QN Space Grotesk", var(--font); letter-spacing: -.02em; color: var(--muted); }
-  .drawer .dfoot .byl[hidden] { display: none; }
+  .byl { font-size: 14px; line-height: 1.4; color: var(--muted); white-space: nowrap; font-synthesis: none; }
+  .byl[hidden] { display: none; }
+  .byl [data-face=grot] { font-family: "QN Space Grotesk", var(--font); font-weight: 700; letter-spacing: -.02em; }
+  .byl [data-face=plain] { font-family: var(--font); font-weight: 500; }
+  .byl [data-face=fr] { font-family: "QN Fraunces", serif; font-weight: 500; }
+  .byl [data-face=news] { font-family: "QN Newsreader", serif; font-weight: 500; font-size: 15px; }
+  .byl [data-face=inst] { font-family: "QN Instrument Serif", serif; font-weight: 400; font-size: 17px; }
+  .byl [data-face=lora] { font-family: "Lora", serif; font-weight: 500; }
+  .byl [data-face=caveat] { font-family: "Caveat", cursive; font-size: 19px; }
+  .byl [data-face=mono] { font-family: "JetBrains Mono", monospace; font-size: 13px; }
   .nametry { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; }
   .nametry input { flex: 1; min-width: 140px; }
   .set p.namesee, .sheet p.namesee { font-size: 32px; line-height: 1.3; margin: 10px 0 0; color: var(--ink); }
@@ -1931,13 +1942,13 @@ try { (function () { var p = JSON.parse(localStorage.getItem('qn-pen') || '{}'),
 
 <div id="drawerBack" class="drawer-back hidden"></div>
 <nav id="drawer" class="drawer hidden" aria-label="Folders and labels">
-  <div class="dhead"><img src="icon-192.png" alt="" width="28" height="28"><b class="appname" data-face="fr">Klee</b></div>
+  <div class="dhead"><img src="icon-192.png" alt="" width="28" height="28"><div class="dname"><b class="appname" data-face="fr">Klee</b><span class="byl"><span data-w="byFace" data-face="grot">by</span> <span data-w="motleyFace" data-face="grot">motley</span></span></div></div>
   <div id="tree"></div>
   <button id="addRootFolder" class="add ghost" type="button">+ New folder</button>
   <button id="labelsHead" class="dsec dsec-btn" type="button" aria-expanded="false">Labels</button>
   <div id="labelTree"></div>
   <span style="flex:1;min-height:12px"></span>
-  <div class="dfoot"><button id="settingsBtn" class="add ghost" type="button" style="color:var(--ink);text-align:left;display:flex;align-items:center;gap:12px"><svg class="i"><use href="#i-gear"/></svg>Settings</button><span class="byl">by motley</span></div>
+  <div class="dfoot"><button id="settingsBtn" class="add ghost" type="button" style="color:var(--ink);text-align:left;display:flex;align-items:center;gap:12px"><svg class="i"><use href="#i-gear"/></svg>Settings</button></div>
 </nav>
 
 <!-- ============ A note ============ -->
