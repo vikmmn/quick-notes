@@ -95,6 +95,11 @@ It asks Google only for the files it makes (`drive.file`), never the rest of Dri
   newer one stays). All slides, a PDF (a picture for each slide, written in `prPdf`), New slide with six layouts (640 by 360, ordinary artboards), on a
   computer a second window that shows a copy of each slide. Four ways with two choices each (`PREF.present` move, step, under, see; also in Settings ›
   Look). Not there: playing sounds and videos on a slide. Code: `canvas.js` `self.present`, `app.js` "Present".
+- **Bring in** (3.107): on the card in hand in Nest, under a group, in the row of a picked thing and in an artboard's bar. It offers single cards of
+  other notes that share words with the group; a word or a faint idea typed brings cards with it (one word is enough, rare words count more; forms,
+  beginnings and small mistakes too). + brings one in as a live card (`PREF.bring.as`), Enter keeps what was typed as a card. It finds words, not meaning.
+  Ways (`PREF.bring`, Settings › Look): `at` on a new card or in a sheet, `gw` the group's words quiet or shown, `to` the group or the space first. No new field
+  in the note file. Code: `search.js` "Bring in" (`ready` counts all notes in small pieces, `cards`, `groupWords`), `canvas.js` "Bring in" (`bi…`), `app.js` `bringParts`.
 - **The space** (3.102, #361): a small window over Nest or the page to bring cards together, connect them and write down what follows. It shows an
   artboard of the note (mark `sp` on its entry), so what is in it is saved with the note, and the place mark at its top opens that artboard on the
   page with every tool. The four corners make it fill the screen (3.106.1, #368 to #370): there Notes opens the other notes beside it, as a list or note
