@@ -85,6 +85,14 @@ It asks Google only for the files it makes (`drive.file`), never the rest of Dri
   words go through the same spoken commands, and each card gets `au` pointing at the clip, so ▶ plays its part (no new
   saved field). Phone speech can only listen live: the clip is played into it at normal speed where the phone accepts a
   track that isn't the microphone; otherwise the app says so. Versions before 3.53 drop `au` when they re-save a note (the cards and text stay).
+- **Present** (3.106): the note as slides, full screen, from the zoom menu, the note's menu or an artboard's bar; it starts at the card in hand, the
+  artboard picked or what is in the middle of the screen. Read from Nest's tree: every card at the top of the note is a slide (spaces are not; loose
+  drawings only when there is nothing else), what hangs under a card of a slide, or an artboard lying on it, is a slide under that card. The view moves
+  over the page itself; what hasn't come yet is hidden by a style sheet, nothing in the note changes. Tap or swipe, hold for a pointer, the pencil or the
+  S Pen draws until the next slide. Notes for a slide are the field `sn` on the artboard's entry (older versions keep it; written on two devices, the
+  newer one stays). All slides, a PDF (a picture for each slide, written in `prPdf`), New slide with six layouts (640 by 360, ordinary artboards), on a
+  computer a second window that shows a copy of each slide. Four ways with two choices each (`PREF.present` move, step, under, see; also in Settings ›
+  Look). Not there: playing sounds and videos on a slide. Code: `canvas.js` `self.present`, `app.js` "Present".
 - **The space** (3.102, #361): a small window over Nest or the page to bring cards together, connect them and write down what follows. It shows an
   artboard of the note (mark `sp` on its entry), so what is in it is saved with the note, and Large (the four corners) opens that artboard on the
   page with every tool. Cards, texts, pictures, drawings and artboards go in as linked duplicates, the originals stay: pulled over the window (in Nest

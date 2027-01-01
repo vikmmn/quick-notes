@@ -3089,6 +3089,7 @@
       }
       clearTimeout(PIC.t); PIC.t = setTimeout(picEnd, 240);
     }
+    self.pictureOn = function () { return !PIC.off; };
     self.picture = function (on) { PIC.off = !on; PIC.no = false; if (!on) picEnd(); };
 
     // ---- Overlay: lasso line, tool circle, selection frame and handles ----
@@ -3513,9 +3514,9 @@
     var abBgEl = document.createElement('div'); abBgEl.className = 'ab-bgs'; stage.insertBefore(abBgEl, stage.firstChild);
     var abBgLast = '';
     function abBgs() {
-      var L = abBgList(layers).map(function (a) { var r = abLive(a); return { r: r, bg: a.bg }; }); // (moved or sized just now: where it is drawn)
-      var h = L.map(function (q) { return '<div style="left:' + (q.r.x + M).toFixed(1) + 'px;top:' + (q.r.y + M).toFixed(1) + 'px;width:' + q.r.w.toFixed(1) + 'px;height:' + q.r.h.toFixed(1) + 'px;background:' + bgCss(q.bg) + '"></div>'; }).join('') +
-        abShades().map(function (a) { var r = abLive(a); return '<div class="sh" style="left:' + (r.x + M).toFixed(1) + 'px;top:' + (r.y + M).toFixed(1) + 'px;width:' + r.w.toFixed(1) + 'px;height:' + r.h.toFixed(1) + 'px"></div>'; }).join(''); // (3.88) one shade over the other: each level a little darker
+      var L = abBgList(layers).map(function (a) { var r = abLive(a); return { r: r, bg: a.bg, id: a.id }; }); // (moved or sized just now: where it is drawn)
+      var h = L.map(function (q) { return '<div data-a="' + q.id + '" style="left:' + (q.r.x + M).toFixed(1) + 'px;top:' + (q.r.y + M).toFixed(1) + 'px;width:' + q.r.w.toFixed(1) + 'px;height:' + q.r.h.toFixed(1) + 'px;background:' + bgCss(q.bg) + '"></div>'; }).join('') +
+        abShades().map(function (a) { var r = abLive(a); return '<div class="sh" data-a="' + a.id + '" style="left:' + (r.x + M).toFixed(1) + 'px;top:' + (r.y + M).toFixed(1) + 'px;width:' + r.w.toFixed(1) + 'px;height:' + r.h.toFixed(1) + 'px"></div>'; }).join(''); // (3.88) one shade over the other: each level a little darker
       if (h !== abBgLast) { abBgEl.innerHTML = h; abBgLast = h; }
       var on = Object.keys(INKAB).length; if ((on || inkBx) && BX && BX.dark) { var bk = BX.list().filter(function (b) { return b.ab && INKAB[b.ab]; }).map(function (b) { return b.id; }); if (bk.join() !== inkBx) { inkBx = bk.join(); BX.dark(bk); } } // text boxes on one
     }
@@ -3557,7 +3558,7 @@
       if (abSel !== abSelWas && !drag) { abSelWas = abSel; if (tool === 'artboard' && o.artboard) setTimeout(function () { if (tool === 'artboard') o.artboard('pick', { id: abSel }); }, 0); }
       var a = abSel && abTool() && !drag && !abMv ? abGet(abSel) : null;
       if (!a) { if (!abBar.classList.contains('hidden')) abBar.classList.add('hidden'); return; }
-      if (!abBar.firstChild) abBar.innerHTML = '<button type="button" data-ab="name">Name</button><button type="button" data-ab="size">Size</button><button type="button" data-ab="bg"><i></i>Background</button><button type="button" data-ab="clip" aria-pressed="false" title="Show only what is inside its edge (the rest stays, hidden)">Clip contents</button><button type="button" data-ab="dup" title="A copy with everything on it: plain, or linked">Duplicate</button><button type="button" data-ab="lk" title="Locked: it can\'t be moved, sized, changed or deleted">Lock</button><button type="button" data-ab="export">Export</button><button type="button" data-ab="del">Delete artboard</button><button type="button" data-ab="delall">Delete with contents</button>';
+      if (!abBar.firstChild) abBar.innerHTML = '<button type="button" data-ab="name">Name</button><button type="button" data-ab="size">Size</button><button type="button" data-ab="bg"><i></i>Background</button><button type="button" data-ab="clip" aria-pressed="false" title="Show only what is inside its edge (the rest stays, hidden)">Clip contents</button><button type="button" data-ab="dup" title="A copy with everything on it: plain, or linked">Duplicate</button><button type="button" data-ab="lk" title="Locked: it can\'t be moved, sized, changed or deleted">Lock</button><button type="button" data-ab="present" title="Show the note as slides, from this one">Present</button><button type="button" data-ab="notes" title="What you want to say at this slide, only for you">Slide notes</button><button type="button" data-ab="export">Export</button><button type="button" data-ab="del">Delete artboard</button><button type="button" data-ab="delall">Delete with contents</button>';
       abBar.classList.remove('hidden');
       var cb = abBar.querySelector('[data-ab=clip]'), cp = String(!!a.cl); if (cb && cb.getAttribute('aria-pressed') !== cp) cb.setAttribute('aria-pressed', cp); // (3.65, #147)
       var dl = abBar.querySelector('[data-ab=del]'), dt = a.tb ? 'Delete ' + (PAPER_NM[a.st] || 'paper').toLowerCase() : 'Delete artboard'; if (dl.textContent !== dt) dl.textContent = dt; // (3.63) paper: its own text goes with it, what is on it stays
@@ -3719,7 +3720,7 @@
     self.abDragEnd = function (d) { var r = d ? abMoveEnd(d) : false; drawUi(); return r; };
     self.abDragCancel = function (d) { if (d) abMoveCancel(d); drawUi(); };
     // ---- (3.84) Lineage: what canvas.js asks of the artboards and drawings. None of these saves a step; linDone does, once.
-    self.linAbs = function () { var mp = abMap(); return abList().map(function (a) { var r = abR(a); return { id: a.id, n: a.n || '', nm: abNm(a), p: a.p && mp[a.p] ? a.p : null, tb: a.tb || null, st: a.st || '', lk: abLk(a), hp: !!a.hp, hs: !!a.hs, sp: !!a.sp, gp: +a.gp || 0, r: { x: r.x, y: r.y, w: r.w, h: r.h } }; }); };
+    self.linAbs = function () { var mp = abMap(); return abList().map(function (a) { var r = abR(a); return { id: a.id, n: a.n || '', nm: abNm(a), p: a.p && mp[a.p] ? a.p : null, tb: a.tb || null, st: a.st || '', lk: abLk(a), hp: !!a.hp, hs: !!a.hs, sp: !!a.sp, sn: typeof a.sn === 'string' ? a.sn : '', gp: +a.gp || 0, r: { x: r.x, y: r.y, w: r.w, h: r.h } }; }); };
     self.linItems = function () { // every visible drawing item: the artboard it is in; card: a picture, video, sound or link standing on its own
       var mp = abMap(), out = [];
       layers.forEach(function (l) { if (l.vis === false) return; l.items.forEach(function (it) { out.push({ it: it, id: it.id, ab: it.ab && mp[it.ab] ? it.ab : null, card: it.t === 'i' && !it.g && !it.mi && !it.mh, lock: !!(l.lock || it.lk), r: itemBox(it) }); }); });
