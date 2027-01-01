@@ -1316,6 +1316,7 @@
     wordHighlight: function (b, set) { colourPop(b, hlTarget('', set)); }, // (3.92.2)
     mapUse: function (v) { if (v) { PREF.mapUse = Object.assign(PREF.mapUse || {}, v); savePref(); } return PREF.mapUse || null; }, // (3.99, #343) how the map is used: way, sw, fr
     linBars: function () { if (typeof mvSoon === 'function') mvSoon(); }, // (3.100, #360) Nest's small bar with back and forward came or went
+    spacePref: function (v) { if (v) { PREF.space = Object.assign(PREF.space || {}, v); savePref(); } return PREF.space || null; }, // (3.102, #361) the space: way 'win' | 'drw', box: where its window stands
     linPref: function (v) { if (v) { PREF.lineage = Object.assign(PREF.lineage || {}, v); savePref(); } return PREF.lineage || null; },
     lineage: function (on) {
       if (on) { closeMenu(); closeViewMenu(); $('pop').classList.add('hidden'); showFmt(false); if (window.QNUsage) QNUsage.act('lineage'); }
@@ -1357,7 +1358,7 @@
   };
   // (3.33, #90) While a pen line or a moved thing passes under a button, a tab, the tool rail or another floating
   // control, that control fades out; it comes back a moment after the pen or finger lifts.
-  var DODGE = '#topChrome .bar > :not(.spacer), #tabBar, #tools .tool-row, #tools .tool-opts:not(.shv), #tools .shelf, #menuFab, #viewCtl, #toolQuick, #penQuick, .qn-map:not(.full), .qn-modebtn, .qn-scrollbtn, .qn-tidybtn, .qn-linpill, .tl-wheel, .tl-puck, .tl-corner, .tl-pal, #fbSlotNote';
+  var DODGE = '#topChrome .bar > :not(.spacer), #tabBar, #tools .tool-row, #tools .tool-opts:not(.shv), #tools .shelf, #menuFab, #viewCtl, #toolQuick, #penQuick, .qn-map:not(.full), .qn-modebtn, .qn-scrollbtn, .qn-spacebtn, .sp-win:not(.aside), .qn-tidybtn, .qn-linpill, .tl-wheel, .tl-puck, .tl-corner, .tl-pal, #fbSlotNote';
   var dodged = [], dodgeT = 0, dodgeLast = 0, dodgeRects = null;
   function uiDodge(x, y) {
     if (x == null) {
@@ -3234,7 +3235,7 @@
     fill: [['Fill', 1, [['', 'fill.m=lasso fill.m=tap'], ['', '@fill ~fill.o ~fill.sm']]], ['Pattern', 3, [['', 'pt:* editdef:* newdef:pat ~fill.ps ~fill.pd']]]],
     guide: [['Guides', 1, [['', 'guide:ruler guide:sq45 guide:sq30 guide:prot'], ['', 'mir:on mir:4'], ['', 'grul gl:x gl:y'], ['', 'gsnap gclear']]], ['Perspective and grids', 3, [['', 'guide:p1 guide:p2 guide:p3 guide:iso guide:ortho']]]],
     artboard: [['Artboard', 1, [['', 'abm:mid abm:full']]], ['Size and background', 6, [['Ready sizes', 'abs:*'], ['Exact', '#ab.w #ab.h abturn'], ['What is on it', 'abgrow:0 abgrow:1'], ['Background', 'abbg:* @ab']]], ['On this page', 3, [['', 'abgo:*']], 'No artboards on this page yet.']],
-    pick: [['Picked', 5, [['', 'pkways @p.c @p.f act:dup act:lkdup act:lookcopy act:lookpaste act:del act:group act:ungroup act:mkcard act:editpath act:editcurve act:editpart act:pall act:pout act:pdel']]],
+    pick: [['Picked', 5, [['', 'pkways @p.c @p.f act:dup act:lkdup act:space act:lookcopy act:lookpaste act:del act:group act:ungroup act:mkcard act:editpath act:editcurve act:editpart act:pall act:pout act:pdel']]],
       ['Colour and line', 6, [['', '~p.op ~p.lw ~p.cop'], ['Pattern', 'spt:* act:newpat ~p.ps ~p.pr ~p.pd'], ['Look', 'vk:look=exact vk:look=brush'], ['Stroke', 'vk:st=1 vk:st=0 @v.c'], ['Stroke paint', 'vk:sgk=s vk:sgk=l vk:sgk=r @v.sg0 @v.sgm @v.sg1 ~sga vk:sgx=1 vk:sgmt=1 vk:sge=1'], ['', '~sw #sw ~o'],
         ['Fill', 'vk:fgk=none vk:fgk=s vk:fgk=l vk:fgk=r @v.fc @v.fg0 @v.fgm @v.fg1 ~fga vk:fgx=1 vk:fgmt=1 vk:fge=1 ~fo'], ['My gradients', 'gr:* gradd'], ['', '~fxe'], ['Shadow', 'vk:sd=0 vk:sd=1 @v.sdc ~sdo ~sdb ~sdf ~sda'], ['Ends', 'vk:cp=r vk:cp=b vk:cp=s'], ['Corners', 'vk:j=r vk:j=m vk:j=b'], ['Dashes', 'vk:da=none vk:da=dash vk:da=dot vk:da=dashdot ~dl ~dg'],
         ['Width along', 'vk:pp=none vk:pp=taper vk:pp=start vk:pp=end vk:pp=swell vk:pp=pinch ~p0 ~p1 ~p2']], 'Pick a line, a fill or a picture: its colour and line settings show here.'],
@@ -3743,7 +3744,7 @@
     shIn(PK, function () {
       var t = 'pick', ord = shOrder(t), p = SH.els[0].getBoundingClientRect(), R = shRoom(), W = R.W, keep = SH.keep, up = p.top + p.height / 2 < (T.t + T.b) / 2, dir = up ? 'u' : 'd', hi = 8, lo = R.lo; SH.keep = null; SH.home = {};
       if (p.top < R.hi + 60) hi = 8;
-      var obs = []; [].forEach.call(document.querySelectorAll('#topChrome .bar, #tabBar, #tools .tl-wstop, #tools:not(.hidden) .tool-row, #tools .tl-wscol, #tools .tl-wslayers, #tools.opts #penOpts .shelf, #menuFab, #viewCtl, .qn-modebtn, .qn-scrollbtn, .qn-tidybtn'), function (e) { var r = mvShown(e); if (r && r.width) obs.push(r); }); // (3.85) Free and Map too
+      var obs = []; [].forEach.call(document.querySelectorAll('#topChrome .bar, #tabBar, #tools .tl-wstop, #tools:not(.hidden) .tool-row, #tools .tl-wscol, #tools .tl-wslayers, #tools.opts #penOpts .shelf, #menuFab, #viewCtl, .qn-modebtn, .qn-scrollbtn, .qn-spacebtn, .qn-tidybtn'), function (e) { var r = mvShown(e); if (r && r.width) obs.push(r); }); // (3.85) Free and Map too
       function cover(x, y, w, h, r, g) { g = g || 0; return Math.max(0, Math.min(x + w, r.right + g) - Math.max(x, r.left - g)) * Math.max(0, Math.min(y + h, r.bottom + g) - Math.max(y, r.top - g)); }
       var thing = { left: T.l, right: T.r, top: T.t - 4, bottom: T.b + 10 }, fx = function (x, w) { return Math.max(lane[0], Math.min(lane[1] - w, x)); };
       var mine = []; shShown(t).forEach(function (i) {
@@ -4694,7 +4695,7 @@
     var m = it.m, W = innerWidth, H = innerHeight, others = [];
     mvItems().forEach(function (o) { if (o.m !== m && (!m.contains(o.m) || /^puck/.test(o.k)) && !o.m.contains(m)) { var r = mvShown(o.m); if (r) others.push(r); } });
     ['menuFab', 'topChrome', 'tabBar', 'viewCtl'].forEach(function (id) { var e = $(id), r = e && mvShown(e); if (r && r.height < H / 2) others.push(r); });
-    [].forEach.call(document.querySelectorAll('.qn-modebtn, .qn-scrollbtn, .qn-tidybtn'), function (e) { var r = mvShown(e); if (r) others.push(r); });
+    [].forEach.call(document.querySelectorAll('.qn-modebtn, .qn-scrollbtn, .qn-spacebtn, .qn-tidybtn'), function (e) { var r = mvShown(e); if (r) others.push(r); });
     // (3.97) the nearest place that is clear of all of them at once (one after the other, it could be pushed back onto the first)
     var r = m.getBoundingClientRect(), w = r.width, h = r.height, xs = [r.left], ys = [r.top], best = null, bd = Infinity;
     others.forEach(function (o) { xs.push(o.left - 6 - w, o.right + 6); ys.push(o.top - 6 - h, o.bottom + 6); });
@@ -4967,7 +4968,7 @@
       else { p.style.right = Math.round(innerWidth - rail.left + 8) + 'px'; p.style.left = 'auto'; }
       (function () { // (3.41.4) the list stops above the zoom, navigator and ••• buttons and scrolls
         var top = parseFloat(p.style.top) || 0, lim = innerHeight - 10;
-        ['#viewCtl', '.qn-modebtn', '.qn-scrollbtn', '#menuFab'].forEach(function (q) { var e = document.querySelector(q); if (!e || e.classList.contains('hidden')) return; var r = e.getBoundingClientRect(); if (r.width && r.top > top + 80) lim = Math.min(lim, r.top - 10); });
+        ['#viewCtl', '.qn-modebtn', '.qn-scrollbtn', '.qn-spacebtn', '#menuFab'].forEach(function (q) { var e = document.querySelector(q); if (!e || e.classList.contains('hidden')) return; var r = e.getBoundingClientRect(); if (r.width && r.top > top + 80) lim = Math.min(lim, r.top - 10); });
         p.style.maxHeight = Math.round(Math.max(160, lim - top)) + 'px';
       })();
       p.dataset.pk = pk;
@@ -7820,6 +7821,8 @@
         opt('twin', 'make:own', 'Its own button', (PREF.twin || {}).make !== 'ask', 'beside Duplicate') + opt('twin', 'make:ask', 'Duplicate asks', (PREF.twin || {}).make === 'ask', 'Plain or Linked, each time') + '</div>' +
       '<p style="margin-top:10px !important">Linked duplicates: the mark on the page</p><div class="pick" style="margin:0">' +
         opt('twin', 'mark:on', 'Always', (PREF.twin || {}).mark !== 'pick', 'a small mark at the corner; tap it to see the places') + opt('twin', 'mark:pick', 'When picked', (PREF.twin || {}).mark === 'pick') + '</div>' + // (3.101, #362)
+      '<p style="margin-top:10px !important">The space: how it stands (the Space button beside Map)</p><div class="pick" style="margin:0">' +
+        opt('space', 'win', 'Window', (PREF.space || {}).way !== 'drw', 'lies over the note; move it by its top, size it at the corner') + opt('space', 'drw', 'Drawer', (PREF.space || {}).way === 'drw', 'in Nest it pushes the note aside; pull its edge') + '</div>' + // (3.102, #361)
       '<p style="margin-top:10px !important">Tables: where their buttons are</p><div class="pick" style="margin:0">' +
         opt('tabway', 'on', 'On the table', (PREF.tabWay || 'on') === 'on', 'strips above the columns and beside the rows; the table button opens the card as well') + opt('tabway', 'card', 'Only in a card', PREF.tabWay === 'card', 'from the table button in the formatting bar') + '</div>' + // (3.95, #315)
       '<p style="margin-top:10px !important">The \u00d7 that closes a note (Back keeps it among the open notes)</p><div class="pick" style="margin:0">' +
@@ -7953,6 +7956,7 @@
       if (act === 'tabway') { PREF.tabWay = b.dataset.v; savePref(); var st7 = $('sheet'), yt7 = st7 ? st7.scrollTop : 0; settingsSheet(); st7 = $('sheet'); if (st7) st7.scrollTop = yt7; return; } // (3.95, #315)
       if (act === 'folders') { PREF.folderLook = b.dataset.v; savePref(); folderLook(); var sf = $('sheet'), yf = sf ? sf.scrollTop : 0; settingsSheet(); sf = $('sheet'); if (sf) sf.scrollTop = yf; return; } // (3.94.1, #335)
       if (act === 'bars') { var bv = b.dataset.v.split(':'), bo = {}; bo[bv[0]] = /^\d$/.test(bv[1]) ? +bv[1] : bv[1]; barsP(bo); mvAfter(); var sb = $('sheet'), yb = sb ? sb.scrollTop : 0; settingsSheet(); sb = $('sheet'); if (sb) sb.scrollTop = yb; return; } // (3.97, #331)
+      if (act === 'space') { PREF.space = Object.assign(PREF.space || {}, { way: b.dataset.v }); savePref(); if (S.canvas) S.canvas.viewOps.space(); var s02 = $('sheet'), y02 = s02 ? s02.scrollTop : 0; settingsSheet(); s02 = $('sheet'); if (s02) s02.scrollTop = y02; return; } // (3.102, #361)
       if (act === 'twin') { var tw = b.dataset.v.split(':'); PREF.twin = PREF.twin || {}; PREF.twin[tw[0]] = tw[1]; savePref(); if (S.canvas) S.canvas.relayout(); settingsSheet(); return; } // (3.101, #362)
       if (act === 'notex') { PREF.noteX = b.dataset.v; savePref(); xPlace(); renderTabs(); settingsSheet(); return; } // (3.93.2, #312)
       if (act === 'tablay') { PREF.tabLay = b.dataset.v; savePref(); renderTabs(); if (S.canvas && S.canvas.relayout) S.canvas.relayout(); settingsSheet(); return; } // (3.81, #292)
@@ -8203,6 +8207,8 @@
   var A = 'var(--accent)', Y = '#f2c94c', INKC = 'var(--ink)', MUT = 'var(--muted)', SOFT = 'var(--accent-soft)', SURF = 'var(--surface)', RULE = 'var(--rule)';
   function art(inner) { return '<svg viewBox="0 0 240 140" class="wn-art" aria-hidden="true">' + inner + '</svg>'; }
   var SLIDES = [
+    { t: 'The space: bring cards together', d: 'Tap Space, beside Map: a small window opens over your note. Hold a card and pull it in, or tap To the space; the original stays where it is, and both have the same words. In the window move the cards, pull a dot from one to another to connect them, or tap several and then What follows, and write what you make of them. Pull that card out onto a card in the note and it is there too. The space is an artboard on your page: the four corners open it large, with every tool. Tap its name for more spaces, or to make it a drawer.',
+      a: art('<rect x="18" y="14" width="204" height="74" rx="10" fill="' + SURF + '" stroke="' + A + '" stroke-width="2.5"/><rect x="34" y="26" width="46" height="28" rx="4" fill="' + Y + '"/><rect x="102" y="22" width="46" height="28" rx="4" fill="' + Y + '"/><rect x="152" y="58" width="56" height="24" rx="4" fill="' + SOFT + '" stroke="' + A + '" stroke-width="2"/><path d="M80 44C110 66 124 70 146 70M140 50c4 8 8 12 14 14" fill="none" stroke="' + INKC + '" stroke-width="2.5" stroke-linecap="round" opacity=".7"/><rect x="34" y="102" width="70" height="28" rx="4" fill="' + Y + '"/><rect x="116" y="102" width="70" height="28" rx="4" fill="' + Y + '"/><path d="M68 98V66M59 74l9-9 9 9" fill="none" stroke="' + A + '" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"/>') },
     { t: 'Linked duplicates: one card in two places', d: 'Pick something and tap Linked duplicate, beside Duplicate. Change the words in one and the other changes; each keeps its own place, size and colour. A small mark says in how many places it is: tap it to go there, or to unlink this one. An artboard can be duplicated with linked cards, and a drawing shows its original live. In Nest, drop a card on another and choose Linked duplicate here. Settings \u203a Look has two ways of making them and of showing the mark.',
       a: art('<rect x="24" y="30" width="80" height="62" rx="5" fill="' + Y + '"/><rect x="136" y="44" width="80" height="62" rx="5" fill="' + SOFT + '" stroke="' + A + '" stroke-width="2"/><path d="M36 48h52M36 60h40M148 62h52M148 74h40" stroke="' + INKC + '" stroke-width="4" stroke-linecap="round"/><path d="M104 74c14 0 18 8 32 8" fill="none" stroke="' + A + '" stroke-width="3" stroke-dasharray="5 4"/><rect x="62" y="84" width="34" height="16" rx="8" fill="' + SURF + '" stroke="' + A + '" stroke-width="2"/><rect x="174" y="98" width="34" height="16" rx="8" fill="' + SURF + '" stroke="' + A + '" stroke-width="2"/><path d="M72 92h14M184 106h14" stroke="' + A + '" stroke-width="3" stroke-linecap="round"/>') },
     { t: 'Nest: see the card in focus, and make space', d: 'While you scroll, corners show which card the ones beside it belong to. The Nest button \u203a Widths, focus, stop, faint can also make the others fainter or lift it. Each card says what it is: Sticky, Artboard, Text. Pull the + above or below a card away from it and space opens there, to show sets without a new parent; the page and Tidy keep it. Back and forward are at the right now, with a new button: a strip of the cards you opened, to swipe along or tap. By the thumb puts them on a small bar you can move.',
