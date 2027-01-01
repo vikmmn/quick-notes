@@ -1,10 +1,10 @@
 // Keeps the installed app exactly as it is until you tap "Update now".
 // Releasing a new version = change VERSION below (and in config.js), then publish.
-var VERSION = '3.106.1';
+var VERSION = '3.106.2';
 var SHELL_CACHE = 'qn-shell-' + VERSION;
 var SHELL = [
   './', './index.html', './import.html', './import.js', './notion.html', './notion.js', './vault.html', './vault.js', './ink.js', './curves.js', './guides.js', './bg.js', './privacy.html', './bug.js', './perf.js', './usage.js', './screenshot.js', './zip.js', './app.js', './notes.js', './merge.js', './canvas.js', './search.js', './vendor.js', './drive.js', './config.js', './demo-data.js', './manifest.webmanifest',
-  './fonts/lora.woff2', './fonts/jetbrains-mono.woff2', './fonts/caveat.woff2', './fonts/permanent-marker.woff2', './fonts/playfair-display.woff2',
+  './fonts/lora.woff2', './fonts/jetbrains-mono.woff2', './fonts/caveat.woff2', './fonts/permanent-marker.woff2', './fonts/playfair-display.woff2', './fonts/space-grotesk-700.woff2', './fonts/instrument-serif.woff2', './fonts/newsreader-500.woff2', './fonts/fraunces.woff2', './fonts/dm-serif-display.woff2', './fonts/gloock.woff2',
   './icon-192.png', './icon-512.png', './maskable-512.png', './apple-touch-icon.png'
 ];
 

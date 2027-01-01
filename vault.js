@@ -1,4 +1,4 @@
-// Serendipity: a one-time copy of an Obsidian vault (a folder on this computer) into Serendipity › Second brain.
+// Klee: a one-time copy of an Obsidian vault (a folder on this computer) into the main Klee folder › Second brain.
 // The vault is only read, never changed. Its folders are kept. Notes come in as notes; Excalidraw drawings and
 // Obsidian canvases come in as sharp pictures (big ones in tiles) with their words below for search;
 // [[links]] become note links (qn://note/<id>); pictures and files go to Attachments once, named by what is in them.
@@ -143,7 +143,7 @@
     return best;
   }
 
-  // ---------- 3. Obsidian Markdown → Serendipity Markdown ----------
+  // ---------- 3. Obsidian Markdown → Klee Markdown ----------
   // Attachments are written as markers here and get their saved names when the copy runs: ⟦A:path⟧ a file as it is,
   // ⟦P:path⟧ a picture of a drawing or canvas (for ![[drawing]] inside a note).
   var MK = '\u0001';
@@ -182,7 +182,7 @@
   function convertChunk(text, from, ctx) {
     var codes = [];
     text = text.replace(/(`+)([^`]|[^`][\s\S]*?[^`])\1(?!`)/g, function (all) { codes.push(all); return MK + 'C' + (codes.length - 1) + MK; });
-    // Tables: Serendipity's text boxes don't keep tables (opening the note would run the cells together), so each row
+    // Tables: Klee's text boxes don't keep tables (opening the note would run the cells together), so each row
     // becomes a line, cells apart by ·, the header row in bold. Links in cells still work.
     text = text.replace(/^[ \t]*\|?.*\|.*\n[ \t]*\|?[ \t]*:?-{2,}:?[ \t]*(\|[ \t]*:?-{2,}:?[ \t]*)*\|?[ \t]*(\n[ \t]*\|?.*\|.*)*$/gm, function (tbl) {
       var rows = tbl.split('\n'), cells = function (r) { return r.trim().replace(/^\||\|$/g, '').split(/(?<!\\)\|/).map(function (c) { return c.trim().replace(/\\\|/g, '|'); }); };
@@ -758,11 +758,11 @@
       todo.forEach(function (c) { Object.keys(c.ctx.missing).forEach(function (m) { missing[m] = 1; }); comments += c.ctx.comments; });
       var ml = Object.keys(missing).sort();
       $('result').innerHTML = (S.stop ? '<p><b>Stopped.</b> Run the copy again to carry on; what is already there is skipped.</p>' :
-        '<p><b>Copy finished.</b> Open Serendipity: the vault is in the folder “' + TOP + '”.</p>') +
+        '<p><b>Copy finished.</b> Open Klee: the vault is in the folder “' + TOP + '”.</p>') +
         (log.length ? '<details open><summary>' + log.length + ' problem' + (log.length > 1 ? 's' : '') + '</summary><ul>' + log.map(function (l) { return '<li>' + esc(l) + '</li>'; }).join('') + '</ul></details>' : '') +
         (ml.length ? '<details><summary>' + ml.length + ' links to notes that aren\'t in the vault (kept as plain words)</summary><ul>' + ml.slice(0, 300).map(function (l) { return '<li>' + esc(l) + '</li>'; }).join('') + '</ul></details>' : '') +
         (comments ? '<p class="muted">' + comments + ' hidden %%comments%% were left out, as Obsidian hides them.</p>' : '') +
-        '<p><a class="button" href="./">Open Serendipity</a></p>';
+        '<p><a class="button" href="./">Open Klee</a></p>';
       S.log = log;
     } catch (e) { say(e.message || String(e), true); }
     await holdScreen(false);

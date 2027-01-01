@@ -1,7 +1,9 @@
-# Serendipity
+# Klee
+
+Klee by motley (called Serendipity until 3.106.2).
 
 A quick-capture notes app (a Google Keep replacement) that saves every note as a Markdown file in the user's own
-Google Drive › Serendipity (made on first sign-in). Installable on phone, tablet and laptop; works offline.
+Google Drive › Klee (made on first sign-in; a folder made earlier as Serendipity stays as it is). Installable on phone, tablet and laptop; works offline.
 It asks Google only for the files it makes (`drive.file`), never the rest of Drive.
 
 - Opens on the notes grid. The grid shows first and the page pictures of drawings fill in a moment later, those near the screen first (3.78). Folders (nested, real Drive folders inside Notes) and labels. Opening a folder shows the folders inside it above its notes (3.46); tap one to open it. The drawer's Recent row (3.61) lists the notes you opened or edited last (and the folders you were in, kept on this device). A New folder tile is always in that row, even in a folder with none yet (3.54.1).
@@ -151,7 +153,7 @@ It asks Google only for the files it makes (`drive.file`), never the rest of Dri
   - The card in hand: tap to type or rename; a small + on each side (3.93, #322): above and below; on the right it adds under the card, on the
     left a parent between it and the one it had (or existing cards as either): a new card
     (Inside or Linked, and the kind) or an existing one from this note, another note, or a part of one (shown live, as an item with
-    the same `qn://note/…` link as Add › Serendipity notes; nothing leaves that note).
+    the same `qn://note/…` link as Add › Klee notes; nothing leaves that note).
   - Hold a card and drag it: between two cards of its own group they change places on the page; between two cards of another column (3.93, #323)
     it goes under their parent, to that place, and asks as below (at the top of the note it moves at once); onto a card it asks: Move here (with what is under
     it, or only the card, whose children then go up to its old place), Also show here (an arrow is added, nothing moves; for two
@@ -585,7 +587,7 @@ It asks Google only for the files it makes (`drive.file`), never the rest of Dri
   Search the web, Translate, Collect, Link (Paste asks leave to read the clipboard). Trial: Settings › Look › Android's
   own text menu, **Try to hide it** (default; stops the long-press menu event in texts) or Show it. A mouse keeps the
   browser's own menu.
-- Android "Share to Serendipity" for links and text (once installed).
+- Android "Share to Klee" for links and text (once installed).
 - Keeps sending changes while the phone sleeps (Background Sync in the service worker, Android Chrome).
 - (3.77) **Nudge** grabs and pulls (#250, #251): what is under the circle at touch down (or, on empty page, the first things
   the circle comes to) follows the pen's whole move; the pull fades along the line from the spot grabbed, so another part of
@@ -762,12 +764,12 @@ your own key, and later turns the sealed copy into fresh one-hour sign-ins, sile
 With `TOKEN_SERVER` empty in `config.js`, the app keeps using one-hour sign-ins.
 
 One-time setup:
-1. **Google Cloud Console** › Google Auth Platform › Clients › the Serendipity web client:
+1. **Google Cloud Console** › Google Auth Platform › Clients › the Serendipity web client (still under the old name at Google):
    add the authorized redirect URI `https://vikmmn.github.io/quick-notes/`, and copy the client secret
    (Add secret if none is shown).
 2. **Google Auth Platform › Audience**: set the publishing status to **In production**. In Testing, Google ends
    lasting sign-ins after 7 days. Google then shows an "unverified app" screen when you sign in: tap
-   Advanced › Go to Serendipity (fine for your own use).
+   Advanced › Go to Serendipity (Google still shows the old name) (fine for your own use).
 3. **Cloudflare** (dash.cloudflare.com, free account) › Workers & Pages › Create › Worker, name it
    `quick-notes-signin`, Deploy, then Edit code: paste `server/sign-in-helper.js` and Deploy.
 4. The Worker's **Settings › Variables and secrets**:
