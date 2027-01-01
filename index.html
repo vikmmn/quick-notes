@@ -272,6 +272,21 @@ try { (function () { var p = JSON.parse(localStorage.getItem('qn-pen') || '{}'),
   #tools .qn-tdrag { position: relative; z-index: 60; box-shadow: 0 8px 20px rgba(0,0,0,.4); transition: none !important; touch-action: none; }
   #tools .qn-tdrop { outline: 2px solid var(--accent); outline-offset: 2px; border-radius: 14px; }
   #tools button[data-tool] { -webkit-touch-callout: none; user-select: none; -webkit-user-select: none; }
+  /* (3.106.4, #371) The opening screen: the icon's petals open, then the name. It lies over the app while that loads. */
+  #splash { position: fixed; inset: 0; z-index: 1000; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 6px; background: var(--paper); color: var(--ink); touch-action: none; -webkit-user-select: none; user-select: none; transition: opacity .2s; }
+  #splash.out { opacity: 0; pointer-events: none; }
+  #splash svg { width: min(50vw, 30vh, 230px); height: auto; aspect-ratio: 1; }
+  #splash .pt { transform-box: view-box; transform-origin: 256px 256px; animation: splopen .45s cubic-bezier(.3,1.4,.5,1) both; }
+  @keyframes splopen { from { transform: scale(0); } }
+  #splash .spl-nm { text-align: center; max-width: 90vw; animation: splrise .4s .5s both; }
+  @keyframes splrise { from { opacity: 0; transform: translateY(10px); } }
+  #splash .appname { display: block; font-size: min(18vw, 80px); line-height: 1.15; }
+  #splash .byl { zoom: 1.65; }
+  :root[data-motion=off] #splash * { animation: none; }
+  @media (prefers-reduced-motion: reduce) { #splash * { animation: none; } }
+  /* (3.106.4, #400) A long press on a button or a menu does not select its words. Fields and writing stay selectable. */
+  button, summary, [role="button"], [role="menuitem"], [role="tab"], [role="toolbar"], header, #drawer, #newMenu, #pop, .shelf, .pickbar { -webkit-touch-callout: none; user-select: none; -webkit-user-select: none; }
+  :is(#pop, #drawer, .shelf, header) :is(input, textarea, pre, [contenteditable="true"]) { -webkit-touch-callout: default; user-select: text; -webkit-user-select: text; }
   .tl-wslayers { right: calc(8px + env(safe-area-inset-right)); top: 50%; transform: translateY(-50%); padding: 5px; background: var(--puck); border-radius: 26px; box-shadow: 0 10px 28px rgba(0,0,0,.28); }
   :root[data-tl=ws] #penOpts { overflow-y: auto; overscroll-behavior: contain; }
   .tl-wspop button.hot { background: var(--accent); color: var(--accent-ink); }
@@ -1850,6 +1865,21 @@ try { (function () { var p = JSON.parse(localStorage.getItem('qn-pen') || '{}'),
 </style>
 </head>
 <body>
+<script>/* (3.106.4, #371) The opening screen, drawn before the app's own files are read so it costs them nothing.
+  THE LOGO is drawn here and in icon.svg: a new one goes in `logo`. A tap skips it; Settings › Look switches it off. */
+try { (function () {
+  var p = JSON.parse(localStorage.getItem('qn-pen') || '{}'); if (p.splash === false) return;
+  var petals = ['#e8553d', '#f2b134', '#2a9d8f', '#3d5a98', '#ef8fa0', '#f2b134', '#2a9d8f', '#3d5a98'].map(function (c, i) {
+    return '<g transform="rotate(' + i * 45 + ' 256 256)"><path class="pt" style="animation-delay:' + i * 55 + 'ms" d="M256 256C236 196 236 150 256 110C276 150 276 196 256 256Z" fill="' + c + '"/></g>'; }).join('');
+  var logo = '<svg viewBox="0 0 512 512" aria-hidden="true">' + petals + '<circle cx="256" cy="256" r="40" fill="#1b1b1f"/><path d="M256 296L233 256C233 238 242 226 256 219C270 226 279 238 279 256Z" fill="#f4efe6"/><circle cx="256" cy="254" r="5" fill="#1b1b1f"/></svg>';
+  var face = function (f, d) { return /^[a-z]+$/.test(f || '') ? f : d; };
+  var e = document.createElement('div'); e.id = 'splash'; e.setAttribute('aria-hidden', 'true');
+  e.innerHTML = logo + '<div class="spl-nm"><b class="appname" data-face="' + face(p.nameFace, 'fr') + '"></b>' + (p.byMotley === false ? '' : '<span class="byl"><span data-face="' + face(p.byFace, 'grot') + '">by</span> <span data-face="' + face(p.motleyFace, 'grot') + '">motley</span></span>') + '</div>';
+  e.querySelector('.appname').textContent = String(p.appName || '').trim() || 'Klee';
+  var gone = false, go = function () { if (gone) return; gone = true; e.className = 'out'; setTimeout(function () { e.remove(); }, 220); };
+  e.addEventListener('click', go); document.body.appendChild(e);
+  requestAnimationFrame(function () { setTimeout(go, 950); }); setTimeout(go, 4000);
+})(); } catch (e) {}</script>
 <svg width="0" height="0" style="position:absolute" aria-hidden="true">
   <symbol id="i-menu" viewBox="0 0 24 24"><path d="M4 7h16M4 12h16M4 17h16"/></symbol>
   <symbol id="i-back" viewBox="0 0 24 24"><path d="M15 5l-7 7 7 7"/></symbol>
