@@ -182,7 +182,12 @@
   }
   function mergeLayer(o, a, b, ctx) {
     var r = mergeFields(o, a, b, ctx, { items: 1, _ab: 1 });
-    r.items = mergeById(o && o.items, a.items, b.items, function (oi, ai, bi) { return clone(ctx.mineNewer ? ai : bi); }, ctx);
+    r.items = mergeById(o && o.items, a.items, b.items, function (oi, ai, bi) {
+      var w = clone(ctx.mineNewer ? ai : bi), A = typeof ai.ow === 'string', B = typeof bi.ow === 'string', O = oi && typeof oi.ow === 'string' ? oi.ow : null;
+      // (3.105, Founder OK 1 Jan) a card of another note with words of its own (ow): words typed on either side stay, whichever side moved it last
+      if (w.mk === 'note' && (A || B)) { if (A && B) w.ow = mergeText(O, ai.ow, bi.ow, ctx); else { var x = A ? ai.ow : bi.ow; if (x === O) delete w.ow; else w.ow = x; } }
+      return w;
+    }, ctx);
     // (3.52, #145) Artboards (kept on a layer as _ab) one by one by id: added, moved, resized, renamed or deleted on either side
     // stays; one changed on both sides takes each field from the side that changed it (both changed the same field: the newer).
     if (a._ab || b._ab || (o && o._ab)) { var ab = mergeById(o && o._ab, a._ab, b._ab, function (oa, aa, ba) { return mergeFields(oa, aa, ba, ctx); }, ctx); if (ab.length) r._ab = ab; }

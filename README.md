@@ -97,12 +97,23 @@ It asks Google only for the files it makes (`drive.file`), never the rest of Dri
   the note aside. Drawing itself is done in Large. Code: `canvas.js` "The space". Older versions keep the mark and show a plain artboard.
 - **The space as a clipboard** (3.104). The space used last comes along to every note, until it is put away (or only when pinned). Over another note it
   shows its cards as that note was last saved, and what waits to go in (New): there one gathers, picks and puts down; arranging and writing are done in its
-  own note (Go there), because the app doesn't write into a note that isn't open. **Put down** places everything, or what is picked, under the card in
+  own note (Go there). **Put down** places everything, or what is picked, under the card in
   hand in Nest, else at the end of the note; on the page in the middle of the screen; a card can also be pulled out to a place. As a plain copy, a copy
   with the way back (a link in its text), or a live card (`qn:` card; of this note itself: a linked duplicate). Picked words are never live, pictures
   come without the way back, whole notes always live. In ••• : one card from all (what Collect's Make card does), pick all, take out what is new. Collect
   puts its words into the space, or uses its own bar as before. Switches in the list at the space's name and in Settings › Look (`PREF.space`: `come`,
   `pinned`, `on`, `over` win / row / strip, `ask`, `as`, `col`, `rec`). Nothing new in the note file. Code: `canvas.js` "The space as a clipboard", `ink.js` `linPour`.
+- **One card, changed from any note** (3.105). A live card that shows one text or paper card of another note (`qn:` item with `&c=`, or a note with one
+  text box and nothing else) is typed in where it is shown: in Nest, in the space's window, or on the page (double tap with the Text tool, or Type in it
+  in the row of a picked one). The words have **one home**, the text box in its own note: at each pause the app saves them there although that note isn't
+  open (`cardPut` in `app.js`, as ticking a box in the notes list does), and the normal sync and merge do the rest. Changed there meanwhile: both changes
+  stay. It looks like the paper it is at home, with a ribbon that names its note. **In N notes** (also on the original) lists every note, with Go there,
+  words of its own (Only here), Make this note its home (the words move; its old home and the others show it from here) and Make it an ordinary card.
+  Undo and Redo also change the other notes; in the other note itself there is no step for it. Artboards, pictures, and notes or parts with several
+  cards are still changed in their own note. In the note file the item gets `lw` { m, s, c }, the last words it saw (written when it is made, when it is typed in, and when its
+  home is deleted, so that it keeps them) and `ow`, words of its own; 3.46 to 3.104 keep both unchanged; words typed on two devices in `ow` are combined
+  like a text. Switches in Settings › Look (`PREF.cards`: `type` card / sheet, `scope` all / ask, `sign` name / mark). Code: `app.js` and `canvas.js`
+  "One card in several notes".
 - **Parts of texts, own words, and cards from other notes** (3.103, #361). A part of a card goes into the space as words picked while typing (Space in the
   small text menu), as words picked on the page with Select (the button in their row, or pulled over the window), or in Nest by ticking lines (a button
   on the card in hand). It is a new card with the words and a link back, or a live part: a linked duplicate that shows only these lines. Both are
