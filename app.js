@@ -144,6 +144,7 @@
   var sync = N.Sync(store, notes, {
     status: renderStatus,
     changed: function (ids, own) {
+      cardIdx.old = true; if (S.view !== 'list' && S.canvas && S.canvas.cards && ids.some(function (x) { return !S.cur || x !== S.cur.id; })) S.canvas.cards(); // (3.105) a card shown here may have changed in its note
       if (S.view === 'list') renderList();
       else if (S.cur && ids.indexOf(S.cur.id) > -1) {
         if (!notes[S.cur.id] && !S.cur.isDraft) { closeNote(); showList(); return; }
@@ -155,6 +156,7 @@
       }
     },
     // (3.36) Combining a note changed on two devices: not while it is being typed in; then show the combined note.
+    leaving: function (n) { cardsKeep(n); }, // (3.105) deleted on another device
     busy: function (id) { return !!(S.cur && S.cur.id === id && editingNow()); },
     drawing: function () { return !!(S.canvas && S.canvas.busy && S.canvas.busy()); },
     flush: function (id) { if (S.cur && S.cur.id === id && S.canvas && S.canvas.flush) S.canvas.flush(); },
@@ -263,7 +265,7 @@
     if (n === S.cur) {
       clearTimeout(S.saveTimer);
       S.saveTimer = setTimeout(function () { saveNow(true); }, 600);
-    } else store.put(n);
+    } else { cardIdx.old = true; store.put(n); }
     sync.schedule(n.fileId ? 2500 : 8000); // a new note waits a little, so its file name gets more than the first letters
     renderStatus();
   }
@@ -343,13 +345,106 @@
     var c = /[#&]c=([\w-]+)/.exec(src || ''); // (3.59) a link back to a card: its id (the box before it is where it was, for older versions)
     return { id: decodeURIComponent(m[1]), r: m[2] != null ? { x: +m[2], y: +m[3], w: +m[4], h: +m[5] } : null, c: c ? c[1] : null };
   }
-  function noteById(id) { return live().filter(function (x) { return x.id === id; })[0] || null; }
+  function noteById(id) { var n = notes[id]; return n && !n.deleted ? n : null; } // (3.105) straight to it: looking through all notes took 5 ms each time on a slow device, for every card of another note
   function copyNoteLink(n, b) {
     if (!n) return;
     var t = 'qn://note/' + encodeURIComponent(n.id) + (b ? '#' + [b.x, b.y, b.w, b.h].map(function (v) { return Math.round(v); }).join(',') : '');
     var done = function () { toast((b ? 'Link to this part' : 'Link to this note') + ' copied. In another note, hold the Add button to put it there.', null, null, 4000); };
     S.copiedLink = t;
     if (navigator.clipboard && navigator.clipboard.writeText) navigator.clipboard.writeText(t).then(done, done); else done();
+  }
+  // ---------- One card in several notes (3.105, Founder OK 1 Jan) ----------
+  // A live card (mk 'note') that shows one text box of another note (qn://note/<id>#x,y,w,h&c=<box>, or a note with one text box and
+  // nothing else) can be typed in where it is shown. The words have one home, that text box: cardPut saves them there, the way tickTask
+  // does, and the normal sync and merge do the rest. In the note that shows it, the item keeps `lw` { m: words, s: kind of paper, c: its
+  // colour }, the last words it saw (for when the home is gone), and `ow`, words of its own (Only here). 3.46 to 3.104 keep both unchanged.
+  var HOMEI = '<svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 11l8-7 8 7M6 10v10h12V10M10 20v-6h4v6"></path></svg>';
+  function cardAt(src) { // { L: the link, n: its home note (null: gone), b: the text box it shows (null: not one card, or gone) }
+    var L = noteLinkOf(src), n = L && notes[L.id], B; if (n && n.deleted) n = null; B = n && n.boxes || [];
+    return { L: L, n: n, b: !n ? null : L.c ? B.filter(function (x) { return x.id === L.c; })[0] || null : !L.r && B.length === 1 && !(window.QNInk && window.QNInk.hasInk(n.ink)) ? B[0] : null };
+  }
+  function cardLook(n, b) { var r = { st: b.st || '', sc: b.sc || '', lk: !!b.lk, w: b.w || 0 }; (n.ink || []).forEach(function (l) { if (l && l.lock && (l.id === b.l || !b.l && l === n.ink[0])) r.lk = true; (l && l._ab || []).forEach(function (a) { if (a.tb === b.id) { r.st = a.st || r.st; r.sc = a.sc || r.sc; r.a = a; if (a.lk) r.lk = true; } }); }); return r; }
+  function cardName(n) { return plainWords(n.title) || plainWords(n.body).slice(0, 40) || 'Untitled'; }
+  function cardHtml(md) {
+    var h = ''; try { h = LIB.md.render(String(md).slice(0, 20000).replace(/^(\s*)[-*+] \[ \] /gm, '$1- \u2610 ').replace(/^(\s*)[-*+] \[[xX]\] /gm, '$1- \u2611 ').replace(/<\/?(u|mark|span|s|sub|sup)[^>]*>/gi, '')).replace(/<img[^>]*>/g, '').replace(/<a [^>]*>|<\/a>/g, '').replace(/>\s*\n\s*</g, '><').trim(); } catch (e) {} return h;
+  }
+  function cardLast(src) { var A = cardAt(src), k; if (!A.b) return null; k = cardLook(A.n, A.b); return Object.assign({ m: window.QNPart.of(A.b) }, k.st ? { s: k.st } : {}, k.sc ? { c: k.sc } : {}); }
+  function cardWords(src, it) { // what a card with words shows; null: this link shows something else
+    var A = cardAt(src), L = A.L, ow = it && typeof it.ow === 'string' ? it.ow : null, lw = it && it.lw && typeof it.lw.m === 'string' ? it.lw : null; if (!L) return null;
+    if (!A.b && (A.n && !L.c || ow == null && !lw)) return null;
+    var k = A.b ? cardLook(A.n, A.b) : { st: lw && lw.s || '', sc: lw && lw.c || '', w: 0 }, b = A.b, md = ow != null ? ow : b ? window.QNPart.of(b) : lw.m, whole = b && !b.pt && ow == null;
+    return { n: L.id, c: b ? b.id : L.c, md: md, st: k.st, sc: k.sc, w: k.w, own: ow != null, left: !b, lock: k.lk, here: !!(b && S.cur === A.n), ta: whole && b.ta || null, tb: whole && b.tb || null, hr: whole && b.hr || null,
+      can: !!(b && L.c && !b.pt && !b.ld && !b.lo && !b.au && !b.g && !k.lk), title: A.n ? cardName(A.n) : '' };
+  }
+  var cardSaves = {}, linKept = new WeakMap();
+  function touchCard(n) { // a note that isn't open was changed (its folder is not "the last one used", other than with touchNote)
+    n.updated = new Date().toISOString(); n.dirty = true; n.v = (n.v || 0) + 1; n.body = N.bodyOf(n); cardIdx.old = true;
+    clearTimeout(cardSaves[n.id]); cardSaves[n.id] = setTimeout(function () { cardFlush(n.id); }, 700); sync.schedule(n.fileId ? 2500 : 8000); renderStatus();
+  }
+  function cardFlush(id) { Object.keys(cardSaves).forEach(function (k) { if (id && k !== id) return; clearTimeout(cardSaves[k]); delete cardSaves[k]; if (notes[k]) store.put(notes[k]); }); }
+  function cardPut(src, now, was) { // now, was: { md, ta, tb, hr }. Returns the words its home has then, or null. Changed there meanwhile: both changes stay.
+    var A = cardAt(src), n = A.n, b = A.b, cur, md, all, K = ['ta', 'tb', 'hr'], look; if (!b || n === S.cur) return null;
+    cur = window.QNPart.of(b); all = b.md; md = cur === was.md || cur === now.md ? now.md : window.QNMerge.mergeText(was.md, now.md, cur, S.cur ? 'from ' + cardName(S.cur) : 'from another note', 'from ' + cardName(n));
+    look = !b.pt && cur === was.md && K.some(function (k) { return JSON.stringify(b[k] || null) !== JSON.stringify(now[k] || null); }); if (md === cur && !look) return { md: cur };
+    if (b.pt) { var pq = window.QNPart.put(b.md, b.pt, md, cur); b.md = pq.md; b.pt = pq.pt; } else { b.md = md; if (look) K.forEach(function (k) { if (now[k]) b[k] = JSON.parse(JSON.stringify(now[k])); else delete b[k]; }); }
+    if (b.ld) n.boxes.forEach(function (q) { // its linked duplicates there have the same words (as ldSpread does in an open note)
+      if (q === b || q.ld !== b.ld) return;
+      if (q.pt && b.md !== all) { var np = window.QNPart.follow(all, q.pt, b.md); if (!np) { q.md = window.QNPart.of(q); delete q.pt; K.forEach(function (k) { delete q[k]; }); q.lo = q.ld; delete q.ld; return; } q.pt = np; }
+      q.md = b.md; K.forEach(function (k) { if (b[k]) q[k] = JSON.parse(JSON.stringify(b[k])); else delete q[k]; });
+    });
+    touchCard(n); return { md: md };
+  }
+  // Which notes show which card: one look through all notes, then only those that changed. The open note is looked at afresh.
+  var cardIdx = { n: {}, M: null, at: 0, old: true };
+  function cardScan(n) { var out = []; (n.ink || []).forEach(function (l) { (l && l.items || []).forEach(function (it) { if (it.t !== 'i' || it.mk !== 'note' || !/^qn:/.test(it.src || '')) return; var L = noteLinkOf(it.src); if (L && L.id !== n.id && (L.c || !L.r)) out.push({ k: L.id + '|' + (L.c || '*'), i: it.id, r: { x: it.x, y: it.y, w: it.w, h: it.h }, own: typeof it.ow === 'string' }); }); }); return out; }
+  function cardMap() {
+    var t = Date.now(), C = cardIdx; if (C.M && !C.old && t - C.at < 15000) return C.M; C.old = false; C.at = t; C.M = {}; var N1 = {};
+    Object.keys(notes).forEach(function (id) { var n = notes[id], c = C.n[id]; if (n.deleted || n === S.cur) return; if (!c || c.v !== n.v || c.u !== n.updated || c.o !== n) c = { o: n, v: n.v, u: n.updated, L: cardScan(n) }; N1[id] = c; c.L.forEach(function (q) { (C.M[q.k] = C.M[q.k] || []).push(Object.assign({ n: id }, q)); }); }); C.n = N1; return C.M;
+  }
+  var cardNow = { t: 0, K: {}, none: [] }; // what was found in the last moment: drawing Nest asks for every card, several times
+  function cardShown(id, c) { // the notes that show this card: [{ n, i, r, own }], one for each note
+    var t = performance.now(); if (cardIdx.old || t - cardNow.t > 120) cardNow = { t: t, K: {}, none: [], M: cardIdx.M && cardMap(), S: null }; var k = id + '|' + c, M0 = cardNow.M || {}; if (cardNow.K[k]) return cardNow.K[k];
+    if (S.cur && S.cur.id === id && !M0[k] && S.cur.boxes.length > 1) return cardNow.none;
+    return cardNow.K[k] = cardShown1(id, c);
+  }
+  function cardShown1(id, c) {
+    var n = notes[id], M = cardNow.M || {}, one = n && (n.boxes || []).length === 1 && !(window.QNInk && window.QNInk.hasInk(n.ink)), L = (M[id + '|' + c] || []).concat(one ? M[id + '|*'] || [] : []), seen = {};
+    if (S.cur && S.cur.id !== id) (cardNow.S || (cardNow.S = cardScan(S.cur))).forEach(function (q) { if (q.k === id + '|' + c || one && q.k === id + '|*') L.push(Object.assign({ n: S.cur.id }, q)); });
+    return L.filter(function (q) { if (seen[q.n] || !notes[q.n]) return false; seen[q.n] = 1; return true; });
+  }
+  function cardIdle() { // after a note opens: look which of its cards other notes show, without holding anything up
+    var go = function () { if (!S.cur || !S.canvas) return; if (S.canvas.busy()) { setTimeout(cardIdle, 800); return; } cardMap(); if (S.canvas.cards) S.canvas.cards(); };
+    if (window.requestIdleCallback) requestIdleCallback(go, { timeout: 2500 }); else setTimeout(go, 600);
+  }
+  function cardsKeep(n) { // this note goes away: the cards that show one of its own elsewhere keep the words
+    cardIdx.old = true; var M = cardMap(), L = []; Object.keys(M).forEach(function (k) { if (k.indexOf(n.id + '|') === 0) L = L.concat(M[k]); });
+    L.forEach(function (q) { var m = notes[q.n]; if (!m || m.deleted || m === n) return; var ch = false; (m.ink || []).forEach(function (l) { (l.items || []).forEach(function (it, i) { if (it.id !== q.i) return; var lw = cardLast(it.src); if (!lw || JSON.stringify(lw) === JSON.stringify(it.lw)) return; l.items[i] = Object.assign({}, it, { lw: lw }); ch = true; }); }); if (ch) touchQuiet(m); });
+    if (S.cur && S.cur !== n && S.canvas && S.canvas.cardKeep) S.canvas.cardKeep(n.id);
+  }
+  // The card moves to the open note: there the words are an ordinary card now (src `to`); in its old home a live card stands in its place, and
+  // the other notes that show it show it from here. Returns what cardUnmove needs to put everything back.
+  function cardMove(src, to, was) { // was: what it returned the first time (Redo), for the same names
+    var A = cardAt(src), n = A.n, b = A.b; if (!b || n === S.cur) return null; var k = cardLook(n, b), a = k.a, R = { src: src, to: to, n: n.id, b: JSON.parse(JSON.stringify(b)), i: n.boxes.indexOf(b), a: a ? JSON.parse(JSON.stringify(a)) : null, hold: [], lk: [] };
+    var on = a && ((n.ink || []).some(function (l) { return (l._ab || []).some(function (q) { return q.p === a.id; }) || (l.items || []).some(function (q) { return q.ab === a.id; }); }) || n.boxes.some(function (q) { return q.ab === a.id; }));
+    (n.links || []).forEach(function (l) { ['a', 'b'].forEach(function (e) { if (l[e] === b.id) R.lk.push([l.id, e]); }); });
+    if (!(n.ink || []).length) n.ink = window.QNInk.normalize([]);
+    var lay = n.ink.filter(function (l) { return a && (l._ab || []).indexOf(a) >= 0; })[0] || n.ink.filter(function (l) { return l.id === b.l; })[0] || n.ink[0], r = a || { x: b.x, y: b.y, w: b.w || 320, h: Math.max(60, Math.min(900, Math.ceil(plainWords(b.md).length / Math.max(10, (b.w || 320) / 8.6)) * 26 + 20)) }, fr = null, ttl = plainWords(b.md.split('\n').filter(function (x) { return x.trim(); })[0]).slice(0, 60) || 'Card', lw = cardLast(src);
+    if (on || R.lk.length) { // things lie on it, or connectors hold it: an artboard takes its place, the live card in it
+      fr = a ? Object.assign({}, a, { n: ttl.slice(0, 40) }) : Object.assign({ id: was && was.made || 'a' + N.shortId(), n: ttl.slice(0, 40), x: r.x - 20, y: r.y - 20, w: r.w + 40, h: r.h + 40, v: 2 }, b.ab ? { p: b.ab } : {}); ['tb', 'st', 'mh', 'sc', 'hs'].forEach(function (f) { delete fr[f]; }); if (!a) R.made = fr.id; if (b.gp && !a) fr.gp = b.gp;
+    }
+    var it = { id: was && was.it || 'i' + N.shortId(), t: 'i', src: to, mk: 'note', ttl: ttl, x: Math.round(r.x), y: Math.round(r.y), w: Math.round(r.w), h: Math.round(r.h), r: 0, c: 'ink', o: 1, lw: lw }, up = fr ? fr.id : a ? a.p : b.ab, gp = !fr && (a && a.gp || b.gp); if (up) it.ab = up; if (gp) it.gp = gp; R.it = it.id;
+    if (a) n.ink.forEach(function (l) { if ((l._ab || []).indexOf(a) >= 0) l._ab = l._ab.map(function (q) { return q === a ? fr : q; }).filter(Boolean); }); else if (fr) lay._ab = (lay._ab || []).concat([fr]);
+    lay.items = (lay.items || []).concat([it]); n.boxes.splice(R.i, 1); if (!n.boxes.length) { n.boxes.push({ id: 'b0', x: 0, y: 0, w: null, md: '' }); R.b0 = true; }
+    if (fr) R.lk.forEach(function (q) { n.links.forEach(function (l) { if (l.id === q[0]) l[q[1]] = fr.id; }); }); R.fr = fr && fr.id;
+    cardIdx.old = true; var M = cardMap(), L = (M[n.id + '|' + b.id] || []).slice(); L.forEach(function (q) { if (q.n !== n.id) cardAim(q.n, q.i, to, R.hold); }); touchCard(n); return R;
+  }
+  function cardAim(id, i, src, hold) { var m = notes[id], ok = false; if (!m || m === S.cur) return; m.ink.forEach(function (l) { (l.items || []).forEach(function (it, x) { if (it.id !== i) return; if (hold) hold.push([id, i, it.src]); l.items[x] = Object.assign({}, it, { src: src }); ok = true; }); }); if (ok) touchCard(m); }
+  function cardUnmove(R) {
+    var n = notes[R.n]; if (!n || n === S.cur) return false; if (n.boxes.some(function (q) { return q.id === R.b.id; })) return true;
+    n.ink.forEach(function (l) { l.items = (l.items || []).filter(function (q) { return q.id !== R.it; }); if (R.made) l._ab = (l._ab || []).filter(function (q) { return q.id !== R.made; }); else if (R.a && R.fr) l._ab = (l._ab || []).map(function (q) { return q.id === R.a.id ? Object.assign({}, R.a, { x: q.x, y: q.y }, q.p ? { p: q.p } : {}) : q; }); });
+    var b = JSON.parse(JSON.stringify(R.b)); if (R.a && !R.fr) { var y = n.ink.filter(function (l) { return l.id === b.l; })[0] || n.ink[0]; y._ab = (y._ab || []).concat([JSON.parse(JSON.stringify(R.a))]); }
+    if (R.b0) n.boxes = n.boxes.filter(function (q) { return q.id !== 'b0' || String(q.md || '').trim(); }); n.boxes.splice(Math.min(R.i, n.boxes.length), 0, b);
+    R.lk.forEach(function (q) { n.links.forEach(function (l) { if (l.id === q[0]) l[q[1]] = b.id; }); }); R.hold.forEach(function (q) { cardAim(q[0], q[1], q[2]); }); touchCard(n); return true;
   }
   async function placeNoteLink(t, kind) {
     var L = noteLinkOf(t), n = L && noteById(L.id);
@@ -359,8 +454,13 @@
     var r = L.r || { w: 520, h: 360 }, k = Math.min(1, 560 / Math.max(r.w, r.h * 1.2));
     S.canvas.placeMedia({ src: t, mk: 'note', ttl: n.title || 'Untitled' }, Math.max(220, r.w * k), Math.max(140, r.h * k + 34));
   }
-  window.QNInk.noteView = function (src) {
-    var L = noteLinkOf(src), n = L && noteById(L.id);
+  window.QNInk.noteLast = cardLast;
+  window.QNInk.noteView = function (src, it) {
+    var L = noteLinkOf(src), n = L && noteById(L.id), W = it && it.mk === 'note' && cardWords(src, it);
+    if (W) { // (3.105) one card with words: as the paper it is at home, its note's name on a ribbon on top
+      var z = it.w / (W.w || it.w), bg = W.sc || (window.QNCanvas && window.QNCanvas.paperC || {})[W.st] || '', dk = /^#/.test(bg) && window.QNCanvas.dark(bg), h = cardHtml(W.md), x = document.createElement('div'); x.innerHTML = h; try { h = new XMLSerializer().serializeToString(x); } catch (e) {}
+      return '<div class="emb-words' + (bg ? ' on' : '') + ' sg-' + ((PREF.cards || {}).sign === 'mark' ? 'mark' : 'name') + '"' + (bg ? ' style="background:' + esc(bg) + ';--ink:' + (dk ? '#f7f3ea' : '#2b2723') + ';color:' + (dk ? '#f7f3ea' : '#2b2723') + '"' : '') + '><div class="emb-rib">' + HOMEI + '<span>' + esc(W.left ? 'Its note isn\u2019t here any more' : W.title + (W.own ? ' \u00b7 own words' : '')) + '</span>' + (W.left ? '' : '<a class="emb-live emb-open" data-qn="' + esc(src) + '">Open \u2197</a>') + '</div><div class="ed" style="zoom:' + Math.max(0.4, Math.min(2, z)).toFixed(3) + '"><div class="ProseMirror">' + h + '</div></div></div>';
+    }
     if (!n) return '<div class="emb-bar"><span>A note that isn\'t here (deleted, or not synced yet)</span></div>';
     var pic = pagePreview(n, L.r) || '<div class="emb-empty">' + esc(n.title || 'Untitled') + '</div>';
     return '<div class="emb-bar"><span>' + esc(n.title || 'Untitled') + (L.r ? ' · part' : '') + '</span><a class="emb-live emb-open" data-qn="' + esc(src) + '">Open ↗</a></div>' +
@@ -816,7 +916,7 @@
   // A note's place in the list: where it was dragged to, or else when it was last changed (newest first).
   function listKey(n) { return n.order != null ? n.order : (Date.parse(n.updated) || 0); }
   // A change to a note that is not open (pin, place, labels…): kept and sent to Drive, without changing its date.
-  function touchQuiet(n) { n.dirty = true; n.v = (n.v || 0) + 1; n.body = N.bodyOf(n); store.put(n); sync.schedule(6000); renderStatus(); }
+  function touchQuiet(n) { cardIdx.old = true; n.dirty = true; n.v = (n.v || 0) + 1; n.body = N.bodyOf(n); store.put(n); sync.schedule(6000); renderStatus(); }
 
   // ---------- Several notes at once (like Keep): hold a note to pick it, tap others; hold and drag to move it ----------
   function togglePick(c) {
@@ -947,6 +1047,7 @@
     return c;
   }
   function trashNote(n) { // like Delete, without leaving the screen; Undo brings it back
+    cardsKeep(n);
     if (!n.fileId) { delete notes[n.id]; store.del(n.id); return; }
     n.deleted = true; n.dirty = true; n.v++; store.put(n); sync.schedule(7000);
   }
@@ -1225,7 +1326,7 @@
     pickColour: function (btn, T) { colourPop(btn, T); }, // (3.79)
     shelves: { on: function () { return shOn(); }, fill: function (bar, parts, st) { pkFill(bar, parts, st); }, off: function (keep) { pkOff(keep); }, rail: function () { return pkRail(); }, fit: function (bar, w) { return pkFit(w); }, at: function () { return shIn(PK, function () { return shGet('pick', 'at', 0); }); }, rest: function (bar, T, lane) { pkRest(T, lane); } }, // (3.80)
     newPattern: function () { editStyle('pat', null); }, // (3.37) Select › a picked fill › + New
-    change: function (kind) { if (kind === 'typing') return; if (S.cur) touchNote(S.cur); if (kind === 'ink' || kind === 'restore') renderLayers(true); }, // (3.44.6, #175) quick: pictures refresh once the pen rests
+    change: function (kind) { if (kind === 'typing') return; cardNow.t = 0; if (S.cur) touchNote(S.cur); if (kind === 'ink' || kind === 'restore') renderLayers(true); }, // (3.44.6, #175) quick: pictures refresh once the pen rests
     notice: function (t) { toast(t, null, null, 3500); },
     view: function (v) { // (3.44.4, #175) runs on every frame of a pan or pinch: only what really changed is written
       var zt = Math.round(v.z * 100) + '%', zb = $('zoomBtn'), zv = $('zoomVal'); if (zb.textContent !== zt) { zb.textContent = zt; zv.textContent = zt; }
@@ -1338,8 +1439,9 @@
       if (out.length === 1 && !abs.length) return [];
       return out.sort(function (a, b) { return a.y - b.y || a.x - b.x; }).slice(0, 60);
     },
-    linNote: function (src) {
-      var L = noteLinkOf(src), n = L && noteById(L.id); if (!n) return { title: '', html: '', gone: true };
+    linNote: function (src, it) { // it: the item that shows it (3.105), for its own words or the last ones it saw
+      var L = noteLinkOf(src), n = L && noteById(L.id), W, wc = it && linKept.get(it), wv = n && n !== S.cur && (n.v || 0) + '|' + n.updated; if (wc && wv && wc.v === wv && wc.src === src) return wc.W; W = it && cardWords(src, it); if (W) { var wk = 'w|' + W.md, wh = linSeen[wk]; if (wh === undefined) { if (Object.keys(linSeen).length > 60) linSeen = {}; wh = linSeen[wk] = cardHtml(W.md); } Object.assign(W, { html: wh, words: true, gone: !n }); if (wv) linKept.set(it, { v: wv, src: src, W: W }); return W; }
+      if (!n) return { title: '', html: '', gone: true };
       var k = src + '|' + n.updated + '|' + (n.v || 0), c = linSeen[k]; if (c) return c;
       var b = L.c && (n.boxes || []).filter(function (x) { return x.id === L.c; })[0], one = !L.r && (n.boxes || []).length === 1 && !(window.QNInk && window.QNInk.hasInk(n.ink)) ? n.boxes[0] : null, w = b || one, h = '';
       try { h = w ? LIB.md.render(String(window.QNPart.of(w)).slice(0, 1500).replace(/^(\s*)[-*+] \[ \] /gm, '$1- \u2610 ').replace(/^(\s*)[-*+] \[[xX]\] /gm, '$1- \u2611 ').replace(/<\/?(u|mark|span|s|sub|sup)[^>]*>/gi, '')).replace(/<img[^>]*>/g, '').replace(/<a [^>]*>|<\/a>/g, '') : pagePreview(n, L.r); } catch (e) {}
@@ -1353,6 +1455,13 @@
       return linSeen[k] = { nm: a.n || 'Space', title: plainWords(n.title) || plainWords(n.body).slice(0, 40) || 'Untitled', html: h };
     },
     linRaw: function (id) { return noteById(id); }, // (3.104) the note as it is saved, only to read from
+    // (3.105) one card in several notes: see "One card in several notes"
+    cardPref: function () { return PREF.cards || null; },
+    cardPut: cardPut, cardMove: cardMove, cardUnmove: cardUnmove, cardLast: cardLast,
+    cardIn: function (c) { return S.cur && !S.cur.isDraft && cardIdx.M ? cardShown(S.cur.id, c).length : 0; },
+    cardCount: function (id, c) { return Math.max(2, cardShown(id, c).length + 1); },
+    cardPlaces: function (id, c) { var h = noteById(id); if (!cardIdx.M) cardMap(); return (h ? [{ n: id, home: true, title: cardName(h), here: h === S.cur }] : []).concat(cardShown(id, c).map(function (q) { return { n: q.n, i: q.i, r: q.r, own: q.own, title: cardName(notes[q.n]), here: !!S.cur && q.n === S.cur.id }; }).sort(function (a, b) { return a.title.localeCompare(b.title); })); },
+    cardGo: function (id, i, r) { var n = noteById(id); if (!n) return; if (S.canvas) S.canvas.flush(); openNote(n, false, 'tab'); setTimeout(function () { if (S.canvas && S.cur === n && S.canvas.cardShow) S.canvas.cardShow(i, r); }, 380); },
     linWords: function (src) {
       var L = noteLinkOf(src), n = L && noteById(L.id), B = n && n.boxes || [], b = L && L.c ? B.filter(function (q) { return q.id === L.c; })[0] : n && !L.r && B.length === 1 && !(window.QNInk && window.QNInk.hasInk(n.ink)) ? B[0] : null; if (!b) return null; var st = b.st || '', sc = b.sc || '';
       (n.ink || []).forEach(function (l) { (l && l._ab || []).forEach(function (q) { if (q.tb === b.id) { st = q.st || st; sc = q.sc || sc; } }); }); return { md: window.QNPart.of(b), st: st, sc: sc };
@@ -1411,7 +1520,7 @@
     setTool(isNew || !PREF.showTools ? 'type' : (pk === 'erase' || pk === 'select' || pk === 'lasso' ? 'hand' : pk));
     renderLayers();
     if ((PREF.tl || 'rail') === 'ws') setTimeout(function () { if (S.canvas && S.canvas.clearTop) S.canvas.clearTop(); }, 60); // (#272) the title starts below the workspace row
-    $('undoBtn').disabled = true; $('redoBtn').disabled = true;
+    $('undoBtn').disabled = true; $('redoBtn').disabled = true; cardIdle(); // (3.105)
     if (isNew) setTimeout(function () { S.canvas.focusStart(); }, 50);
   }
   function reopen() { var n = S.cur, top = $('canvasWrap').scrollTop, oh = S.canvas.history && S.canvas.history(); S.canvas.destroy(); S.canvas = new window.QNCanvas.NoteCanvas($('canvasHost'), $('canvasWrap'), n, canvasHooks); if (S.canvas.adoptHistory) S.canvas.adoptHistory(oh); applyViewPrefs(); applyInk(); S.canvas.setTool(cvTool(PREF.tool)); if (S.vo) S.canvas.viewOnly(true); renderLayers(); $('noteTitle').value = n.title || ''; setPin(n.pinned); renderLabelsRow(); renderConflict(); renderMeta(); $('canvasWrap').scrollTop = top; }
@@ -1682,7 +1791,7 @@
     if (S.vo) viewOnly(false);
     if (window.QNUsage) QNUsage.leave(); // (3.62, #242) the note's size as counts, before the page is taken down
     if (S.canvas) { S.canvas.flush(); S.canvas.destroy(); S.canvas = null; }
-    saveNow();
+    cardIdx.old = true; saveNow();
     store.settle(n.id); // (3.70, #175) written whole again, as every version reads it
     if (!n.isDraft && N.isEmpty(n) && !n.fileId) { delete notes[n.id]; store.del(n.id); }
     S.cur = null;
@@ -3247,7 +3356,7 @@
     fill: [['Fill', 1, [['', 'fill.m=lasso fill.m=tap'], ['', '@fill ~fill.o ~fill.sm']]], ['Pattern', 3, [['', 'pt:* editdef:* newdef:pat ~fill.ps ~fill.pd']]]],
     guide: [['Guides', 1, [['', 'guide:ruler guide:sq45 guide:sq30 guide:prot'], ['', 'mir:on mir:4'], ['', 'grul gl:x gl:y'], ['', 'gsnap gclear']]], ['Perspective and grids', 3, [['', 'guide:p1 guide:p2 guide:p3 guide:iso guide:ortho']]]],
     artboard: [['Artboard', 1, [['', 'abm:mid abm:full']]], ['Size and background', 6, [['Ready sizes', 'abs:*'], ['Exact', '#ab.w #ab.h abturn'], ['What is on it', 'abgrow:0 abgrow:1'], ['Background', 'abbg:* @ab']]], ['On this page', 3, [['', 'abgo:*']], 'No artboards on this page yet.']],
-    pick: [['Picked', 5, [['', 'pkways @p.c @p.f act:dup act:lkdup act:space act:lookcopy act:lookpaste act:del act:group act:ungroup act:mkcard act:editpath act:editcurve act:editpart act:pall act:pout act:pdel']]],
+    pick: [['Picked', 5, [['', 'pkways @p.c @p.f act:lctype act:lcwhere act:dup act:lkdup act:space act:lookcopy act:lookpaste act:del act:group act:ungroup act:mkcard act:editpath act:editcurve act:editpart act:pall act:pout act:pdel']]],
       ['Colour and line', 6, [['', '~p.op ~p.lw ~p.cop'], ['Pattern', 'spt:* act:newpat ~p.ps ~p.pr ~p.pd'], ['Look', 'vk:look=exact vk:look=brush'], ['Stroke', 'vk:st=1 vk:st=0 @v.c'], ['Stroke paint', 'vk:sgk=s vk:sgk=l vk:sgk=r @v.sg0 @v.sgm @v.sg1 ~sga vk:sgx=1 vk:sgmt=1 vk:sge=1'], ['', '~sw #sw ~o'],
         ['Fill', 'vk:fgk=none vk:fgk=s vk:fgk=l vk:fgk=r @v.fc @v.fg0 @v.fgm @v.fg1 ~fga vk:fgx=1 vk:fgmt=1 vk:fge=1 ~fo'], ['My gradients', 'gr:* gradd'], ['', '~fxe'], ['Shadow', 'vk:sd=0 vk:sd=1 @v.sdc ~sdo ~sdb ~sdf ~sda'], ['Ends', 'vk:cp=r vk:cp=b vk:cp=s'], ['Corners', 'vk:j=r vk:j=m vk:j=b'], ['Dashes', 'vk:da=none vk:da=dash vk:da=dot vk:da=dashdot ~dl ~dg'],
         ['Width along', 'vk:pp=none vk:pp=taper vk:pp=start vk:pp=end vk:pp=swell vk:pp=pinch ~p0 ~p1 ~p2']], 'Pick a line, a fill or a picture: its colour and line settings show here.'],
@@ -7524,6 +7633,7 @@
     clearTimeout(S.saveTimer);
     var neverSynced = !n.fileId;
     if (S.canvas) S.canvas.flush();
+    cardsKeep(n);
     if (neverSynced) { delete notes[n.id]; store.del(n.id); }
     else { n.deleted = true; n.dirty = true; n.v++; store.put(n); sync.schedule(7000); }
     if (S.canvas) { S.canvas.destroy(); S.canvas = null; }
@@ -7720,7 +7830,7 @@
   if ('serviceWorker' in navigator) navigator.serviceWorker.addEventListener('message', function (e) {
     if (e.data === 'qn-sent' && document.visibilityState === 'visible') sync.run();
   });
-  window.addEventListener('pagehide', function () { if (S.canvas) S.canvas.flush(); saveNow(); store.settleAll(true); });
+  window.addEventListener('pagehide', function () { if (S.canvas) S.canvas.flush(); cardFlush(); saveNow(); store.settleAll(true); });
   window.addEventListener('online', function () { sync.run({ pull: true }); });
   window.addEventListener('offline', function () { renderStatus(); sync.run(); });
   // (3.39, #105/#106) A quick look for changes from other devices every 20 s while the app is in view (one small
@@ -7859,6 +7969,7 @@
     var sk = PREF.skin || 'paper', sh = PREF.shade || 'auto', mo = PREF.motion || 'gentle';
     function opt(act, v, label, on, note) { return '<button type="button" data-act="' + act + '" data-v="' + v + '" aria-pressed="' + on + '">' + (on ? '◉ ' : '○ ') + label + (note ? ' <span style="color:var(--muted);font-weight:400">· ' + note + '</span>' : '') + '</button>'; }
     function spOpt(q) { var k = q[0].split(':'), D = { how: 'words', part: 'copy', come: 'self', over: 'win', ask: 'set', col: 'space' }; return opt('space', q[0], q[1], ((PREF.space || {})[k[0]] || D[k[0]]) === k[1], q[2]); } // (3.103)
+    function cdOpt(q) { var k = q[0].split(':'), D = { type: 'card', scope: 'all', sign: 'name' }; return opt('cards', q[0], q[1], ((PREF.cards || {})[k[0]] || D[k[0]]) === k[1], q[2]); } // (3.105)
     function muOpt(q) { var k = q[0].split(':'); return opt('mapuse', q[0], q[1], muP()[k[0]] === k[1], q[2]); }
     return '<div class="set"><b>Look</b><div class="pick" style="margin:0">' + LOOKS.map(function (l) { return opt('skin', l[0], l[1], sk === l[0], l[2]); }).join('') + '</div>' +
       '<p style="margin-top:10px !important">Shade</p><div class="pick" style="margin:0">' + opt('shade', 'auto', 'Follow the phone', sh === 'auto', 'light by day, grey when the phone is dark') +
@@ -7895,6 +8006,9 @@
         opt('twin', 'make:own', 'Its own button', (PREF.twin || {}).make !== 'ask', 'beside Duplicate') + opt('twin', 'make:ask', 'Duplicate asks', (PREF.twin || {}).make === 'ask', 'Plain or Linked, each time') + '</div>' +
       '<p style="margin-top:10px !important">Linked duplicates: the mark on the page</p><div class="pick" style="margin:0">' +
         opt('twin', 'mark:on', 'Always', (PREF.twin || {}).mark !== 'pick', 'a small mark at the corner; tap it to see the places') + opt('twin', 'mark:pick', 'When picked', (PREF.twin || {}).mark === 'pick') + '</div>' + // (3.101, #362)
+      '<p style="margin-top:10px !important">Cards of other notes: where you type</p><div class="pick" style="margin:0">' + [['type:card', 'On the card', 'tap it twice, as with every other card'], ['type:sheet', 'In a sheet', 'the card comes forward, with the name of its note on top']].map(cdOpt).join('') + '</div>' +
+      '<p style="margin-top:10px !important">Cards of other notes: where a change goes</p><div class="pick" style="margin:0">' + [['scope:all', 'Everywhere', 'its own note and every note that shows it; Only here is there while you type'], ['scope:ask', 'It asks after', 'in all notes, or only here']].map(cdOpt).join('') + '</div>' +
+      '<p style="margin-top:10px !important">Cards of other notes: whose card it is</p><div class="pick" style="margin:0">' + [['sign:name', 'Name on top', 'a ribbon with the name of its note'], ['sign:mark', 'Only the mark', 'In 3 notes, at its foot; in Nest the name shows when you pick it']].map(cdOpt).join('') + '</div>' + // (3.105)
       '<p style="margin-top:10px !important">The space: how it stands (the Space button beside Map)</p><div class="pick" style="margin:0">' +
         opt('space', 'win', 'Window', (PREF.space || {}).way !== 'drw', 'lies over the note; move it by its top, size it at the corner') + opt('space', 'drw', 'Drawer', (PREF.space || {}).way === 'drw', 'in Nest it pushes the note aside; pull its edge') + '</div>' + // (3.102, #361)
       '<p style="margin-top:10px !important">The space: picking a part of a card in Nest</p><div class="pick" style="margin:0">' + [['how:words', 'Words in the text', 'while typing, pick words; Space is in the small menu'], ['how:ticks', 'Tick lines', 'a button on the card in hand, beside To the space']].map(spOpt).join('') + '</div>' +
@@ -8037,6 +8151,7 @@
       if (act === 'folders') { PREF.folderLook = b.dataset.v; savePref(); folderLook(); var sf = $('sheet'), yf = sf ? sf.scrollTop : 0; settingsSheet(); sf = $('sheet'); if (sf) sf.scrollTop = yf; return; } // (3.94.1, #335)
       if (act === 'bars') { var bv = b.dataset.v.split(':'), bo = {}; bo[bv[0]] = /^\d$/.test(bv[1]) ? +bv[1] : bv[1]; barsP(bo); mvAfter(); var sb = $('sheet'), yb = sb ? sb.scrollTop : 0; settingsSheet(); sb = $('sheet'); if (sb) sb.scrollTop = yb; return; } // (3.97, #331)
       if (act === 'space') { var sv = String(b.dataset.v).split(':'), so = {}; if (sv[1]) so[sv[0]] = sv[1]; else so.way = sv[0]; PREF.space = Object.assign(PREF.space || {}, so); savePref(); if (S.canvas) S.canvas.viewOps.space(); var s02 = $('sheet'), y02 = s02 ? s02.scrollTop : 0; settingsSheet(); s02 = $('sheet'); if (s02) s02.scrollTop = y02; return; } // (3.102, #361)
+      if (act === 'cards') { var cd = b.dataset.v.split(':'); PREF.cards = PREF.cards || {}; PREF.cards[cd[0]] = cd[1]; savePref(); if (S.canvas && S.canvas.cards) S.canvas.cards(); settingsSheet(); return; } // (3.105)
       if (act === 'twin') { var tw = b.dataset.v.split(':'); PREF.twin = PREF.twin || {}; PREF.twin[tw[0]] = tw[1]; savePref(); if (S.canvas) S.canvas.relayout(); settingsSheet(); return; } // (3.101, #362)
       if (act === 'notex') { PREF.noteX = b.dataset.v; savePref(); xPlace(); renderTabs(); settingsSheet(); return; } // (3.93.2, #312)
       if (act === 'tablay') { PREF.tabLay = b.dataset.v; savePref(); renderTabs(); if (S.canvas && S.canvas.relayout) S.canvas.relayout(); settingsSheet(); return; } // (3.81, #292)
@@ -8287,6 +8402,8 @@
   var A = 'var(--accent)', Y = '#f2c94c', INKC = 'var(--ink)', MUT = 'var(--muted)', SOFT = 'var(--accent-soft)', SURF = 'var(--surface)', RULE = 'var(--rule)';
   function art(inner) { return '<svg viewBox="0 0 240 140" class="wn-art" aria-hidden="true">' + inner + '</svg>'; }
   var SLIDES = [
+    { t: 'One card, changed from any note', d: 'A live card of another note is now typed in right where you see it: tap it twice, as with every other card. Its own note changes too, and so does every note that shows it. A ribbon on top names the note it lives in. While you type, Only here gives this note words of its own. Tap In 3 notes at its foot to see every note it is in, go there, make this note its home, or make it an ordinary card. Undo takes a change back in all of them. If its note is deleted, the card keeps its words. In Settings \u203a Look you choose: typing in a sheet, being asked where a change goes, or only a small mark in place of the ribbon.',
+      a: art('<rect x="78" y="10" width="84" height="56" rx="6" fill="' + Y + '" stroke="' + A + '" stroke-width="2.5"/><path d="M78 24h84" stroke="' + A + '" stroke-width="2"/><path d="M88 36h58M88 48h40" stroke="' + INKC + '" stroke-width="4" stroke-linecap="round"/><path d="M134 42v13" stroke="' + A + '" stroke-width="3" stroke-linecap="round"/><path d="M98 70L62 90M142 70l36 20" fill="none" stroke="' + A + '" stroke-width="3" stroke-linecap="round" stroke-dasharray="5 5"/>' + [18, 146].map(function (x) { return '<rect x="' + x + '" y="94" width="76" height="38" rx="6" fill="' + SURF + '" stroke="' + RULE + '" stroke-width="2"/><rect x="' + (x + 10) + '" y="101" width="40" height="24" rx="3" fill="' + Y + '"/><path d="M' + (x + 16) + ' 109h28M' + (x + 16) + ' 117h18" stroke="' + INKC + '" stroke-width="3" stroke-linecap="round"/>'; }).join('')) },
     { t: 'The space comes along, and gives back', d: 'The space is a clipboard now too. Open a note in any folder and it is there: pull cards in, or send words you picked. Then open another note, tap a card, and Put down: one, some or all of them, as often as you like. They come as a plain copy, with the way back to where they were, or as a live card that follows its note. Or pull one out to the place you want. In its own note the space is still where you arrange, connect and write. Tap its name to choose: only when pinned, a slim row in place of the window. Collect puts its words here too; All in one card is in the three dots.',
       a: art('<rect x="14" y="12" width="92" height="60" rx="8" fill="' + SURF + '" stroke="' + A + '" stroke-width="2.5"/><rect x="24" y="24" width="32" height="22" rx="3" fill="' + Y + '"/><rect x="64" y="24" width="32" height="22" rx="3" fill="' + Y + '"/><rect x="24" y="52" width="32" height="12" rx="3" fill="' + SOFT + '"/><path d="M60 78v16M110 42h22M110 60c40 4 60 8 66 30" fill="none" stroke="' + A + '" stroke-width="3" stroke-linecap="round" stroke-dasharray="5 5"/>' + [[24, 100], [140, 22], [140, 100]].map(function (q) { return '<rect x="' + q[0] + '" y="' + q[1] + '" width="76" height="32" rx="6" fill="' + SURF + '" stroke="' + RULE + '" stroke-width="2"/><rect x="' + (q[0] + 8) + '" y="' + (q[1] + 7) + '" width="28" height="18" rx="3" fill="' + Y + '"/><rect x="' + (q[0] + 42) + '" y="' + (q[1] + 7) + '" width="26" height="18" rx="3" fill="' + SOFT + '"/>'; }).join('')) },
     { t: 'The space: parts of texts, and cards from other notes', d: 'Only some words of a card in the space: while typing, pick them and tap Space in the small menu, or pick them on the page with Select and pull them over the window. Tap the name of the space to choose: tick lines on a card instead, or a live part, where a change shows in both places. From a note in the window lists your other notes: tick some, or cards in them. In another note, To the space asks which one; what you pick waits and goes in when you go back. A linked card can also have its own words: tap its mark, or choose Only here while you type.',

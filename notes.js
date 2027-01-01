@@ -793,7 +793,7 @@
       }
       // Files deleted or moved out of Notes on another device: drop the copy here, unless it has unsaved changes.
       var gone = all().filter(function (n) { return n.fileId && (goneFiles ? goneFiles[n.fileId] : !seen[n.fileId]) && !n.dirty && !n.conflict; });
-      for (var j = 0; j < gone.length; j++) { delete notes[gone[j].id]; await store.del(gone[j].id); changed.push(gone[j].id); }
+      for (var j = 0; j < gone.length; j++) { if (hooks.leaving) hooks.leaving(gone[j]); delete notes[gone[j].id]; await store.del(gone[j].id); changed.push(gone[j].id); }
       if (changed.length) hooks.changed(changed, own);
     }
 

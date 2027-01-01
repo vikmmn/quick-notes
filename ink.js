@@ -134,7 +134,7 @@
   function validAb(a) { return !!a && typeof a === 'object' && !Array.isArray(a) && typeof a.id === 'string' && a.id && [a.x, a.y, a.w, a.h].every(function (v) { return typeof v === 'number' && isFinite(v); }) && a.w > 0 && a.h > 0; }
   function abFrom(list, into) { (Array.isArray(list) ? list : []).forEach(function (a) { if (validAb(a) && !into.some(function (b) { return b.id === a.id; })) into.push(a); }); return into; }
   // Every key this version puts on an item. pc and cva stay on this device (they are not written to Drive); the rest is what toJSON writes.
-  var ITEM_KEYS = { id: 1, t: 1, c: 1, L: 1, cs: 1, pt: 1, o: 1, g: 1, co: 1, lk: 1, d: 1, ps: 1, pd: 1, pr: 1, pc: 1, op: 1, k: 1, src: 1, x: 1, y: 1, w: 1, h: 1, r: 1, cp: 1, mk: 1, ttl: 1, pg: 1, of: 1, txt: 1, fs: 1, font: 1, b: 1, s: 1, f: 1, st: 1, th: 1, cv: 1, cva: 1, p: 1, dk: 1, ab: 1, mi: 1, mh: 1, vs: 1, sh: 1, sp: 1, tp: 1, tl: 1, xo: 1, fx: 1, ra: 1, hp: 1, gp: 1 };
+  var ITEM_KEYS = { id: 1, t: 1, c: 1, L: 1, cs: 1, pt: 1, o: 1, g: 1, co: 1, lk: 1, d: 1, ps: 1, pd: 1, pr: 1, pc: 1, op: 1, k: 1, src: 1, x: 1, y: 1, w: 1, h: 1, r: 1, cp: 1, mk: 1, ttl: 1, pg: 1, of: 1, txt: 1, fs: 1, font: 1, b: 1, s: 1, f: 1, st: 1, th: 1, cv: 1, cva: 1, p: 1, dk: 1, ab: 1, mi: 1, mh: 1, vs: 1, sh: 1, sp: 1, tp: 1, tl: 1, xo: 1, fx: 1, ra: 1, hp: 1, gp: 1, lw: 1, ow: 1 };
   function has(o, k) { return Object.prototype.hasOwnProperty.call(o, k); }
   function setKey(o, k, v) { Object.defineProperty(o, k, { value: v, writable: true, enumerable: true, configurable: true }); } // also safe for a key named __proto__
   function unknownType(it) { return !!it && typeof it === 'object' && !Array.isArray(it) && ((it.t != null && !has(KNOWN_T, it.t)) || (it.t === 'b' && Array.isArray(it.k) && it.k.some(unknownType))); }
@@ -235,6 +235,8 @@
         if (it.fx && typeof it.fx === 'object') x.fx = shSave(it.fx); // (3.87) soft edge and shadow: after the known fields, where 3.46 to 3.86 write it back unchanged
         if (typeof it.ra === 'number' && it.ra && isFinite(it.ra)) x.ra = Math.round(it.ra * 1e4) / 1e4; // (3.94, Founder OK 30 Dec) how far a line, a path or a fill has been turned (radians): only the box round it reads it; 3.46 to 3.93 write it back unchanged
         if (+it.gp > 0) x.gp = Math.min(5, Math.round(+it.gp)); // (3.100, Founder OK 31 Dec) in Nest: space above this card
+        if (it.lw && typeof it.lw.m === 'string') x.lw = it.lw; // (3.105, Founder OK 1 Jan) a card of another note: the last words it saw there, { m: words, s: paper, c: colour }
+        if (typeof it.ow === 'string') x.ow = it.ow; // (3.105, Founder OK 1 Jan) ... and words of its own; 3.46 to 3.104 write both back unchanged
         if (it.hp) x.hp = 1; // (3.98, Founder OK 31 Dec) a picture placed by hand: Tidy leaves it; older versions write it back unchanged
         for (var uk in it) if (has(it, uk) && !has(ITEM_KEYS, uk) && !has(x, uk)) setKey(x, uk, it[uk]); // (3.46) fields from a newer version, unchanged
         return x;
@@ -785,7 +787,7 @@
   }
   // ---- Media on the page (3.20): a video, a sound, a link card or a live web page, placed like an image ----
   // mk: 'video' | 'audio' | 'link' | 'web' (a PDF's pages are images with mk 'pdf'). Files are fetched like images.
-  function noteEmbed(it) { return window.QNInk && window.QNInk.noteView ? window.QNInk.noteView(it.src) : ''; }
+  function noteEmbed(it) { return window.QNInk && window.QNInk.noteView ? window.QNInk.noteView(it.src, it) : ''; }
   function hostOf(u) { try { return new URL(u).hostname.replace(/^www\./, ''); } catch (e) { return u; } }
   // ---- A drawing shown live in a second place (3.101, #362) ----
   // A picture-like thing (mk 'note') whose link points at this note: qn://note/<id>#x,y,w,h&d=<mark>. The lines with that mark in `ld`
@@ -3787,7 +3789,7 @@
     self.linDel = function (items) { var out = new Set(items); layers.forEach(function (l) { if (l.items.some(function (it) { return out.has(it); })) l.items = l.items.filter(function (it) { return !out.has(it); }); }); };
     self.linMedia = function (spec, x, y, w, h, ab) { // (3.86) a note, or a part of one, as a card in this artboard (null: loose)
       var L = active(); if (!editable(L)) { o.notice('This layer is locked or hidden.'); return null; }
-      var it = { id: uid('i'), t: 'i', src: spec.src, mk: spec.mk, x: r1(x), y: r1(y), w: r1(w), h: r1(h), r: 0, c: 'ink', o: 1 }; if (spec.ttl) it.ttl = spec.ttl; if (ab) it.ab = ab;
+      var it = { id: uid('i'), t: 'i', src: spec.src, mk: spec.mk, x: r1(x), y: r1(y), w: r1(w), h: r1(h), r: 0, c: 'ink', o: 1 }; if (spec.ttl) it.ttl = spec.ttl; if (ab) it.ab = ab; if (it.mk === 'note' && window.QNInk.noteLast) { var lw = window.QNInk.noteLast(it.src); if (lw) it.lw = lw; } // (3.105)
       L.items.push(it); abSeenI.add(it.id); return it.id;
     };
     // ---- (3.90, #299) A card's own settings, in Nest: the same changes as the bar of a picked thing makes, without picking it ----
@@ -3922,6 +3924,9 @@
     self.ldPick = function (items, bids) { setSel(items.map(function (it) { return itemById(it.id); }).filter(Boolean), bids || []); drawUi(); };
     self.picked = function () { return sel ? { items: sel.items, boxes: sel.boxes, box: sel.box } : null; };
     self.linLive = function (it) { return liveFam(it); };
+    // (3.105) A card of another note: its words (ch: { lw, ow, src }, null takes one away), or all of them drawn afresh as their notes changed.
+    self.cardSet = function (id, ch) { var it = itemById(id), t; if (!it) return false; t = own(it); Object.keys(ch).forEach(function (k) { if (ch[k] == null) delete t[k]; else t[k] = ch[k]; }); invalidate(t); relooked.add(t); render(); owned.delete(t); return true; }; // (each change is a version of its own)
+    self.cardsFresh = function () { var n = 0; layers.forEach(function (l) { l.items.forEach(function (it) { if (it.t === 'i' && it.mk === 'note' && !liveFam(it)) { invalidate(it); relooked.add(it); n++; } }); }); if (n) render(); return n; };
     self.linDone = function () { setSel(null); abSel = null; render(); drawUi(); commit(); };
     // What is picked becomes a card of its own: an artboard round exactly those things, inside the artboard they were in.
     function makeCard() {
@@ -5729,6 +5734,7 @@
         var B = function (act, name, d) { return '<button type="button" class="ib" data-act="' + act + '" data-tip="' + name + '" aria-label="' + name + '"><svg viewBox="0 0 24 24" width="21" height="21" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">' + d + '</svg></button>'; };
         h = B('dup', 'Duplicate', '<rect x="8" y="8" width="12" height="12" rx="2"/><path d="M16 8V5a1 1 0 0 0-1-1H5a1 1 0 0 0-1 1v10a1 1 0 0 0 1 1h3"/>') +
           (o.dupOwn && o.dupOwn() ? B('lkdup', 'Linked duplicate (change one and the other changes)', LDI) : '') + // (3.101, #362)
+          (sel.items.length === 1 && !sel.boxes.length && o.cardOf && o.cardOf(sel.items[0]) ? B('lctype', 'Type in it (its note changes too)', '<path d="M4 20l1-5L16 4l4 4L9 19zM14 6l4 4"/>') + B('lcwhere', 'Its notes: where it shows, its home, own words', '<path d="M4 11l8-7 8 7M6 10v10h12V10M10 20v-6h4v6"/>') : '') + // (3.105)
           (o.toSpace ? B('space', 'To the space (a linked duplicate goes into the small window, this stays)', '<rect x="3" y="4" width="18" height="16" rx="3"/><rect x="6.500" y="8" width="5" height="4" rx="1"/><rect x="13" y="12.500" width="5" height="4" rx="1"/>') : '') + // (3.102, #361)
           (effItems().length ? B('lookcopy', 'Copy look (fill, line, shadow, soft edge)', BRUSHI + '<path d="M15.500 16h6M18.500 13v6" stroke-width="1.700"/>') + (o.look && o.look() ? B('lookpaste', 'Paste look', BRUSHI + '<path d="M15 17l2.200 2.200L21.500 15"/>') : '') : '') + // (3.87)
           B('del', 'Delete', '<path d="M4 7h16M10 11v6M14 11v6M6 7l1 13h10l1-13M9 7V4h6v3"/>') +
@@ -6128,6 +6134,7 @@
         render(); commit(); setSel(sel.items.filter(function (it) { return arts.indexOf(it) < 0; }), sel.boxes.concat(nb)); return;
       }
       if (act === 'del') { sel.items.forEach(function (it) { var l = layerOf(it); if (l) l.items.splice(l.items.indexOf(it), 1); }); if (sel.boxes.length) BX.remove(sel.boxes); setSel(null); done(); return; }
+      if (act === 'lctype' || act === 'lcwhere') { o.cardDo(sel.items[0].id, act, b.getBoundingClientRect()); return; } // (3.105)
       if (act === 'space') { o.toSpace({ items: sel.items.slice(), boxes: sel.boxes.slice() }); return; } // (3.102, #361)
       if (act === 'dup' && !ldGo && o.dupAsk && o.dupAsk(b, function (l) { ldGo = l ? 'l' : 'p'; try { b.click(); } finally { ldGo = ''; } })) return; // (3.101, #362) Plain or Linked is asked first
       if (act === 'lkdup' || act === 'dup' && ldGo === 'l') { { // a linked duplicate
