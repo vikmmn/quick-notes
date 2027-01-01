@@ -304,7 +304,7 @@
     var abH = {}; layers.forEach(function (l) { (l._ab || []).forEach(function (a) { if (a.tb) abH[a.tb] = a.h; }); });
     var bx = (n.boxes || []).filter(function (b) { return b.st || b.md && b.md.trim(); }).map(function (b) {
       var P = b.st && window.QNCanvas.paper(b), w = b.w || (P ? P.w : 560), per = Math.max(10, (P ? w - 32 : w) / 8.6), h = P ? 36 : 8;
-      String(b.md).split('\n').forEach(function (l) { h += Math.max(1, Math.ceil(l.length / per)) * (/^#/.test(l) ? 30 : 24); });
+      String(window.QNPart.of(b)).split('\n').forEach(function (l) { h += Math.max(1, Math.ceil(l.length / per)) * (/^#/.test(l) ? 30 : 24); });
       h = Math.min(h, 1400); if (P) h = Math.max(P.h, h, abH[b.id] || 0); // (3.92.1, #321) paper: its size on the page, or as high as its words need
       return { b: b, x: b.x, y: b.y, w: w, h: h, P: P };
     });
@@ -320,7 +320,7 @@
     var parts = [];
     p.bx.slice().sort(function (a, b) { return (b.P ? b.w * b.h : 0) - (a.P ? a.w * a.h : 0); }).forEach(function (r) { // paper under plain text, bigger paper under smaller
       parts.push('<foreignObject x="' + r.x + '" y="' + r.y + '" width="' + r.w + '" height="' + r.h + '"><div xmlns="http://www.w3.org/1999/xhtml" class="mp-box' + (r.P ? ' pp' + (r.P.dk ? ' dk' : '') + '" style="background:' + esc(r.P.col) : '') + '">' +
-        window.QNTab.html(r.b.tb, r.b.hr, taHtml(r.b.ta, LIB.md.render(String(r.b.md || '').slice(0, 1500).replace(/<\/?(u|mark|span|s|sub|sup)[^>]*>/gi, '')).replace(/<img[^>]*>/g, ''))) + '</div></foreignObject>');
+        window.QNTab.html(r.b.pt ? null : r.b.tb, r.b.pt ? null : r.b.hr, taHtml(r.b.pt ? null : r.b.ta, LIB.md.render(String(window.QNPart.of(r.b)).slice(0, 1500).replace(/<\/?(u|mark|span|s|sub|sup)[^>]*>/gi, '')).replace(/<img[^>]*>/g, ''))) + '</div></foreignObject>');
     });
     return parts.join('') + window.QNInk.svgFor(p.layers, 'mp' + (++pagePreview.n) + '-', 0, 0, true);
   }
@@ -1335,7 +1335,7 @@
       (n.ink || []).forEach(function (l) { (l && l._ab || []).forEach(function (a) { abs.push(a); if (a.tb) tb[a.tb] = a; }); });
       function add(t, k, x, y, w, h, c) { var z = Math.min(1, 520 / Math.max(w, h * 1.2)); out.push({ title: t, sub: k, y: y, x: x, src: 'qn://note/' + encodeURIComponent(n.id) + '#' + [x, y, Math.max(1, w), Math.max(1, h)].map(function (v) { return Math.round(v); }).join(',') + (c ? '&c=' + c : ''), w: Math.round(Math.max(220, w * z)), h: Math.round(Math.max(140, h * z + 34)) }); }
       abs.forEach(function (a) { if (!a.tb) { var m = abs.filter(function (q) { return q.p === a.id; }).length + (n.boxes || []).filter(function (b) { return b.ab === a.id; }).length; add(a.n || 'Artboard', 'Artboard' + (m ? ', ' + m + (m > 1 ? ' cards' : ' card') : ''), a.x, a.y, a.w, a.h); } });
-      (n.boxes || []).forEach(function (b) { var t = plainWords(b.md); if (!t) return; var a = tb[b.id]; add(t.slice(0, 60), a && K[a.st] || 'Text', b.x, b.y, b.w || 320, a ? a.h : Math.max(60, Math.min(900, Math.ceil(t.length / Math.max(10, (b.w || 320) / 8.6)) * 26 + 20)), b.id); });
+      (n.boxes || []).forEach(function (b) { var bm = window.QNPart.of(b), t = plainWords(bm); if (!t) return; var a = tb[b.id], t1 = bm.split('\n').map(plainWords).filter(Boolean)[0] || t, tr = t.slice(t1.length).trim(); add(t1.slice(0, 60), (a && K[a.st] || 'Text') + (tr ? ' \u00b7 ' + tr.slice(0, 80) : ''), b.x, b.y, b.w || 320, a ? a.h : Math.max(60, Math.min(900, Math.ceil(t.length / Math.max(10, (b.w || 320) / 8.6)) * 26 + 20)), b.id); });
       if (out.length === 1 && !abs.length) return [];
       return out.sort(function (a, b) { return a.y - b.y || a.x - b.x; }).slice(0, 60);
     },
@@ -1343,9 +1343,19 @@
       var L = noteLinkOf(src), n = L && noteById(L.id); if (!n) return { title: '', html: '', gone: true };
       var k = src + '|' + n.updated + '|' + (n.v || 0), c = linSeen[k]; if (c) return c;
       var b = L.c && (n.boxes || []).filter(function (x) { return x.id === L.c; })[0], one = !L.r && (n.boxes || []).length === 1 && !(window.QNInk && window.QNInk.hasInk(n.ink)) ? n.boxes[0] : null, w = b || one, h = '';
-      try { h = w ? LIB.md.render(String(w.md).slice(0, 1500).replace(/^(\s*)[-*+] \[ \] /gm, '$1- \u2610 ').replace(/^(\s*)[-*+] \[[xX]\] /gm, '$1- \u2611 ').replace(/<\/?(u|mark|span|s|sub|sup)[^>]*>/gi, '')).replace(/<img[^>]*>/g, '').replace(/<a [^>]*>|<\/a>/g, '') : pagePreview(n, L.r); } catch (e) {}
+      try { h = w ? LIB.md.render(String(window.QNPart.of(w)).slice(0, 1500).replace(/^(\s*)[-*+] \[ \] /gm, '$1- \u2610 ').replace(/^(\s*)[-*+] \[[xX]\] /gm, '$1- \u2611 ').replace(/<\/?(u|mark|span|s|sub|sup)[^>]*>/gi, '')).replace(/<img[^>]*>/g, '').replace(/<a [^>]*>|<\/a>/g, '') : pagePreview(n, L.r); } catch (e) {}
       if (Object.keys(linSeen).length > 60) linSeen = {};
       return linSeen[k] = { title: n.title || 'Untitled', html: h, words: !!w };
+    },
+    // (3.103, #361) The space: one in another note { nm its name, title, html a picture of it }, or null; the words of another note's card.
+    linSpace: function (id, ab) {
+      var n = noteById(id), a = null, last = null; if (!n || n === S.cur) return null; (n.ink || []).forEach(function (l) { (l && l._ab || []).forEach(function (q) { if (q.sp && !q.tb) { last = q; if (q.id === ab) a = q; } }); }); a = a || last; if (!a) return null;
+      var k = 'sp|' + id + '|' + a.id + '|' + n.updated + '|' + (n.v || 0), c = linSeen[k]; if (c) return c; var h = ''; try { h = pagePreview(n, { x: a.x, y: a.y, w: a.w, h: a.h }); } catch (e) {}
+      return linSeen[k] = { nm: a.n || 'Space', title: plainWords(n.title) || plainWords(n.body).slice(0, 40) || 'Untitled', html: h };
+    },
+    linWords: function (src) {
+      var L = noteLinkOf(src), n = L && noteById(L.id), B = n && n.boxes || [], b = L && L.c ? B.filter(function (q) { return q.id === L.c; })[0] : n && !L.r && B.length === 1 && !(window.QNInk && window.QNInk.hasInk(n.ink)) ? B[0] : null; if (!b) return null; var st = b.st || '', sc = b.sc || '';
+      (n.ink || []).forEach(function (l) { (l && l._ab || []).forEach(function (q) { if (q.tb === b.id) { st = q.st || st; sc = q.sc || sc; } }); }); return { md: window.QNPart.of(b), st: st, sc: sc };
     },
     linOpen: function (src) {
       var L = noteLinkOf(src), n = L && noteById(L.id); if (!n) { toast('That note isn\'t here (deleted, or not synced yet).'); return; }
@@ -1703,6 +1713,7 @@
       return;
     }
     if (S.view === 'note' && S.vo) { viewOnly(false); try { history.pushState({ v: 'note' }, ''); } catch (x) {} return; } // (3.81, #290) back leaves View only and stays in the note
+    if (S.view === 'note' && S.canvas && S.canvas.viewOps.spaceOff()) { try { history.pushState({ v: 'note' }, ''); } catch (x) {} return; } // (3.103) back from the list of notes
     if (S.view === 'note' && S.canvas && S.canvas.viewOps.tidyOff()) { try { history.pushState({ v: 'note' }, ''); } catch (x) {} return; } // (3.98) back from choosing what Tidy may change
     if (S.view === 'note' && S.canvas && S.canvas.viewOps.mapFull(false)) { try { history.pushState({ v: 'note' }, ''); } catch (x) {} return; } // (3.82, #290) back from the full-screen map: the small one
     if (S.view === 'note') { closeNote(); showList(); }
@@ -5552,7 +5563,7 @@
       m.addEventListener('click', txtMenuDo);
     }
     var has = !!x.text.trim(), B = function (k, l, on) { return on === false ? '' : '<button type="button" data-tx="' + k + '">' + l + '</button>'; };
-    m.innerHTML = '<div class="txm-row">' + B('cut', 'Cut', x.edit && has) + B('copy', 'Copy', has) + B('paste', 'Paste', x.edit) + B('all', 'Select all') +
+    m.innerHTML = '<div class="txm-row">' + B('cut', 'Cut', x.edit && has) + B('copy', 'Copy', has) + B('paste', 'Paste', x.edit) + B('all', has && x.edit && S.canvas && S.canvas.canSpace() ? 'All' : 'Select all') + (has && x.edit && S.canvas && S.canvas.canSpace() ? '<button type="button" data-tx="space" class="sp" title="To the space: only these words">Space</button>' : '') + // (3.103, #361)
       (has ? '<button type="button" data-tx="more" aria-label="More" title="More">⋮</button>' : '') + '</div>' +
       '<div class="txm-more hidden">' + B('share', 'Share', !!navigator.share) + B('search', 'Search the web') + B('translate', 'Translate') + B('collect', 'Collect') + B('link', 'Link', x.edit) + '</div>';
     m.classList.remove('hidden'); txPlace(m, x);
@@ -5589,6 +5600,7 @@
     if (k === 'search') { window.open('https://www.google.com/search?q=' + encodeURIComponent(text), '_blank', 'noopener'); return done(); }
     if (k === 'translate') { window.open('https://translate.google.com/?sl=auto&op=translate&text=' + encodeURIComponent(text), '_blank', 'noopener'); return done(); }
     if (k === 'collect') { collectAdd(); return done(); }
+    if (k === 'space') { var sr = m.getBoundingClientRect(); done(); if (S.canvas) S.canvas.spaceWords(sr); return; } // (3.103, #361)
     if (k === 'link') { var ed = S.canvas && S.canvas.active(); if (ed) fmtDo('link', b, ed, false); else toast('Tap into the text first, then pick the words for the link.'); m.classList.add('hidden'); return; }
   }
   // (3.28, #80) The formatting, shared by the bar above the keyboard and the Text tool's card. quiet = not typing:
@@ -7785,6 +7797,7 @@
   function lookHtml() {
     var sk = PREF.skin || 'paper', sh = PREF.shade || 'auto', mo = PREF.motion || 'gentle';
     function opt(act, v, label, on, note) { return '<button type="button" data-act="' + act + '" data-v="' + v + '" aria-pressed="' + on + '">' + (on ? '◉ ' : '○ ') + label + (note ? ' <span style="color:var(--muted);font-weight:400">· ' + note + '</span>' : '') + '</button>'; }
+    function spOpt(q) { var k = q[0].split(':'), D = { how: 'words', part: 'copy', carry: 'strip' }; return opt('space', q[0], q[1], ((PREF.space || {})[k[0]] || D[k[0]]) === k[1], q[2]); } // (3.103)
     function muOpt(q) { var k = q[0].split(':'); return opt('mapuse', q[0], q[1], muP()[k[0]] === k[1], q[2]); }
     return '<div class="set"><b>Look</b><div class="pick" style="margin:0">' + LOOKS.map(function (l) { return opt('skin', l[0], l[1], sk === l[0], l[2]); }).join('') + '</div>' +
       '<p style="margin-top:10px !important">Shade</p><div class="pick" style="margin:0">' + opt('shade', 'auto', 'Follow the phone', sh === 'auto', 'light by day, grey when the phone is dark') +
@@ -7823,6 +7836,9 @@
         opt('twin', 'mark:on', 'Always', (PREF.twin || {}).mark !== 'pick', 'a small mark at the corner; tap it to see the places') + opt('twin', 'mark:pick', 'When picked', (PREF.twin || {}).mark === 'pick') + '</div>' + // (3.101, #362)
       '<p style="margin-top:10px !important">The space: how it stands (the Space button beside Map)</p><div class="pick" style="margin:0">' +
         opt('space', 'win', 'Window', (PREF.space || {}).way !== 'drw', 'lies over the note; move it by its top, size it at the corner') + opt('space', 'drw', 'Drawer', (PREF.space || {}).way === 'drw', 'in Nest it pushes the note aside; pull its edge') + '</div>' + // (3.102, #361)
+      '<p style="margin-top:10px !important">The space: picking a part of a card in Nest</p><div class="pick" style="margin:0">' + [['how:words', 'Words in the text', 'while typing, pick words; Space is in the small menu'], ['how:ticks', 'Tick lines', 'a button on the card in hand, beside To the space']].map(spOpt).join('') + '</div>' +
+      '<p style="margin-top:10px !important">The space: what a part is there</p><div class="pick" style="margin:0">' + [['part:copy', 'The words, with the way back', 'a new card with exactly these words'], ['part:live', 'A live part', 'the same card showing only these lines; change it in one place and both change']].map(spOpt).join('') + '</div>' +
+      '<p style="margin-top:10px !important">The space: picking inside another note</p><div class="pick" style="margin:0">' + [['carry:strip', 'A strip counts', 'at the bottom: what waits, and Go there'], ['carry:win', 'The window comes along', 'it shows the space and what waits for it']].map(spOpt).join('') + '</div>' + // (3.103, #361)
       '<p style="margin-top:10px !important">Tables: where their buttons are</p><div class="pick" style="margin:0">' +
         opt('tabway', 'on', 'On the table', (PREF.tabWay || 'on') === 'on', 'strips above the columns and beside the rows; the table button opens the card as well') + opt('tabway', 'card', 'Only in a card', PREF.tabWay === 'card', 'from the table button in the formatting bar') + '</div>' + // (3.95, #315)
       '<p style="margin-top:10px !important">The \u00d7 that closes a note (Back keeps it among the open notes)</p><div class="pick" style="margin:0">' +
@@ -7956,7 +7972,7 @@
       if (act === 'tabway') { PREF.tabWay = b.dataset.v; savePref(); var st7 = $('sheet'), yt7 = st7 ? st7.scrollTop : 0; settingsSheet(); st7 = $('sheet'); if (st7) st7.scrollTop = yt7; return; } // (3.95, #315)
       if (act === 'folders') { PREF.folderLook = b.dataset.v; savePref(); folderLook(); var sf = $('sheet'), yf = sf ? sf.scrollTop : 0; settingsSheet(); sf = $('sheet'); if (sf) sf.scrollTop = yf; return; } // (3.94.1, #335)
       if (act === 'bars') { var bv = b.dataset.v.split(':'), bo = {}; bo[bv[0]] = /^\d$/.test(bv[1]) ? +bv[1] : bv[1]; barsP(bo); mvAfter(); var sb = $('sheet'), yb = sb ? sb.scrollTop : 0; settingsSheet(); sb = $('sheet'); if (sb) sb.scrollTop = yb; return; } // (3.97, #331)
-      if (act === 'space') { PREF.space = Object.assign(PREF.space || {}, { way: b.dataset.v }); savePref(); if (S.canvas) S.canvas.viewOps.space(); var s02 = $('sheet'), y02 = s02 ? s02.scrollTop : 0; settingsSheet(); s02 = $('sheet'); if (s02) s02.scrollTop = y02; return; } // (3.102, #361)
+      if (act === 'space') { var sv = String(b.dataset.v).split(':'), so = {}; if (sv[1]) so[sv[0]] = sv[1]; else so.way = sv[0]; PREF.space = Object.assign(PREF.space || {}, so); savePref(); if (S.canvas) S.canvas.viewOps.space(); var s02 = $('sheet'), y02 = s02 ? s02.scrollTop : 0; settingsSheet(); s02 = $('sheet'); if (s02) s02.scrollTop = y02; return; } // (3.102, #361)
       if (act === 'twin') { var tw = b.dataset.v.split(':'); PREF.twin = PREF.twin || {}; PREF.twin[tw[0]] = tw[1]; savePref(); if (S.canvas) S.canvas.relayout(); settingsSheet(); return; } // (3.101, #362)
       if (act === 'notex') { PREF.noteX = b.dataset.v; savePref(); xPlace(); renderTabs(); settingsSheet(); return; } // (3.93.2, #312)
       if (act === 'tablay') { PREF.tabLay = b.dataset.v; savePref(); renderTabs(); if (S.canvas && S.canvas.relayout) S.canvas.relayout(); settingsSheet(); return; } // (3.81, #292)
@@ -8207,6 +8223,8 @@
   var A = 'var(--accent)', Y = '#f2c94c', INKC = 'var(--ink)', MUT = 'var(--muted)', SOFT = 'var(--accent-soft)', SURF = 'var(--surface)', RULE = 'var(--rule)';
   function art(inner) { return '<svg viewBox="0 0 240 140" class="wn-art" aria-hidden="true">' + inner + '</svg>'; }
   var SLIDES = [
+    { t: 'The space: parts of texts, and cards from other notes', d: 'Only some words of a card in the space: while typing, pick them and tap Space in the small menu, or pick them on the page with Select and pull them over the window. Tap the name of the space to choose: tick lines on a card instead, or a live part, where a change shows in both places. From a note in the window lists your other notes: tick some, or cards in them. In another note, To the space asks which one; what you pick waits and goes in when you go back. A linked card can also have its own words: tap its mark, or choose Only here while you type.',
+      a: art('<rect x="18" y="12" width="204" height="78" rx="10" fill="' + SURF + '" stroke="' + A + '" stroke-width="2.5"/><rect x="32" y="26" width="58" height="34" rx="4" fill="' + Y + '"/><path d="M40 38h40M40 48h28" stroke="' + INKC + '" stroke-width="4" stroke-linecap="round"/><rect x="108" y="24" width="48" height="50" rx="4" fill="' + SOFT + '" stroke="' + A + '" stroke-width="2"/><path d="M108 36h48" stroke="' + A + '" stroke-width="2"/><path d="M116 48h30M116 58h22" stroke="' + INKC + '" stroke-width="4" stroke-linecap="round"/><rect x="32" y="102" width="92" height="36" rx="4" fill="' + Y + '"/><path d="M42 112h66M42 128h50" stroke="' + INKC + '" stroke-width="4" stroke-linecap="round" opacity=".35"/><path d="M42 120h58" stroke="' + A + '" stroke-width="7" stroke-linecap="round"/><path d="M62 100V70M54 77l8-8 8 8" fill="none" stroke="' + A + '" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"/><path d="M168 28l6 6 12-12" fill="none" stroke="' + A + '" stroke-width="3.5" stroke-linecap="round" stroke-linejoin="round"/><path d="M168 54l6 6 12-12" fill="none" stroke="' + A + '" stroke-width="3.5" stroke-linecap="round" stroke-linejoin="round"/>') },
     { t: 'The space: bring cards together', d: 'Tap Space, beside Map: a small window opens over your note. Hold a card and pull it in, or tap To the space; the original stays where it is, and both have the same words. In the window move the cards, pull a dot from one to another to connect them, or tap several and then What follows, and write what you make of them. Pull that card out onto a card in the note and it is there too. The space is an artboard on your page: the four corners open it large, with every tool. Tap its name for more spaces, or to make it a drawer.',
       a: art('<rect x="18" y="14" width="204" height="74" rx="10" fill="' + SURF + '" stroke="' + A + '" stroke-width="2.5"/><rect x="34" y="26" width="46" height="28" rx="4" fill="' + Y + '"/><rect x="102" y="22" width="46" height="28" rx="4" fill="' + Y + '"/><rect x="152" y="58" width="56" height="24" rx="4" fill="' + SOFT + '" stroke="' + A + '" stroke-width="2"/><path d="M80 44C110 66 124 70 146 70M140 50c4 8 8 12 14 14" fill="none" stroke="' + INKC + '" stroke-width="2.5" stroke-linecap="round" opacity=".7"/><rect x="34" y="102" width="70" height="28" rx="4" fill="' + Y + '"/><rect x="116" y="102" width="70" height="28" rx="4" fill="' + Y + '"/><path d="M68 98V66M59 74l9-9 9 9" fill="none" stroke="' + A + '" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"/>') },
     { t: 'Linked duplicates: one card in two places', d: 'Pick something and tap Linked duplicate, beside Duplicate. Change the words in one and the other changes; each keeps its own place, size and colour. A small mark says in how many places it is: tap it to go there, or to unlink this one. An artboard can be duplicated with linked cards, and a drawing shows its original live. In Nest, drop a card on another and choose Linked duplicate here. Settings \u203a Look has two ways of making them and of showing the mark.',

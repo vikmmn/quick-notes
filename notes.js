@@ -91,6 +91,8 @@
         if (o.hp) cur.hp = 1; // (3.98, #337, Founder OK 31 Dec) placed by hand: Tidy leaves it where it is (paper and artboards keep it in their own entry)
         if (+o.gp > 0) cur.gp = Math.min(5, Math.round(+o.gp)); // (3.100, #359, Founder OK 31 Dec) in Nest: space above this card, 1 to 5 (pictures, paper and artboards keep it in their own entry)
         if (o.ld) cur.ld = String(o.ld); // (3.101, #362, Founder OK 31 Dec) a linked duplicate: boxes with the same mark have the same words
+        if (o.lo) cur.lo = String(o.lo); // (3.103, #361) linked like ld, but with its own words (an older version drops it: a plain card then, no words are lost)
+        if (o.pt && window.QNPart.ok(o.pt)) cur.pt = window.QNPart.ok(o.pt); // (3.103, Founder OK 1 Jan 2027) a linked duplicate that shows only some lines; md is whole (see QNPart in canvas.js)
         if (o.l) cur.l = String(o.l); // the drawing layer the text belongs to (hidden, locked and faded with it)
         if (o.z != null) cur.z = String(o.z); // the drawing item it sits just in front of ('' = the back of its layer)
         if (o.au && typeof o.au === 'object') cur.au = { f: String(o.au.f || ''), s: +o.au.s || 0, e: +o.au.e || 0 }; // (3.53) a card from a voice note: its part of the recording (file in Attachments, start, end in seconds)
@@ -158,6 +160,7 @@
       if (b.hp) meta.hp = 1; // (3.98)
       if (b.gp) meta.gp = b.gp; // (3.100)
       if (b.ld) meta.ld = b.ld; // (3.101)
+      if (b.lo) meta.lo = b.lo; if (b.pt) meta.pt = b.pt; // (3.103)
       if (b.r) meta.r = Math.round(b.r * 1000) / 1000;
       if (b.g) meta.g = b.g;
       if (b.co) meta.co = Math.round(b.co * 100) / 100;

@@ -95,6 +95,18 @@ It asks Google only for the files it makes (`drive.file`), never the rest of Dri
   out removes it from the space only. Its name opens the list of spaces (new, name, show on the page) and Window or Drawer (also Settings › Look,
   `PREF.space`): the window is moved by its top and sized at the corner; the drawer hangs from the top (at the side on a wide screen) and in Nest pushes
   the note aside. Drawing itself is done in Large. Code: `canvas.js` "The space". Older versions keep the mark and show a plain artboard.
+- **Parts of texts, own words, and cards from other notes** (3.103, #361). A part of a card goes into the space as words picked while typing (Space in the
+  small text menu), as words picked on the page with Select (the button in their row, or pulled over the window), or in Nest by ticking lines (a button
+  on the card in hand). It is a new card with the words and a link back, or a live part: a linked duplicate that shows only these lines. Both are
+  switches, in the list at the space's name and in Settings › Look (`PREF.space`: `how`, `part`, `carry`). **A live part** keeps the whole words in the
+  file, like every linked duplicate, and `pt` says which lines show; its mark Part · show all opens the whole card for now. Older versions drop `pt` when
+  they save and show the whole card. Tables go as a copy. If its lines are deleted in the original, the part keeps them as its own words. **Own words:** a
+  linked card can have `lo` in place of `ld`: still linked (the mark, Go there), but what is typed in it stays there and changes elsewhere don't come in.
+  From the mark's list on either card, Own words in the window, or Only here while typing in the window (the others then get back the words they had).
+  Older versions drop `lo`: a plain card. **From a note** in the window lists other notes, with ticks for several, or cards in them; they show live and
+  change in their own note; Own words makes one a card here with a link back. **In another note** To the space asks once which space; the app never writes
+  into a note that isn't open, so what is picked waits on the device (`PREF.space.wait`) and goes in when that note opens. A strip counts it, or the window
+  comes along. Code: `canvas.js` `QNPart`, "The space: parts of texts", `ldKeep`, `ldTie`; `app.js` `linSpace`, `linWords`.
 - Nest (3.84, called Lineage until 3.86): the button beside Map opens a list with Free, Scroll and Nest. Nest shows the note as
   cards under cards: the card in hand, its parent, its siblings, and what is under it. The tree is read from the page, nothing is
   saved for it: what lies in an artboard or on paper is under it (Inside), a connector with an arrow from A to B puts B under A
