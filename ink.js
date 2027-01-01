@@ -3123,7 +3123,8 @@
         h += '<rect x="' + x + '" y="' + y + '" width="' + w + '" height="' + hh + '" fill="none" stroke="var(--accent)" stroke-width="' + 1.5 * k + '" stroke-dasharray="' + 6 * k + ' ' + 4 * k + '" rx="' + 6 * k + '"/>' + (bare ? '' :
           '<line x1="' + (x + w / 2) + '" y1="' + y + '" x2="' + (x + w / 2) + '" y2="' + (y - 22 * k) + '" stroke="var(--accent)" stroke-width="' + 1.5 * k + '"/>' +
           '<circle cx="' + (x + w / 2) + '" cy="' + (y - 28 * k) + '" r="' + 8 * k + '" fill="var(--surface)" stroke="var(--accent)" stroke-width="' + 2 * k + '"/>' +
-          '<rect x="' + (x + w - 9 * k) + '" y="' + (y + hh - 9 * k) + '" width="' + 18 * k + '" height="' + 18 * k + '" rx="' + 4 * k + '" fill="var(--surface)" stroke="var(--accent)" stroke-width="' + 2 * k + '"/>');
+          '<rect x="' + (x + w - 9 * k) + '" y="' + (y + hh - 9 * k) + '" width="' + 18 * k + '" height="' + 18 * k + '" rx="' + 4 * k + '" fill="var(--surface)" stroke="var(--accent)" stroke-width="' + 2 * k + '"/>' +
+          (fourCorners(b) ? [[x, y], [x + w, y], [x, y + hh]].map(function (q) { return '<rect x="' + (q[0] - 7 * k) + '" y="' + (q[1] - 7 * k) + '" width="' + 14 * k + '" height="' + 14 * k + '" rx="' + 4 * k + '" fill="var(--surface)" stroke="var(--accent)" stroke-width="' + 2 * k + '"/>'; }).join('') : ''));
         // Side handles: stretch or squash in one direction (the corner keeps the proportions).
         if (!bare) [[x, y + hh / 2, 1], [x + w, y + hh / 2, 1], [x + w / 2, y, 0], [x + w / 2, y + hh, 0]].forEach(function (q) {
           var a = q[2] ? 6 * k : 14 * k, bb = q[2] ? 14 * k : 6 * k;
@@ -5542,7 +5543,10 @@
     }
     var pkApi = {
       place: function () { placeBar(true); }, refill: function () { if (sel) renderBar(); }, vec: function (k, v, phase) { self.vecSet(k, v, 'sel', phase); },
-      paint: function (c, end) { if (sel) paintSel(c, end); }, fresh: function () { barPos = null; placeBar(true); }
+      paint: function (c, end) { if (sel) paintSel(c, end); },
+      canNone: function () { return !!sel && sel.items.some(function (it) { return !!(it.cv && it.vs) || !!shOf(it); }); }, // (3.107.1, #387) a path or shape can go without its line or fill
+      opv: function (fill) { var it = sel && sel.items[0]; return it ? Math.round(100 * (fill ? (it.vs && it.vs.fo != null ? it.vs.fo : 1) : it.o == null ? 1 : it.o)) : 100; }, // (3.107.1, #387)
+      op: function (v, end) { if (!sel || !sel.items.length) return; sel.items.slice().forEach(function (it) { var t = own(it); t.o = Math.max(0.05, Math.min(1, v / 100)); invalidate(t); }); patchSoon(sel.items); if (end) { flushPatch(); commit(); renderBar(sel.bm); } }, fresh: function () { barPos = null; placeBar(true); }
     };
     function paintSel(c, end) {
       var paint = function (it) { it.c = c; if (it.pt) it.pc = c; if (it.t === 'b') it.k.forEach(function (p) { if (p.t !== 'i') paint(p); }); };
@@ -5738,7 +5742,7 @@
         h = T('Move to layer') + layers.slice().reverse().map(function (l) { return '<button type="button" data-tol="' + l.id + '">' + esc(l.name) + '</button>'; }).join('') + '<button type="button" data-act="back">Cancel</button>';
       } else {
         // Symbols; the name shows when the pen hovers over one, or on a long press.
-        var B = function (act, name, d) { return '<button type="button" class="ib" data-act="' + act + '" data-tip="' + name + '" aria-label="' + name + '"><svg viewBox="0 0 24 24" width="21" height="21" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">' + d + '</svg></button>'; };
+        var B = function (act, name, d, on) { return '<button type="button" class="ib"' + (on ? ' aria-pressed="true"' : '') + ' data-act="' + act + '" data-tip="' + name + '" aria-label="' + name + '"><svg viewBox="0 0 24 24" width="21" height="21" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">' + d + '</svg></button>'; };
         h = B('dup', 'Duplicate', '<rect x="8" y="8" width="12" height="12" rx="2"/><path d="M16 8V5a1 1 0 0 0-1-1H5a1 1 0 0 0-1 1v10a1 1 0 0 0 1 1h3"/>') +
           (o.dupOwn && o.dupOwn() ? B('lkdup', 'Linked duplicate (change one and the other changes)', LDI) : '') + // (3.101, #362)
           (sel.items.length === 1 && !sel.boxes.length && o.cardOf && o.cardOf(sel.items[0]) ? B('lctype', 'Type in it (its note changes too)', '<path d="M4 20l1-5L16 4l4 4L9 19zM14 6l4 4"/>') + B('lcwhere', 'Its notes: where it shows, its home, own words', '<path d="M4 11l8-7 8 7M6 10v10h12V10M10 20v-6h4v6"/>') : '') + // (3.105)
@@ -5746,9 +5750,9 @@
           (o.toBring ? B('bring', 'Bring in: cards of other notes that fit, or a new one', '<path d="M12 3v11M7.500 9.500L12 14l4.500-4.500M4 15v5h16v-5"/>') : '') + // (3.107)
           (effItems().length ? B('lookcopy', 'Copy look (fill, line, shadow, soft edge)', BRUSHI + '<path d="M15.500 16h6M18.500 13v6" stroke-width="1.700"/>') + (o.look && o.look() ? B('lookpaste', 'Paste look', BRUSHI + '<path d="M15 17l2.200 2.200L21.500 15"/>') : '') : '') + // (3.87)
           B('del', 'Delete', '<path d="M4 7h16M10 11v6M14 11v6M6 7l1 13h10l1-13M9 7V4h6v3"/>') +
-          (grouped ? B('ungroup', 'Break collective (back to separate things)', '<path d="M2 8V2h6M16 2h6v6M22 16v6h-6M8 22H2v-6"/><circle cx="8.5" cy="8.5" r="3"/><rect x="13" y="13" width="6" height="6" rx="1"/>') +
+          (grouped ? B('ungroup', 'Grouped. Tap to ungroup (back to separate things)', '<path d="M2 8V2h6M16 2h6v6M22 16v6h-6M8 22H2v-6"/><circle cx="8.5" cy="8.5" r="3"/><rect x="13" y="13" width="6" height="6" rx="1"/>', true) +
               B('cop', 'Collective opacity', '<circle cx="12" cy="12" r="9"/><path d="M12 3a9 9 0 0 1 0 18z" fill="currentColor"/>')
-            : count > 1 ? B('group', 'Make collective (move, turn and fade these together, whatever layer each is on)', '<rect x="2" y="2" width="20" height="20" rx="3" stroke-dasharray="3 3"/><circle cx="8.5" cy="8.5" r="3"/><rect x="13" y="13" width="6" height="6" rx="1"/>') : '') +
+            : count > 1 ? B('group', 'Group (move, turn and fade these together, whatever layer each is on)', '<rect x="2" y="2" width="20" height="20" rx="3" stroke-dasharray="3 3"/><circle cx="8.5" cy="8.5" r="3"/><rect x="13" y="13" width="6" height="6" rx="1"/>') : '') +
           (sel.items.length || count > 1 || !BX.isPaper(sel.boxes[0]) ? B('mkcard', 'Make a card (an artboard round what is picked; Nest shows it as a card)', '<path d="M7 3v18M17 3v18M3 7h18M3 17h18"/><path d="M12 9.5v5M9.500 12h5"/>') : '') + // (3.84)
           (inkSel ? B('color', sel.items.every(function (it) { return it.t === 'i'; }) ? 'Opacity' : 'Colour, opacity, line width', '<path d="M12 3s6 6.5 6 11a6 6 0 0 1-12 0c0-4.5 6-11 6-11z"/>') : '') +
           (sel.items.some(isVec) ? B('vstyle', 'Stroke and fill (width, ends, corners, dashes, width along the path, fill)', '<rect x="4" y="4" width="16" height="16" rx="3" fill="currentColor" fill-opacity=".25" stroke-width="3"/>') : '') + // (3.66)
@@ -5757,7 +5761,7 @@
           (sel.items.length === 1 && !sel.boxes.length && shOf(sel.items[0]) ? B('vshape', SHAPE_N[shOf(sel.items[0]).k] + ' settings (corners, sides, points, arc)', '<path d="M12 3l2.6 5.6 6 .7-4.5 4.1 1.2 6L12 16.4 6.7 19.4l1.2-6L3.4 9.3l6-.7z"/>') : '') +
           B('xf', 'Size and place (exact X, Y, width, height, angle)', '<path d="M3 21V9M3 21h12"/><path d="M8 4h12v12H8z" stroke-dasharray="2.5 2"/><path d="M6 12l-3-3-3 3" transform="translate(3 0)"/>') +
           (count > 1 || selAbR() ? B('align', 'Align', '<path d="M4 3v18M8 7h12M8 15h7"/>') : '') +
-          (sel.items.length === 1 && !sel.boxes.length && sel.items[0].t === 'i' && (!sel.items[0].mk || sel.items[0].mk === 'pdf') ? B('crop', 'Crop', '<path d="M6 2v16h16M2 6h16v16"/>') : '') +
+          (sel.items.length === 1 && !sel.boxes.length && sel.items[0].t === 'i' && (!sel.items[0].mk || sel.items[0].mk === 'pdf') ? B('crop', (sel.items[0].cp || []).some(Boolean) ? 'Cropped. Tap to change the crop' : 'Crop', '<path d="M6 2v16h16M2 6h16v16"/>', (sel.items[0].cp || []).some(Boolean)) : '') +
           (CV() && sel.items.some(function (it) { return it.t === 's' && !it.cv; }) ? B('tocurve', 'To curve (a ' + curveName() + ' fitted to the line: its points shape it, nudge moves them)', '<path d="M3 18C7 4 15 20 21 6"/><circle cx="3" cy="18" r="1.6" fill="currentColor"/><circle cx="12" cy="11" r="1.6" fill="currentColor"/><circle cx="21" cy="6" r="1.6" fill="currentColor"/>') : '') +
           (sel.items.some(function (it) { return it.cv; }) ? B('topen', 'To pen line (free again: Nudge and Smooth bend it)', '<path d="M3 17c3-5 5 3 8-2s5-7 10-3"/><path d="M15 4l5 5"/>') : '') +
           (CV() && sel.items.some(function (it) { return it.t === 's' && !(it.cv && it.cv.pa); }) ? B('topath', 'To vector path (its nodes and handles: the Vector tool edits them)', '<path d="M4 19C6 9 12 6 20 5"/><path d="M12 6l8-1-4 6"/><rect x="2.5" y="17.5" width="3.5" height="3.5" fill="currentColor"/>') : '') + // (3.64)
@@ -6797,6 +6801,8 @@
       if (!d.far) { var h = pickAt(d.start), op = opt.lasso.op || 'new'; if (opt.lasso.how !== 'loop' && h && op === 'new') { drawUi(); tapPick(d.start); return; } drawUi(); return; }
       flushPatch(); commit(); if (sel) { refreshBox(); renderBar(sel.bm); } drawUi();
     }
+    // (3.107.1, #389) A resize handle at every corner, once the picked thing is big enough on the screen to keep them apart
+    function fourCorners(b) { return Math.min(b.w, b.h) * Z() >= 56; }
     function handleAt(p) {
       if (sel && sel.warp && sel.quad) {
         var kq = 1 / Z(), Qd = sel.quad;
@@ -6809,6 +6815,11 @@
       if (sel.tb) p = inA(sel.tb.a, p); // (3.94) as the turned box sees it
       if (Math.hypot(p[0] - (x + w / 2), p[1] - (y - 28 * k)) < 20 * k) return 'rotate';
       if (Math.hypot(p[0] - (x + w), p[1] - (y + h)) < 22 * k) return 'scale';
+      if (fourCorners(b)) { // (3.107.1, #389)
+        if (Math.hypot(p[0] - x, p[1] - y) < 22 * k) return 'sctl';
+        if (Math.hypot(p[0] - (x + w), p[1] - y) < 22 * k) return 'sctr';
+        if (Math.hypot(p[0] - x, p[1] - (y + h)) < 22 * k) return 'scbl';
+      }
       if (Math.hypot(p[0] - x, p[1] - (y + h / 2)) < 16 * k) return 'sx0';
       if (Math.hypot(p[0] - (x + w), p[1] - (y + h / 2)) < 16 * k) return 'sx1';
       if (Math.hypot(p[0] - (x + w / 2), p[1] - (y + h)) < 16 * k) return 'sy1';
@@ -6883,9 +6894,11 @@
     // first the picked box, turned along when dragged by hand. d.tl and d.b are in that box's own directions.
     function startTransform(kind, p, live, L) {
       sel.items.slice().forEach(own); mvWas = '';
-      var b = L || (live && sel.tb) || sel.box, A = b.a || 0;
+      var b = L || (live && sel.tb) || sel.box, A = b.a || 0, cn = { sctl: [-1, -1], sctr: [1, -1], scbl: [-1, 1] }[kind]; // (3.107.1, #389) the other three corners: the same resize, from the opposite corner
+      if (cn) kind = 'scale';
       drag = { kind: kind, start: p, live: !!live, L: b, a: A, a0: sel.ang || 0, c: outA(A, [b.x + b.w / 2, b.y + b.h / 2]), tl: [b.x, b.y], b: { x: b.x, y: b.y, w: b.w, h: b.h }, orig: sel.items.map(function (it) { return JSON.parse(JSON.stringify(it)); }),
         borig: sel.boxes.map(function (id) { return BX.rect(id); }), q0: sel.quad ? sel.quad.map(function (q) { return q.slice(); }) : null };
+      if (cn) { drag.sg = cn; drag.tl = [cn[0] < 0 ? b.x + b.w : b.x, cn[1] < 0 ? b.y + b.h : b.y]; }
     }
     function applyTransform(p) {
       var d = drag, ang = 0, s = 1;
@@ -6895,7 +6908,7 @@
       if (d.kind === 'rotate' && d.live) { ang = mvTurn(d, ang); d.at = p; }
       var A = d.a || 0, lp = inA(A, p), ls = inA(A, d.start); // (3.94) as the turned box sees them
       if (d.kind === 'scale') {
-        var a0 = (ls[0] - d.tl[0]) + (ls[1] - d.tl[1]), a1 = (lp[0] - d.tl[0]) + (lp[1] - d.tl[1]);
+        var sg = d.sg || [1, 1], a0 = (ls[0] - d.tl[0]) * sg[0] + (ls[1] - d.tl[1]) * sg[1], a1 = (lp[0] - d.tl[0]) * sg[0] + (lp[1] - d.tl[1]) * sg[1];
         s = Math.max(0.05, a0 > 1 ? a1 / a0 : 1);
       }
       var sx = 1, sy = 1, ax = 0, ay = 0, side = /^s[xy][01]$/.test(d.kind); // stretching one way, from the opposite side
