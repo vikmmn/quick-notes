@@ -4688,19 +4688,26 @@ var all = !ptAll[id]; if (all) { ptAll[id] = 1; ptH[id] = r0 && r0.h; } else del
     }
     function lnFollow() { if (!LN) return; clearTimeout(LN.overT); LN.overT = 0; var id = LN.over; if (id && lnModel().N[id] && id !== lnCur()) lnGo(lnPathTo(id)); LN.overAt = performance.now(); }
     function lnPeekEnd() { if (LN && LN.peek) { lnFollow(); LN.over = null; LN.peek = false; lnNav(); mapSoon(); } }
+    function lnPickedAt(P) { // (3.108.2) the card for what is picked: several in one group give the group, else the first
+      var T = lnModel(), ids = P.boxes.map(function (b) { return T.tb[b] || b; }).concat(P.items.map(function (i) { return T.N[i.id] ? i.id : i.ab && T.N[i.ab] ? i.ab : LN_DRAW; })).filter(function (x) { return T.N[x]; });
+      var real = ids.filter(function (x) { return x !== LN_DRAW; }); if (!real.length) return ids[0] || null;
+      var ways = real.map(lnPathTo), n = 0; while (ways.every(function (w) { return n < w.length && w[n] === ways[0][n]; })) n++;
+      return n ? ways[0][n - 1] : real[0];
+    }
     function lnOpenAt(P) { // (3.108.1, #402) from the page: Nest with the picked card in hand (a loose drawing is on the Drawing card)
-      var T = lnModel(), id = P.boxes.map(function (b) { return T.tb[b] || b; }).concat(P.items.map(function (i) { return T.N[i.id] ? i.id : i.ab && T.N[i.ab] ? i.ab : LN_DRAW; })).filter(function (x) { return T.N[x]; })[0];
-      if (id) lnOpen(lnPathTo(id), null, true);
+      var id = lnPickedAt(P); if (id) lnOpen(lnPathTo(id), null, true);
     }
     function lnOpen(path, fresh, hand) {
       if (LN) return; var pk = selected && selected.kind === 'box' ? selected.id : null;
+      // (3.108.2, #405 #406) what is picked on the page, with Select (a thing, several, words) or an artboard's name: read before it is let go
+      var P = hand ? null : WD ? { boxes: Object.keys(WD.w), items: [] } : eng.picked() || (eng.linAbSel() ? { boxes: [], items: [{ id: eng.linAbSel() }] } : null);
       flushAll(); mapFull(false); clearHold(); areaMode = false; host.classList.remove('picking'); if (document.activeElement && host.contains(document.activeElement)) document.activeElement.blur();
       select(null); eng.finishText(); eng.clearSelection(); if (eng.curveStop) eng.curveStop(); if (eng.vectorStop) eng.vectorStop();
       LN = { el: el('div', 'lin', wrap), path: [], E: null, M: null, D: null, fresh: fresh || null }; LN.nav = el('div', 'lin-nav', LN.el); LN.nav.setAttribute('role', 'navigation'); LN.nav.setAttribute('aria-label', 'Where this card is'); LN.body = el('div', 'lin-body', LN.el); el('div', 'lin-sky', LN.el); lnTouch(LN.el); lgWatch(LN.body);
-      if (pk) { var T = lnModel(); pk = T.tb[pk] || pk; if (T.N[pk]) path = lnPathTo(pk); }
+      var at = P && lnPickedAt(P); if (!at && pk) { var T = lnModel(); at = T.tb[pk] || pk; if (!T.N[at]) at = null; } if (at) path = lnPathTo(at);
       LN.path = Array.isArray(path) ? path.slice() : lnNear();
       wdOff(); host.classList.add('lineage'); lnPillOff(); if (hooks.lineage) hooks.lineage(true); drawBtns(); if (SP) { spEditEnd(); spPlace(true); } lnRender(true); if (hooks.view) hooks.view({ z: lnZ(), r: 0 });
-      if (!fresh && !pk && !hand) lnIdle(); // (3.91.1, #305) nothing in hand until a tap
+      if (!fresh && !pk && !at && !hand) lnIdle(); // (3.91.1, #305) nothing in hand until a tap
     }
     function lnClose() {
       if (!LN) return; lnEditEnd(); biOff(); skOff(); cancelAnimationFrame(lnRaf); lnPopEnd(); var cp = document.querySelector('.tl-colpop'); if (cp && String(cp._k).indexOf('cr:') === 0) cp.remove(); LN.el.remove(); LN = null; pmKeep = {}; if (hooks.linBars) hooks.linBars(); lnPics = {}; lnQ = []; delete view.lg; host.classList.remove('lineage'); if (hooks.lineage) hooks.lineage(false); lnWatch(); if (SP) spPlace(true); layout(); applyView(); drawBtns();
