@@ -373,9 +373,34 @@
     function shut(f) { if (!f) return false; if (memo[f] != null) return memo[f]; var i = f, n = 0, r = false; while (i && n++ < 40) { if (F[i]) { r = true; break; } i = t[i] && t[i].parentId; } return memo[f] = r; }
     return bringPool().filter(function (n) { return !shut(folderOf(n)) && !(n.labels || []).some(function (l) { return B[String(l).toLowerCase()]; }); });
   }
-  function spkPick(G, skip, key) {
+  // (3.109) Questions. On the device: PREF.ask { how: three | one, look: lock | rib, done: auto | me, off: those left out ('s' + place in
+  // QNAsk.Q, 'o' + his own words), own: his own }. askList: the open questions of all other notes, newest first (only the notes' own entries are read).
+  function askP() { return Object.assign({ how: 'three', look: 'lock', done: 'auto', off: [], own: [] }, PREF.ask); }
+  function askList(done) {
+    var out = []; bringPool().forEach(function (n) {
+      var Q = window.QNAsk.of(n.ink, n.boxes, n.links); if (!Q) return; Object.keys(Q).forEach(function (id) {
+        var q = Q[id], b, a; if (!window.QNAsk.open(q, done)) return; b = (n.boxes || []).filter(function (x) { return x.id === q.tb; })[0]; (n.ink || []).forEach(function (l) { (l && l._ab || []).forEach(function (x) { if (x.id === id) a = x; }); }); if (!a) return;
+        out.push({ t: (b ? plainWords(window.QNPart.of(b)).slice(0, 120) : '') || q.n || 'Question', note: plainWords(n.title) || 'Untitled', at: n.updated, src: 'qn://note/' + encodeURIComponent(n.id) + '#' + [a.x, a.y, Math.max(1, a.w), Math.max(1, a.h)].map(Math.round).join(',') + (q.tb ? '&c=' + q.tb : '') });
+      });
+    }); return out.sort(function (a, b) { return String(b.at).localeCompare(String(a.at)); });
+  }
+  function askHtml(opt) { // Settings, Look
+    var P = askP(), D = { how: 1, look: 1, done: 1 };
+    function g(h, L) { return '<p style="margin-top:10px !important">' + h + '</p><div class="pick" style="margin:0">' + L.map(function (q) { var k = q[0].split(':'); return opt('ask', q[0], q[1], D[k[0]] && P[k[0]] === k[1], q[2]); }).join('') + '</div>'; }
+    function row(k, t, own) { var on = P.off.indexOf(k) < 0; return '<div class="ask-r"><button type="button" data-act="ask" data-v="off:' + esc(k) + '" role="checkbox" aria-checked="' + on + '"><i>' + (on ? '\u2713' : '') + '</i><span>' + esc(t) + '</span></button>' + (own ? '<button type="button" class="rm" data-act="ask" data-v="rm:' + esc(t) + '" aria-label="Remove this question" title="Remove">\u00d7</button>' : '') + '</div>'; }
+    return g('Questions: how they are offered', [['how:three', 'Three at once', 'from different angles; Other questions brings more'], ['how:one', 'One at a time', 'large, \u2039 \u203a for another']]) +
+      g('Questions: how an open one looks', [['look:lock', 'A lock on the card', 'a key once it is answered'], ['look:rib', 'A ribbon on top']]) +
+      g('Questions: when one counts as answered', [['done:auto', 'As soon as a card is under it'], ['done:me', 'When I say so', 'it can gather many cards and stay open']]) +
+      '<p style="margin-top:10px !important">Questions: my set</p><div class="ask-set">' + window.QNAsk.Q.map(function (q, i) { return row('s' + i, q[1]); }).join('') + P.own.map(function (t) { return row('o' + t, t, true); }).join('') + '</div><div class="nametry"><input id="askIn" type="text" maxlength="160" autocomplete="off" aria-label="A question of your own" placeholder="Add one of your own"><button type="button" data-act="ask" data-v="add:">Add</button></div>';
+  }
+  function askSet(v) {
+    var i = v.indexOf(':'), k = v.slice(0, i), x = v.slice(i + 1), o = PREF.ask = Object.assign({}, PREF.ask), L = (o.off || []).slice(), own = (o.own || []).slice();
+    if (k === 'off') { if (L.indexOf(x) < 0) L.push(x); else L.splice(L.indexOf(x), 1); o.off = L; } else if (k === 'rm') { o.own = own.filter(function (t) { return t !== x; }); o.off = L.filter(function (t) { return t !== 'o' + x; }); }
+    else if (k === 'add') { x = $('askIn').value.replace(/\s+/g, ' ').trim(); if (!x) return; if (own.indexOf(x) < 0) own.push(x); o.own = own.slice(-40); } else o[k] = x; savePref();
+  }
+  function spkPick(G, skip, key, near) { // near: for an open question, only cards that share its words (3.109)
     var P = spkP(), m = SPMIX[P.dial] || SPMIX.mixed, K = P.k || {}, S0 = spkSeen(), now = Date.now(), f0 = S.cur && folderOf(S.cur), t0 = S.cur && Date.parse(S.cur.created) || now, mix = {};
-    ['close', 'side', 'wild'].forEach(function (k, i) { mix[k] = m[i] * Math.min(2, 1 + (K[k] || 0) * 0.1); }); // kinds that get kept come a little more often
+    ['close', 'side', 'wild'].forEach(function (k, i) { mix[k] = m[i] * Math.min(2, 1 + (K[k] || 0) * 0.1); }); if (near) mix = { close: 1, side: 0, wild: 0 }; // kinds that get kept come a little more often
     return window.QNSearch.bring.spark(spkPool(), G, bringParts, { mix: mix, away: function (n) { return folderOf(n) !== f0 || Math.abs((Date.parse(n.created) || now) - t0) > 15552e6; },
       skip: function (p) { var x = S0[key(p.src)]; return skip(p) || !!x && now - x[0] < (x[1] === 'n' ? 180 : 14) * 864e5; } });
   }
@@ -1546,6 +1571,7 @@
       find: function (q, G, skip, max) { return window.QNSearch.bring.cards(bringPool(), q, G, bringParts, skip, max); },
       mark: function (t, m, u, cut) { return window.QNSearch.bring.marked(t, m, u, cut); }
     },
+    ask: { pref: function () { return PREF.ask || null; }, list: askList }, // (3.109)
     spark: { // (3.108)
       pref: spkP, set: spkSet, busy: spkBusy, pick: spkPick, mark: spkMark,
       kept: function (k) { var o = PREF.spark = Object.assign({}, PREF.spark); o.k = Object.assign({}, o.k); o.k[k] = (o.k[k] || 0) + 1; savePref(); }
@@ -3501,7 +3527,7 @@
     fill: [['Fill', 1, [['', 'fill.m=lasso fill.m=tap'], ['', '@fill ~fill.o ~fill.sm']]], ['Pattern', 3, [['', 'pt:* editdef:* newdef:pat ~fill.ps ~fill.pd']]]],
     guide: [['Guides', 1, [['', 'guide:ruler guide:sq45 guide:sq30 guide:prot'], ['', 'mir:on mir:4'], ['', 'grul gl:x gl:y'], ['', 'gsnap gclear']]], ['Perspective and grids', 3, [['', 'guide:p1 guide:p2 guide:p3 guide:iso guide:ortho']]]],
     artboard: [['Artboard', 1, [['', 'abm:mid abm:full']]], ['Size and background', 6, [['Ready sizes', 'abs:*'], ['Exact', '#ab.w #ab.h abturn'], ['What is on it', 'abgrow:0 abgrow:1'], ['Background', 'abbg:* @ab']]], ['On this page', 3, [['', 'abgo:*']], 'No artboards on this page yet.']],
-    pick: [['Picked', 5, [['', 'pkways @p.c @p.f act:lctype act:lcwhere act:dup act:lkdup act:nest act:space act:bring act:spark act:lookcopy act:lookpaste act:del act:group act:ungroup act:mkcard act:editpath act:editcurve act:editpart act:pall act:pout act:pdel']]],
+    pick: [['Picked', 5, [['', 'pkways @p.c @p.f act:lctype act:lcwhere act:dup act:lkdup act:nest act:space act:bring act:ask act:spark act:lookcopy act:lookpaste act:del act:group act:ungroup act:mkcard act:editpath act:editcurve act:editpart act:pall act:pout act:pdel']]],
       ['Colour and line', 6, [['', '~p.op ~p.lw ~p.cop'], ['Pattern', 'spt:* act:newpat ~p.ps ~p.pr ~p.pd'], ['Look', 'vk:look=exact vk:look=brush'], ['Stroke', 'vk:st=1 vk:st=0 @v.c'], ['Stroke paint', 'vk:sgk=s vk:sgk=l vk:sgk=r @v.sg0 @v.sgm @v.sg1 ~sga vk:sgx=1 vk:sgmt=1 vk:sge=1'], ['', '~sw #sw ~o'],
         ['Fill', 'vk:fgk=none vk:fgk=s vk:fgk=l vk:fgk=r @v.fc @v.fg0 @v.fgm @v.fg1 ~fga vk:fgx=1 vk:fgmt=1 vk:fge=1 ~fo'], ['My gradients', 'gr:* gradd'], ['', '~fxe'], ['Shadow', 'vk:sd=0 vk:sd=1 @v.sdc ~sdo ~sdb ~sdf ~sda'], ['Ends', 'vk:cp=r vk:cp=b vk:cp=s'], ['Corners', 'vk:j=r vk:j=m vk:j=b'], ['Dashes', 'vk:da=none vk:da=dash vk:da=dot vk:da=dashdot ~dl ~dg'],
         ['Width along', 'vk:pp=none vk:pp=taper vk:pp=start vk:pp=end vk:pp=swell vk:pp=pinch ~p0 ~p1 ~p2']], 'Pick a line, a fill or a picture: its colour and line settings show here.'],
@@ -6084,9 +6110,9 @@
       m.addEventListener('click', txtMenuDo);
     }
     var has = !!x.text.trim(), B = function (k, l, on) { return on === false ? '' : '<button type="button" data-tx="' + k + '">' + l + '</button>'; };
-    m.innerHTML = '<div class="txm-row">' + B('cut', 'Cut', x.edit && has) + B('copy', 'Copy', has) + B('paste', 'Paste', x.edit) + B('all', has && x.edit && S.canvas && S.canvas.canSpace() ? 'All' : 'Select all') + (has && x.edit && S.canvas && S.canvas.canSpace() ? '<button type="button" data-tx="space" class="sp" title="To the space: only these words">Space</button>' : '') + // (3.103, #361)
+    m.innerHTML = '<div class="txm-row">' + B('cut', 'Cut', x.edit && has) + B('copy', 'Copy', has) + B('paste', 'Paste', x.edit) + B('all', has && x.edit && S.canvas && S.canvas.canSpace() ? 'All' : 'Select all') + (has && x.edit && S.canvas && S.canvas.canSpace() ? '<button type="button" data-tx="space" class="sp" title="To the space: only these words">Space</button>' : '') + (has && x.edit && S.canvas && S.canvas.canAsk() && innerWidth >= 400 ? '<button type="button" data-tx="ask" title="Ask: a question about these words">Ask</button>' : '') + // (3.103, #361; 3.109)
       (has ? '<button type="button" data-tx="more" aria-label="More" title="More">⋮</button>' : '') + '</div>' +
-      '<div class="txm-more hidden">' + B('share', 'Share', !!navigator.share) + B('search', 'Search the web') + B('translate', 'Translate') + B('collect', 'Collect') + B('link', 'Link', x.edit) + '</div>';
+      '<div class="txm-more hidden">' + B('ask', 'Ask', !!(has && x.edit && S.canvas && S.canvas.canAsk() && innerWidth < 400)) + B('share', 'Share', !!navigator.share) + B('search', 'Search the web') + B('translate', 'Translate') + B('collect', 'Collect') + B('link', 'Link', x.edit) + '</div>';
     m.classList.remove('hidden'); txPlace(m, x);
   }
   function txPlace(m, x) {
@@ -6140,6 +6166,7 @@
     if (k === 'search') { window.open('https://www.google.com/search?q=' + encodeURIComponent(text), '_blank', 'noopener'); return done(); }
     if (k === 'translate') { window.open('https://translate.google.com/?sl=auto&op=translate&text=' + encodeURIComponent(text), '_blank', 'noopener'); return done(); }
     if (k === 'collect') { collectAdd(); return done(); }
+    if (k === 'ask') { done(); if (S.canvas) S.canvas.askWords(); return; } // (3.109)
     if (k === 'space') { var sr = m.getBoundingClientRect(); done(); if (S.canvas) S.canvas.spaceWords(sr); return; } // (3.103, #361)
     if (k === 'link') { var ed = S.canvas && S.canvas.active(); if (ed) fmtDo('link', b, ed, false); else toast('Tap into the text first, then pick the words for the link.'); m.classList.add('hidden'); return; }
   }
@@ -8465,6 +8492,7 @@
       '<p style="margin-top:10px !important">Bring in: what + does</p><div class="pick" style="margin:0">' + [['to:group', 'Into the group at once'], ['to:space', 'Into the space first', 'gather several, then put them down together, here or in another note']].map(biOpt).join('') + '</div>' +
       '<p style="margin-top:10px !important">Bring in: a card of another note comes as</p><div class="pick" style="margin:0">' + [['as:live', 'A live card', 'change it in one place and it changes in both'], ['as:back', 'A copy with the way back'], ['as:copy', 'A plain copy']].map(biOpt).join('') + '</div>' +
       spkHtml(opt) + // (3.108)
+      askHtml(opt) + // (3.109)
       '<p style="margin-top:10px !important">The space: how it stands (the Space button beside Map)</p><div class="pick" style="margin:0">' +
         opt('space', 'win', 'Window', (PREF.space || {}).way !== 'drw', 'lies over the note; move it by its top, size it at the corner') + opt('space', 'drw', 'Drawer', (PREF.space || {}).way === 'drw', 'in Nest it pushes the note aside; pull its edge') + '</div>' + // (3.102, #361)
       '<p style="margin-top:10px !important">The space in full screen: going through your notes</p><div class="pick" style="margin:0">' + [['lib:list', 'A list', 'each note opens to its cards'], ['lib:leaf', 'Note by note', 'one note at a time, its cards in full']].map(spOpt).join('') + '</div>' + // (3.106.1, #369)
@@ -8618,6 +8646,7 @@
       if (act === 'present') { var pv6 = b.dataset.v.split(':'); prSet(pv6[0], pv6[1]); settingsSheet(); return; } // (3.106)
       if (act === 'splay') { KleeSplash(true); return; } // (3.107)
       if (act === 'bring') { var bv = b.dataset.v.split(':'); PREF.bring = PREF.bring || {}; PREF.bring[bv[0]] = bv[1]; savePref(); if (S.canvas) S.canvas.viewOps.bringOff(); settingsSheet(); return; } // (3.107)
+      if (act === 'ask') { askSet(b.dataset.v); if (S.canvas) S.canvas.viewOps.asks(); var s09 = $('sheet'), y09 = s09 ? s09.scrollTop : 0; settingsSheet(); s09 = $('sheet'); if (s09) s09.scrollTop = y09; return; } // (3.109)
       if (act === 'spark') { spkSet(b.dataset.v); if (S.canvas) S.canvas.viewOps.sparkOff(); var s08 = $('sheet'), y08 = s08 ? s08.scrollTop : 0; settingsSheet(); s08 = $('sheet'); if (s08) s08.scrollTop = y08; return; } // (3.108)
       if (act === 'cards') { var cd = b.dataset.v.split(':'); PREF.cards = PREF.cards || {}; PREF.cards[cd[0]] = cd[1]; savePref(); if (S.canvas && S.canvas.cards) S.canvas.cards(); settingsSheet(); return; } // (3.105)
       if (act === 'twin') { var tw = b.dataset.v.split(':'); PREF.twin = PREF.twin || {}; PREF.twin[tw[0]] = tw[1]; savePref(); if (S.canvas) S.canvas.relayout(); settingsSheet(); return; } // (3.101, #362)
@@ -8872,6 +8901,8 @@
   function art(inner) { return '<svg viewBox="0 0 240 140" class="wn-art" aria-hidden="true">' + inner + '</svg>'; }
   function wnText(s) { return String(s).split('{app}').join(appName()); }
   var SLIDES = [
+    { t: 'Questions', d: 'Ask on a card, under a group, or about words you picked: questions from different angles, or your own. The question stays as a card with a lock until something is under it. Write the answer, find a card in another note, or take it to any AI app: you see what goes out, copy it, paste the reply back and tick what you want to keep. At a pause a spark may offer a card that fits an open question. The lock in Nest\u2019s bar lists the open ones, here and in other notes. Settings \u203a Look: one question at a time, a ribbon in place of the lock, answered only when you say so, and your own set of questions.',
+      a: art('<rect x="20" y="40" width="84" height="44" rx="5" fill="' + Y + '"/><path d="M31 54h46M31 66h58" stroke="#2b2723" stroke-width="3.5" stroke-linecap="round" opacity=".7"/><path d="M106 62h22" stroke="' + A + '" stroke-width="2.5" stroke-linecap="round"/><rect x="132" y="36" width="90" height="52" rx="8" fill="' + SURF + '" stroke="' + A + '" stroke-width="2.5" stroke-dasharray="6 4"/><circle cx="151" cy="55" r="11" fill="' + A + '"/><rect x="146" y="54" width="10" height="7" rx="1.500" fill="#fff"/><path d="M148 54v-2.500a3 3 0 0 1 6 0V54" fill="none" stroke="#fff" stroke-width="1.800"/><path d="M169 50h40M169 62h28M146 76h56" stroke="' + INKC + '" stroke-width="3" stroke-linecap="round" opacity=".55"/><path d="M177 92v12" stroke="' + A + '" stroke-width="2.5" stroke-dasharray="2 5" stroke-linecap="round"/><rect x="138" y="108" width="78" height="22" rx="5" fill="none" stroke="' + MUT + '" stroke-width="2" stroke-dasharray="5 4"/>') },
     { t: 'Sparks', d: 'When you pause, one card from another note may show faintly at the end of a group. Some are close, some share a single word, some come from far away. + keeps it as a live card, or pull it up; \u2039 \u203a go through others, \u00d7 means not this one again for a long while. Carry on and it fades; nothing is added unless you keep it. The dots on it set how surprising sparks are, and keep a folder out. On the page, the star in the row of what you picked brings one. Settings \u203a Look: only when you ask, only a small star, a line for what links them, folders and labels to leave out, or off.',
       a: art('<rect x="28" y="12" width="92" height="34" rx="5" fill="' + Y + '"/><rect x="28" y="54" width="92" height="34" rx="5" fill="' + Y + '"/><path d="M38 24h52M38 34h34M38 66h46M38 76h58" stroke="#2b2723" stroke-width="3.5" stroke-linecap="round" opacity=".7"/><rect x="28" y="96" width="92" height="36" rx="7" fill="none" stroke="' + MUT + '" stroke-width="2" stroke-dasharray="5 4"/><path d="M58 108h46M58 120h30" stroke="' + INKC + '" stroke-width="3" stroke-linecap="round" opacity=".5"/><path d="M43 103l2.500 8.500 8.500 2.500-8.500 2.500-2.500 8.500-2.500-8.500-8.500-2.500 8.500-2.500z" fill="' + A + '"/><rect x="164" y="18" width="52" height="40" rx="5" fill="' + SURF + '" stroke="' + RULE + '" stroke-width="2"/><path d="M190 64C188 98 164 114 130 114" fill="none" stroke="' + A + '" stroke-width="2.5" stroke-dasharray="2 6" stroke-linecap="round"/>') },
     { t: 'Easier to get at', d: 'Resize what is picked from any of its four corners. Hold a folder for its options, or pull it onto another. Shelves and the Colours card have a \u00d7, and colours offer opacity and none. Nest\u2019s settings have their own button. Add image shows each way as a box, and takes several pictures at once.',
