@@ -2297,7 +2297,7 @@ var all = !ptAll[id]; if (all) { ptAll[id] = 1; ptH[id] = r0 && r0.h; } else del
       }
       if (ev.pointerType === 'pen') penAt = Date.now(); // (3.44.1) a hand resting by the pen is not a tap
       if (LF && !gest && ev.pointerType !== 'touch') liftRest(); // (3.97.6) before a stroke starts, not in the middle of it
-      if (ev.pointerType !== 'touch' || ev.target.closest('.inkbar, .pkbar, .selbar, .selmenu, .qn-scrollbtn, .qn-nestbtn, .qn-modebtn')) return;
+      if (ev.pointerType !== 'touch' || ev.target.closest('.inkbar, .pkbar, .selbar, .selmenu, .qn-scrollbtn, .qn-modebtn')) return;
       touches[ev.pointerId] = { x0: ev.clientX, y0: ev.clientY, x: ev.clientX, y: ev.clientY, t0: Date.now() };
       if (tcount() >= 2) {
         if (!gest) startGesture(); else { gest.max = Math.max(gest.max, tcount()); gest.last = Date.now(); if (!gest.moved) startPair(); }
@@ -2417,7 +2417,7 @@ var all = !ptAll[id]; if (all) { ptAll[id] = 1; ptH[id] = r0 && r0.h; } else del
     // ---- Zoom into an area: drag a box across it ----
     var areaEl = null;
     on(host, 'pointerdown', function (ev) {
-      if (!areaMode || ev.target.closest('.qn-modebtn, .qn-scrollbtn, .qn-nestbtn, .selbar, .selmenu')) return;
+      if (!areaMode || ev.target.closest('.qn-modebtn, .qn-scrollbtn, .selbar, .selmenu')) return;
       ev.stopImmediatePropagation(); ev.preventDefault();
       var l = local(ev);
       areaEl = el('div', 'qn-area', host);
@@ -2715,7 +2715,7 @@ var all = !ptAll[id]; if (all) { ptAll[id] = 1; ptH[id] = r0 && r0.h; } else del
       var hd = mapHd(), w = Math.max(188, Math.min(W - 16, sv.w || (W < 700 ? Math.min(206, Math.round(W * 0.44)) : 270))), h = Math.max(120, Math.min(H - 170 - hd, sv.h || (W < 700 ? 206 : 190))), fullH = h + hd, x, y;
       if (sv.x != null) { x = 8 + Math.max(0, Math.min(1, sv.x)) * Math.max(0, W - 16 - w); y = 8 + Math.max(0, Math.min(1, sv.y)) * Math.max(0, H - 16 - fullH); }
       else {
-        var obs = [].map.call(document.querySelectorAll('#tools .tool-row, .tl-wscol, .tl-wslayers, .tl-wstop, .tl-pal, .tl-pucks-l, .tl-pucks-r, .tl-wheel, .tl-corner, #menuFab, .qn-tidybtn, .qn-modebtn, .qn-scrollbtn, .qn-nestbtn, .qn-spacebtn, .sp-win:not(.aside), .qn-linpill, .lin-side'), function (e) { return e.getBoundingClientRect(); }).filter(function (r) { return r.width && r.height; });
+        var obs = [].map.call(document.querySelectorAll('#tools .tool-row, .tl-wscol, .tl-wslayers, .tl-wstop, .tl-pal, .tl-pucks-l, .tl-pucks-r, .tl-wheel, .tl-corner, #menuFab, .qn-tidybtn, .qn-modebtn, .qn-scrollbtn, .qn-spacebtn, .sp-win:not(.aside), .qn-linpill, .lin-side'), function (e) { return e.getBoundingClientRect(); }).filter(function (r) { return r.width && r.height; });
         var clear = function (a, b) { return !obs.some(function (r) { return a < r.right + 4 && a + w > r.left - 4 && b < r.bottom + 4 && b + fullH > r.top - 4; }); };
         var found = [h, Math.min(h, 160), 120].some(function (hh) { // less high when a low screen has no room for it
           h = hh; fullH = h + hd; y = Math.max(8, base - fullH);
@@ -2864,10 +2864,6 @@ var all = !ptAll[id]; if (all) { ptAll[id] = 1; ptH[id] = r0 && r0.h; } else del
     scrollBtn.type = 'button';
     scrollBtn.addEventListener('pointerdown', function (ev) { ev.stopPropagation(); });
     scrollBtn.addEventListener('click', function () { lnMenu(); }); // (3.84) Free, Scroll or Lineage
-    var nsBtn = el('button', 'qn-nestbtn hidden', host); // (3.107.1, #377) Nest's settings, shown only in Nest
-    nsBtn.type = 'button'; nsBtn.title = 'Nest settings'; nsBtn.setAttribute('aria-label', 'Nest settings'); nsBtn.setAttribute('aria-haspopup', 'menu');
-    nsBtn.innerHTML = '<svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round"><path d="M4 7h9M17 7h3M4 17h3M11 17h9"/><circle cx="15" cy="7" r="2"/><circle cx="9" cy="17" r="2"/></svg>';
-    nsBtn.addEventListener('pointerdown', function (ev) { ev.stopPropagation(); }); nsBtn.addEventListener('click', function () { lnMenu(true); });
     var modeBtn = el('button', 'qn-modebtn hidden', host);
     var spBtn = el('button', 'qn-spacebtn hidden', host); // (3.102, #361) the space: opens and puts away its window
     spBtn.type = 'button'; spBtn.title = 'The space: a small window to bring cards together'; spBtn.addEventListener('pointerdown', function (ev) { ev.stopPropagation(); });
@@ -2881,7 +2877,6 @@ var all = !ptAll[id]; if (all) { ptAll[id] = 1; ptH[id] = r0 && r0.h; } else del
     function drawBtnsSoon() { requestAnimationFrame(drawBtns); }
     function drawBtns() { // the Scroll / Free button says which one this note is in
       modeBtn.classList.remove('hidden'); scrollBtn.classList.remove('hidden'); spBtn.classList.remove('hidden'); spBtnDraw(); if (!spBtn._o) { spBtn._o = 1; if (view.spo && !SP && spList().length && !spFollows()) spOpen(true); } tdSee();
-      nsBtn.classList.toggle('hidden', !LN);
       var sm = LN ? 'lin' : scrollMode() ? 'scroll' : 'free'; if (scrollBtn.dataset.sm === sm) return;
       scrollBtn.dataset.sm = sm; scrollBtn.setAttribute('aria-pressed', sm === 'free' ? 'false' : 'true'); scrollBtn.setAttribute('aria-haspopup', 'menu');
       scrollBtn.title = 'How the page moves: ' + { lin: 'Nest, the note as cards under cards', scroll: 'Scroll, one finger moves it straight up and down or straight across', free: 'Free, any way you like' }[sm] + '. Tap to change.';
@@ -4754,18 +4749,21 @@ var all = !ptAll[id]; if (all) { ptAll[id] = 1; ptH[id] = r0 && r0.h; } else del
       var b = lnBack || {}, made = eng.artboards().filter(function (a) { return !(b.abs || {})[a.id]; }).pop(); lnBack = null; select(null); // an artboard or paper made meanwhile: it is the card in hand, marked New
       lnOpen(b.path, made ? made.id : null); if (made && LN) { LN.path = lnPathTo(made.id); lnRender(true); }
     }
-    function lnMenu(set) { // the list the Scroll / Free / Nest button opens; set: Nest's settings, from their own button (3.107.1, #377)
-      if (lnMenuEl) { var same = !!lnMenuEl._set === !!set; lnMenuOff(); if (same) return; }
+    // the list the Scroll / Free / Nest button opens; (3.109.1, #409) a mode with settings of its own has their button in its line; set: those settings
+    var LNSET = '<svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round"><path d="M4 7h9M17 7h3M4 17h3M11 17h9"/><circle cx="15" cy="7" r="2"/><circle cx="9" cy="17" r="2"/></svg>';
+    function lnMenu(set) {
+      if (lnMenuEl) { lnMenuOff(); if (!set) return; }
       var cur = LN ? 'lin' : scrollMode() ? 'scroll' : 'free', m = lnMenuEl = el('div', 'lin-menu', document.body), P = lnP(); m.setAttribute('role', 'menu');
-      m._set = !!set; var btn = set ? nsBtn : scrollBtn;
-      m.innerHTML = !set ? [['free', 'Free canvas'], ['scroll', 'Scroll'], ['lin', 'Nest']].map(function (q) { return '<button type="button" role="menuitemradio" data-m="' + q[0] + '" aria-checked="' + (q[0] === cur) + '">' + lnSvg(LNI[q[0]]) + q[1] + '</button>'; }).join('') :
-        (LN ? grp('look', 'Nest looks like', [['cards', 'Cards'], ['line', 'Lineage'], ['mid', 'Middle']]) + (P.look !== 'cards' ? '<button type="button" class="fi" data-fine="1">' + (P.look === 'mid' ? 'Widths, focus, stop, faint' : 'Focus, stop, faint') + ' \u203a</button>' + (lnWide() || P.look === 'mid' ? '' : grp('cols', 'Columns on the screen', [['1', 'One'], ['2', 'Two']])) + grp('follow', 'Other columns move', [['tap', 'When I tap'], ['scroll', 'As I scroll']]) : '') + (lnWide() ? '' : grp('nav', 'Bar with back and parents', [['top', 'At the top'], ['low', 'At the bottom']])) + grp('hn', 'Back and forward', [['right', 'Right'], ['left', 'Left'], ['thumb', 'By the thumb']]) + '<div class="lh" aria-hidden="true">Lines a long card shows</div>' + lnStepper() + grp('set', 'A card\u2019s settings open', [['row', 'By the card'], ['side', 'At the side']]) + grp('abp', 'A picture on', [['space', 'Spaces'], ['all', 'All artboards']]) + grp('spk', 'Cards of a space', [['show', 'Always'], ['ask', 'On request']]) : '');
+      var btn = scrollBtn;
+      m.innerHTML = !set ? [['free', 'Free canvas'], ['scroll', 'Scroll'], ['lin', 'Nest']].map(function (q) { return '<div class="mr"><button type="button" role="menuitemradio" data-m="' + q[0] + '" aria-checked="' + (q[0] === cur) + '">' + lnSvg(LNI[q[0]]) + q[1] + '</button>' + (q[0] === 'lin' ? '<button type="button" class="st" data-nset="1" aria-haspopup="menu" aria-label="Nest settings" title="Nest settings">' + LNSET + '</button>' : '') + '</div>'; }).join('') :
+        '<button type="button" class="bk" data-nback="1" aria-label="Back to Free, Scroll, Nest">' + lnSvg('<path d="M14 6l-6 6 6 6"/>', 20) + 'Nest settings</button>' + (LN ? grp('look', 'Nest looks like', [['cards', 'Cards'], ['line', 'Lineage'], ['mid', 'Middle']]) + (P.look !== 'cards' ? '<button type="button" class="fi" data-fine="1">' + (P.look === 'mid' ? 'Widths, focus, stop, faint' : 'Focus, stop, faint') + ' \u203a</button>' + (lnWide() || P.look === 'mid' ? '' : grp('cols', 'Columns on the screen', [['1', 'One'], ['2', 'Two']])) + grp('follow', 'Other columns move', [['tap', 'When I tap'], ['scroll', 'As I scroll']]) : '') + (lnWide() ? '' : grp('nav', 'Bar with back and parents', [['top', 'At the top'], ['low', 'At the bottom']])) + grp('hn', 'Back and forward', [['right', 'Right'], ['left', 'Left'], ['thumb', 'By the thumb']]) + '<div class="lh" aria-hidden="true">Lines a long card shows</div>' + lnStepper() + grp('set', 'A card\u2019s settings open', [['row', 'By the card'], ['side', 'At the side']]) + grp('abp', 'A picture on', [['space', 'Spaces'], ['all', 'All artboards']]) + grp('spk', 'Cards of a space', [['show', 'Always'], ['ask', 'On request']]) : '');
       function grp(k, t, L) { return '<div class="lh" aria-hidden="true">' + t + '</div><div class="lk" role="group" aria-label="' + t + '">' + L.map(function (q) { return '<button type="button" data-pr="' + k + '" data-v="' + q[0] + '" aria-pressed="' + (P[k] === q[0]) + '">' + q[1] + '</button>'; }).join('') + '</div>'; }
       var r = btn.getBoundingClientRect(); m.style.left = Math.max(8, Math.min(innerWidth - m.offsetWidth - 8, r.left + r.width / 2 - m.offsetWidth / 2)) + 'px'; m.style.bottom = (innerHeight - r.top + 8) + 'px'; btn.setAttribute('aria-expanded', 'true');
       m.addEventListener('click', function (e) {
-        var b = e.target.closest('button'); if (!b) return; if (b.dataset.ls) { self.linLines(b.dataset.ls); m.querySelector('.ls').outerHTML = lnStepper(); var f = m.querySelector('[data-ls="' + b.dataset.ls + '"]'); if (f) f.focus({ preventScroll: true }); return; } lnMenuOff();
+        var b = e.target.closest('button'); if (!b) return; m._y = m.scrollTop; if (b.dataset.ls) { self.linLines(b.dataset.ls); m.querySelector('.ls').outerHTML = lnStepper(); var f = m.querySelector('[data-ls="' + b.dataset.ls + '"]'); if (f) f.focus({ preventScroll: true }); return; } lnMenuOff(); if (b.dataset.nback) { lnMenu(); return; }
+        if (b.dataset.nset) { if (!LN) { var b0 = lnBack; lnBack = null; lnOpen(b0 && b0.path); } lnMenu(true); return; }
         if (b.dataset.fine) { lnFine(); return; }
-        if (b.dataset.pr) { if (b.dataset.pr === 'look') { LN.mid = null; lnFineOff(); } var pv = {}; pv[b.dataset.pr] = b.dataset.v; lnP(pv); lnAgain(); return; }
+        if (b.dataset.pr) { if (b.dataset.pr === 'look') { LN.mid = null; lnFineOff(); } var pv = {}; pv[b.dataset.pr] = b.dataset.v; lnP(pv); var y0 = m._y || 0; lnAgain(); lnMenu(true); if (lnMenuEl) { lnMenuEl.scrollTop = y0; var fb = lnMenuEl.querySelector('[data-pr="' + b.dataset.pr + '"][data-v="' + b.dataset.v + '"]'); if (fb) fb.focus({ preventScroll: true }); } return; } // the list stays, so that the next way is one tap away
         var v = b.dataset.m; if (v === 'lin') { if (!LN) { var bk = lnBack; lnBack = null; lnOpen(bk && bk.path); } return; }
         if (LN) lnClose(); lnPillOff(); lnBack = null; if (scrollMode() !== (v === 'scroll')) toggleMode();
       });
@@ -4777,8 +4775,8 @@ var all = !ptAll[id]; if (all) { ptAll[id] = 1; ptH[id] = r0 && r0.h; } else del
       if (LN) { if (LN.lg) LN.lg.hs = {}; LN.old = true; var idle = LN.idle; lnEditEnd(); lnRender(); if (idle) lnIdle(); }
     };
     function lnAgain() { var idle = LN.idle; lnEditEnd(); lnRender(true); if (idle) lnIdle(); } // a setting changed: a card is picked only if one was
-    function lnMenuOff() { if (lnMenuEl) lnMenuEl.remove(); lnMenuEl = null; scrollBtn.setAttribute('aria-expanded', 'false'); nsBtn.setAttribute('aria-expanded', 'false'); }
-    on(document, 'pointerdown', function (e) { if (lnMenuEl && !e.target.closest('.lin-menu, .qn-scrollbtn, .qn-nestbtn')) lnMenuOff(); }, true);
+    function lnMenuOff() { if (lnMenuEl) lnMenuEl.remove(); lnMenuEl = null; scrollBtn.setAttribute('aria-expanded', 'false'); }
+    on(document, 'pointerdown', function (e) { if (lnMenuEl && !e.target.closest('.lin-menu, .qn-scrollbtn')) lnMenuOff(); }, true);
 
     // ---- The space (3.102, #361) ----
     // An artboard of this note (its entry has `sp`, Founder OK 31 Dec) seen through a small window over Nest or the page: cards put in
@@ -6590,7 +6588,7 @@ var all = !ptAll[id]; if (all) { ptAll[id] = 1; ptH[id] = r0 && r0.h; } else del
     function wdPlace(now) { // by the words, or low by the thumb; never over the tools, nor over the words picked if there is room
       if (!wdRow || !WD) return; if (wdD) { wdRow.style.visibility = 'hidden'; return; } wdRow.style.visibility = '';
       var W = innerWidth, H = innerHeight, w = wdRow.offsetWidth, h = wdRow.offsetHeight, lane = [6, W - 6], obs = [], low = wdP().row === 'low';
-      [].forEach.call(document.querySelectorAll('#tools:not(.hidden) .tool-row, .tl-wheel:not(.mini), .tl-wscol, .tl-wslayers, .tl-wstop, #tools.opts .shelf, #penOpts:not(.hidden):not(.shv), #toolQuick:not(.hidden), #topChrome .bar, #tabBar, #menuFab, .qn-tidybtn, #viewCtl, .qn-map, .sp-win, .qn-modebtn, .qn-scrollbtn, .qn-nestbtn, .qn-spacebtn'), function (e) {
+      [].forEach.call(document.querySelectorAll('#tools:not(.hidden) .tool-row, .tl-wheel:not(.mini), .tl-wscol, .tl-wslayers, .tl-wstop, #tools.opts .shelf, #penOpts:not(.hidden):not(.shv), #toolQuick:not(.hidden), #topChrome .bar, #tabBar, #menuFab, .qn-tidybtn, #viewCtl, .qn-map, .sp-win, .qn-modebtn, .qn-scrollbtn, .qn-spacebtn'), function (e) {
         var r = e.getBoundingClientRect(); if (!r.width || !r.height || getComputedStyle(e).visibility === 'hidden') return; obs.push(r);
         if (r.width <= W * 0.4 && r.height > H * 0.25) { if (r.left + r.right > W) lane[1] = Math.min(lane[1], r.left - 8); else lane[0] = Math.max(lane[0], r.right + 8); }
       });

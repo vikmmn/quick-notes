@@ -326,6 +326,11 @@ try { (function () { var p = JSON.parse(localStorage.getItem('qn-pen') || '{}'),
 
   * { box-sizing: border-box; }
   html, body { margin: 0; height: 100%; }
+  /* (3.109.1, #408) Pulling down at the top no longer loads the app anew, and what lies over the notes never scrolls them at its end. */
+  html, body { overscroll-behavior-y: contain; }
+  .drawer, .sheet, .lin-menu, .lin-pop, .pop, #layersPanel, #noteMenu, #viewMenu, .tr-rows { overscroll-behavior: contain; }
+  .sheet-back, .drawer-back, #newBack { overflow: hidden; overscroll-behavior: contain; touch-action: none; }
+  #newMenu, #tabList, #listView .tabs-pill, .toast { touch-action: none !important; } #tabList .tr-rows { touch-action: pan-y !important; }
   /* Fonts for text, kept in the app so they work offline (SIL Open Font License, see fonts/OFL-LICENSE.txt) */
   @font-face { font-family: "QN Instrument Serif"; src: url(fonts/instrument-serif.woff2) format("woff2"); font-display: swap; }
   @font-face { font-family: "QN Newsreader"; src: url(fonts/newsreader-500.woff2) format("woff2"); font-weight: 500; font-display: swap; }
@@ -523,7 +528,7 @@ try { (function () { var p = JSON.parse(localStorage.getItem('qn-pen') || '{}'),
   /* While the bar shows, what sits at the bottom stands above it: the quick choices, the size slider, the zoom, Scroll/Free
      and Map, and (not in Workspaces) the menu button. In Workspaces the bar starts right of the rail, so the rail keeps
      its whole height (no tool scrolled out of sight) and the menu button stays under it. */
-  :root.vbar-lift #viewCtl, :root.vbar-lift #toolQuick, :root.vbar-lift #penQuick, :root.vbar-lift .qn-modebtn, :root.vbar-lift .qn-scrollbtn, :root.vbar-lift .qn-nestbtn, :root.vbar-lift .qn-spacebtn,
+  :root.vbar-lift #viewCtl, :root.vbar-lift #toolQuick, :root.vbar-lift #penQuick, :root.vbar-lift .qn-modebtn, :root.vbar-lift .qn-scrollbtn, :root.vbar-lift .qn-spacebtn,
   :root.vbar-lift:not([data-tl=ws]) #menuFab { translate: 0 calc(-1 * var(--vbar-h, 0px)); } /* (only when the bar reaches them: vbar-lift) */
   :root.vbar-on[data-tl=ws] #vbar { left: calc(var(--ws-rr, 64px) + 8px); }
   #voicePill { position: fixed; z-index: 29; left: 8px; top: calc(62px + env(safe-area-inset-top)); /* (3.77, #278) under the tab strip (vPillAt) */ display: flex; align-items: center; gap: 8px; min-height: 0; padding: 8px 14px;
@@ -902,7 +907,7 @@ try { (function () { var p = JSON.parse(localStorage.getItem('qn-pen') || '{}'),
   /* (3.81, #290) View only: everything but the page and its way out is gone (hidden, not removed, so the page stays exactly where it is) */
   #canvasHost.view-only { cursor: grab; }
   #canvasHost.view-only * { pointer-events: none !important; }
-  body.view-only :is(.sk, .bi-sh, .ld-tag, .ldcard, .mv-menu, #topChrome, #tools, .tlx, #menuFab, #viewCtl, #viewMenu, #tabList, #toolQuick, #penQuick, #fmtBar, .tabui, .tabcard, .hrbar, #layersPanel, #histPanel, #noteMenu, #pop, #pickBar, #collectBar, #importBar, #conflict, .shelf, .shpop, .pal-pop, .tl-wheel, .tl-puck, .tl-corner, .tl-radial, .tl-wspop, .tl-colpop, .inkbar, .pkbar, .selbar, .selmenu, .linkbar, .wd-row, .wd-card, .qn-modebtn, .qn-scrollbtn, .qn-nestbtn, .qn-tidybtn, .td-card, .tc-marks, .qn-linpill, .lin, .lin-menu, .sp-win, .sp-pop, .sp-strip, .sp-from, .sp-gh, .qn-spacebtn, .qn-map, .qn-mapways, .ink-ui, .mirbar, .lookbar, .abcard, .qn-ruler, .glbar, .txt-menu, .inktip),
+  body.view-only :is(.sk, .bi-sh, .ld-tag, .ldcard, .mv-menu, #topChrome, #tools, .tlx, #menuFab, #viewCtl, #viewMenu, #tabList, #toolQuick, #penQuick, #fmtBar, .tabui, .tabcard, .hrbar, #layersPanel, #histPanel, #noteMenu, #pop, #pickBar, #collectBar, #importBar, #conflict, .shelf, .shpop, .pal-pop, .tl-wheel, .tl-puck, .tl-corner, .tl-radial, .tl-wspop, .tl-colpop, .inkbar, .pkbar, .selbar, .selmenu, .linkbar, .wd-row, .wd-card, .qn-modebtn, .qn-scrollbtn, .qn-tidybtn, .td-card, .tc-marks, .qn-linpill, .lin, .lin-menu, .sp-win, .sp-pop, .sp-strip, .sp-from, .sp-gh, .qn-spacebtn, .qn-map, .qn-mapways, .ink-ui, .mirbar, .lookbar, .abcard, .qn-ruler, .glbar, .txt-menu, .inktip),
   body.view-only :is(#topChrome, #tools, .tlx, #viewCtl, #fmtBar, #layersPanel, #histPanel, .shelf, .qn-map, .sp-win) * { visibility: hidden !important; pointer-events: none !important; }
   body.view-only #noteHead :is(input, button, a) { pointer-events: none; }
   /* (3.106) Present: the note as slides. #prs lies over the page; the page itself moves under it */
@@ -1023,7 +1028,7 @@ try { (function () { var p = JSON.parse(localStorage.getItem('qn-pen') || '{}'),
   .qn-map.cols.wide { grid-template-rows: 52px 46px minmax(120px, 30%) minmax(0, 1fr); } .qn-map.cols.wide .mp-cols { grid-area: 3 / 1 / 5 / 2; } .qn-map.cols.wide .mp-view { grid-area: 3 / 2; border-left: 1px solid var(--rule); } .qn-map.cols.wide .mp-card { grid-area: 4 / 2; border-top: 1px solid var(--rule); } .qn-map.wide .mp-col { flex-basis: 270px; }
   .qn-map-shield { position: fixed; inset: 0; z-index: 45; touch-action: none; }
   /* ---- Lineage (3.84; Nest on screen since 3.86): the note as cards under cards, over the page (which stays laid out under it, unseen) ---- */
-  #canvasHost.lineage > :not(.qn-modebtn):not(.qn-scrollbtn):not(.qn-nestbtn):not(.qn-spacebtn), #canvasHost.lineage .stage * { visibility: hidden !important; }
+  #canvasHost.lineage > :not(.qn-modebtn):not(.qn-scrollbtn):not(.qn-spacebtn), #canvasHost.lineage .stage * { visibility: hidden !important; }
   body.lin-on:not(.lin-tools) :is(#tools, .tlx:not(.tl-colpop), .tl-wheel, .tl-puck, .tl-corner, .tl-radial), body.lin-on :is(#toolQuick, #penQuick, #layersPanel, #compass), body.lin-on #tools .shelf, body.lin-on #tools .tool-opts { display: none !important; }
   body.lin-on #viewMenu :is([data-v=names], [data-v=fit], [data-v=area], [data-v=straighten], [data-v=rot], [data-v=page], [data-v=lock], hr) { display: none; }
   .lin { position: absolute; z-index: 8; left: 0; right: 0; bottom: 0; background: var(--paper); color: var(--ink); font: 16px/1.42 var(--font); user-select: none; -webkit-user-select: none; -webkit-touch-callout: none; }
@@ -1255,10 +1260,7 @@ try { (function () { var p = JSON.parse(localStorage.getItem('qn-pen') || '{}'),
   .qn-spacebtn i { font: 700 12px/18px var(--font); min-width: 18px; box-sizing: border-box; padding: 0 5px; border-radius: 9px; text-align: center; background: var(--accent); color: var(--accent-ink); } .qn-spacebtn.take i { background: var(--surface); color: var(--accent); }
   body:has(#compass:not(.hidden)) .qn-spacebtn { right: 332px; }
   @media (max-width: 480px) { .qn-spacebtn { right: 212px; padding: 6px 10px; } .qn-spacebtn span { display: none; } body:has(#compass:not(.hidden)) .qn-spacebtn { right: 260px; } }
-  .qn-nestbtn { position: absolute; z-index: 9; bottom: 16px; right: 378px; width: 40px; height: 36px; padding: 0; display: inline-flex; align-items: center; justify-content: center; border-radius: 18px; background: var(--surface); border: 1px solid var(--rule); box-shadow: var(--shadow); color: var(--ink); }
-  .lin-menu .lh:first-child { border-top: 0; margin-top: 0; }
-  .qn-nestbtn.hidden { display: none; } body:has(#compass:not(.hidden)) .qn-nestbtn { right: 426px; }
-  @media (max-width: 480px) { .qn-nestbtn { right: 264px; } body:has(#compass:not(.hidden)) .qn-nestbtn { right: 312px; } }
+  .lin-menu .bk + .lh { border-top: 0; margin-top: 0; } .lin-menu .bk { gap: 8px; padding: 0 8px; font-size: 15px; } .lin-menu .mr { display: flex; gap: 4px; } .lin-menu .mr > button { flex: 1; } .lin-menu .mr > .st { flex: none; width: 48px; padding: 0; justify-content: center; } /* (3.109.1, #409) */
   @media (max-width: 600px) { body:has(#compass:not(.hidden)) .qn-spacebtn span { display: none; } }
   .sp-win { position: fixed; z-index: 29; display: flex; flex-direction: column; box-sizing: border-box; background: var(--surface); color: var(--ink); border: 1px solid var(--rule); border-radius: 16px; box-shadow: 0 6px 22px rgba(0,0,0,.24); overflow: hidden; touch-action: none; overscroll-behavior: contain;  contain: layout paint style; font: 16px/1.42 var(--font); user-select: none; -webkit-user-select: none; -webkit-touch-callout: none; }
   .sp-win { will-change: transform; } /* a layer of its own: drawing on the page beside it stays as smooth as beside the map */
@@ -1942,7 +1944,8 @@ try { (function () { var p = JSON.parse(localStorage.getItem('qn-pen') || '{}'),
   (3.107) Android shows its own opening screen first, for every installed web app: the icon, 146 wide from tip to tip, in the middle
   of the whole screen. No app can switch that off, so this one starts exactly like it. */
 function KleeSplash(again) { try {
-  var p = JSON.parse(localStorage.getItem('qn-pen') || '{}'); if (p.splash === false && !again) return; var old = document.getElementById('splash'); if (old) old.remove();
+  var p = JSON.parse(localStorage.getItem('qn-pen') || '{}'); if (p.splash === false && !again) return;
+  if (!again && ((performance.getEntriesByType('navigation') || [])[0] || {}).type === 'reload') return; // (3.109.1, #408) after Update now or a reload the app was open already var old = document.getElementById('splash'); if (old) old.remove();
   var T = Math.max(1, Math.min(5, +p.splashT || 2.25));
   var petals = ['#e8553d', '#f2b134', '#2a9d8f', '#3d5a98', '#ef8fa0', '#f2b134', '#2a9d8f', '#3d5a98'].map(function (c, i) {
     return '<g transform="rotate(' + i * 45 + ' 256 256)"><path class="pt" style="--i:' + i + '" d="M256 256C236 196 236 150 256 110C276 150 276 196 256 256Z" fill="' + c + '"/></g>'; }).join('');

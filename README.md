@@ -523,8 +523,9 @@ It asks Google only for the files it makes (`drive.file`), never the rest of Dri
 - Works offline: notes are saved on the device first and sent to Drive when there's internet and a sign-in.
 - A note changed on two devices is combined by itself, nothing asked and nothing lost (since 3.36); a table changed on both is combined row by row (3.92.1).
 - Images in notes (saved to Notes › Attachments), at the cursor, below, or side by side with text.
+- (3.109.1) A note that holds only words opens without the tools; the tools button brings them, and the next note with a drawing, card or picture on the page has them again (Settings › Tools). Pulling down doesn't reload the app, a reload shows no opening screen, and menus don't scroll the notes behind them.
 - (3.107.1) Hold a folder, in the side menu or a tile: let go for its options, or pull it onto another folder to put it inside (Undo on the message).
-- (3.107.1) What is picked resizes from all four corners. Nest's settings have their own button, shown in Nest. On the small map, the dot at the
+- (3.107.1) What is picked resizes from all four corners. Nest's settings had their own button (since 3.109.1 they are in the Nest line of the list at Free / Scroll / Nest). On the small map, the dot at the
   frame's corner makes what is on the screen bigger or smaller. Settings › Look › Vibration turns buzzing off.
 - Labels work across folders: tap one to see every note with it, narrow by folder, rename it everywhere.
 - (3.103.1) Labels for several notes at once: pick them, tap Labels. A tick means all have it, a dash only some. Done, then
