@@ -3931,6 +3931,7 @@
     };
     self.ldPick = function (items, bids) { setSel(items.map(function (it) { return itemById(it.id); }).filter(Boolean), bids || []); drawUi(); };
     self.picked = function () { return sel ? { items: sel.items, boxes: sel.boxes, box: sel.box } : null; };
+    self.linAbSel = function () { return abSel && abTool() && abGet(abSel) ? abSel : null; }; // (3.108.2) the artboard picked by its name
     self.linLive = function (it) { return liveFam(it); };
     // (3.105) A card of another note: its words (ch: { lw, ow, src }, null takes one away), or all of them drawn afresh as their notes changed.
     self.cardSet = function (id, ch) { var it = itemById(id), t; if (!it) return false; t = own(it); Object.keys(ch).forEach(function (k) { if (ch[k] == null) delete t[k]; else t[k] = ch[k]; }); invalidate(t); relooked.add(t); render(); owned.delete(t); return true; }; // (each change is a version of its own)
