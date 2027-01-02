@@ -107,6 +107,14 @@ It asks Google only for the files it makes (`drive.file`), never the rest of Dri
   group being read only a star shows. On the page: the star in the row of a picked thing; by itself there only if switched on. Ways (`PREF.spark`,
   Settings › Look): `when`, `show`, `keep`, `dial`, `page`, `out` (folders, with what is in them), `outl` (labels). What was offered is on the device
   (`qn-sparks`). No new field in the note file. Code: `search.js` `spark`, `app.js` `spk…`, `canvas.js` "Sparks" (`sk…`).
+- **Questions** (3.109): Ask on the card in hand, under a group, about picked words (the row of picked words, the small text menu) or from the row of a
+  picked thing on the page. Questions from different angles are offered (`QNAsk.Q`, and his own), or one is typed; it becomes a card with a lock that
+  stays open until a card is under it. Write and Find answer it in the place of Bring in; AI shows the text that would go out (the question and what it
+  asks about, never more), to copy into any AI app, and turns the pasted reply into cards marked "From an AI app"; the app itself sends nothing. At a pause
+  a spark looks for a card near an open question. The lock in Nest's bar lists the open ones, here and in other notes. Ways (`PREF.ask`, Settings › Look):
+  `how` three or one at a time, `look` lock or ribbon, `done` by itself or when he says so, `off` and `own` the set. **Field `rb`** (Founder OK 2 Jan 2027) on
+  a paper's own entry: `{ k: 'q', a: 'c' | 'g' | 'w', t, ok }` or `{ k: 'ai' }`; older versions keep it. Code: `canvas.js` `window.QNAsk` and "Questions"
+  (`q…`, `qa…` the AI panel), `app.js` `ask…`.
 - **The space** (3.102, #361): a small window over Nest or the page to bring cards together, connect them and write down what follows. It shows an
   artboard of the note (mark `sp` on its entry), so what is in it is saved with the note, and the place mark at its top opens that artboard on the
   page with every tool. The four corners make it fill the screen (3.106.1, #368 to #370): there Notes opens the other notes beside it, as a list or note

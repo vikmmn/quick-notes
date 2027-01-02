@@ -3727,7 +3727,7 @@
     self.abDragEnd = function (d) { var r = d ? abMoveEnd(d) : false; drawUi(); return r; };
     self.abDragCancel = function (d) { if (d) abMoveCancel(d); drawUi(); };
     // ---- (3.84) Lineage: what canvas.js asks of the artboards and drawings. None of these saves a step; linDone does, once.
-    self.linAbs = function () { var mp = abMap(); return abList().map(function (a) { var r = abR(a); return { id: a.id, n: a.n || '', nm: abNm(a), p: a.p && mp[a.p] ? a.p : null, tb: a.tb || null, st: a.st || '', lk: abLk(a), hp: !!a.hp, hs: !!a.hs, sp: !!a.sp, sn: typeof a.sn === 'string' ? a.sn : '', gp: +a.gp || 0, r: { x: r.x, y: r.y, w: r.w, h: r.h } }; }); };
+    self.linAbs = function () { var mp = abMap(); return abList().map(function (a) { var r = abR(a); return { id: a.id, n: a.n || '', nm: abNm(a), p: a.p && mp[a.p] ? a.p : null, tb: a.tb || null, st: a.st || '', lk: abLk(a), hp: !!a.hp, hs: !!a.hs, sp: !!a.sp, sn: typeof a.sn === 'string' ? a.sn : '', rb: a.rb && typeof a.rb === 'object' ? a.rb : null, gp: +a.gp || 0, r: { x: r.x, y: r.y, w: r.w, h: r.h } }; }); };
     self.linItems = function () { // every visible drawing item: the artboard it is in; card: a picture, video, sound or link standing on its own
       var mp = abMap(), out = [];
       layers.forEach(function (l) { if (l.vis === false) return; l.items.forEach(function (it) { out.push({ it: it, id: it.id, ab: it.ab && mp[it.ab] ? it.ab : null, card: it.t === 'i' && !it.g && !it.mi && !it.mh, lock: !!(l.lock || it.lk), r: itemBox(it) }); }); });
@@ -5750,6 +5750,7 @@
           (o.toNest && sel.items.length + sel.boxes.length === 1 ? B('nest', 'Open in Nest (with this card in hand)', '<rect x="3" y="9" width="6" height="6" rx="1.500"/><rect x="15" y="3.500" width="6" height="6" rx="1.500"/><rect x="15" y="14.500" width="6" height="6" rx="1.500"/><path d="M9 12h3M15 6.500h-3v11h3"/>') : '') + // (3.108.1, #402)
           (o.toSpace ? B('space', 'To the space (a linked duplicate goes into the small window, this stays)', '<rect x="3" y="4" width="18" height="16" rx="3"/><rect x="6.500" y="8" width="5" height="4" rx="1"/><rect x="13" y="12.500" width="5" height="4" rx="1"/>') : '') + // (3.102, #361)
           (o.toBring ? B('bring', 'Bring in: cards of other notes that fit, or a new one', '<path d="M12 3v11M7.500 9.500L12 14l4.500-4.500M4 15v5h16v-5"/>') : '') + // (3.107)
+          (o.toAsk ? B('ask', 'Ask: a question about this, or the answer to an open one', '<path d="M8 9a4 4 0 1 1 5.500 3.700c-1 .5-1.500 1.100-1.500 2.300M12 19v.01"/>') : '') + // (3.109)
           (o.toSpark ? B('spark', 'Spark: one card of another note, close or far', '<path d="M12 3l2 7 7 2-7 2-2 7-2-7-7-2 7-2z"/>') : '') + // (3.108)
           (effItems().length ? B('lookcopy', 'Copy look (fill, line, shadow, soft edge)', BRUSHI + '<path d="M15.500 16h6M18.500 13v6" stroke-width="1.700"/>') + (o.look && o.look() ? B('lookpaste', 'Paste look', BRUSHI + '<path d="M15 17l2.200 2.200L21.500 15"/>') : '') : '') + // (3.87)
           B('del', 'Delete', '<path d="M4 7h16M10 11v6M14 11v6M6 7l1 13h10l1-13M9 7V4h6v3"/>') +
@@ -6151,6 +6152,7 @@
       if (act === 'del') { sel.items.forEach(function (it) { var l = layerOf(it); if (l) l.items.splice(l.items.indexOf(it), 1); }); if (sel.boxes.length) BX.remove(sel.boxes); setSel(null); done(); return; }
       if (act === 'lctype' || act === 'lcwhere') { o.cardDo(sel.items[0].id, act, b.getBoundingClientRect()); return; } // (3.105)
       if (act === 'bring') { o.toBring({ items: sel.items.slice(), boxes: sel.boxes.slice() }); return; } // (3.107)
+      if (act === 'ask') { o.toAsk({ items: sel.items.slice(), boxes: sel.boxes.slice() }); return; } // (3.109)
       if (act === 'spark') { o.toSpark({ items: sel.items.slice(), boxes: sel.boxes.slice() }); return; } // (3.108)
       if (act === 'nest') { o.toNest({ items: sel.items.slice(), boxes: sel.boxes.slice() }); return; } // (3.108.1, #402)
       if (act === 'space') { o.toSpace({ items: sel.items.slice(), boxes: sel.boxes.slice() }); return; } // (3.102, #361)
