@@ -1664,6 +1664,13 @@
       if (x > r.left - pad && x < r.right + pad && y > r.top - pad && y < r.bottom + pad) { e.classList.remove('qn-undodge'); e.classList.add('qn-dodge'); dodged.push(e); }
     }
   }
+  // (3.109.1, #410) A note that holds only words opens without the tools; the tools button brings them. PREF.toolBack: they were out
+  // before, so the next note with a drawing, a card or a picture on the page has them again. Settings › Tools: PREF.plainOpen.
+  function onlyWords(n) { return !(window.QNInk && window.QNInk.hasInk(n.ink)) && !(n.links || []).length && !(n.boxes || []).some(function (b) { return b.st || b.au; }); }
+  function plainTools(n) {
+    if (PREF.plainOpen !== false && !(V.on && V.noteId === n.id) && onlyWords(n)) { if (PREF.showTools) { PREF.toolBack = true; showTools(false); } }
+    else if (PREF.toolBack) { delete PREF.toolBack; savePref(); if (!PREF.showTools) showTools(true); }
+  }
   function openNote(n, isNew) {
     setTimeout(function () { if (typeof collectBar === 'function') collectBar(); }, 0); // (3.59) the Collect bar follows you between notes
     if (typeof hideOverview === 'function') hideOverview();
@@ -1681,6 +1688,7 @@
     $('canvasWrap').scrollTo(0, 0);
     S.canvas = new window.QNCanvas.NoteCanvas($('canvasHost'), $('canvasWrap'), n, canvasHooks);
     applyViewPrefs();
+    plainTools(n);
     // A new note types straight away; others open with the tool last picked on the rail (the Hand at first).
     var pk = PREF.picked || 'hand';
     setTool(isNew || !PREF.showTools ? 'type' : (pk === 'erase' || pk === 'select' || pk === 'lasso' ? 'hand' : pk));
@@ -8367,6 +8375,7 @@
   function toolLabel(b) { return (b.getAttribute('aria-label') || b.title || b.dataset.tool).split(':')[0]; }
   function toolOrderHtml() {
     return '<div class="set"><b>Tools</b><p>To change the order: hold the tool bar, let go, and choose <b>Arrange tools</b>. On the Wheel, or with \u201cThe tool, along the bar\u201d (Settings \u203a Look), hold a tool and drag it onto another.</p><button type="button" data-act="treset">Original order</button>' +
+      '<p style="margin-top:10px !important">A note that holds only words opens</p><div class="pick" style="margin:0">' + [['1', 'Without the tools', PREF.plainOpen !== false], ['0', 'With the tools, as before', PREF.plainOpen === false]].map(function (q) { return '<button type="button" data-act="plainopen" data-v="' + q[0] + '" aria-pressed="' + q[2] + '">' + (q[2] ? '\u25c9 ' : '\u25cb ') + q[1] + '</button>'; }).join('') + '</div>' + // (3.109.1, #410)
       // (3.67) the Curve tool is folded into Vector (Curve and Nodes); this brings the separate one back beside it, as before
       '<p>Curves: the Vector tool makes and edits every kind (Curve, Nodes). <b>Separate Curve tool</b> puts the old Curve tool back on the rail too.</p><button type="button" data-act="curverail" aria-pressed="' + !!PREF.curveRail + '">Separate Curve tool: ' + (PREF.curveRail ? 'On' : 'Off') + '</button></div>';
   }
@@ -8640,7 +8649,7 @@
       if (act === 'names') { var nv = b.dataset.v.split(':'); nmSet(nv[0], nv[1]); var s98 = $('sheet'), y98 = s98 ? s98.scrollTop : 0; settingsSheet(); s98 = $('sheet'); if (s98) s98.scrollTop = y98; return; } // (3.98, #342)
       if (act === 'tabway') { PREF.tabWay = b.dataset.v; savePref(); var st7 = $('sheet'), yt7 = st7 ? st7.scrollTop : 0; settingsSheet(); st7 = $('sheet'); if (st7) st7.scrollTop = yt7; return; } // (3.95, #315)
       if (act === 'folders') { PREF.folderLook = b.dataset.v; savePref(); folderLook(); var sf = $('sheet'), yf = sf ? sf.scrollTop : 0; settingsSheet(); sf = $('sheet'); if (sf) sf.scrollTop = yf; return; } // (3.94.1, #335)
-      if (act === 'buzz') { PREF.buzz = b.dataset.v === '1'; savePref(); var sz = $('sheet'), yz = sz ? sz.scrollTop : 0; settingsSheet(); sz = $('sheet'); if (sz) sz.scrollTop = yz; return; }
+      if (act === 'buzz' || act === 'plainopen') { PREF[act === 'buzz' ? 'buzz' : 'plainOpen'] = b.dataset.v === '1'; savePref(); var sz = $('sheet'), yz = sz ? sz.scrollTop : 0; settingsSheet(); sz = $('sheet'); if (sz) sz.scrollTop = yz; return; }
       if (act === 'bars') { var bv = b.dataset.v.split(':'), bo = {}; bo[bv[0]] = /^\d$/.test(bv[1]) ? +bv[1] : bv[1]; barsP(bo); mvAfter(); var sb = $('sheet'), yb = sb ? sb.scrollTop : 0; settingsSheet(); sb = $('sheet'); if (sb) sb.scrollTop = yb; return; } // (3.97, #331)
       if (act === 'space') { var sv = String(b.dataset.v).split(':'), so = {}; if (sv[1]) so[sv[0]] = sv[1]; else so.way = sv[0]; PREF.space = Object.assign(PREF.space || {}, so); savePref(); if (S.canvas) S.canvas.viewOps.space(); var s02 = $('sheet'), y02 = s02 ? s02.scrollTop : 0; settingsSheet(); s02 = $('sheet'); if (s02) s02.scrollTop = y02; return; } // (3.102, #361)
       if (act === 'present') { var pv6 = b.dataset.v.split(':'); prSet(pv6[0], pv6[1]); settingsSheet(); return; } // (3.106)
