@@ -398,6 +398,24 @@
     if (k === 'off') { if (L.indexOf(x) < 0) L.push(x); else L.splice(L.indexOf(x), 1); o.off = L; } else if (k === 'rm') { o.own = own.filter(function (t) { return t !== x; }); o.off = L.filter(function (t) { return t !== 'o' + x; }); }
     else if (k === 'add') { x = $('askIn').value.replace(/\s+/g, ' ').trim(); if (!x) return; if (own.indexOf(x) < 0) own.push(x); o.own = own.slice(-40); } else o[k] = x; savePref();
   }
+  // (3.110) Ribbons. On the device: PREF.rib { how: card | stamp, look: band | tab, see: place | list, own: his own ribbons, and ready ones he
+  // gave another look }. ribList: those of all other notes (only the notes' own entries are read).
+  function ribP() { return Object.assign({ how: 'card', look: 'band', see: 'place', own: [] }, PREF.rib); }
+  function ribList() {
+    var out = []; bringPool().forEach(function (n) {
+      var L = window.QNRib.of(n.ink); if (L.length) L.forEach(function (q) { var a = q.a, b = q.tb && (n.boxes || []).filter(function (x) { return x.id === q.tb; })[0]; if (q.tb && !b) return;
+        out.push({ rb: q.rb, t: (b ? plainWords(window.QNPart.of(b)).slice(0, 120) : plainWords(a.n || '')) || 'Without words', note: plainWords(n.title) || 'Untitled', at: n.updated, src: 'qn://note/' + encodeURIComponent(n.id) + '#' + [a.x, a.y, Math.max(1, a.w), Math.max(1, a.h)].map(Math.round).join(',') + (q.tb ? '&c=' + q.tb : '') }); });
+    }); return out.sort(function (x, y) { return String(y.at).localeCompare(String(x.at)); });
+  }
+  function ribHtml(opt) { // Settings, Look
+    var P = ribP(), QR = window.QNRib;
+    function g(h, L) { return '<p style="margin-top:10px !important">' + h + '</p><div class="pick" style="margin:0">' + L.map(function (q) { var k = q[0].split(':'); return opt('rib', q[0], q[1], P[k[0]] === k[1], q[2]); }).join('') + '</div>'; }
+    return g('Ribbons: how one goes on a card', [['how:card', '+ Ribbon on the card in hand', 'the choices open right there'], ['how:stamp', 'Like a stamp', 'choose one, then tap card after card; the ribbon button in Nest\u2019s bar starts it']]) +
+      g('Ribbons: how they look', [['look:band', 'A band across the top'], ['look:tab', 'An index tab', 'standing on the edge of the card']]) +
+      g('Ribbons: finding all with the same one', [['see:place', 'In their place', 'the others faint, \u2039 \u203a from one to the next'], ['see:list', 'In a list', 'with the cards of other notes']]) +
+      (P.own.length ? '<p style="margin-top:10px !important">Ribbons: my own, and ready ones I changed</p><div class="ask-set">' + P.own.map(function (r) { var c = QR.colour(r); return '<div class="ask-r"><span class="rb-c" style="--r:' + c + ';--ri:' + QR.on(c) + '"><span>' + QR.clean(r.w) + '</span></span><button type="button" class="rm" data-act="rib" data-v="rm:' + esc(QR.key(r)) + '" aria-label="Don\u2019t offer this one any more" title="Don\u2019t offer it any more">\u00d7</button></div>'; }).join('') + '</div>' : '');
+  }
+  function ribSet(v) { var i = v.indexOf(':'), k = v.slice(0, i), x = v.slice(i + 1), o = PREF.rib = Object.assign({}, PREF.rib); if (k === 'rm') o.own = (o.own || []).filter(function (r) { return window.QNRib.key(r) !== x; }); else o[k] = x; savePref(); } // (the ribbons on cards stay as they are)
   function spkPick(G, skip, key, near) { // near: for an open question, only cards that share its words (3.109)
     var P = spkP(), m = SPMIX[P.dial] || SPMIX.mixed, K = P.k || {}, S0 = spkSeen(), now = Date.now(), f0 = S.cur && folderOf(S.cur), t0 = S.cur && Date.parse(S.cur.created) || now, mix = {};
     ['close', 'side', 'wild'].forEach(function (k, i) { mix[k] = m[i] * Math.min(2, 1 + (K[k] || 0) * 0.1); }); if (near) mix = { close: 1, side: 0, wild: 0 }; // kinds that get kept come a little more often
@@ -1492,7 +1510,7 @@
     // (3.43, #152) With a drawing tool in hand (pen, curve, eraser, fill, nudge, guide), a text box doesn't take the
     // keyboard: no typing into the page and no text formatting bar. The Text tool, Hand, Lasso and Link still can.
     focus: function (ed) {
-      if (!(S.canvas && S.canvas.lineage()) && { pen: 1, curve: 1, vector: 1, erase: 1, nudge: 1, fill: 1, guide: 1, artboard: 1 }[PREF.tool]) { var ae = document.activeElement; if (ae && ae.blur && ae.closest && ae.closest('.ProseMirror')) ae.blur(); return; }
+      if (!(S.canvas && S.canvas.lineage()) && !document.body.classList.contains('rb-ty') && { pen: 1, curve: 1, vector: 1, erase: 1, nudge: 1, fill: 1, guide: 1, artboard: 1 }[PREF.tool]) { var ae = document.activeElement; if (ae && ae.blur && ae.closest && ae.closest('.ProseMirror')) ae.blur(); return; }
       showFmt(true);
     },
     blur: function () { setTimeout(function left() { var ae = document.activeElement; if (ae && ae.closest && ae.closest('#pop')) { ae.addEventListener('focusout', function () { setTimeout(left, 120); }, { once: true }); return; } /* (3.83.2, A6) typing a size in its card: the card stays; once it is left, look again */ if (!S.canvas || !S.canvas.active() || !ae || !ae.closest || !ae.closest('.ProseMirror')) showFmt(false); tabSel(); }, 120); },
@@ -1525,6 +1543,7 @@
     dodge: uiDodge,
     autoTool: function (t) { setTool(t); },
     artboard: function (k, a, b) { // (3.52, #145) the artboard bar's Name
+      if (k === 'rib') { S.canvas.viewOps.rib({ items: [], boxes: [], ab: a.id }); return; } // (3.110)
       if (k === 'bring') { S.canvas.viewOps.bring({ items: [], boxes: [], ab: a.id }); return; } // (3.107)
       if (k === 'present') prOn(a.id); else if (k === 'notes') prNoteSheet(a); // (3.106)
       else if (k === 'name') artboardName(a); else if (k === 'size') abCard(b); else if (k === 'bg') colourPop(b, abTarget()); // (3.87)
@@ -1572,6 +1591,7 @@
       mark: function (t, m, u, cut) { return window.QNSearch.bring.marked(t, m, u, cut); }
     },
     ask: { pref: function () { return PREF.ask || null; }, list: askList }, // (3.109)
+    rib: { pref: function (v) { if (v) { PREF.rib = Object.assign({}, PREF.rib, v); savePref(); } return PREF.rib || null; }, list: ribList, colour: function (b, T) { var tm = $('txtMenu'); if (tm) tm.classList.add('hidden'); colourPop(b, T); } }, // (3.110)
     spark: { // (3.108)
       pref: spkP, set: spkSet, busy: spkBusy, pick: spkPick, mark: spkMark,
       kept: function (k) { var o = PREF.spark = Object.assign({}, PREF.spark); o.k = Object.assign({}, o.k); o.k[k] = (o.k[k] || 0) + 1; savePref(); }
@@ -3535,7 +3555,7 @@
     fill: [['Fill', 1, [['', 'fill.m=lasso fill.m=tap'], ['', '@fill ~fill.o ~fill.sm']]], ['Pattern', 3, [['', 'pt:* editdef:* newdef:pat ~fill.ps ~fill.pd']]]],
     guide: [['Guides', 1, [['', 'guide:ruler guide:sq45 guide:sq30 guide:prot'], ['', 'mir:on mir:4'], ['', 'grul gl:x gl:y'], ['', 'gsnap gclear']]], ['Perspective and grids', 3, [['', 'guide:p1 guide:p2 guide:p3 guide:iso guide:ortho']]]],
     artboard: [['Artboard', 1, [['', 'abm:mid abm:full']]], ['Size and background', 6, [['Ready sizes', 'abs:*'], ['Exact', '#ab.w #ab.h abturn'], ['What is on it', 'abgrow:0 abgrow:1'], ['Background', 'abbg:* @ab']]], ['On this page', 3, [['', 'abgo:*']], 'No artboards on this page yet.']],
-    pick: [['Picked', 5, [['', 'pkways @p.c @p.f act:lctype act:lcwhere act:dup act:lkdup act:nest act:space act:bring act:ask act:spark act:lookcopy act:lookpaste act:del act:group act:ungroup act:mkcard act:editpath act:editcurve act:editpart act:pall act:pout act:pdel']]],
+    pick: [['Picked', 5, [['', 'pkways @p.c @p.f act:lctype act:lcwhere act:dup act:lkdup act:nest act:space act:bring act:rib act:ask act:spark act:lookcopy act:lookpaste act:del act:group act:ungroup act:mkcard act:editpath act:editcurve act:editpart act:pall act:pout act:pdel']]],
       ['Colour and line', 6, [['', '~p.op ~p.lw ~p.cop'], ['Pattern', 'spt:* act:newpat ~p.ps ~p.pr ~p.pd'], ['Look', 'vk:look=exact vk:look=brush'], ['Stroke', 'vk:st=1 vk:st=0 @v.c'], ['Stroke paint', 'vk:sgk=s vk:sgk=l vk:sgk=r @v.sg0 @v.sgm @v.sg1 ~sga vk:sgx=1 vk:sgmt=1 vk:sge=1'], ['', '~sw #sw ~o'],
         ['Fill', 'vk:fgk=none vk:fgk=s vk:fgk=l vk:fgk=r @v.fc @v.fg0 @v.fgm @v.fg1 ~fga vk:fgx=1 vk:fgmt=1 vk:fge=1 ~fo'], ['My gradients', 'gr:* gradd'], ['', '~fxe'], ['Shadow', 'vk:sd=0 vk:sd=1 @v.sdc ~sdo ~sdb ~sdf ~sda'], ['Ends', 'vk:cp=r vk:cp=b vk:cp=s'], ['Corners', 'vk:j=r vk:j=m vk:j=b'], ['Dashes', 'vk:da=none vk:da=dash vk:da=dot vk:da=dashdot ~dl ~dg'],
         ['Width along', 'vk:pp=none vk:pp=taper vk:pp=start vk:pp=end vk:pp=swell vk:pp=pinch ~p0 ~p1 ~p2']], 'Pick a line, a fill or a picture: its colour and line settings show here.'],
@@ -4431,7 +4451,7 @@
       h += '<button type="button" class="tl-more" data-padd' + (hexOk(cur) && list.indexOf(String(cur).toLowerCase()) < 0 && list.length < 40 ? '' : ' disabled') + '>+ Add this colour</button>' +
         (list.length ? '<button type="button" class="tl-more" data-pedit>' + (edit ? 'Done' : 'Remove…') + '</button>' : '');
     }
-    if (hl) { // (3.92.2) My colours, the same ones as for cards and paper (hold one to remove it)
+    if (hl || S.cpT && S.cpT.my) { // (3.92.2) My colours, the same ones as for cards and paper (hold one to remove it)
       var mine = cardMine();
       h += '<div class="tl-reclabel">My colours</div>' + mine.map(function (c) { return sw(c, 'data-myc="' + c + '" data-qc'); }).join('') +
         '<button type="button" class="tl-more" data-mycadd' + (hexOk(cur) && mine.indexOf(cur.toLowerCase()) < 0 && mine.length < 40 ? '' : ' disabled') + '>+ Keep this colour</button>';
@@ -4615,7 +4635,7 @@
   function colourPop(anchor, T) {
     var old = document.querySelector('.tl-colpop'), kk = T ? T.k : ''; if (old) { old.remove(); if (old._k === kk) return; }
     if (T) { $('pop').classList.add('hidden'); if (!$('layersPanel').classList.contains('hidden')) { $('layersPanel').classList.add('hidden'); layersBtn(); } } else oneCard('col'); S.palEdit = false;
-    var p = tlAdd('', 'tl-colpop'); S.cp = null; S.cpT = T || null; p._k = kk; if (T) p.classList.add('for'); if (document.body.classList.contains('lin-on') || getComputedStyle($('tools')).display === 'none' || T && /^(words|hl|tab|hr|lnk)$/.test(T.k) && !anchor.closest('#tools')) document.body.appendChild(p); fillColourPop(p); cpWire(p); // (3.91.1, #306) Nest hides #tools; (3.92.2) so does a hidden palette
+    var p = tlAdd('', 'tl-colpop'); S.cp = null; S.cpT = T || null; p._k = kk; if (T) p.classList.add('for'); if (document.body.classList.contains('lin-on') || getComputedStyle($('tools')).display === 'none' || T && /^(words|hl|tab|hr|lnk|rib)$/.test(T.k) && !anchor.closest('#tools')) document.body.appendChild(p); fillColourPop(p); cpWire(p); // (3.91.1, #306) Nest hides #tools; (3.92.2) so does a hidden palette
     p.addEventListener('input', function (e) { if (e.target.dataset.cpop != null && S.cpT && S.cpT.op) { S.cpT.op.v = +e.target.value; e.target.nextElementSibling.textContent = e.target.value; S.cpT.op.set(+e.target.value, false); } });
     p.addEventListener('change', function (e) {
       if (e.target.dataset.cpop != null && S.cpT && S.cpT.op) return S.cpT.op.set(+e.target.value, true);
@@ -6000,7 +6020,7 @@
   // ---------- Formatting bar ----------
   // (3.79) While the Text tool's shelves show, they hold all of the bar: the bar stays away (on a phone the primary lies above the keys instead).
   function fmtShelf() {
-    var off = !!S.typing && shOn() && PREF.tool === 'type' && !S.cardAct && $('tools').classList.contains('opts');
+    var off = !!S.typing && !document.body.classList.contains('rb-ty') && shOn() && PREF.tool === 'type' && !S.cardAct && $('tools').classList.contains('opts');
     if ($('fmtBar').classList.contains('shoff') !== off) { $('fmtBar').classList.toggle('shoff', off); placeFmt(); }
     document.documentElement.classList.toggle('sh-row', off && palPhone());
   }
@@ -8082,6 +8102,7 @@
     if (b.dataset.m === 'bgg' || b.dataset.m === 'bgt') { closeMenu(); bgSheet(b.dataset.m === 'bgg' ? 'g' : 't'); return; }
     if (b.dataset.m === 'link' && S.cur) copyNoteLink(S.cur, null);
     if (b.dataset.m === 'linked' && S.cur) { closeMenu(); linkedFromSheet(S.cur); return; }
+    if (b.dataset.m === 'ribs') { closeMenu(); S.canvas.viewOps.ribs(); return; } // (3.110)
     if (b.dataset.m === 'present') { closeMenu(); prOn(); return; } // (3.106)
     if (b.dataset.m === 'newslide') { closeMenu(); prLayouts(); return; }
     if (b.dataset.m === 'newtab' && S.cur) { closeMenu(); newTabPick(); return; }
@@ -8502,6 +8523,7 @@
       '<p style="margin-top:10px !important">Bring in: a card of another note comes as</p><div class="pick" style="margin:0">' + [['as:live', 'A live card', 'change it in one place and it changes in both'], ['as:back', 'A copy with the way back'], ['as:copy', 'A plain copy']].map(biOpt).join('') + '</div>' +
       spkHtml(opt) + // (3.108)
       askHtml(opt) + // (3.109)
+      ribHtml(opt) + // (3.110)
       '<p style="margin-top:10px !important">The space: how it stands (the Space button beside Map)</p><div class="pick" style="margin:0">' +
         opt('space', 'win', 'Window', (PREF.space || {}).way !== 'drw', 'lies over the note; move it by its top, size it at the corner') + opt('space', 'drw', 'Drawer', (PREF.space || {}).way === 'drw', 'in Nest it pushes the note aside; pull its edge') + '</div>' + // (3.102, #361)
       '<p style="margin-top:10px !important">The space in full screen: going through your notes</p><div class="pick" style="margin:0">' + [['lib:list', 'A list', 'each note opens to its cards'], ['lib:leaf', 'Note by note', 'one note at a time, its cards in full']].map(spOpt).join('') + '</div>' + // (3.106.1, #369)
@@ -8655,6 +8677,7 @@
       if (act === 'present') { var pv6 = b.dataset.v.split(':'); prSet(pv6[0], pv6[1]); settingsSheet(); return; } // (3.106)
       if (act === 'splay') { KleeSplash(true); return; } // (3.107)
       if (act === 'bring') { var bv = b.dataset.v.split(':'); PREF.bring = PREF.bring || {}; PREF.bring[bv[0]] = bv[1]; savePref(); if (S.canvas) S.canvas.viewOps.bringOff(); settingsSheet(); return; } // (3.107)
+      if (act === 'rib') { ribSet(b.dataset.v); if (S.canvas) S.canvas.viewOps.asks(); var s10 = $('sheet'), y10 = s10 ? s10.scrollTop : 0; settingsSheet(); s10 = $('sheet'); if (s10) s10.scrollTop = y10; return; } // (3.110)
       if (act === 'ask') { askSet(b.dataset.v); if (S.canvas) S.canvas.viewOps.asks(); var s09 = $('sheet'), y09 = s09 ? s09.scrollTop : 0; settingsSheet(); s09 = $('sheet'); if (s09) s09.scrollTop = y09; return; } // (3.109)
       if (act === 'spark') { spkSet(b.dataset.v); if (S.canvas) S.canvas.viewOps.sparkOff(); var s08 = $('sheet'), y08 = s08 ? s08.scrollTop : 0; settingsSheet(); s08 = $('sheet'); if (s08) s08.scrollTop = y08; return; } // (3.108)
       if (act === 'cards') { var cd = b.dataset.v.split(':'); PREF.cards = PREF.cards || {}; PREF.cards[cd[0]] = cd[1]; savePref(); if (S.canvas && S.canvas.cards) S.canvas.cards(); settingsSheet(); return; } // (3.105)
@@ -8910,6 +8933,8 @@
   function art(inner) { return '<svg viewBox="0 0 240 140" class="wn-art" aria-hidden="true">' + inner + '</svg>'; }
   function wnText(s) { return String(s).split('{app}').join(appName()); }
   var SLIDES = [
+    { t: 'Ribbons', d: 'A ribbon says what a card is for: an idea, a source, something to do, a decision, a question, or your own words, as a purpose or a title. Pick a card in Nest and tap + Ribbon; on the page it is in the row of what you picked and in the bar of an artboard. Tap a ribbon to change it: any colour, and the words with every button of the formatting bar. A To do has a box to tick. Zoomed far out, the ribbons of groups stay readable. The ribbon button in Nest\u2019s bar, or Ribbons in the note\u2019s menu, finds every card with the same one and puts one on many cards. Settings \u203a Look: like a stamp, an index tab, a list with your other notes.',
+      a: art('<rect x="24" y="22" width="88" height="48" rx="5" fill="' + Y + '"/><path d="M24 40V27a5 5 0 0 1 5-5h78a5 5 0 0 1 5 5v13z" fill="#1f5fa8"/><path d="M34 31h34" stroke="#fff" stroke-width="4" stroke-linecap="round"/><path d="M34 52h58M34 61h36" stroke="#2b2723" stroke-width="3.5" stroke-linecap="round" opacity=".7"/><rect x="130" y="22" width="88" height="48" rx="5" fill="' + Y + '"/><path d="M130 40V27a5 5 0 0 1 5-5h78a5 5 0 0 1 5 5v13z" fill="#8a4b00"/><rect x="139" y="26" width="10" height="10" rx="2.500" fill="none" stroke="#fff" stroke-width="2"/><path d="M157 31h28" stroke="#fff" stroke-width="4" stroke-linecap="round"/><path d="M140 52h58M140 61h30" stroke="#2b2723" stroke-width="3.5" stroke-linecap="round" opacity=".7"/><rect x="77" y="92" width="88" height="40" rx="5" fill="' + SURF + '" stroke="' + RULE + '" stroke-width="2"/><path d="M85 92V83a4 4 0 0 1 4-4h40a4 4 0 0 1 4 4v9z" fill="#0d6b61"/><path d="M93 86h28" stroke="#fff" stroke-width="3.5" stroke-linecap="round"/><path d="M88 106h58M88 117h34" stroke="' + INKC + '" stroke-width="3.5" stroke-linecap="round" opacity=".55"/>') },
     { t: 'Questions', d: 'Ask on a card, under a group, or about words you picked: questions from different angles, or your own. The question stays as a card with a lock until something is under it. Write the answer, find a card in another note, or take it to any AI app: you see what goes out, copy it, paste the reply back and tick what you want to keep. At a pause a spark may offer a card that fits an open question. The lock in Nest\u2019s bar lists the open ones, here and in other notes. Settings \u203a Look: one question at a time, a ribbon in place of the lock, answered only when you say so, and your own set of questions.',
       a: art('<rect x="20" y="40" width="84" height="44" rx="5" fill="' + Y + '"/><path d="M31 54h46M31 66h58" stroke="#2b2723" stroke-width="3.5" stroke-linecap="round" opacity=".7"/><path d="M106 62h22" stroke="' + A + '" stroke-width="2.5" stroke-linecap="round"/><rect x="132" y="36" width="90" height="52" rx="8" fill="' + SURF + '" stroke="' + A + '" stroke-width="2.5" stroke-dasharray="6 4"/><circle cx="151" cy="55" r="11" fill="' + A + '"/><rect x="146" y="54" width="10" height="7" rx="1.500" fill="#fff"/><path d="M148 54v-2.500a3 3 0 0 1 6 0V54" fill="none" stroke="#fff" stroke-width="1.800"/><path d="M169 50h40M169 62h28M146 76h56" stroke="' + INKC + '" stroke-width="3" stroke-linecap="round" opacity=".55"/><path d="M177 92v12" stroke="' + A + '" stroke-width="2.5" stroke-dasharray="2 5" stroke-linecap="round"/><rect x="138" y="108" width="78" height="22" rx="5" fill="none" stroke="' + MUT + '" stroke-width="2" stroke-dasharray="5 4"/>') },
     { t: 'Sparks', d: 'When you pause, one card from another note may show faintly at the end of a group. Some are close, some share a single word, some come from far away. + keeps it as a live card, or pull it up; \u2039 \u203a go through others, \u00d7 means not this one again for a long while. Carry on and it fades; nothing is added unless you keep it. The dots on it set how surprising sparks are, and keep a folder out. On the page, the star in the row of what you picked brings one. Settings \u203a Look: only when you ask, only a small star, a line for what links them, folders and labels to leave out, or off.',

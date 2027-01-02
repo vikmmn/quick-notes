@@ -3479,7 +3479,7 @@
       var z = abNmP.far === 'page' ? 1 : Math.max(0.02, Z()), shrt = abNmP.far === 'short', k = 1 / z, have = {}, kids = abHostEl.children, i, labs = [], lvs = abLevels(), nest = abHasIn();
       for (i = 0; i < kids.length; i++) have[kids[i].dataset.ab] = kids[i];
       abList().forEach(function (a) {
-        var r = abLive(a), e = have[a.id], full = abNm(a), nm = full, on = a.id === abSel && abTool();
+        var r = abLive(a), e = have[a.id], full = abNm(a), nm = full, on = a.id === abSel && abTool(); if (a.rb && !a.tb && o.ribAt) o.ribAt(a.id, r); // (3.110) its ribbon goes along while it is moved or sized
         if (abNmP.show !== 'all' && !(abLab && abLab.id === a.id) && (abNmP.show === 'never' || !(abNmP.show === 'mine' && abMine(a)) && !abPicked(a))) return; // (not shown: taken away below)
         delete have[a.id];
         var cut = shrt && !on && nm.length * (nest && !a.tb && lvs[a.id] === 1 ? 8.2 : 6.8) + 15 > r.w * z; if (cut) nm = abShort(nm); // no room for the whole name over its artboard
@@ -3491,7 +3491,7 @@
         var lv = nest && !a.tb ? Math.min(3, lvs[a.id]) : 0, mw = nest && !(lv === 1) ? Math.max(24, r.w * z) : lv === 1 ? Math.max(110, r.w * z) : 0, off = nest && !on && (a.tb && !a.n && z < 0.5 || lv > 1 && r.w * z < (cut ? 20 : 34));
         if (e._lv !== lv) { e.classList.remove('l1', 'l2', 'l3'); if (lv) e.classList.add('l' + lv); e._lv = lv; e._w = 0; }
         if (!e._w && e._st) { e.removeAttribute('style'); e._st = ''; }
-        labs.push({ e: e, x: r.x + M, y: r.y + M, area: r.w * r.h, mw: mw, off: off, end: lv > 1 && !on ? r.x + M + r.w : 0, need: cut ? 16 : 24 });
+        labs.push({ e: e, x: r.x + M, y: r.y + M - (a.rb && o.ribUp ? o.ribUp(a) : 0), area: r.w * r.h, mw: mw, off: off, end: lv > 1 && !on ? r.x + M + r.w : 0, need: cut ? 16 : 24 });
       });
       // (#265) a name that would cover another moves along to its right; the bigger artboard's stays put
       labs.forEach(function (l) { if (!l.e._w) l.e._w = l.e.offsetWidth; l.w = l.mw ? Math.min(l.e._w, l.mw) : l.e._w; }); // measured once per name, before any is moved
@@ -3565,7 +3565,7 @@
       if (abSel !== abSelWas && !drag) { abSelWas = abSel; if (tool === 'artboard' && o.artboard) setTimeout(function () { if (tool === 'artboard') o.artboard('pick', { id: abSel }); }, 0); }
       var a = abSel && abTool() && !drag && !abMv ? abGet(abSel) : null;
       if (!a) { if (!abBar.classList.contains('hidden')) abBar.classList.add('hidden'); return; }
-      if (!abBar.firstChild) abBar.innerHTML = '<button type="button" data-ab="name">Name</button><button type="button" data-ab="size">Size</button><button type="button" data-ab="bg"><i></i>Background</button><button type="button" data-ab="clip" aria-pressed="false" title="Show only what is inside its edge (the rest stays, hidden)">Clip contents</button><button type="button" data-ab="dup" title="A copy with everything on it: plain, or linked">Duplicate</button><button type="button" data-ab="lk" title="Locked: it can\'t be moved, sized, changed or deleted">Lock</button><button type="button" data-ab="bring" title="Cards of other notes that fit, or a new one">Bring in</button><button type="button" data-ab="present" title="Show the note as slides, from this one">Present</button><button type="button" data-ab="notes" title="What you want to say at this slide, only for you">Slide notes</button><button type="button" data-ab="export">Export</button><button type="button" data-ab="del">Delete artboard</button><button type="button" data-ab="delall">Delete with contents</button>';
+      if (!abBar.firstChild) abBar.innerHTML = '<button type="button" data-ab="name">Name</button><button type="button" data-ab="size">Size</button><button type="button" data-ab="bg"><i></i>Background</button><button type="button" data-ab="clip" aria-pressed="false" title="Show only what is inside its edge (the rest stays, hidden)">Clip contents</button><button type="button" data-ab="dup" title="A copy with everything on it: plain, or linked">Duplicate</button><button type="button" data-ab="lk" title="Locked: it can\'t be moved, sized, changed or deleted">Lock</button><button type="button" data-ab="rib" title="What this artboard is for, readable far out">Ribbon</button><button type="button" data-ab="bring" title="Cards of other notes that fit, or a new one">Bring in</button><button type="button" data-ab="present" title="Show the note as slides, from this one">Present</button><button type="button" data-ab="notes" title="What you want to say at this slide, only for you">Slide notes</button><button type="button" data-ab="export">Export</button><button type="button" data-ab="del">Delete artboard</button><button type="button" data-ab="delall">Delete with contents</button>';
       abBar.classList.remove('hidden');
       var cb = abBar.querySelector('[data-ab=clip]'), cp = String(!!a.cl); if (cb && cb.getAttribute('aria-pressed') !== cp) cb.setAttribute('aria-pressed', cp); // (3.65, #147)
       var dl = abBar.querySelector('[data-ab=del]'), dt = a.tb ? 'Delete ' + (PAPER_NM[a.st] || 'paper').toLowerCase() : 'Delete artboard'; if (dl.textContent !== dt) dl.textContent = dt; // (3.63) paper: its own text goes with it, what is on it stays
@@ -5750,6 +5750,7 @@
           (o.toNest && sel.items.length + sel.boxes.length === 1 ? B('nest', 'Open in Nest (with this card in hand)', '<rect x="3" y="9" width="6" height="6" rx="1.500"/><rect x="15" y="3.500" width="6" height="6" rx="1.500"/><rect x="15" y="14.500" width="6" height="6" rx="1.500"/><path d="M9 12h3M15 6.500h-3v11h3"/>') : '') + // (3.108.1, #402)
           (o.toSpace ? B('space', 'To the space (a linked duplicate goes into the small window, this stays)', '<rect x="3" y="4" width="18" height="16" rx="3"/><rect x="6.500" y="8" width="5" height="4" rx="1"/><rect x="13" y="12.500" width="5" height="4" rx="1"/>') : '') + // (3.102, #361)
           (o.toBring ? B('bring', 'Bring in: cards of other notes that fit, or a new one', '<path d="M12 3v11M7.500 9.500L12 14l4.500-4.500M4 15v5h16v-5"/>') : '') + // (3.107)
+          (o.toRib && (sel.boxes.some(function (id) { return BX.isPaper(id); })) ? B('rib', 'Ribbon: what this card is for', '<path d="M6 4h12v16l-6-4-6 4z"/>') : '') + // (3.110)
           (o.toAsk ? B('ask', 'Ask: a question about this, or the answer to an open one', '<path d="M8 9a4 4 0 1 1 5.500 3.700c-1 .5-1.500 1.100-1.500 2.300M12 19v.01"/>') : '') + // (3.109)
           (o.toSpark ? B('spark', 'Spark: one card of another note, close or far', '<path d="M12 3l2 7 7 2-7 2-2 7-2-7-7-2 7-2z"/>') : '') + // (3.108)
           (effItems().length ? B('lookcopy', 'Copy look (fill, line, shadow, soft edge)', BRUSHI + '<path d="M15.500 16h6M18.500 13v6" stroke-width="1.700"/>') + (o.look && o.look() ? B('lookpaste', 'Paste look', BRUSHI + '<path d="M15 17l2.200 2.200L21.500 15"/>') : '') : '') + // (3.87)
@@ -6152,6 +6153,7 @@
       if (act === 'del') { sel.items.forEach(function (it) { var l = layerOf(it); if (l) l.items.splice(l.items.indexOf(it), 1); }); if (sel.boxes.length) BX.remove(sel.boxes); setSel(null); done(); return; }
       if (act === 'lctype' || act === 'lcwhere') { o.cardDo(sel.items[0].id, act, b.getBoundingClientRect()); return; } // (3.105)
       if (act === 'bring') { o.toBring({ items: sel.items.slice(), boxes: sel.boxes.slice() }); return; } // (3.107)
+      if (act === 'rib') { o.toRib({ items: sel.items.slice(), boxes: sel.boxes.slice() }); return; } // (3.110)
       if (act === 'ask') { o.toAsk({ items: sel.items.slice(), boxes: sel.boxes.slice() }); return; } // (3.109)
       if (act === 'spark') { o.toSpark({ items: sel.items.slice(), boxes: sel.boxes.slice() }); return; } // (3.108)
       if (act === 'nest') { o.toNest({ items: sel.items.slice(), boxes: sel.boxes.slice() }); return; } // (3.108.1, #402)
