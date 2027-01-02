@@ -115,6 +115,14 @@ It asks Google only for the files it makes (`drive.file`), never the rest of Dri
   `how` three or one at a time, `look` lock or ribbon, `done` by itself or when he says so, `off` and `own` the set. **Field `rb`** (Founder OK 2 Jan 2027) on
   a paper's own entry: `{ k: 'q', a: 'c' | 'g' | 'w', t, ok }` or `{ k: 'ai' }`; older versions keep it. Code: `canvas.js` `window.QNAsk` and "Questions"
   (`q…`, `qa…` the AI panel), `app.js` `ask…`.
+- **Ribbons** (3.110): a ribbon on paper or an artboard says what it is for (Idea, Source, To do with a box to tick, Decision, Question: the same as
+  Ask) or carries his own words, a purpose or a title. + Ribbon on the card in hand in Nest, the row of a picked thing, an artboard's bar, a tap on a
+  ribbon to change it: any colour (the Colours card), the words in a real editor with the formatting bar. On the page it keeps its size on the screen
+  when zoomed out: groups keep their words, other cards their sign, very far out nothing. Ribbons in the note's menu or in Nest's bar: every card with
+  the same one, in place or in a list with other notes, and putting one on many cards. Ways (`PREF.rib`, Settings › Look): `how` card or stamp, `look`
+  band or tab, `see` place or list, `own` his own ones. **Field `rb`** (Founder OK 2 Jan 2027) on the entry of a paper or artboard, beside the values
+  of Questions: `{ k: 'r', w, c, i, ta, ok }`; `w` is a little HTML, read only through `QNRib.clean`. Older versions keep it (3.109 shows a small key).
+  Code: `canvas.js` `window.QNRib` and "Ribbons" (`rb…`, `RE` the card open, `RS` stamping, `RF` finding), `qMarks` (the page), `app.js` `rib…`.
 - **The space** (3.102, #361): a small window over Nest or the page to bring cards together, connect them and write down what follows. It shows an
   artboard of the note (mark `sp` on its entry), so what is in it is saved with the note, and the place mark at its top opens that artboard on the
   page with every tool. The four corners make it fill the screen (3.106.1, #368 to #370): there Notes opens the other notes beside it, as a list or note

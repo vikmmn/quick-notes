@@ -389,6 +389,37 @@ window.QNTab = (function () {
     },
     open: function (x, done) { return !!x && !(x.rb.ok || done !== 'me' && x.kid); }
   };
+  // ---------- (3.110, Founder OK 2 Jan 2027) Ribbons ----------
+  // `rb` on the entry of a paper or an artboard, next to the values of Questions: { k: 'r', w: the words (a little HTML: bold, colour, size …,
+  // always read through clean()), c: colour, i: its sign (idea, src, todo, dec, mic; none: his own words), ta: 'c' | 'r', ok: 1 a To do that is done }.
+  // key: what makes two ribbons the same (their plain words). of(): every ribbon of a note, also one that isn't open: [{ id, tb, rb, a }].
+  window.QNRib = (function () {
+    var COL = ['#1f5fa8', '#0d6b61', '#8a4b00', '#3a3540', '#7c3a86', '#a3321d'], KEEP = { STRONG: 'b', B: 'b', EM: 'i', I: 'i', U: 'u', S: 's', DEL: 's', SUB: 'sub', SUP: 'sup' }, memo = {}, mn = 0;
+    function esc(t) { return t.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;'); }
+    function walk(n) {
+      var h = ''; [].forEach.call(n.childNodes, function (x) {
+        if (x.nodeType === 3) { h += esc(x.nodeValue.replace(/\s+/g, ' ')); return; } if (x.nodeType !== 1 || /^(SCRIPT|STYLE|TEMPLATE|IMG|SVG|IFRAME)$/i.test(x.tagName)) return;
+        var t = x.tagName, i = walk(x), s = '', c; if (KEEP[t]) h += i && '<' + KEEP[t] + '>' + i + '</' + KEEP[t] + '>';
+        else if (t === 'MARK') { c = x.getAttribute('data-color') || ''; c = /^#[0-9a-f]{3,8}$/i.test(c) ? c : '#fde68a'; h += i && '<mark data-color="' + c + '" style="background-color: ' + c + '; color: ' + (darkC(c) ? '#fff' : '#1b1b1f') + '">' + i + '</mark>'; }
+        else if (t === 'SPAN') { c = x.style; if (c.color) s += 'color: ' + c.color + ';'; if (/^\d/.test(c.fontSize)) s += 'font-size: ' + Math.max(8, Math.min(40, parseFloat(c.fontSize))) + 'px;'; if (c.fontFamily) s += 'font-family: ' + c.fontFamily + ';'; h += i && s ? '<span style="' + esc(s) + '">' + i + '</span>' : i; }
+        else if (/^H[1-6]$/.test(t)) h += i && '<span style="font-size: ' + [21, 18, 16, 15, 14, 13][t[1] - 1] + 'px;"><b>' + i + '</b></span> ';
+        else h += i + (/^(P|DIV|LI|BR|TR|TD|TH|BLOCKQUOTE|PRE)$/.test(t) ? ' ' : '');
+      }); return h;
+    }
+    function clean(w) {
+      w = String(w || ''); if (!/[<&]/.test(w)) return esc(w); if (memo[w] != null) return memo[w]; if (++mn > 600) { memo = {}; mn = 0; }
+      var d = new DOMParser().parseFromString('<!DOCTYPE html><body>' + w, 'text/html'); return memo[w] = walk(d.body).trim();
+    }
+    function plain(w) { return clean(w).replace(/<[^>]*>/g, '').replace(/&(lt|gt|quot);/g, function (m, k) { return { lt: '<', gt: '>', quot: '"' }[k]; }).replace(/&amp;/g, '&').replace(/\s+/g, ' ').trim(); }
+    function word(rb) { return rb.k === 'q' ? 'Question' : rb.k === 'ai' ? 'From an AI app' : plain(rb.w) || 'Ribbon'; }
+    function colour(c, d) { return /^#[0-9a-f]{6}$/i.test(c || '') ? c : d || COL[4]; }
+    return {
+      COL: COL, SET: [['Idea', COL[0], 'idea'], ['Source', COL[1], 'src'], ['To do', COL[2], 'todo'], ['Decision', COL[3], 'dec'], ['Question', '#c4432b', 'lock']].map(function (a) { return { k: a[0] === 'Question' ? 'q' : 'r', w: a[0], c: a[1], i: a[2] }; }),
+      clean: clean, plain: plain, word: word, key: function (rb) { return word(rb).toLowerCase(); },
+      colour: function (rb) { return rb.k === 'q' ? '#c4432b' : rb.k === 'ai' ? '#6b645b' : colour(rb.c); }, on: function (c) { return darkC(c) || !/^#/.test(c) ? '#fff' : '#1b1b1f'; },
+      of: function (ink) { var L = []; (ink || []).forEach(function (l) { if (l && Array.isArray(l._ab)) l._ab.forEach(function (a) { if (a && a.rb && /^(r|q|ai)$/.test(a.rb.k)) L.push({ id: a.id, tb: a.tb || null, rb: a.rb, a: a }); }); }); return L; }
+    };
+  })();
   window.QNPart = (function () {
     var LI = /^\s*(?:[-*+]|\d+[.)])\s/, END = /(\\| {2,})$/, memo = typeof WeakMap === 'function' ? new WeakMap() : null;
     function mark(s) { var h = 5381, t = s.replace(/^\s*(?:#{1,6}|>|[-*+] \[[ xX]\]|[-*+]|\d+[.)])\s+/, '').replace(/[*_`~=\\]|<[^>]*>/g, '').replace(/\s+/g, ' ').trim(); for (var i = 0; i < t.length; i++) h = (h * 33 ^ t.charCodeAt(i)) >>> 0; return 'm' + (h % 1679616).toString(36); }
@@ -704,7 +735,7 @@ window.QNTab = (function () {
       clearTimeout(liftT); if (!LF) return;
       var z = LF.z; if (LF.z !== view.z || LF.r !== view.r || !gest) liftBase();
       if (!gest) { LF = null; lift.style.willChange = lift.style.transform = ''; }
-      if (z !== view.z) eng.drawUi();
+      if (z !== view.z) eng.drawUi(); if (!gest && rbZ.length) rbZoom(); // (3.110) ribbons too
     }
     var shown = null;
     function applyView() {
@@ -715,14 +746,14 @@ window.QNTab = (function () {
       clearTimeout(viewTimer); viewTimer = setTimeout(function () { try { localStorage.setItem(VKEY, JSON.stringify(view)); } catch (e) {} }, 400);
       if (MP) { MP.vt = performance.now(); mapSoon(); }
       if (WD) wdSoon();
-      if (TC) tcSoon();
+      if (TC) tcSoon(); if (rbZ.length) { clearTimeout(rbZT); rbZT = setTimeout(rbZoom, 260); }
     }
     var eng = null;
     eng = new window.QNInk.Engine({
       center: function () { var w = toWorld(host.clientWidth / 2, host.clientHeight / 2); return [w[0] - M, w[1] - M, -(view.r || 0)]; }, // the middle of the screen, and the page's turn
       uiHost: host, toScreen: function (x, y) { return toScreen(x + M, y + M); }, zoom: function () { return view.z; }, zoomUi: function () { return LF ? LF.z : view.z; }, // (3.97.6) the zoom that what is drawn on the page itself is sized for
       zoomTo: function (b) { fitRect(b, true); },
-      noteId: function () { return note.id; }, dupOwn: function () { return ldPref().make !== 'ask'; }, toSpace: function (P) { spPicked(P, null); }, toNest: function (P) { lnOpenAt(P); }, toBring: hooks.bring ? function (P) { biPage(P); } : null, toAsk: hooks.ask ? function (P) { qPage(P); } : null, toSpark: hooks.spark ? function (P) { skAsk(P); } : null, cardOf: function (it) { return !!hooks.cardPut && !!lcOf(lnModel().N[it.id]); }, cardDo: function (id, k, r) { if (k === 'lctype') lcPage(id); else lcPlaces(id, r); }, dupAsk: function (b, go) { if (ldPref().make !== 'ask') return false; ldAsk(b.getBoundingClientRect(), go); return true; }, ldMove: function () { stage.classList.add('ld-mv'); }, // (3.101)
+      noteId: function () { return note.id; }, dupOwn: function () { return ldPref().make !== 'ask'; }, toSpace: function (P) { spPicked(P, null); }, toNest: function (P) { lnOpenAt(P); }, toBring: hooks.bring ? function (P) { biPage(P); } : null, toAsk: hooks.ask ? function (P) { qPage(P); } : null, toSpark: hooks.spark ? function (P) { skAsk(P); } : null, toRib: hooks.rib ? function (P) { rbPage(P); } : null, ribUp: function (a) { return rbUp(a); }, ribAt: function (id, r) { if (rbA) rbAt2(rbA[id], r); }, cardOf: function (it) { return !!hooks.cardPut && !!lcOf(lnModel().N[it.id]); }, cardDo: function (id, k, r) { if (k === 'lctype') lcPage(id); else lcPlaces(id, r); }, dupAsk: function (b, go) { if (ldPref().make !== 'ask') return false; ldAsk(b.getBoundingClientRect(), go); return true; }, ldMove: function () { stage.classList.add('ld-mv'); }, // (3.101)
       linPicked: function (on) { if (ldHad || ldTagEl || Object.keys(ldI).length) ldTag(); if (lnMk && lnMk.classList.contains('hidden') === on) { lnMk.classList.toggle('hidden', !on); lnPillAt(); } }, // (3.84) on the page from Lineage, something picked: Make a card, by name, beside the way back
       layers: ink, svg: svg, stage: stage, margin: M, boxes: boxApi(),
       toPage: function (cx, cy) { var r = hostRect(), w = toWorld(cx - r.left, cy - r.top); return [w[0] - M, w[1] - M]; }, // (3.52, #145) a point on screen, on the page
@@ -1708,7 +1739,7 @@ var all = !ptAll[id]; if (all) { ptAll[id] = 1; ptH[id] = r0 && r0.h; } else del
       var nm = selName(), b = boxes.filter(function (x) { return x.id === selected.id; })[0]; if (!b) return;
       selMenu = el('div', 'selmenu', host); selMenu.dataset.id = b.id; selMenu.setAttribute('role', 'menu'); selMenu.setAttribute('aria-label', 'This ' + nm);
       var full = b.st || String(b.md || '').trim(), it = function (a, t, c) { return '<button type="button" role="menuitem" data-act="' + a + '"' + (c ? ' class="danger"' : '') + '>' + t + '</button>'; };
-      selMenu.innerHTML = (full ? it('dup', 'Duplicate') + (ldPref().make !== 'ask' ? it('lkdup', 'Linked duplicate') : '') + it('space', 'To the space') + it('lock', 'Lock') + it('front', 'Bring to the front') : '') + (boxes.length > 1 ? it('delete', 'Delete this ' + nm, 1) : '');
+      selMenu.innerHTML = (full ? it('dup', 'Duplicate') + (ldPref().make !== 'ask' ? it('lkdup', 'Linked duplicate') : '') + it('space', 'To the space') + (b.st && hooks.rib ? it('rib', 'Ribbon') : '') + it('lock', 'Lock') + it('front', 'Bring to the front') : '') + (boxes.length > 1 ? it('delete', 'Delete this ' + nm, 1) : '');
       selMenu.addEventListener('pointerdown', function (e) { e.stopPropagation(); });
       selMenu.addEventListener('click', selMenuDo);
       selBar.firstChild.setAttribute('aria-expanded', 'true'); selMenuAt();
@@ -1722,6 +1753,7 @@ var all = !ptAll[id]; if (all) { ptAll[id] = 1; ptH[id] = r0 && r0.h; } else del
         if (a === 'dup' && ldPref().make === 'ask') ldAsk(selBar.getBoundingClientRect(), go); else go(a === 'lkdup'); return;
       }
       if (a === 'space') { spPicked({ items: [], boxes: [id] }, null); return; } // (3.102, #361)
+      if (a === 'rib') { rbPage({ items: [], boxes: [id] }); return; } // (3.110)
       if (a === 'lock') { select(null); boxApi().setLock([id], true); eng.linDone(); if (hooks.notice) hooks.notice('Locked. Tap its lock to open it.'); return; }
       if (a === 'front') { eng.linClick([], [id], { arr: 'front' }); select({ kind: 'box', id: id }); }
     }
@@ -1884,6 +1916,8 @@ var all = !ptAll[id]; if (all) { ptAll[id] = 1; ptH[id] = r0 && r0.h; } else del
       }, 450) };
     }
     on(host, 'pointerdown', function (ev) {
+      var rh = !viewOnly && !TC && !ev.button && !drag && (RS || tool === 'hand' || tool === 'type') && ev.target.closest && !ev.target.closest('.ProseMirror') ? rbHitEl(ev) : null; // (3.110) a ribbon under the finger, or stamping: a tap is for it, a pull moves the page
+      if (RS || rh) { ev.preventDefault(); if (drag) { if (drag.type === 'pan') drag.fingers[ev.pointerId] = [ev.clientX, ev.clientY]; return; } if (ev.button && ev.pointerType === 'mouse') return; startPan(ev, true); drag.rib = { h: rh, p: point(ev) }; try { host.setPointerCapture(ev.pointerId); } catch (x) {} return; }
       if (viewOnly || TC) { // (3.98: also while choosing what Tidy may change) (3.81, #290) View only: whatever is under it, a finger, the pen or the mouse moves the page and nothing else
         if (ev.button && ev.pointerType === 'mouse') return;
         ev.preventDefault(); if (drag) return;
@@ -2161,6 +2195,7 @@ var all = !ptAll[id]; if (all) { ptAll[id] = 1; ptH[id] = r0 && r0.h; } else del
         if (Object.keys(drag.fingers).length) return;
         var vx = drag.vx || 0, vy = drag.vy || 0;
         if (drag.moved) { taps = []; clearTimeout(self._tapTimer); panMoved = true; handTaps = []; clearTimeout(handTimer); }
+        var ribTap = !drag.moved && ev.type === 'pointerup' && drag.rib && !(gest && gest.max > 1) ? drag.rib : null; if (drag.rib && !drag.moved) { drag = null; if (ribTap) rbTap(ribTap.h, ribTap.p); return; } // (3.110)
         var tapAt = !drag.moved && drag.textTap, handTap = !drag.moved && drag.hand, typeTap = !drag.moved && drag.typeTap, emptyTap = !drag.moved && drag.emptyTap;
         if (drag.moved) typeTaps = [];
         drag = null;
@@ -2270,7 +2305,7 @@ var all = !ptAll[id]; if (all) { ptAll[id] = 1; ptH[id] = r0 && r0.h; } else del
       // (Drawing with a finger and then adding another one is slower than 200 ms, so it is no tap either.)
       if (!g.moved && !g.transformed) {
         var now = Date.now(), n = Math.min(3, g.max);
-        if (n >= 2 && !viewOnly && !TC && !g.pen && !g.bad && g.last - g.first < 200 && now - g.first < 400 && now - penAt > 600) {
+        if (n >= 2 && !viewOnly && !TC && !RS && !g.pen && !g.bad && g.last - g.first < 200 && now - g.first < 400 && now - penAt > 600) {
           if (n === 2) { self.undo(); if (hooks.gesture) hooks.gesture('undo'); }
           else { self.redo(); if (hooks.gesture) hooks.gesture('redo'); }
         }
@@ -3110,7 +3145,7 @@ var all = !ptAll[id]; if (all) { ptAll[id] = 1; ptH[id] = r0 && r0.h; } else del
       if (n.b && n.b.st) { c.dataset.st = n.b.st; dress(c, n.b.sc); }
       if (n.rb) qDress(c, n, id); // (3.109)
       var nt = lnNoteOf(n), lq = nt && nt.words ? nt : null; if (lq) lcDress(c, n, lq); // (3.105)
-      var ol = lnOnly(n); if (ol) { el('div', 'lc-rib', c).innerHTML = LCI + '<span>' + lnEsc(ol.title) + '</span>'; c.classList.add('lc'); }
+      var ol = lnOnly(n); if (ol) { el('div', 'lc-rib', c).innerHTML = LCI + '<span>' + lnEsc(ol.title) + '</span>'; c.classList.add('lc'); } if (RF) rbFocus(c, n); // (3.110)
       if (n.k === 'ab' && !(ol && ol.words && String(n.pic[0].ttl || '').slice(0, 48) === n.nm) || n.k === 'draw' || n.k === 'item' && (n.it.mk || n.it.ttl) && !(nt && nt.words && nt.html)) { var nm = el('div', 'lin-nm', c); nm.textContent = lnTitle(n); }
       if (n.b) c.appendChild(lnWords(n)); if (n.rb) qFoot(c, n, id);
       if (ol) el('div', 'lin-note ed', c).innerHTML = ol.html;
@@ -3141,6 +3176,7 @@ var all = !ptAll[id]; if (all) { ptAll[id] = 1; ptH[id] = r0 && r0.h; } else del
     }
     var LN_PLUS = '<svg class="pl" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 5.500v13M5.500 12h13"/></svg>';
     function lnAdds(c) { // the four + of the card in hand, and the button for its settings (3.92)
+        var rn = lnModel().N[c.dataset.n]; if (rbCan(rn) && !rn.rb && rbP().how !== 'stamp') { var rw = (LN.lg ? LN.lg.mid ? LN.lg.ws[LN.lg.m] : LN.lg.cw : 400) * lnZ(); c.insertAdjacentHTML('beforeend', '<button type="button" class="rb-add' + (rw < 150 ? ' nr ni' : rw < 215 ? ' nr' : '') + '" aria-label="Ribbon" data-ln="rib" title="Ribbon: say what this card is for">' + lnSvg(rw < 150 ? RIC.rib : SPIC.plus, 15) + '<span>Ribbon</span></button>'); } // (3.110)
         var mb = c.querySelector('.lin-ft .more'); var qo = qOpen(c.dataset.n); if (mb) mb.insertAdjacentHTML('beforebegin', (hooks.ask && !qo ? '<button type="button" class="lin-b tosp bri" data-ln="ask" aria-label="Ask" title="Ask: a question about this card">' + lnSvg(QIC.ask, 20) + '<span>Ask</span></button>' : '') + (hooks.bring && !qo ? '<button type="button" class="lin-b tosp bri" data-ln="bring" aria-label="Bring in" title="Bring in: cards of other notes that fit, or a new one">' + lnSvg(BIC, 20) + '<span>Bring in</span></button>' : '') + ((SP || spLast()) && !(SP && !SP.g && (spIsIn(c.dataset.n, SP.ab) || c.dataset.n === SP.ab)) ? '<button type="button" class="lin-b tosp" data-ln="tosp" aria-label="To the space" title="To the space: a linked duplicate, this one stays">' + lnSvg(SPIC.space, 20) + '</button>' + (spP().how === 'ticks' && lnPartOk(lnModel().N[c.dataset.n]) ? '<button type="button" class="lin-b tosp" data-ln="part" aria-label="A part of it to the space" title="A part of it to the space: tick the lines">' + lnSvg(SPIC.part, 20) + '</button>' : '') : '') + '<button type="button" class="lin-b set" data-ln="set" aria-label="Settings of this card" title="Settings of this card" aria-pressed="' + !!LN.cs + '">' + lnSvg(LNI.set, 21) + '</button>');
         var P = lnP(), k = P.ask === 'def' ? '<svg class="kd" viewBox="0 0 32 32" fill="none">' + LNK[P.kind] + '</svg>' : '', b = function (cls, a, t, x) { return '<button type="button" class="lin-add ' + cls + '" data-ln="' + a + '" aria-label="' + t + '" title="' + t + '">' + LN_PLUS + (x || '') + '</button>'; };
         // (3.93, #322) one on each side, all alike: a parent at the left, a card under it at the right; on a card longer than the screen those two stay on it
@@ -3228,7 +3264,7 @@ var all = !ptAll[id]; if (all) { ptAll[id] = 1; ptH[id] = r0 && r0.h; } else del
       var T = lnModel(), g = lgSize(LN.lg ? LN.lg.cols.length : 1), a = [g.cw, g.H, g.z, g.n, JSON.stringify(lnP()), stage.classList.contains('on-paper') && pageBg.style.backgroundColor, stage.style.getPropertyValue('--ink'), lnTitle(null)];
       eng.artboards().forEach(function (q) { if (q.bg) a.push(q.id, JSON.stringify(q.bg)); });
       Object.keys(T.kids).forEach(function (id) { var n = T.N[id]; a.push(id); T.kids[id].forEach(function (k) { a.push(k.id, k.how); }); (T.rel[id] || []).forEach(function (q) { a.push(q.id, q.lid); }); if (!n) return; a.push(n.k, n.nm, n.st, n.lock, n.gp); if (n.rb) a.push(JSON.stringify(n.rb), qOpen(id) ? 1 : 0); var lq = ldNest(n); a.push(lq ? lq.n : 0); a.push(lq ? lq.own : 0, LN.tick && LN.tick.id === id ? 1 : 0); if (n.b) a.push(bw(n.b), n.b.pt ? ptAll[n.b.id] ? 2 : 1 : 0, n.b.st, n.b.sc, auList(n.b).length, n.b.tb ? JSON.stringify(n.b.tb) : '', n.b.hr ? JSON.stringify(n.b.hr) : ''); n.pic.forEach(function (it) { a.push(it); }); var nt = n.k === 'item' ? lnNoteOf(n) : null, ol = lnOnly(n); if (ol) a.push(ol.html, ol.title); if (nt) a.push(nt.html, nt.title, nt.gone, nt.own ? 1 : 0, nt.left ? 1 : 0, nt.st, nt.sc); a.push(nt && nt.words ? lcCount(nt) : n.b ? lcIn(n.b.id) : 0); });
-      a.push(lcP().sign, LN.spo ? Object.keys(LN.spo).join() : ''); Object.keys(T.N).forEach(function (id) { var n = T.N[id]; if (pmOn(n)) a.push(pmSig(n)); }); return a; // (3.106.1) pictures: where things stand in them
+      a.push(RF ? RF.key : '', lcP().sign, LN.spo ? Object.keys(LN.spo).join() : ''); Object.keys(T.N).forEach(function (id) { var n = T.N[id]; if (pmOn(n)) a.push(pmSig(n)); }); return a; // (3.106.1) pictures: where things stand in them
     }
     function lgSame() {
       if (!lgOn() || LN.old || LN.sel || !LN.lg.what || LN.lg.cols[0] && !LN.lg.cols[0].isConnected) return false; if (!LN.soon) return true;
@@ -3696,7 +3732,7 @@ var all = !ptAll[id]; if (all) { ptAll[id] = 1; ptH[id] = r0 && r0.h; } else del
       if (hw === 'thumb') { if (!LN.hb) { LN.hb = el('div', 'lin-hist', LN.el); LN.hb.setAttribute('role', 'toolbar'); LN.hb.setAttribute('aria-label', 'Back and forward'); } LN.hb.innerHTML = hb; if (!LN.hbOn) { LN.hbOn = true; if (hooks.linBars) hooks.linBars(); } } else if (LN.hb) { LN.hb.remove(); LN.hb = null; LN.hbOn = false; if (hooks.linBars) hooks.linBars(); }
       n.innerHTML = (hw === 'left' ? hb : '') +
         '<div class="lin-way"><div class="lin-cr">' + [null].concat(LN.path).map(function (id, i, all) { return (i ? '<i aria-hidden="true">\u203a</i>' : '') + '<button type="button" class="lin-crumb" data-ln="crumb" data-i="' + (i - 1) + '"' + (i === all.length - 1 ? ' aria-current="true"' : '') + '>' + lnEsc(lnCut(id ? T.N[id] : null, 34)) + '</button>'; }).join('') + '</div>' +
-        '<small>' + (cur ? 'Card ' + ((LN.at || 0) + 1) + ' of ' + tot + (pk === LN_TOP ? ' at the top' : ' in ' + lnEsc(lnCut(T.N[pk], 30))) : 'No cards yet') + '</small></div>' + (hw === 'right' ? hb : '') + (qAny() ? '<button type="button" class="lin-nb" data-ln="locks" aria-label="Open questions" title="Open questions">' + lnSvg(QIC.lock, 22) + '</button>' : '') + b('tree', 'tree', 'Every card', !cur);
+        '<small>' + (cur ? 'Card ' + ((LN.at || 0) + 1) + ' of ' + tot + (pk === LN_TOP ? ' at the top' : ' in ' + lnEsc(lnCut(T.N[pk], 30))) : 'No cards yet') + '</small></div>' + (hw === 'right' ? hb : '') + (rbAny() || hooks.rib && rbP().how === 'stamp' ? '<button type="button" class="lin-nb" data-ln="ribs" aria-label="Ribbons: find cards, put them on" title="Ribbons">' + lnSvg(RIC.rib, 22) + '</button>' : '') + (qAny() && (lnWide() || !rbAny()) ? '<button type="button" class="lin-nb" data-ln="locks" aria-label="Open questions" title="Open questions">' + lnSvg(QIC.lock, 22) + '</button>' : '') + b('tree', 'tree', 'Every card', !cur);
       n.classList.toggle('hl', hw === 'left'); lnTrailDraw(); var cr = n.querySelector('.lin-cr'); cr.classList.toggle('long', cr.scrollWidth > cr.clientWidth + 1); cr.scrollLeft = cr.scrollWidth; (cr.onscroll = function () { cr.classList.toggle('cut', cr.scrollLeft > 2); cr.classList.toggle('end', cr.scrollLeft > cr.scrollWidth - cr.clientWidth - 2); })(); // (3.93) at its ends it pans one way only, or the browser swipes back and leaves the note
     }
     function lnTree() { // every card, as a list that opens
@@ -4602,6 +4638,7 @@ var all = !ptAll[id]; if (all) { ptAll[id] = 1; ptH[id] = r0 && r0.h; } else del
         if (t.closest('a')) ev.preventDefault();
         var lb = !t.matches('input') && t.closest('.lin-tx label'); if (lb && lb.querySelector('input')) return; // beside a tick box: the browser sends the click on to the box
         if (LN.sel && c && !(b && b.dataset.ln === 'down')) { if (t.closest('input, a')) ev.preventDefault(); if (c._p && !c._to) lnSelTap(c._p); return; } // (3.86) picking
+        if (RS && c && !(b && b.dataset.ln === 'down')) { if (c._p && !c._to) rsTap(c.dataset.n); return; } // (3.110)
         if (!b && c && c._p && t.closest('.lin-pm') && pmTap(c, ev)) return; // (3.106.1, #370)
         if (b) {
           var a = b.dataset.ln, P = lnP(), path = c && c._p;
@@ -4617,6 +4654,7 @@ var all = !ptAll[id]; if (all) { ptAll[id] = 1; ptH[id] = r0 && r0.h; } else del
           if (a === 'fold') { lnEditEnd(true); lnFold(c.dataset.n, c.classList.contains('sh'), c); return; } // (3.93, #324)
           if (a === 'more') { lnEditEnd(true); lnMore(path); return; }
           if (a === 'ask') { biOpen({ tid: c.dataset.n, ask: { a: 'c' } }); return; } if (a === 'askg') { biOpen({ tid: b.dataset.to || null, ask: { a: 'g' } }); return; } if (a === 'locks') { lnEditEnd(true); qList(); return; } if (a[0] === 'q') { qDo(a, c, path); return; } // (3.109)
+          if (a === 'ribok') { lnEditEnd(true); rbOk(c.dataset.n); return; } if (a === 'ribs') { rbFind(); return; } if (a === 'rib') { lnEditEnd(true); if (lnKey(path) !== lnKey(LN.path)) lnGo(path, lnStayOf(c)); else if (LN.idle) lnTake(lnStayOf(c)); var rc = LN.body.querySelector('.lin-c.hand'), rr = (rc && rc.querySelector('.rib, .rb-add, .q-bd') || rc || c).getBoundingClientRect(); rbOpen([c.dataset.n], rr); return; } // (3.110)
           if (a === 'bring') { biOpen({ tid: c.dataset.n }); return; } if (a === 'bringg') { biOpen({ tid: b.dataset.to || null }); return; } /* (3.107) */ if (a === 'spark') { skAsk({ tid: b.dataset.to || null }); return; } // (3.108)
           if (a === 'tosp') { lnEditEnd(true); spAdd([c.dataset.n]); return; } // (3.102, #361)
           if (a === 'spopen') { lnEditEnd(true); view.sp = c.dataset.n; if (SP && SP.g) spOpen(false); spTo = 'here'; spFull = true; spP({ on: 1 }); if (SP) { SP.pick = []; spFullOn(true); } else spOpen(true); return; } // (3.106.1)
@@ -4719,7 +4757,7 @@ var all = !ptAll[id]; if (all) { ptAll[id] = 1; ptH[id] = r0 && r0.h; } else del
       if (LN) return; var pk = selected && selected.kind === 'box' ? selected.id : null;
       // (3.108.2, #405 #406) what is picked on the page, with Select (a thing, several, words) or an artboard's name: read before it is let go
       var P = hand ? null : WD ? { boxes: Object.keys(WD.w), items: [] } : eng.picked() || (eng.linAbSel() ? { boxes: [], items: [{ id: eng.linAbSel() }] } : null);
-      flushAll(); mapFull(false); clearHold(); areaMode = false; host.classList.remove('picking'); if (document.activeElement && host.contains(document.activeElement)) document.activeElement.blur();
+      rbAllOff(); flushAll(); mapFull(false); clearHold(); areaMode = false; host.classList.remove('picking'); if (document.activeElement && host.contains(document.activeElement)) document.activeElement.blur();
       select(null); eng.finishText(); eng.clearSelection(); if (eng.curveStop) eng.curveStop(); if (eng.vectorStop) eng.vectorStop();
       LN = { el: el('div', 'lin', wrap), path: [], E: null, M: null, D: null, fresh: fresh || null }; LN.nav = el('div', 'lin-nav', LN.el); LN.nav.setAttribute('role', 'navigation'); LN.nav.setAttribute('aria-label', 'Where this card is'); LN.body = el('div', 'lin-body', LN.el); el('div', 'lin-sky', LN.el); lnTouch(LN.el); lgWatch(LN.body);
       var at = P && lnPickedAt(P); if (!at && pk) { var T = lnModel(); at = T.tb[pk] || pk; if (!T.N[at]) at = null; } if (at) path = lnPathTo(at);
@@ -4728,7 +4766,7 @@ var all = !ptAll[id]; if (all) { ptAll[id] = 1; ptH[id] = r0 && r0.h; } else del
       if (!fresh && !pk && !at && !hand) lnIdle(); // (3.91.1, #305) nothing in hand until a tap
     }
     function lnClose() {
-      if (!LN) return; lnEditEnd(); biOff(); skOff(); cancelAnimationFrame(lnRaf); lnPopEnd(); var cp = document.querySelector('.tl-colpop'); if (cp && String(cp._k).indexOf('cr:') === 0) cp.remove(); LN.el.remove(); LN = null; pmKeep = {}; if (hooks.linBars) hooks.linBars(); lnPics = {}; lnQ = []; delete view.lg; host.classList.remove('lineage'); if (hooks.lineage) hooks.lineage(false); lnWatch(); if (SP) spPlace(true); layout(); applyView(); drawBtns();
+      if (!LN) return; rbAllOff(); lnEditEnd(); biOff(); skOff(); cancelAnimationFrame(lnRaf); lnPopEnd(); var cp = document.querySelector('.tl-colpop'); if (cp && String(cp._k).indexOf('cr:') === 0) cp.remove(); LN.el.remove(); LN = null; pmKeep = {}; if (hooks.linBars) hooks.linBars(); lnPics = {}; lnQ = []; delete view.lg; host.classList.remove('lineage'); if (hooks.lineage) hooks.lineage(false); lnWatch(); if (SP) spPlace(true); layout(); applyView(); drawBtns();
     }
     function lnCanvas(id) { // to the page, at this card, with a way back
       var T = lnModel(), n = T.N[id] || null, r = n && n.r, path = LN.path.slice(), abs = {}; eng.artboards().forEach(function (a) { abs[a.id] = 1; });
@@ -5297,7 +5335,7 @@ var all = !ptAll[id]; if (all) { ptAll[id] = 1; ptH[id] = r0 && r0.h; } else del
       if (x) hooks.spark.mark(biKey(x.p.src), 's'); return x;
     }
     function skTick() {
-      if (SK || !hooks.spark || document.hidden || viewOnly || PR || TC) return; var P = skP(), now = Date.now(), a = document.activeElement; if (P.when !== 'pause' || P.dial === 'off' || !LN && P.page !== 'on') return;
+      if (SK || !hooks.spark || document.hidden || viewOnly || PR || TC || RE || RS || RF) return; var P = skP(), now = Date.now(), a = document.activeElement; if (P.when !== 'pause' || P.dial === 'off' || !LN && P.page !== 'on') return;
       if (!skAll && now - skLast > 5000 && now - skLast < SKW && !hooks.spark.busy()) { skReady(function () { skAll = true; }); return; } // the words of all notes, once: a little in every pause
       if (now - skLast < SKW || now < skNext) return;
       if (BI || LC || SP && SP.full || hooks.spark.busy() || a && (a.isContentEditable || /^(INPUT|TEXTAREA)$/.test(a.tagName))) return; if (LN ? LN.E || LN.D || LN.sel || LN.pop || LN.nm || LN.pz : P.page !== 'on') return;
@@ -5426,10 +5464,9 @@ var all = !ptAll[id]; if (all) { ptAll[id] = 1; ptH[id] = r0 && r0.h; } else del
       if (many || n.k === 'ab') { if (n.k !== 'ab') pg.c = n.c || null; biOpen({ page: pg, ask: { a: 'g' } }); } else biOpen({ page: pg, ask: { a: 'c' } });
     }
     // how it looks: in Nest and on the page
-    function qRib(n, open) { return n.rb.k === 'ai' ? '<div class="q-rb ai">' + lnSvg(QIC.ai, 15) + '<span>From an AI app</span></div>' : qP().look === 'rib' ? '<div class="q-rb">' + lnSvg(open ? QIC.lock : QIC.key, 15) + '<span>' + (open ? 'Open question' : 'Question, answered') + '</span></div>' : '<div class="q-bd">' + lnSvg(open ? QIC.lock : QIC.key, 17) + '</div>'; }
     function qDress(c, n, id) {
-      if (n.rb.k !== 'q' && n.rb.k !== 'ai') return; var o = qIs(n) && qOpen(id), w = qWas[id]; if (qIs(n)) { c.classList.add('qq', qP().look === 'rib' ? 'q-rib' : 'q-lock'); if (!o) c.classList.add('ans'); if (w && w.o && !o) w.t = Date.now(); qWas[id] = { o: o, t: !o && w && w.t || 0 }; if (Date.now() - qWas[id].t < 900) c.classList.add('turn'); }
-      c.insertAdjacentHTML('beforeend', qRib(n, o));
+      if (!/^(q|ai|r)$/.test(n.rb.k)) return; c.classList.add('rb-c0'); if (rbP().look === 'tab' && !(qIs(n) && qP().look !== 'rib')) c.classList.add('rb-tab'); var o = qIs(n) && qOpen(id), w = qWas[id]; if (qIs(n)) { c.classList.add('qq', qP().look === 'rib' ? 'q-rib' : 'q-lock'); if (!o) c.classList.add('ans'); if (w && w.o && !o) w.t = Date.now(); qWas[id] = { o: o, t: !o && w && w.t || 0 }; if (Date.now() - qWas[id].t < 900) c.classList.add('turn'); }
+      c.insertAdjacentHTML('beforeend', rbRib(n.rb, o, true));
     }
     function qFoot(c, n, id) {
       if (!qIs(n)) return; var o = qOpen(id), me = qP().done === 'me', b = function (a, ic, t, x) { return '<button type="button" class="lin-b' + (x || '') + '" data-ln="' + a + '">' + lnSvg(ic, 18) + t + '</button>'; };
@@ -5440,9 +5477,15 @@ var all = !ptAll[id]; if (all) { ptAll[id] = 1; ptH[id] = r0 && r0.h; } else del
       var id = c && c.dataset.n; if (!id) return; if (a === 'qok') { lnEditEnd(true); var rb = Object.assign({}, lnModel().N[id].rb); if (rb.ok) delete rb.ok; else rb.ok = 1; eng.linSet(id, { rb: rb }); LN.M = null; changed('ink'); record(); layout(); return; }
       var st = lnStayOf(c); lnEditEnd(true); if (LN.path.join('/') !== path.join('/')) lnGo(path, st); else if (LN.idle) lnTake(st); if (a === 'qai') qaOpen(id, null); else biOpen({ tid: id, qid: id, write: a === 'qwrite' });
     }
-    function qMarks() { // on the page: on top of the card, over its edge, so that nothing moves
-      var M1 = {}, any = false; ink.forEach(function (l) { (l._ab || []).forEach(function (a) { if (a.rb && a.tb) { M1[a.tb] = a; any = true; } }); }); if (!any && !qPg) return; qPg = 0; var Q = any && window.QNAsk.of(ink, boxes, links), P = qP();
-      boxes.forEach(function (b) { var e = editors[b.id], a = M1[b.id], x; if (!e) return; x = e.el.querySelector(':scope > .q-pg'); if (!a) { if (x) x.remove(); return; } qPg++; var o = a.rb.k === 'q' && window.QNAsk.open(Q[a.id], P.done), h = qRib({ rb: a.rb }, o), k = 'q-pg' + (a.rb.k === 'q' ? P.look === 'rib' ? ' q-rib' : ' q-lock' : '') + (o ? '' : ' ans'); if (!x) x = el('div', k, e.el); if (x.className !== k) x.className = k; if (x._h !== h) { x._h = h; x.innerHTML = h; } });
+    function qMarks() { // on the page: on the card's upper edge, so that nothing moves
+      var M1 = {}, A1 = [], any = false; ink.forEach(function (l) { (l._ab || []).forEach(function (a) { if (a.rb && /^(q|ai|r)$/.test(a.rb.k)) { if (a.tb) M1[a.tb] = a; else A1.push(a); any = true; } }); }); if (!any && !qPg && !rbHad) return; qPg = 0; var Q = any && window.QNAsk.of(ink, boxes, links), P = qP(), kid = any ? rbKids() : {}; rbZ = []; rbHad = any;
+      function put(x, a, el0) {
+        var q = a.rb.k === 'q', o = q && !!Q && window.QNAsk.open(Q[a.id], P.done), h = rbRib(a.rb, o, false), k = 'q-pg' + (el0 ? '' : ' rb-ab') + (q ? P.look === 'rib' ? ' q-rib' : ' q-lock' : '') + (o || a.rb.k === 'r' ? '' : ' ans') + (RF && QR.key(a.rb) === RF.key ? ' hit' : '');
+        if (!x) x = el('div', k, el0 || stage); if (x._k0 !== k) { x._k0 = k; x.className = k; x._c = null; } if (x._h !== h) { x._h = h; x.innerHTML = h; } x.dataset.id = a.id; rbZ.push({ el: x, w: a.w || 1, own: !!kid[a.id] }); return x;
+      }
+      boxes.forEach(function (b) { var e = editors[b.id], a = M1[b.id], x; if (!e) return; x = e.el.querySelector(':scope > .q-pg'); var ht = !!(RF && a && QR.key(a.rb) === RF.key); if (!!e.rbH !== ht) { e.rbH = ht; e.el.classList.toggle('rb-hit', ht); } if (!a) { if (x) x.remove(); return; } qPg++; put(x, a, e.el); });
+      var seen = {}; A1.forEach(function (a) { var r = a, x = rbA[a.id] = put(rbA[a.id], a, null); seen[a.id] = 1; rbAt2(x, r); });
+      Object.keys(rbA).forEach(function (id) { if (!seen[id]) { rbA[id].remove(); delete rbA[id]; } }); rbZoom();
     }
     // every open question, here and in other notes
     function qList() {
@@ -5482,6 +5525,140 @@ var all = !ptAll[id]; if (all) { ptAll[id] = 1; ptH[id] = r0 && r0.h; } else del
       var r = spPutDown(L, '', B.pg ? { under: B.id, near: B.pg, how: 'ln' } : { par: B.id, how: 'ln' }, function () { var q = L[i++], id = lnBorn('card', 24, 24, null, { md: (q.t ? '### ' + safe(q.t) + (q.x ? '\n\n' : '') : '') + safe(q.x), h: 110 }); eng.linSet(id, { rb: { k: 'ai' } }); return id; }); if (r && r.got.length) { qaOff(); if (!LN) qLook(r.got.slice(0, 1)); }
     }
     function qaOff() { if (!QA) return false; var e = QA.el, pr = QA.pr; QA = null; e.remove(); if (LN && pr) { LN.old = true; lnRender(); } return true; }
+
+    // ---- (3.110) Ribbons ----
+    // A ribbon on paper or an artboard says what it is for, or is a title that stays readable far out (rb, see QNRib). Drawn by rbRib, in Nest
+    // (qDress) and on the page (qMarks, rbZoom keeps it readable). Put on by + Ribbon on the card in hand (rbOpen: RE) or like a stamp
+    // (RS: { rb, null takes off }), found in their place (RF: { key, L, at }) or in a list. On the device: PREF.rib { how: card | stamp,
+    // look: band | tab, see: place | list, own: his own ribbons, and ready ones he changed, the newest first }.
+    var RIC = { rib: '<path d="M6 4h12v16l-6-4-6 4z"/>', idea: '<path d="M9 18h6M10 21h4M12 3a6 6 0 0 0-3.500 10.900c.6.500 1 1.200 1 2.100h5c0-.9.400-1.600 1-2.100A6 6 0 0 0 12 3z"/>', src: '<path d="M5 5.500C8 4 10 4.500 12 6c2-1.500 4-2 7-.5V19c-3-1.500-5-1-7 .5-2-1.500-4-2-7-.5zM12 6v13.500"/>', todo: '<rect x="5" y="5" width="14" height="14" rx="3"/>', tick: '<rect x="5" y="5" width="14" height="14" rx="3"/><path d="M8.500 12l2.500 2.500 5-5.500"/>', dec: '<path d="M6 21V4M6 5h12l-3 4 3 4H6"/>', mic: '<rect x="9" y="3" width="6" height="11" rx="3"/><path d="M5 11a7 7 0 0 0 14 0M12 18v3"/>', fw: '<path d="M10 6l6 6-6 6"/>', bk: '<path d="M14 6l-6 6 6 6"/>', find: '<circle cx="11" cy="11" r="6"/><path d="M15.500 15.500L20 20"/>', many: '<rect x="4" y="4" width="12" height="12" rx="2"/><path d="M20 9v9a2 2 0 0 1-2 2H9"/>', none: '<path d="M6 4h12v16l-6-4-6 4zM4 20L20 4"/>' };
+    RIC.lock = QIC.lock; RIC.key = QIC.key; RIC.ai = QIC.ai;
+    var QR = window.QNRib, RE = null, RS = null, RF = null, RB_ID = 'rb~', rbA = {}, rbZ = [], rbZT = 0, rbHad = false;
+    function rbP(v) { return Object.assign({ how: 'card', look: 'band', see: 'place', own: [] }, hooks.rib ? hooks.rib.pref(v) : null); }
+    function rbCan(n) { return !!(hooks.rib && n && (n.k === 'paper' || n.k === 'ab')); }
+    function rbAny() { return !!hooks.rib && ink.some(function (l) { return (l._ab || []).some(function (a) { return a.rb && a.rb.k === 'r'; }); }); }
+    function rbList() { var o = rbP().own || [], K = {}; o.forEach(function (r) { K[QR.key(r)] = r; }); return QR.SET.map(function (r) { var k = QR.key(r), x = K[k]; delete K[k]; return x && r.k !== 'q' ? x : r; }).concat(o.filter(function (r) { return K[QR.key(r)] === r; })); }
+    function rbKeep(rb) { // his own words, or a ready one in another look: offered again the next time
+      var k = QR.key(rb), d = QR.SET.filter(function (r) { return QR.key(r) === k; })[0], o = (rbP().own || []).filter(function (r) { return QR.key(r) !== k; }), q = { k: 'r', w: rb.w, c: rb.c }; if (rb.i === 'mic' || d && d.k === 'q') return; if (rb.i) q.i = rb.i; if (rb.ta) q.ta = rb.ta;
+      if (!d || d.c !== q.c || d.w !== q.w || q.ta) o.unshift(q); rbP({ own: o.slice(0, 24) });
+    }
+    function rbRib(rb, open, nest) { // one ribbon; of a question with the lock look: its lock
+      var q = rb.k === 'q', ai = rb.k === 'ai', c = QR.colour(rb), sg = q ? open ? 'lock' : 'key' : ai ? 'ai' : rb.i === 'todo' && rb.ok ? 'tick' : RIC[rb.i] ? rb.i : '', at = nest ? ' role="button" tabindex="0" data-ln="rib"' : '';
+      if (q && qP().look !== 'rib') return '<div class="q-bd"' + (nest ? ' data-ln="rib"' : '') + '>' + lnSvg(QIC[sg], 17) + '</div>';
+      return '<div class="q-rb rib' + (rbP().look === 'tab' ? ' tab' : '') + (rb.ok && !q ? ' ok' : '') + (ai ? ' ai' : '') + '"' + at + (q || ai ? '' : ' style="--r:' + c + ';--ri:' + QR.on(c) + '"') + '>' + (sg ? sg === 'todo' || sg === 'tick' ? '<i data-ln="ribok" role="checkbox" aria-label="Done" aria-checked="' + !!rb.ok + '">' + lnSvg(RIC[sg], 17) + '</i>' : lnSvg(RIC[sg], 15) : '') + '<span' + (rb.ta ? ' style="text-align:' + (TAN[rb.ta] || 'left') + '"' : '') + '>' + (q ? open ? 'Open question' : 'Question, answered' : ai ? 'From an AI app' : nest ? QR.clean(rb.w) : QR.clean(rb.w).replace(/font-size: ([\d.]+)px/g, function (m, s) { return 'font-size: ' + (Math.min(20, s) / 13).toFixed(3) + 'em'; })) + '</span></div>';
+    }
+    function rbFocus(c, n) { if (RF) c.classList.add(n && n.rb && QR.key(n.rb) === RF.key ? 'rb-hit' : 'rb-dim'); }
+    // On the page a ribbon keeps its size on the screen when the page gets smaller. Too narrow for words: those of cards with something
+    // on or under them keep them, the others show their sign, and very far out nothing. Only when the page rests (a pinch stays smooth),
+    // and by the size of its letters alone: everything in a ribbon is in em (a transform on each of 300 halved the frames of a zoom).
+    function rbZoom() {
+      clearTimeout(rbZT); if (!rbZ.length) return; if (LF || gest) { rbZT = setTimeout(rbZoom, 160); return; } var z = view.z, k = String(z < 1 ? +(1 / z).toFixed(3) : 1);
+      rbZ.forEach(function (q) { var s = q.w * z, c = (s < 92 ? ' sm' : '') + (s < 30 ? ' xs' : '') + (q.own ? ' own' : ''); var r = q.el.firstChild; if (q.el._k !== k || r._k !== k) { q.el._k = r._k = k; if (r.classList.contains('q-rb')) r.style.fontSize = 13 * k + 'px'; } if (RF) q.el.style.setProperty('--rk', k); if (q.el._c !== c) { q.el._c = c; ['sm', 'xs', 'own'].forEach(function (x) { q.el.classList.toggle(x, c.indexOf(x) > 0); }); } });
+    }
+    function rbAt2(x, r) { var k = x && [r.x, r.y, r.w, r.h].join(); if (!x || x._at === k) return; x._at = k; x.style.left = r.x + M + 'px'; x.style.top = r.y + M + 'px'; x.style.width = r.w + 'px'; x.style.height = r.h + 'px'; }
+    function rbUp(a) { return a.rb && !(a.rb.k === 'q' && qP().look !== 'rib') ? 24 * Math.max(1, 1 / Math.max(0.02, LF ? LF.z : view.z)) : 0; } // how far the name over it steps up
+    function rbKids() { var K = {}, tb = {}; ink.forEach(function (l) { (l._ab || []).forEach(function (a) { if (a.tb) tb[a.tb] = a.id; if (a.p) K[a.p] = 1; }); }); boxes.forEach(function (b) { if (b.ab) K[b.ab] = 1; }); links.forEach(function (l) { if (l.e !== '') K[tb[l.a] || l.a] = 1; }); return K; }
+    function rbSet(ids, rb) { // on these cards; null: taken off. One step for Undo
+      var T = biM(lnModel), lk = false, L = ids.filter(function (id) { var n = T.N[id]; if (n && n.lock) lk = true; return rbCan(n) && !n.lock; });
+      if (!L.length) { lnSay(lk ? 'This card is locked: tap its lock first.' : 'A ribbon goes on paper and on artboards. Make this a card first.'); return false; }
+      flushAll(); L.forEach(function (id) { eng.linSet(id, { rb: rb ? JSON.parse(JSON.stringify(rb)) : null }); }); rbDone(); return true;
+    }
+    function rbDone() { if (LN) LN.M = null; changed('ink'); record(); layout(); eng.drawUi(); if (RF) rfAgain(); }
+    function rbOk(id) { var n = biM(lnModel).N[id]; if (!n || !n.rb) return; if (n.lock) { lnSay('This card is locked: tap its lock first.'); return; } var rb = Object.assign({}, n.rb); if (rb.ok) delete rb.ok; else rb.ok = 1; rbSet([id], rb); }
+    function rbIds(P) { // what is picked on the page: the cards among it
+      if (P.ab) return [P.ab]; var T = biM(lnModel); return P.boxes.map(function (b) { return T.tb[b] || b; }).concat(P.items.map(function (i) { return i.id; })).filter(function (id, i, a) { return a.indexOf(id) === i; });
+    }
+    function rbPage(P) { // the button in the row of what is picked, or in an artboard's bar
+      var ids = rbIds(P), T = biM(lnModel), L = ids.filter(function (id) { return rbCan(T.N[id]); }), R = null; if (!L.length) { rbSet(ids, null); return; } if (rbP().how === 'stamp' && !T.N[L[0]].rb) { rsOn(); return; }
+      L.forEach(function (id) { R = lnBoth(R, T.N[id].r); }); rbOpen(L, rbRect(R));
+    }
+    function rbRect(r) { var h = hostRect(), a = toScreen(r.x + M, r.y + M), b = toScreen(r.x + r.w + M, r.y + M); return { left: h.left + Math.min(a[0], b[0]), right: h.left + Math.max(a[0], b[0]), top: h.top + Math.min(a[1], b[1]) - 28, bottom: h.top + Math.min(a[1], b[1]) }; }
+    // The choices, and the words of the ribbon in a real editor with the whole formatting bar. What was changed goes on when it closes.
+    function rbOpen(ids, r) { // ids null: for the stamp
+      rbShut(true); rbPopEnd(); skOff(); if (LN) { lnEditEnd(true); lnPopEnd(); } var T = biM(lnModel), n = ids && T.N[ids[0]], was = n && n.rb || null, mine = was && was.k === 'r' ? was : null, au = n && n.b && auList(n.b)[0];
+      var L = rbList(), e = el('div', 'rb-pop rb-ch', document.body); if (au) L.push({ k: 'r', w: 'Voice note' + (au.s ? ', ' + Math.floor(au.s / 60) + ':' + ('0' + Math.floor(au.s % 60)).slice(-2) : ''), c: QR.COL[5], i: 'mic' });
+      RE = { el: e, ids: ids, r: r, L: L, c: mine ? QR.colour(mine) : QR.COL[4], i: mine && mine.i || '', was: mine, dirty: false, ed: null }; e.setAttribute('role', 'dialog'); e.setAttribute('aria-label', 'Ribbon');
+      e.innerHTML = '<div class="rb-hd"><b>' + (ids && ids.length > 1 ? 'Ribbon on ' + ids.length + ' cards' : 'Ribbon') + '</b><button type="button" data-rk="x" aria-label="Close" title="Close">' + lnSvg(LNI.x, 18) + '</button></div>' + (ids ? '<div class="rb-g">' + L.map(function (q, i) { return rbChip(q, 'data-rk="c" data-i="' + i + '"', was && QR.key(was) === QR.key(q)); }).join('') + '</div>' : '') +
+        '<b class="tt">' + (mine ? 'Its words' : 'Your own words') + '</b><div class="rb-wl"><div class="rb-w"></div><button type="button" class="p" data-rk="ok">' + (ids ? mine ? 'Done' : 'Put it on' : 'Use it') + '</button></div><div class="rb-cs">' + QR.COL.map(function (c) { return '<button type="button" data-rk="col" data-c="' + c + '" aria-label="Colour ' + c + '"><i style="background:' + c + '"></i></button>'; }).join('') + '<button type="button" data-rk="any" aria-label="Any colour (opens Colours)" title="Any colour"><i class="any"></i></button></div>' +
+        (ids ? '<div class="rb-ft">' + (was ? '<button type="button" data-rk="off">' + lnSvg(RIC.none, 17) + 'Take it off</button><button type="button" data-rk="all">' + lnSvg(RIC.find, 17) + 'Find all like it</button>' : '') + '<button type="button" data-rk="stamp">' + lnSvg(RIC.many, 17) + 'Put on many cards</button></div>' : '');
+      var w = e.querySelector('.rb-w'), ed = RE.ed = LIB().makeEditor(el('div', 'ed', w), mine ? '<p' + (mine.ta ? ' style="text-align: ' + (TAN[mine.ta] || 'left') + '"' : '') + '>' + QR.clean(mine.w) + '</p>' : '', { placeholder: 'A purpose, or a title', onUpdate: function () { if (RE && RE.ed) { RE.dirty = true; rbPlace(); } },
+        onFocus: function () { if (!RE || !RE.ed) return; active = { box: RE.b, ed: RE.ed }; editors[RB_ID] = { el: w, ed: RE.ed, keep: [] }; document.body.classList.add('rb-ty'); e.classList.add('typ'); hooks.focus(RE.ed); rbPlace(); setTimeout(rbPlace, 350); },
+        onBlur: function () { setTimeout(function () { if (!RE || RE.el !== e) return; var a = document.activeElement; if (!w.contains(a) && !(a && a.closest && a.closest('#pop, .tl-colpop'))) { rbTyEnd(); e.classList.remove('typ'); rbPlace(); } }, 160); },
+        onSelectionUpdate: function () { if (RE && RE.ed) hooks.selection(RE.ed); }, onTransaction: function () { if (RE && RE.ed) hooks.selection(RE.ed); } });
+      RE.b = { id: RB_ID, x: 0, y: 0, w: 200, md: '' }; RE.first = mine ? ed.getHTML() : ''; RE.dirty = false; rbCol(RE.c, true);
+      w.addEventListener('keydown', function (x) { x.stopPropagation(); if (x.key === 'Enter' && !x.isComposing) { x.preventDefault(); rbShut(true); } else if (x.key === 'Escape') { x.preventDefault(); rbShut(false); } }, true);
+      e.addEventListener('pointerdown', function (x) { if (x.target.closest('button')) x.preventDefault(); }); e.addEventListener('click', rbDo); ['touchstart', 'wheel', 'dblclick'].forEach(function (k) { e.addEventListener(k, function (x) { x.stopPropagation(); }, { passive: true }); });
+      RE.away = function (x) { if (!RE || e.contains(x.target) || x.target.closest && x.target.closest('#fmtBar, #pop, .tl-colpop, .txt-menu, .sheet-back, .shelf, #tools')) return; rbShut(true); }; RE.key = function (x) { if (x.key === 'Escape' && !x.defaultPrevented) { x.preventDefault(); x.stopPropagation(); rbShut(false); } };
+      setTimeout(function () { if (RE && RE.el === e) { document.addEventListener('pointerdown', RE.away, true); document.addEventListener('keydown', RE.key); } }, 0); if (window.visualViewport) visualViewport.addEventListener('resize', rbPlace); rbPlace(); if (!ids) ed.view.dom.focus({ preventScroll: true });
+    }
+    function rbChip(q, at, on) { var c = QR.colour(q), i = q.k === 'q' ? 'lock' : q.k === 'ai' ? 'ai' : q.i; return '<button type="button" class="rb-c" ' + at + ' aria-pressed="' + !!on + '" style="--r:' + c + ';--ri:' + QR.on(c) + '">' + (RIC[i] ? lnSvg(RIC[i], 17) : '') + '<span>' + (q.k === 'r' ? QR.clean(q.w) : QR.word(q)) + '</span></button>'; }
+    function rbTyEnd() { if (active && active.box.id === RB_ID) active = null; delete editors[RB_ID]; document.body.classList.remove('rb-ty'); if (RE && RE.ed && hooks.blur) hooks.blur(RE.ed); setTimeout(function () { if (LN && LN.el && !LN.E) lnFootPut(); }, 260); } // (the buttons at the bottom come down again)
+    function rbCol(c, quiet) { if (!RE) return; RE.c = QR.colour({ k: 'r', c: c }); var w = RE.el.querySelector('.rb-w'); w.style.setProperty('--r', RE.c); w.style.setProperty('--ri', QR.on(RE.c)); if (!quiet) RE.dirty = true; var k = false; [].forEach.call(RE.el.querySelectorAll('.rb-cs [data-c]'), function (b) { var on = b.dataset.c === RE.c; if (on) k = true; b.setAttribute('aria-pressed', on); }); var a = RE.el.querySelector('[data-rk=any]'); a.setAttribute('aria-pressed', !k); a.firstChild.style.background = k ? '' : RE.c; }
+    function rbPlace() { // by the card, above the keyboard and the formatting bar
+      if (!RE) return; var e = RE.el, vv = window.visualViewport, lo = vv ? vv.offsetTop + vv.height : innerHeight, fb = document.getElementById('fmtBar'), fr = e.classList.contains('typ') && fb && fb.offsetHeight ? fb.getBoundingClientRect().top : lo; lo = Math.min(lo, fr) - 8; e.style.maxHeight = Math.max(120, lo - 8) + 'px';
+      var w = e.offsetWidth, h = e.offsetHeight, r = RE.r, y = r.bottom + 8; if (y + h > lo) y = r.top - h - 8 >= 8 && !e.classList.contains('typ') ? r.top - h - 8 : lo - h; e.style.left = Math.round(Math.max(8, Math.min(innerWidth - w - 8, r.left))) + 'px'; e.style.top = Math.round(Math.max(8, y)) + 'px';
+    }
+    function rbNow() { // the ribbon as it is being written; null: no words
+      var h = RE.ed.getHTML(), w = QR.clean(h), ta = taOf(RE.ed), rb; if (!QR.plain(w)) return null; if (QR.plain(w).length > 160) w = QR.clean(QR.plain(w).slice(0, 160).replace(/&/g, '&amp;').replace(/</g, '&lt;')); rb = { k: 'r', w: w, c: RE.c }; if (RE.i) rb.i = RE.i; if (typeof ta === 'string' && ta !== 'j') rb.ta = ta; if (RE.was && RE.was.ok) rb.ok = 1; return rb;
+    }
+    function rbShut(keep) { // keep: what was changed goes on
+      if (!RE) return false; var q = RE, rb = keep && q.dirty ? rbNow() : null; rbTyEnd(); RE = null; document.removeEventListener('pointerdown', q.away, true); document.removeEventListener('keydown', q.key); if (window.visualViewport) visualViewport.removeEventListener('resize', rbPlace); var cp = document.querySelector('.tl-colpop'); if (cp && cp._k === 'rib') cp.remove(); var d = document.activeElement; if (d && q.el.contains(d)) d.blur(); try { q.ed.destroy(); } catch (x) {} q.el.remove();
+      if (rb && !(q.was && JSON.stringify(rb) === JSON.stringify(q.was))) { if (!q.ids) { rbKeep(rb); rsPick(rb); } else if (rbSet(q.ids, rb)) rbKeep(rb); } return true;
+    }
+    function rbDo(ev) {
+      ev.stopPropagation(); var b = ev.target.closest('[data-rk]'), k = b && b.dataset.rk, q = RE, r; if (!q || !k) return;
+      if (k === 'x') rbShut(true); else if (k === 'ok') { if (!rbNow()) { q.ed.view.dom.focus({ preventScroll: true }); return; } q.dirty = true; rbShut(true); } else if (k === 'col') rbCol(b.dataset.c);
+      else if (k === 'any') hooks.rib.colour(b, { k: 'rib', my: true, get: function () { return q.c; }, on: function () { return q.c; }, set: function (c) { if (RE === q) rbCol(c === 'ink' ? '#1b1b1f' : c); } });
+      else if (k === 'c') { r = q.L[+b.dataset.i]; q.dirty = false; rbShut(false); rbSet(q.ids, rbOf(r, q.ids)); } else if (k === 'off') { rbShut(false); rbSet(q.ids, null); }
+      else if (k === 'stamp') { rbShut(true); rsOn(q.was ? q.was : null); } else if (k === 'all') { rbShut(true); var n = biM(lnModel).N[q.ids[0]]; if (n && n.rb) { if (rbP().see === 'list') rbFind(QR.key(n.rb)); else rfOn(QR.key(n.rb), n.id); } }
+    }
+    function rbOf(r) { var rb = Object.assign({}, r); if (rb.k === 'q') return { k: 'q', a: 'c' }; delete rb.ok; return rb; }
+    // Like a stamp: one is chosen in the bar below, and every card tapped gets it (tapped again it loses it).
+    function rsOn(rb) { rbShut(true); rbPopEnd(); rfOff(); skOff(); if (LN) { lnEditEnd(true); if (!LN.idle) lnDrop(); } if (!RS) { RS = { rb: null, el: el('div', 'rb-bar', document.body) }; RS.el.setAttribute('role', 'toolbar'); RS.el.setAttribute('aria-label', 'Ribbons: choose one, then tap cards'); RS.el.addEventListener('click', rsDo); ['pointerdown', 'touchstart'].forEach(function (k) { RS.el.addEventListener(k, function (e) { e.stopPropagation(); }, { passive: true }); }); if (LN) LN.el.classList.add('stamping'); else { select(null); eng.linDone(); host.classList.add('td-on'); document.body.classList.add('td-pick'); } } rsPick(rb ? rbOf(rb) : rbList()[0]); }
+    function rsPick(rb) { if (!RS) return; RS.rb = rb; var s = RS.el.querySelector('.rb-g'), x = s ? s.scrollLeft : 0, L = RS.L = rbList(); if (rb && !L.some(function (q) { return QR.key(q) === QR.key(rb); })) L.push(rb); RS.el.innerHTML = '<div class="rb-hd"><span>' + (rb ? 'Tap the cards that get \u201c' + lnEsc(QR.word(rb)) + '\u201d' : 'Tap a card to take its ribbon off') + '</span><button type="button" data-rs="undo" aria-label="Undo" title="Undo">' + lnSvg('<path d="M9 5L4.500 9.500 9 14M5 9.500h9a5 5 0 0 1 0 10h-3"/>', 20) + '</button><button type="button" class="p" data-rs="x">Done</button></div><div class="rb-g">' + L.map(function (q, i) { return rbChip(q, 'data-rs="c" data-i="' + i + '"', rb && QR.key(q) === QR.key(rb)); }).join('') + '<button type="button" class="rb-c no" data-rs="new">' + lnSvg(SPIC.plus, 17) + 'My own</button><button type="button" class="rb-c no" data-rs="off" aria-pressed="' + !rb + '">' + lnSvg(RIC.none, 17) + 'Take off</button></div>'; s = RS.el.querySelector('.rb-g'); s.scrollLeft = x; spEdge(s); }
+    function rsDo(e) { e.stopPropagation(); var b = e.target.closest('[data-rs]'), k = b && b.dataset.rs; if (!k || !RS) return; if (k === 'x') rsOff(); else if (k === 'undo') self.undo(); else if (k === 'c') rsPick(rbOf(RS.L[+b.dataset.i])); else if (k === 'off') rsPick(null); else if (k === 'new') rbOpen(null, b.getBoundingClientRect()); }
+    function rsTap(id) { var n = id && biM(lnModel).N[id]; if (!n) return; if (RS.rb && n.rb && QR.key(n.rb) === QR.key(RS.rb)) rbSet([id], null); else if (RS.rb || n.rb) rbSet([id], RS.rb); }
+    function rsOff() { if (!RS) return false; RS.el.remove(); RS = null; if (LN) LN.el.classList.remove('stamping'); host.classList.remove('td-on'); if (!TC) document.body.classList.remove('td-pick'); return true; }
+    function rbAt(p) { // the card at this place of the page: the smallest it lies in
+      var N = biM(lnModel).N, best = null, s = Infinity; Object.keys(N).forEach(function (id) { var n = N[id], r = n.r; if (rbCan(n) && p[0] >= r.x && p[0] <= r.x + r.w && p[1] >= r.y && p[1] <= r.y + r.h && r.w * r.h < s) { s = r.w * r.h; best = id; } }); return best;
+    }
+    function rbHitEl(ev) { var m = rbZ.length ? document.elementsFromPoint(ev.clientX, ev.clientY).filter(function (x) { return x.closest && x.closest('.q-pg > .rib'); })[0] : null; return m ? { id: m.closest('.q-pg').dataset.id, ok: !!m.closest('[data-ln=ribok]') } : null; }
+    function rbTap(h, p) { // a tap on the page: on a ribbon, or on a card while stamping
+      if (RS) { rsTap(h ? h.id : rbAt(p)); return; } if (!h) return; if (h.ok) rbOk(h.id); else { var n = biM(lnModel).N[h.id]; if (n) rbOpen([h.id], rbRect(n.r)); }
+    }
+    // Every card with the same one: in their place, the others faint (RF), or in a list with other notes.
+    var rbPop = null;
+    function rbPopEnd() { if (!rbPop) return false; document.removeEventListener('pointerdown', rbPop.away, true); rbPop.el.remove(); rbPop = null; return true; }
+    function rbFind(key) { // the list of ribbons; key: of one, every card with it
+      rbShut(true); rbPopEnd(); rsOff(); if (LN) { lnEditEnd(true); lnPopEnd(); } var P = rbP(), T = biM(lnModel), L = Object.keys(T.N).filter(function (id) { return T.N[id].rb && /^(r|q|ai)$/.test(T.N[id].rb.k); }), K = {}, all = P.see === 'list' && hooks.rib ? hooks.rib.list() : [], h, V = [];
+      L.forEach(function (id) { var rb = T.N[id].rb, k = QR.key(rb), m = K[k] = K[k] || { rb: rb, n: 0, o: 0, f: 0 }; m.n++; if (rb.k === 'q' ? qOpen(id) : !rb.ok) m.o++; }); all.forEach(function (q) { var k = QR.key(q.rb), m = K[k] = K[k] || { rb: q.rb, n: 0, o: 0, f: 0 }; m.f++; });
+      var e = el('div', 'rb-pop rb-li', document.body), ks = Object.keys(K).sort(function (a, b) { return K[b].n - K[a].n || K[b].f - K[a].f; }); rbPop = { el: e, away: function (x) { if (rbPop && !e.contains(x.target)) rbPopEnd(); } }; e.setAttribute('role', 'dialog'); e.setAttribute('aria-label', 'Ribbons');
+      function row(v, c, t, s) { V.push(v); return '<button type="button" class="r" data-v="' + (V.length - 1) + '"><i style="background:' + c + '"></i><span>' + lnEsc(t) + '<small>' + lnEsc(s) + '</small></span></button>'; }
+      if (key && P.see === 'list') {
+        var here = L.filter(function (id) { return QR.key(T.N[id].rb) === key; }), far = all.filter(function (q) { return QR.key(q.rb) === key; }), m0 = K[key];
+        h = '<div class="rb-hd"><button type="button" data-v="back" aria-label="All ribbons" title="All ribbons">' + lnSvg(RIC.bk, 20) + '</button>' + (m0 ? rbChip(Object.assign({}, m0.rb, { ok: 0 }), 'tabindex="-1" data-v="-"') : '') + '<button type="button" data-v="x" aria-label="Close">' + lnSvg(LNI.x, 18) + '</button></div><b class="tt">In this note</b>' + (here.map(function (id) { var n = T.N[id], u = T.ups[id][0]; return row({ id: id }, QR.colour(n.rb), lnCut(n, 90), lnCut(u && u.id !== LN_TOP ? T.N[u.id] : null, 50) + (n.rb.ok ? ', done' : '')); }).join('') || '<p>None.</p>') + '<b class="tt">In other notes</b>' + (far.slice(0, 120).map(function (q) { return row({ src: q.src }, QR.colour(q.rb), q.t, q.note + (q.rb.ok ? ', done' : '')); }).join('') || '<p>None.</p>') + (far.length > 120 ? '<p>and ' + (far.length - 120) + ' more</p>' : '');
+      } else h = '<div class="rb-hd"><b>Ribbons</b><button type="button" data-v="x" aria-label="Close">' + lnSvg(LNI.x, 18) + '</button></div>' + (ks.map(function (k, i) { var m = K[k], td = m.rb.i === 'todo' || m.rb.k === 'q'; return '<div class="k">' + rbChip(Object.assign({}, m.rb, { ok: 0 }), 'data-v="k:' + i + '"') + '<small>' + (m.n ? m.n + ' here' : '') + (td && m.o < m.n ? ', ' + m.o + ' open' : '') + (m.f ? (m.n ? ', ' : '') + m.f + ' elsewhere' : '') + '</small></div>'; }).join('') || '<p>None yet. A ribbon says what a card is for: an idea, a source, something to do, a decision, or your own words.</p>') + '<button type="button" class="st" data-v="stamp">' + lnSvg(RIC.rib, 18) + 'Put ribbons on cards</button>' + (qAny() ? '<button type="button" class="st" data-v="locks">' + lnSvg(QIC.lock, 18) + 'Open questions</button>' : '');
+      e.innerHTML = h; e.style.maxHeight = Math.round(innerHeight * 0.72) + 'px'; e.style.right = (LN && lnWide() ? 12 + lnPr() : 8) + 'px'; e.style.top = Math.round(hostRect().top + topIn() + 6) + 'px'; ['touchstart', 'wheel'].forEach(function (k) { e.addEventListener(k, function (x) { x.stopPropagation(); }, { passive: true }); });
+      e.addEventListener('click', function (x) {
+        x.stopPropagation(); var b = x.target.closest('[data-v]'), v = b && b.dataset.v, q; if (!v || v === '-') return; if (v === 'x') rbPopEnd(); else if (v === 'back') rbFind(); else if (v === 'stamp') rsOn(); else if (v === 'locks') { rbPopEnd(); if (LN) qList(); else rfOn('question'); }
+        else if (v.slice(0, 2) === 'k:') { var k = ks[+v.slice(2)]; if (P.see === 'list') rbFind(k); else { rbPopEnd(); rfOn(k); } } else { q = V[+v]; rbPopEnd(); if (q.id) rfShow(q.id); else if (hooks.linOpen) hooks.linOpen(q.src); }
+      }); setTimeout(function () { if (rbPop && rbPop.el === e) document.addEventListener('pointerdown', rbPop.away, true); }, 0);
+    }
+    function rfIds() { var T = biM(lnModel), L = [], seen = {}; (function go(k, d) { if (d > 60) return; (T.kids[k] || []).forEach(function (q) { if (seen[q.id]) return; seen[q.id] = 1; var n = T.N[q.id]; if (n && n.rb && QR.key(n.rb) === RF.key) L.push(q.id); go(q.id, d + 1); }); })(LN_TOP, 0); return L; } // in the order of Nest
+    function rfOn(key, id) {
+      rsOff(); rbShut(true); rfOff(true); RF = { key: key, L: [], at: 0, el: el('div', 'rb-bar rf', document.body) }; RF.L = rfIds(); if (!RF.L.length) { rfOff(); lnSay('None in this note.'); return; } RF.at = Math.max(0, RF.L.indexOf(id)); RF.el.setAttribute('role', 'toolbar'); RF.el.setAttribute('aria-label', 'Cards with this ribbon');
+      RF.el.addEventListener('click', function (e) { e.stopPropagation(); var b = e.target.closest('[data-rf]'), k = b && b.dataset.rf; if (!k || !RF) return; if (k === 'x') { rfOff(); return; } RF.L = rfIds(); if (!RF.L.length) { rfOff(); return; } RF.at = (RF.at + (k === 'n' ? 1 : RF.L.length - 1)) % RF.L.length; rfDraw(); rfShow(RF.L[RF.at]); }); RF.el.addEventListener('pointerdown', function (e) { e.stopPropagation(); });
+      stage.classList.add('rb-find'); if (!LN) { select(null); eng.linDone(); } rfDraw(); rfSee(); rfShow(RF.L[RF.at]);
+    }
+    function rfDraw() { var n = biM(lnModel).N[RF.L[RF.at]], b = function (k, i, t) { return '<button type="button" data-rf="' + k + '" aria-label="' + t + '" title="' + t + '"' + (k !== 'x' && RF.L.length < 2 ? ' disabled' : '') + '>' + lnSvg(i, 22) + '</button>'; }; RF.el.innerHTML = '<div class="rb-hd"><i class="dt" style="background:' + QR.colour(n.rb) + '"></i><span><b>' + lnEsc(QR.word(n.rb)) + '</b>, ' + (RF.at + 1) + ' of ' + RF.L.length + '</span>' + b('p', RIC.bk, 'The one before') + b('n', RIC.fw, 'The next one') + b('x', LNI.x, 'Show all cards again') + '</div>'; }
+    function rfSee() { if (LN) { LN.old = true; var idle = LN.idle; lnRender(); if (idle) lnIdle(); } qMarks(); }
+    function rfAgain() { var id = RF.L[RF.at]; RF.L = rfIds(); if (!RF.L.length) { rfOff(); return; } RF.at = Math.max(0, RF.L.indexOf(id)); rfDraw(); rfSee(); } // the cards changed
+    function rfShow(id) { if (LN) { LN.M = null; lnGo(lnPathTo(id)); return; } var n = biM(lnModel).N[id], r = n && n.r; if (!r) return; var z = Math.max(0.35, Math.min(1, view.z, (host.clientWidth - 60) / r.w)); if (view.z < 0.35) animateView(z, view.r, [r.x + r.w / 2 + M, r.y + Math.min(r.h, 400) / 2 + M], [host.clientWidth / 2, host.clientHeight * 0.45]); else spCentre({ x: r.x, y: r.y, w: r.w, h: Math.min(r.h, 400) }); }
+    function rfOff(quiet) { if (!RF) return false; RF.el.remove(); RF = null; stage.classList.remove('rb-find'); if (!quiet) rfSee(); return true; }
+    function rbBack() { return rbShut(true) || rbPopEnd() || rsOff() || rfOff(); } // the phone's Back
+    function rbAllOff() { var f = RF; rbShut(true); rbPopEnd(); rsOff(); rfOff(true); if (f && !LN) qMarks(); }
+    offs.push(function () { if (RE) { RE.dirty = false; rbShut(false); } rbPopEnd(); rsOff(); rfOff(true); clearTimeout(rbZT); });
+    on(document, 'keydown', function (e) { if (e.key === 'Escape' && !e.defaultPrevented && !RE && (rbPop || RS || RF)) { e.preventDefault(); rbBack(); } });
 
     // ---- The space: parts of texts, and cards of other notes (3.103, #361) ----
     // A part is a new card with the words and the way back (an ordinary link in the text, as Collect makes), or live: a linked duplicate
@@ -5703,9 +5880,9 @@ var all = !ptAll[id]; if (all) { ptAll[id] = 1; ptH[id] = r0 && r0.h; } else del
     var pmKeep = {}, pmNo = 0, pmRO = window.ResizeObserver ? new ResizeObserver(function (L) { L.forEach(function (q) { pmFit(q.target); }); }) : null;
     function pmOn(n) { return n.k === 'ab' && (!!n.sp || lnP().abp === 'all'); }
     function pmAll(n) { var T = lnModel(), L = []; (function walk(c, d) { (T.by[c] || []).forEach(function (x) { L.push(T.N[x]); if (d < 20) walk(x, d + 1); }); })(n.id, 0); return L; }
-    function pmBox(n) { var T = lnModel(), B = null; (T.by[n.id] || []).forEach(function (x) { B = lnBoth(B, T.N[x].r); }); if (n.pic.length) B = lnBoth(B, eng.linBounds(n.pic)); return B && { x: B.x - 14, y: B.y - 14, w: B.w + 28, h: B.h + 28 }; }
+    function pmBox(n) { var T = lnModel(), B = null; (T.by[n.id] || []).forEach(function (x) { var q = T.N[x], r = q.r; B = lnBoth(B, q.rb && q.b ? { x: r.x, y: r.y - 20, w: r.w, h: r.h + 20 } : r); }); /* (3.110) with its ribbon */ if (n.pic.length) B = lnBoth(B, eng.linBounds(n.pic)); return B && { x: B.x - 14, y: B.y - 14, w: B.w + 28, h: B.h + 28 }; }
     function pmRatio(B) { return Math.max(0.85, Math.min(3, B.w / B.h)); }
-    function pmSig(n) { var L = pmAll(n), ids = {}; L.forEach(function (q) { ids[q.id] = 1; if (q.tb) ids[q.tb] = 1; }); return L.map(function (q) { return [q.id, q.r.x - n.r.x, q.r.y - n.r.y, q.r.w, q.r.h].join(); }).join('|') + JSON.stringify(links.filter(function (l) { return ids[l.a] && ids[l.b]; })); }
+    function pmSig(n) { var L = pmAll(n), ids = {}; L.forEach(function (q) { ids[q.id] = 1; if (q.tb) ids[q.tb] = 1; }); return L.map(function (q) { return [q.id, q.r.x - n.r.x, q.r.y - n.r.y, q.r.w, q.r.h].join() + (q.rb ? JSON.stringify(q.rb) : ''); }).join('|') + JSON.stringify(links.filter(function (l) { return ids[l.a] && ids[l.b]; })); }
     function pmFit(e) { var b = e._b, w = e.clientWidth, h = e.clientHeight; if (!b || !w || !h) return; var s = Math.min(w / b.w, h / b.h), W = e.firstChild; W.style.transform = 'translate(' + ((w - b.w * s) / 2).toFixed(1) + 'px,' + ((h - b.h * s) / 2).toFixed(1) + 'px) scale(' + s.toFixed(4) + ')'; W.style.setProperty('--sz', s.toFixed(3)); }
     function pmMake(n, path, w) {
       var B = pmBox(n), key = lnKey(path), L, sig, old = pmKeep[key], bgs = {}; if (!B) return document.createTextNode(''); L = pmAll(n); eng.artboards().forEach(function (a) { if (a.bg) bgs[a.id] = window.QNInk.bgCss(a.bg); });
@@ -6288,10 +6465,11 @@ var all = !ptAll[id]; if (all) { ptAll[id] = 1; ptH[id] = r0 && r0.h; } else del
       mapFull: function (on) { return !on && mwOff() || mapFull(on); }, mapUse: function () { mapUseSet(); }, space: function () { if (SP) { spPlace(true); spLook(); } }, spaceOpen: function (on) { spOpen(on); }, mapPlace: function () { mapPlace(); },
       gestures: function () { return 'pinch to zoom, two fingers to move, twist to turn, two-finger double tap to undo, three-finger double tap to redo'; },
       rotate: function (on) { rotateOn = !!on; },
+      rib: function (P) { rbPage(P); }, ribs: function () { rbFind(); }, // (3.110)
       ask: function (P) { qPage(P); }, asks: function () { biOff(); qaOff(); if (LN) LN.old = true; layout(); if (LN) lnSoon(); }, // (3.109)
       bring: function (P) { biPage(P); }, bringOff: function () { biOff(); if (LN) { LN.old = true; lnSoon(); } }, sparkOff: function () { skOff(); if (LN) biEnds(); }, // (3.107, 3.108)
       spaceOff: function () { return qaOff() || biOff() || skBack() || spFromOff() || ldShut() || spBackKey(); }, // (3.103) the phone's Back
-      tidyOff: function () { if (!TC) return false; tcOff(); return true; }, // (3.98) the phone's Back
+      tidyOff: function () { if (rbBack()) return true; if (!TC) return false; tcOff(); return true; }, // (3.98) the phone's Back
       info: function () { return { z: view.z, r: view.r, lk: !!view.lk, scroll: scrollMode() }; },
       lock: function () { view.lk = !view.lk; applyView(); return view.lk; },
       locked: function () { return !!view.lk; },
@@ -6713,7 +6891,7 @@ var all = !ptAll[id]; if (all) { ptAll[id] = 1; ptH[id] = r0 && r0.h; } else del
     self.ink = function () { return eng; };
     // (3.81, #290) View only: the app hides its buttons; here nothing on the page can be touched. Picked things are let go first.
     self.viewOnly = function (on, back) {
-      if (on) { tcOff(); skOff(); }
+      if (on) { tcOff(); skOff(); rbAllOff(); }
       if (on && LN) lnClose(); // (3.84) just the page
       if (on) { mapFull(false); clearHold(); self.setTool('hand'); areaMode = false; host.classList.remove('picking'); if (document.activeElement && host.contains(document.activeElement)) document.activeElement.blur(); }
       viewOnly = !!on; host.classList.toggle('view-only', viewOnly);
@@ -6914,6 +7092,7 @@ var all = !ptAll[id]; if (all) { ptAll[id] = 1; ptH[id] = r0 && r0.h; } else del
       if (!view.r && y > -12 && y < topIn() - 2) { view.y += topIn() - y; applyView(); }
     };
     self.undo = function () {
+      if (RE) { var re = RE, rd0 = re.dirty; if (rd0) { re.ed.commands.setContent(re.first || ''); re.dirty = false; rbCol(re.was ? QR.colour(re.was) : re.c, true); return; } rbShut(false); } // (3.110)
       flushAll(); clearTimeout(textTimer); record();
       if (hist.length < 2) return;
       var t = typingAt(); future.push(hist.pop()); restore(hist[hist.length - 1]); typeOn(t);
@@ -7140,7 +7319,7 @@ var all = !ptAll[id]; if (all) { ptAll[id] = 1; ptH[id] = r0 && r0.h; } else del
       var t = ed.state.doc.textBetween(sl.from, sl.to, '\n\n', ' ').replace(/[ \t]+\n/g, '\n').trim();
       return t ? { id: active.box.id, text: t } : null;
     };
-    self.spaceCollect = function () { return spP().col !== 'bar'; }; self.canSpace = function () { return !!active && !(SP && SP.E); }; self.spaceWords = function (r) { spSel(r); }; self.askWords = function () { qTyped(); }; self.canAsk = function () { return !!hooks.ask && !!active && boxes.indexOf(active.box) >= 0 && !(SP && SP.E); }; // (3.103, #361)
+    self.spaceCollect = function () { return spP().col !== 'bar'; }; self.canSpace = function () { return !!active && active.box.id !== RB_ID && !(SP && SP.E); }; self.spaceWords = function (r) { spSel(r); }; self.askWords = function () { qTyped(); }; self.canAsk = function () { return !!hooks.ask && !!active && boxes.indexOf(active.box) >= 0 && !(SP && SP.E); }; // (3.103, #361)
     self.boxRect = function (id) { var b = vBox(id); if (!b) return null; var e = editors[id]; return { x: b.x, y: b.y, w: e ? e.el.offsetWidth : (b.w || 300), h: e ? e.el.offsetHeight : (b.h || 60) }; };
     self.showBox = function (id) { var r = self.boxRect(id); if (!r) return false; centerOn(r.x + M + r.w / 2, r.y + M + r.h / 2); /* brought to the middle at the same zoom */ var e = editors[id]; if (e) { e.el.classList.remove('qn-flash'); void e.el.offsetWidth; e.el.classList.add('qn-flash'); setTimeout(function () { e.el.classList.remove('qn-flash'); }, 1600); } return true; };
     self.voicePicked = function () { // (3.57) the card picked or being typed in, if any: Voice records into it at once
