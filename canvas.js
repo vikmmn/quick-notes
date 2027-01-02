@@ -702,7 +702,7 @@ window.QNTab = (function () {
       center: function () { var w = toWorld(host.clientWidth / 2, host.clientHeight / 2); return [w[0] - M, w[1] - M, -(view.r || 0)]; }, // the middle of the screen, and the page's turn
       uiHost: host, toScreen: function (x, y) { return toScreen(x + M, y + M); }, zoom: function () { return view.z; }, zoomUi: function () { return LF ? LF.z : view.z; }, // (3.97.6) the zoom that what is drawn on the page itself is sized for
       zoomTo: function (b) { fitRect(b, true); },
-      noteId: function () { return note.id; }, dupOwn: function () { return ldPref().make !== 'ask'; }, toSpace: function (P) { spPicked(P, null); }, toBring: hooks.bring ? function (P) { biPage(P); } : null, toSpark: hooks.spark ? function (P) { skAsk(P); } : null, cardOf: function (it) { return !!hooks.cardPut && !!lcOf(lnModel().N[it.id]); }, cardDo: function (id, k, r) { if (k === 'lctype') lcPage(id); else lcPlaces(id, r); }, dupAsk: function (b, go) { if (ldPref().make !== 'ask') return false; ldAsk(b.getBoundingClientRect(), go); return true; }, ldMove: function () { stage.classList.add('ld-mv'); }, // (3.101)
+      noteId: function () { return note.id; }, dupOwn: function () { return ldPref().make !== 'ask'; }, toSpace: function (P) { spPicked(P, null); }, toNest: function (P) { lnOpenAt(P); }, toBring: hooks.bring ? function (P) { biPage(P); } : null, toSpark: hooks.spark ? function (P) { skAsk(P); } : null, cardOf: function (it) { return !!hooks.cardPut && !!lcOf(lnModel().N[it.id]); }, cardDo: function (id, k, r) { if (k === 'lctype') lcPage(id); else lcPlaces(id, r); }, dupAsk: function (b, go) { if (ldPref().make !== 'ask') return false; ldAsk(b.getBoundingClientRect(), go); return true; }, ldMove: function () { stage.classList.add('ld-mv'); }, // (3.101)
       linPicked: function (on) { if (ldHad || ldTagEl || Object.keys(ldI).length) ldTag(); if (lnMk && lnMk.classList.contains('hidden') === on) { lnMk.classList.toggle('hidden', !on); lnPillAt(); } }, // (3.84) on the page from Lineage, something picked: Make a card, by name, beside the way back
       layers: ink, svg: svg, stage: stage, margin: M, boxes: boxApi(),
       toPage: function (cx, cy) { var r = hostRect(), w = toWorld(cx - r.left, cy - r.top); return [w[0] - M, w[1] - M]; }, // (3.52, #145) a point on screen, on the page
@@ -4688,7 +4688,11 @@ var all = !ptAll[id]; if (all) { ptAll[id] = 1; ptH[id] = r0 && r0.h; } else del
     }
     function lnFollow() { if (!LN) return; clearTimeout(LN.overT); LN.overT = 0; var id = LN.over; if (id && lnModel().N[id] && id !== lnCur()) lnGo(lnPathTo(id)); LN.overAt = performance.now(); }
     function lnPeekEnd() { if (LN && LN.peek) { lnFollow(); LN.over = null; LN.peek = false; lnNav(); mapSoon(); } }
-    function lnOpen(path, fresh) {
+    function lnOpenAt(P) { // (3.108.1, #402) from the page: Nest with the picked card in hand (a loose drawing is on the Drawing card)
+      var T = lnModel(), id = P.boxes.map(function (b) { return T.tb[b] || b; }).concat(P.items.map(function (i) { return T.N[i.id] ? i.id : i.ab && T.N[i.ab] ? i.ab : LN_DRAW; })).filter(function (x) { return T.N[x]; })[0];
+      if (id) lnOpen(lnPathTo(id), null, true);
+    }
+    function lnOpen(path, fresh, hand) {
       if (LN) return; var pk = selected && selected.kind === 'box' ? selected.id : null;
       flushAll(); mapFull(false); clearHold(); areaMode = false; host.classList.remove('picking'); if (document.activeElement && host.contains(document.activeElement)) document.activeElement.blur();
       select(null); eng.finishText(); eng.clearSelection(); if (eng.curveStop) eng.curveStop(); if (eng.vectorStop) eng.vectorStop();
@@ -4696,7 +4700,7 @@ var all = !ptAll[id]; if (all) { ptAll[id] = 1; ptH[id] = r0 && r0.h; } else del
       if (pk) { var T = lnModel(); pk = T.tb[pk] || pk; if (T.N[pk]) path = lnPathTo(pk); }
       LN.path = Array.isArray(path) ? path.slice() : lnNear();
       wdOff(); host.classList.add('lineage'); lnPillOff(); if (hooks.lineage) hooks.lineage(true); drawBtns(); if (SP) { spEditEnd(); spPlace(true); } lnRender(true); if (hooks.view) hooks.view({ z: lnZ(), r: 0 });
-      if (!fresh && !pk) lnIdle(); // (3.91.1, #305) nothing in hand until a tap
+      if (!fresh && !pk && !hand) lnIdle(); // (3.91.1, #305) nothing in hand until a tap
     }
     function lnClose() {
       if (!LN) return; lnEditEnd(); biOff(); skOff(); cancelAnimationFrame(lnRaf); lnPopEnd(); var cp = document.querySelector('.tl-colpop'); if (cp && String(cp._k).indexOf('cr:') === 0) cp.remove(); LN.el.remove(); LN = null; pmKeep = {}; if (hooks.linBars) hooks.linBars(); lnPics = {}; lnQ = []; delete view.lg; host.classList.remove('lineage'); if (hooks.lineage) hooks.lineage(false); lnWatch(); if (SP) spPlace(true); layout(); applyView(); drawBtns();
