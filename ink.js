@@ -5746,6 +5746,7 @@
         h = B('dup', 'Duplicate', '<rect x="8" y="8" width="12" height="12" rx="2"/><path d="M16 8V5a1 1 0 0 0-1-1H5a1 1 0 0 0-1 1v10a1 1 0 0 0 1 1h3"/>') +
           (o.dupOwn && o.dupOwn() ? B('lkdup', 'Linked duplicate (change one and the other changes)', LDI) : '') + // (3.101, #362)
           (sel.items.length === 1 && !sel.boxes.length && o.cardOf && o.cardOf(sel.items[0]) ? B('lctype', 'Type in it (its note changes too)', '<path d="M4 20l1-5L16 4l4 4L9 19zM14 6l4 4"/>') + B('lcwhere', 'Its notes: where it shows, its home, own words', '<path d="M4 11l8-7 8 7M6 10v10h12V10M10 20v-6h4v6"/>') : '') + // (3.105)
+          (o.toNest && sel.items.length + sel.boxes.length === 1 ? B('nest', 'Open in Nest (with this card in hand)', '<rect x="3" y="9" width="6" height="6" rx="1.500"/><rect x="15" y="3.500" width="6" height="6" rx="1.500"/><rect x="15" y="14.500" width="6" height="6" rx="1.500"/><path d="M9 12h3M15 6.500h-3v11h3"/>') : '') + // (3.108.1, #402)
           (o.toSpace ? B('space', 'To the space (a linked duplicate goes into the small window, this stays)', '<rect x="3" y="4" width="18" height="16" rx="3"/><rect x="6.500" y="8" width="5" height="4" rx="1"/><rect x="13" y="12.500" width="5" height="4" rx="1"/>') : '') + // (3.102, #361)
           (o.toBring ? B('bring', 'Bring in: cards of other notes that fit, or a new one', '<path d="M12 3v11M7.500 9.500L12 14l4.500-4.500M4 15v5h16v-5"/>') : '') + // (3.107)
           (o.toSpark ? B('spark', 'Spark: one card of another note, close or far', '<path d="M12 3l2 7 7 2-7 2-2 7-2-7-7-2 7-2z"/>') : '') + // (3.108)
@@ -6150,6 +6151,7 @@
       if (act === 'lctype' || act === 'lcwhere') { o.cardDo(sel.items[0].id, act, b.getBoundingClientRect()); return; } // (3.105)
       if (act === 'bring') { o.toBring({ items: sel.items.slice(), boxes: sel.boxes.slice() }); return; } // (3.107)
       if (act === 'spark') { o.toSpark({ items: sel.items.slice(), boxes: sel.boxes.slice() }); return; } // (3.108)
+      if (act === 'nest') { o.toNest({ items: sel.items.slice(), boxes: sel.boxes.slice() }); return; } // (3.108.1, #402)
       if (act === 'space') { o.toSpace({ items: sel.items.slice(), boxes: sel.boxes.slice() }); return; } // (3.102, #361)
       if (act === 'dup' && !ldGo && o.dupAsk && o.dupAsk(b, function (l) { ldGo = l ? 'l' : 'p'; try { b.click(); } finally { ldGo = ''; } })) return; // (3.101, #362) Plain or Linked is asked first
       if (act === 'lkdup' || act === 'dup' && ldGo === 'l') { { // a linked duplicate

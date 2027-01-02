@@ -1658,6 +1658,7 @@
     // A new note types straight away; others open with the tool last picked on the rail (the Hand at first).
     var pk = PREF.picked || 'hand';
     setTool(isNew || !PREF.showTools ? 'type' : (pk === 'erase' || pk === 'select' || pk === 'lasso' ? 'hand' : pk));
+    if ($('tools').classList.contains('opts') && !cardHasUse()) showOpts(false); // (3.108.1, #404) a card left open on the last note must not open by itself with nothing but the help in it
     renderLayers();
     if ((PREF.tl || 'rail') === 'ws') setTimeout(function () { if (S.canvas && S.canvas.clearTop) S.canvas.clearTop(); }, 60); // (#272) the title starts below the workspace row
     $('undoBtn').disabled = true; $('redoBtn').disabled = true; cardIdle(); // (3.105)
@@ -3061,6 +3062,8 @@
     var on = (S.cardAct && $('tools').querySelector('.tool-row [data-act="' + S.cardAct + '"]')) || $('tools').querySelector('.tool[aria-pressed="true"]'), card = $('penOpts');
     card.style.top = on ? Math.max(0, on.offsetTop - $('tools').querySelector('.tool-row').scrollTop - 8) + 'px' : '0px';
   }
+  // Is there anything in the tool's card besides its help? (the Hand has only help)
+  function cardHasUse() { return !!(shOn() ? (SH.map ? !SH.none : /<(button|input)(?![^>]*data-act=)/.test(S.rawCard || '')) : $('penOpts').querySelector('button:not([data-act]), input, select')); }
   function showOpts(on) {
     if (on && S.cardAct) setTool(PREF.tool); // (3.57) the Voice or Transcribe card was open: the tool's own card replaces it
     else if (on && (PREF.tool === 'type' || PREF.tool === 'paper' || PREF.tool === 'vector') && !$('tools').classList.contains('opts')) setTool(PREF.tool); // the Text card: for the box in use now (3.28)
@@ -3498,7 +3501,7 @@
     fill: [['Fill', 1, [['', 'fill.m=lasso fill.m=tap'], ['', '@fill ~fill.o ~fill.sm']]], ['Pattern', 3, [['', 'pt:* editdef:* newdef:pat ~fill.ps ~fill.pd']]]],
     guide: [['Guides', 1, [['', 'guide:ruler guide:sq45 guide:sq30 guide:prot'], ['', 'mir:on mir:4'], ['', 'grul gl:x gl:y'], ['', 'gsnap gclear']]], ['Perspective and grids', 3, [['', 'guide:p1 guide:p2 guide:p3 guide:iso guide:ortho']]]],
     artboard: [['Artboard', 1, [['', 'abm:mid abm:full']]], ['Size and background', 6, [['Ready sizes', 'abs:*'], ['Exact', '#ab.w #ab.h abturn'], ['What is on it', 'abgrow:0 abgrow:1'], ['Background', 'abbg:* @ab']]], ['On this page', 3, [['', 'abgo:*']], 'No artboards on this page yet.']],
-    pick: [['Picked', 5, [['', 'pkways @p.c @p.f act:lctype act:lcwhere act:dup act:lkdup act:space act:bring act:spark act:lookcopy act:lookpaste act:del act:group act:ungroup act:mkcard act:editpath act:editcurve act:editpart act:pall act:pout act:pdel']]],
+    pick: [['Picked', 5, [['', 'pkways @p.c @p.f act:lctype act:lcwhere act:dup act:lkdup act:nest act:space act:bring act:spark act:lookcopy act:lookpaste act:del act:group act:ungroup act:mkcard act:editpath act:editcurve act:editpart act:pall act:pout act:pdel']]],
       ['Colour and line', 6, [['', '~p.op ~p.lw ~p.cop'], ['Pattern', 'spt:* act:newpat ~p.ps ~p.pr ~p.pd'], ['Look', 'vk:look=exact vk:look=brush'], ['Stroke', 'vk:st=1 vk:st=0 @v.c'], ['Stroke paint', 'vk:sgk=s vk:sgk=l vk:sgk=r @v.sg0 @v.sgm @v.sg1 ~sga vk:sgx=1 vk:sgmt=1 vk:sge=1'], ['', '~sw #sw ~o'],
         ['Fill', 'vk:fgk=none vk:fgk=s vk:fgk=l vk:fgk=r @v.fc @v.fg0 @v.fgm @v.fg1 ~fga vk:fgx=1 vk:fgmt=1 vk:fge=1 ~fo'], ['My gradients', 'gr:* gradd'], ['', '~fxe'], ['Shadow', 'vk:sd=0 vk:sd=1 @v.sdc ~sdo ~sdb ~sdf ~sda'], ['Ends', 'vk:cp=r vk:cp=b vk:cp=s'], ['Corners', 'vk:j=r vk:j=m vk:j=b'], ['Dashes', 'vk:da=none vk:da=dash vk:da=dot vk:da=dashdot ~dl ~dg'],
         ['Width along', 'vk:pp=none vk:pp=taper vk:pp=start vk:pp=end vk:pp=swell vk:pp=pinch ~p0 ~p1 ~p2']], 'Pick a line, a fill or a picture: its colour and line settings show here.'],
@@ -4808,7 +4811,7 @@
       PREF.picked = b.dataset.tool; S.palPop = false;
       S.shTap = shOn(); setTimeout(function () { S.shTap = false; }, 0); // (3.79.1) with shelves the size slider on the page must not show for the moment before the shelf opens: the rail made room for it and hopped
       setTool(b.dataset.tool);
-      if (palMode()) { var pc = $('penOpts'); if (shOn() ? (SH.map ? !SH.none : /<(button|input)(?![^>]*data-act=)/.test(S.rawCard || '')) : pc.querySelector('button:not([data-act]), input, select')) showOpts(true); else { S.shTap = false; showOpts(false); } S.shTap = false; return; } // (3.75, #282) one tap: sub-tools and settings
+      if (palMode()) { if (cardHasUse()) showOpts(true); else { S.shTap = false; showOpts(false); } S.shTap = false; return; } // (3.75, #282) one tap: sub-tools and settings
       S.shTap = false; showOpts(false);
       if (!PREF.optsHint && $('penOpts').innerHTML) { PREF.optsHint = true; savePref(); toast('Tap the tool again for its settings.', null, null, 3000); }
       return;
