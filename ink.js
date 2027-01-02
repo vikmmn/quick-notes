@@ -5748,6 +5748,7 @@
           (sel.items.length === 1 && !sel.boxes.length && o.cardOf && o.cardOf(sel.items[0]) ? B('lctype', 'Type in it (its note changes too)', '<path d="M4 20l1-5L16 4l4 4L9 19zM14 6l4 4"/>') + B('lcwhere', 'Its notes: where it shows, its home, own words', '<path d="M4 11l8-7 8 7M6 10v10h12V10M10 20v-6h4v6"/>') : '') + // (3.105)
           (o.toSpace ? B('space', 'To the space (a linked duplicate goes into the small window, this stays)', '<rect x="3" y="4" width="18" height="16" rx="3"/><rect x="6.500" y="8" width="5" height="4" rx="1"/><rect x="13" y="12.500" width="5" height="4" rx="1"/>') : '') + // (3.102, #361)
           (o.toBring ? B('bring', 'Bring in: cards of other notes that fit, or a new one', '<path d="M12 3v11M7.500 9.500L12 14l4.500-4.500M4 15v5h16v-5"/>') : '') + // (3.107)
+          (o.toSpark ? B('spark', 'Spark: one card of another note, close or far', '<path d="M12 3l2 7 7 2-7 2-2 7-2-7-7-2 7-2z"/>') : '') + // (3.108)
           (effItems().length ? B('lookcopy', 'Copy look (fill, line, shadow, soft edge)', BRUSHI + '<path d="M15.500 16h6M18.500 13v6" stroke-width="1.700"/>') + (o.look && o.look() ? B('lookpaste', 'Paste look', BRUSHI + '<path d="M15 17l2.200 2.200L21.500 15"/>') : '') : '') + // (3.87)
           B('del', 'Delete', '<path d="M4 7h16M10 11v6M14 11v6M6 7l1 13h10l1-13M9 7V4h6v3"/>') +
           (grouped ? B('ungroup', 'Grouped. Tap to ungroup (back to separate things)', '<path d="M2 8V2h6M16 2h6v6M22 16v6h-6M8 22H2v-6"/><circle cx="8.5" cy="8.5" r="3"/><rect x="13" y="13" width="6" height="6" rx="1"/>', true) +
@@ -6148,6 +6149,7 @@
       if (act === 'del') { sel.items.forEach(function (it) { var l = layerOf(it); if (l) l.items.splice(l.items.indexOf(it), 1); }); if (sel.boxes.length) BX.remove(sel.boxes); setSel(null); done(); return; }
       if (act === 'lctype' || act === 'lcwhere') { o.cardDo(sel.items[0].id, act, b.getBoundingClientRect()); return; } // (3.105)
       if (act === 'bring') { o.toBring({ items: sel.items.slice(), boxes: sel.boxes.slice() }); return; } // (3.107)
+      if (act === 'spark') { o.toSpark({ items: sel.items.slice(), boxes: sel.boxes.slice() }); return; } // (3.108)
       if (act === 'space') { o.toSpace({ items: sel.items.slice(), boxes: sel.boxes.slice() }); return; } // (3.102, #361)
       if (act === 'dup' && !ldGo && o.dupAsk && o.dupAsk(b, function (l) { ldGo = l ? 'l' : 'p'; try { b.click(); } finally { ldGo = ''; } })) return; // (3.101, #362) Plain or Linked is asked first
       if (act === 'lkdup' || act === 'dup' && ldGo === 'l') { { // a linked duplicate
